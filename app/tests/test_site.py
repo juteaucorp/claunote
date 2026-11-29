@@ -1854,3 +1854,10 @@ def test_logo_anime_pendant_une_creation(client, monkeypatch):
 
 def test_generations_sans_connexion(anonyme):
     assert anonyme.get("/generations", follow_redirects=False).status_code in (303, 401)
+
+
+def test_scripts_d_animation_versionnes(client):
+    # Après une mise à jour, le navigateur et Cloudflare doivent reprendre les nouveaux fichiers (pas l'ancien en cache)
+    page = client.get("/bibliotheque").text
+    assert "/static/animations.js?v=" in page and "/static/vendor/anime.min.js?v=" in page
+    assert main.statique("absent.js") == "/static/absent.js"

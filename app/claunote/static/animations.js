@@ -9,7 +9,9 @@
   // Utilisable depuis les pages (quiz, notes…) sans se soucier de savoir si les animations tournent
   const rien = () => {};
   window.Anim = { apparaitre: rien, toast: rien, quiz: rien, confettis: rien, secouer: rien, ecriture: rien };
-  if (calme || !A) { montrer(); return; }
+  // Bibliothèque absente ou d'une autre version (vieux fichier gardé en cache) : la page s'affiche sans animations
+  const besoins = ["animate", "stagger", "spring", "splitText", "scrambleText", "createDrawable", "createTimeline", "set", "random"];
+  if (calme || !A || besoins.some((f) => typeof A[f] !== "function")) { montrer(); return; }
   const { animate, stagger, spring, splitText, scrambleText, createDrawable, createTimeline } = A;
   const utils = { set: A.set, random: A.random };
   const vigie = html.dataset.style === "vigie";
@@ -390,6 +392,9 @@
 
   // Départ : dès que la page est lue (le script est en defer, donc avant DOMContentLoaded)
   const depart = () => {
+    try { lancer(); } catch (e) { montrer(); console.error("animations :", e); }   // une erreur ne cache jamais la page
+  };
+  const lancer = () => {
     entree();
     glisser(document.querySelector("nav.onglets"), "claunote-onglet-bas");
     glisser(document.querySelector("nav.haut"), "claunote-onglet-haut");
