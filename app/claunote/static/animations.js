@@ -279,6 +279,7 @@
   document.addEventListener("htmx:load", (e) => {
     const el = e.detail && e.detail.elt;
     if (!el || el === document.body || !el.isConnected || !(el instanceof HTMLElement)) return;
+    el.querySelectorAll("figure.schema").forEach(schema);
     if (el.id) {
       const empreinte = el.className + "|" + el.textContent.length + "|" + el.textContent.slice(0, 200);
       const avant = dejaVus.get(el.id);
@@ -426,6 +427,204 @@
                    ease: "outQuad", onComplete: nettoyer(img, ["transform", "transition"]) });
   }
 
+  // Une seule fois, quand l'élément arrive à l'écran (tout de suite s'il y est déjà)
+  function quandVisible(el, faire) {
+    if (visible(el) || !("IntersectionObserver" in window)) { faire(); return; }
+    const obs = new IntersectionObserver((entrees) => {
+      if (entrees.some((e) => e.isIntersecting)) { obs.disconnect(); faire(); }
+    }, { rootMargin: "0px 0px -8% 0px" });
+    obs.observe(el);
+  }
+
+  // ── 18. Progression : les barres poussent, les jauges se remplissent, les courbes se tracent ──
+  function progression(racine) {
+    racine.querySelectorAll(".histo").forEach((h) => {
+      const barres = [...h.querySelectorAll(".histo-jour > span")];
+      if (!barres.length) return;
+      barres.forEach((b) => { b.style.transformOrigin = "50% 100%"; b.style.transform = "scaleY(0)"; });
+      quandVisible(h, () => animate(barres, { scaleY: [0, 1], delay: stagger(Math.min(22, 700 / barres.length)), ease: rebond(0.3, 650),
+                                              onComplete: nettoyer(barres, ["transform", "transform-origin"]) }));
+    });
+    const jauges = [...racine.querySelectorAll(".mini-barre > span")];
+    jauges.forEach((j) => { j.style.transformOrigin = "0 50%"; j.style.transform = "scaleX(0)"; });
+    jauges.forEach((j, i) => quandVisible(j, () => animate(j, { scaleX: [0, 1], duration: 800, delay: 120 + (i % 12) * 50, ease: "outExpo",
+                                                               onComplete: nettoyer(j, ["transform", "transform-origin"]) })));
+    racine.querySelectorAll("svg.courbe").forEach((svg, i) => {
+      const ligne = svg.querySelector("polyline"), points = [...svg.querySelectorAll("circle")];
+      if (!ligne) return;
+      const garde = [ligne.getAttribute("pathLength"), ligne.getAttribute("stroke-dasharray"), ligne.getAttribute("stroke-dashoffset")];
+      const trait = createDrawable(ligne, 0, 0);
+      points.forEach((c) => { c.style.transformBox = "fill-box"; c.style.transformOrigin = "center"; c.style.transform = "scale(0)"; });
+      quandVisible(svg, () => {
+        animate(trait, { draw: ["0 0", "0 1"], duration: 900, delay: 100 + (i % 12) * 60, ease: "inOutQuad",
+                         onComplete: () => rendreTrait(ligne, garde) });
+        animate(points, { scale: [0, 1], delay: stagger(900 / Math.max(1, points.length), { start: 100 + (i % 12) * 60 }), ease: rebond(0.6, 420),
+                          onComplete: nettoyer(points, ["transform", "transform-box", "transform-origin"]) });
+      });
+    });
+  }
+  // Un trait dessiné retrouve ses pointillés d'origine (createDrawable les remplace)
+  function rendreTrait(el, [longueur, tirets, decalage]) {
+    [["pathLength", longueur], ["stroke-dasharray", tirets], ["stroke-dashoffset", decalage]].forEach(([nom, v]) =>
+      v === null ? el.removeAttribute(nom) : el.setAttribute(nom, v));
+    el.style.removeProperty("stroke-linecap");
+  }
+
+  // ── 19. Schémas de l'IA : les boîtes se tracent une à une, puis les flèches ; « ▶ Rejouer » ──
+  const FORMES = "path, polygon, polyline, rect, ellipse, circle, line";
+  function schema(fig) {
+    const svg = fig.querySelector(":scope > svg");
+    if (!svg || fig.dataset.anime) return;
+    fig.dataset.anime = "1";
+    let en_cours = null;
+    const jouer = () => {
+      if (en_cours) en_cours();
+      // Graphviz range ses dessins dans g.cluster / g.node / g.edge ; un SVG écrit à la main : forme par forme
+      const groupes = (sel) => [...svg.querySelectorAll(sel)];
+      let etapes = [...groupes("g.cluster"), ...groupes("g.node")];
+      let fleches = groupes("g.edge");
+      if (!etapes.length && !fleches.length) {
+        etapes = [...svg.querySelectorAll(FORMES)].filter((f) => !f.closest("defs, marker, clipPath")).slice(0, 80);
+        const r = svg.viewBox.baseVal;
+        etapes = etapes.filter((f) => { try { const b = f.getBBox(); return !(r && b.width >= r.width * 0.98 && b.height >= r.height * 0.98); } catch (_) { return true; } });
+      }
+      const tous = [...etapes, ...fleches];
+      const formesDe = (g) => (g.matches(FORMES) ? [g] : [...g.querySelectorAll(FORMES)]);
+      const textesDe = (g) => (g.matches(FORMES) ? [] : [...g.querySelectorAll("text")]);
+      const gardes = new Map();
+      tous.forEach((g) => formesDe(g).forEach((f) => gardes.set(f, [f.getAttribute("pathLength"), f.getAttribute("stroke-dasharray"), f.getAttribute("stroke-dashoffset")])));
+      const textesLibres = etapes.length && !etapes[0].matches("g") ? [...svg.querySelectorAll("text")] : [];
+      const fin = () => {
+        gardes.forEach((g, f) => { rendreTrait(f, g); f.style.removeProperty("fill-opacity"); });
+        [...svg.querySelectorAll("text")].forEach((t) => t.style.removeProperty("opacity"));
+        en_cours = null;
+      };
+      // État de départ : tout est effacé
+      gardes.forEach((_, f) => { f.style.fillOpacity = 0; });
+      svg.querySelectorAll("text").forEach((t) => { t.style.opacity = 0; });
+      const pas = Math.min(260, 1500 / Math.max(1, etapes.length)), pasF = Math.min(200, 1100 / Math.max(1, fleches.length));
+      const tl = createTimeline({ onComplete: fin });
+      etapes.forEach((g, i) => {
+        const formes = formesDe(g), t = i * pas;
+        if (formes.length) {
+          tl.add(createDrawable(formes, 0, 0), { draw: ["0 0", "0 1"], duration: 500, ease: "inOutQuad" }, t)
+            .add(formes, { fillOpacity: [0, 1], duration: 300, ease: "outQuad" }, t + 300);
+        }
+        const textes = textesDe(g);
+        if (textes.length) tl.add(textes, { opacity: [0, 1], translateY: [4, 0], duration: 300, ease: "outQuad" }, t + 320);
+      });
+      const debutF = etapes.length * pas + 250;
+      fleches.forEach((g, i) => {
+        const t = debutF + i * pasF;
+        const traits = [...g.querySelectorAll("path, line, polyline")], pointes = [...g.querySelectorAll("polygon, ellipse")];
+        if (traits.length) tl.add(createDrawable(traits, 0, 0), { draw: ["0 0", "0 1"], duration: 420, ease: "inOutSine" }, t);
+        if (pointes.length) tl.add(pointes, { fillOpacity: [0, 1], duration: 160 }, t + 380)
+                              .add(createDrawable(pointes, 0, 0), { draw: ["0 0", "0 1"], duration: 160 }, t + 380);
+        const textes = textesDe(g);
+        if (textes.length) tl.add(textes, { opacity: [0, 1], duration: 260 }, t + 300);
+      });
+      if (textesLibres.length) tl.add(textesLibres, { opacity: [0, 1], duration: 400, delay: stagger(40) }, Math.max(300, debutF - 200));
+      en_cours = () => { tl.pause(); fin(); };
+    };
+    const bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "rejouer-schema";
+    bouton.innerHTML = "▶ Rejouer";
+    bouton.title = "Redessiner le schéma";
+    bouton.addEventListener("click", jouer);
+    fig.classList.add("avec-rejouer");
+    fig.append(bouton);
+    if (visible(fig)) jouer();
+    else { svg.style.opacity = 0; quandVisible(fig, () => { svg.style.removeProperty("opacity"); jouer(); }); }
+  }
+
+  // ── 20. Le papillon de Claunote : cocon pendant une création IA, vol vers ce qui t'attend ──
+  const peutVoler = typeof A.createMotionPath === "function" && typeof A.morphTo === "function";
+  function cocon() {
+    const l = document.getElementById("logo-anime");
+    const forme = l && l.querySelector(".cocon .c-corps"), autre = l && l.querySelector(".cocon .c-autre");
+    if (!forme || !autre || !peutVoler) return;
+    l.classList.add("avec-cocon");
+    const base = forme.getAttribute("d");
+    let balance = null;
+    const suivre = () => {
+      if (l.dataset.etat === "genere" && !balance) {
+        balance = [
+          animate(forme, { d: A.morphTo(autre, 1), duration: 900, loop: true, alternate: true, ease: "inOutSine" }),
+          animate(l.querySelector(".cocon"), { rotate: [-9, 9], duration: 1300, loop: true, alternate: true, ease: "inOutSine" }),
+        ];
+      } else if (l.dataset.etat !== "genere" && balance) {
+        balance.forEach((a) => a.pause());
+        balance = null;
+        forme.setAttribute("d", base);
+        l.querySelector(".cocon").style.removeProperty("transform");
+      }
+    };
+    new MutationObserver(suivre).observe(l, { attributes: true, attributeFilter: ["data-etat"] });
+    suivre();
+  }
+  // Onglet visible à l'écran (barre du bas sur téléphone, barre du haut sur PC)
+  const ongletVers = (href) => [...document.querySelectorAll(`nav.onglets a[href="${href}"], nav.haut a[href="${href}"]`)]
+    .find((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; });
+  function voler(cible, texte) {
+    const l = document.getElementById("logo-anime");
+    if (!peutVoler || !l || !cible || document.hidden) return;
+    const a = l.getBoundingClientRect(), b = cible.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+    const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + b.width / 2, y1 = b.top + Math.min(b.height / 2, 18);
+    // Une courbe qui monte un peu avant de piquer sur l'onglet, avec une boucle au milieu
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, ecart = Math.max(60, Math.abs(x1 - x0) * 0.25);
+    const d = `M${x0},${y0} C${x0 + ecart},${y0 - 40} ${mx - ecart},${my - ecart} ${mx},${my} S${x1 + ecart * 0.6},${y1 - ecart} ${x1},${y1}`;
+    const ns = "http://www.w3.org/2000/svg";
+    const toile = document.createElementNS(ns, "svg");
+    toile.setAttribute("class", "toile-vol");
+    toile.setAttribute("aria-hidden", "true");
+    const chemin = document.createElementNS(ns, "path");
+    chemin.setAttribute("d", d);
+    toile.append(chemin);
+    const p = document.createElement("div");
+    p.className = "papillon-vol";
+    p.setAttribute("aria-hidden", "true");
+    p.innerHTML = `<img src="${l.querySelector("img").getAttribute("src")}" alt="">`;
+    document.body.append(toile, p);
+    const ailes = animate(p.querySelector("img"), { scaleX: [1, 0.3], duration: 140, loop: true, alternate: true, ease: "inOutSine" });
+    const trajet = A.createMotionPath(chemin);
+    const trainee = createDrawable(chemin, 0, 0);
+    animate(trainee, { draw: ["0 0", "0 1", "1 1"], duration: 1700, ease: "inOutSine" });
+    animate(p, { translateX: trajet.translateX, translateY: trajet.translateY, scale: [0.6, 1.25, 1], duration: 1500, ease: "inOutSine",
+      onComplete: () => {
+        ailes.pause();
+        const bulle = document.createElement("div");
+        bulle.className = "bulle-papillon";
+        bulle.textContent = texte;
+        document.body.append(bulle);
+        const w = bulle.offsetWidth;
+        bulle.style.left = Math.min(innerWidth - w - 8, Math.max(8, x1 - w / 2)) + "px";
+        bulle.style.top = (y1 > innerHeight / 2 ? y1 - 54 : y1 + 30) + "px";
+        animate(bulle, { opacity: [0, 1], scale: [0.6, 1], ease: rebond(0.55, 420) });
+        animate(cible, { scale: [1, 1.18, 1], duration: 520, ease: "outBack", onComplete: nettoyer(cible) });
+        animate(p, { scale: [1, 0], opacity: [1, 0], delay: 700, duration: 300, ease: "inQuad", onComplete: () => { p.remove(); toile.remove(); } });
+        setTimeout(() => animate(bulle, { opacity: 0, translateY: -8, duration: 300, onComplete: () => bulle.remove() }), 2200);
+      } });
+  }
+  function mascotte() {
+    const l = document.getElementById("logo-anime");
+    if (!l || !peutVoler) return;
+    // Une création IA vient de finir : le papillon file vers Réviser
+    let avant = l.dataset.etat || "";
+    new MutationObserver(() => {
+      const etat = l.dataset.etat || "";
+      if (etat === "fini" && avant === "genere") setTimeout(() => voler(ongletVers("/reviser"), "C'est prêt !"), 650);
+      avant = etat;
+    }).observe(l, { attributes: true, attributeFilter: ["data-etat"] });
+    // Un contrôle approche : une fois par session, il montre l'Agenda
+    const agenda = ongletVers("/agenda");
+    if (!agenda || !agenda.querySelector(".badge") || location.pathname.startsWith("/agenda")) return;
+    try { if (sessionStorage.getItem("claunote-vol-agenda")) return; sessionStorage.setItem("claunote-vol-agenda", "1"); } catch (_) { return; }
+    const n = +agenda.querySelector(".badge").textContent || 1;
+    setTimeout(() => voler(agenda, n > 1 ? `${n} contrôles bientôt` : "Contrôle bientôt"), 1600);
+  }
+
   // ── Outils pour les pages ──
   const ORANGES = ["#d97757", "#e08a6d", "#f0a487", "#f2c14e", "#b5583a", "#fbeee8"];
   function confettis(depuis, nombre = 28) {
@@ -483,6 +682,10 @@
     logo();
     envol();
     document.querySelectorAll(".ecriture").forEach(ecriture);
+    progression(document);
+    document.querySelectorAll("figure.schema").forEach(schema);
+    cocon();
+    mascotte();
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", depart, { once: true });
   else depart();
