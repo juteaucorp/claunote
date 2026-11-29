@@ -1,4 +1,4 @@
-// Animations de Claunote (Anime.js, embarqué dans static/vendor) : rien que du mouvement, jamais d'attente en plus.
+// Animations de Claunote (Anime.js réduit, embarqué dans static/vendor ; chargé par base.html sans bloquer la page) : rien que du mouvement, jamais d'attente en plus.
 // Tout passe par transform/opacity (calculés par la carte graphique) et ne touche que ce qui est à l'écran.
 // « Réduire les animations » (iPhone : Réglages › Accessibilité › Mouvement) coupe tout : la page s'affiche telle quelle.
 (() => {
@@ -8,9 +8,11 @@
   const A = window.anime;
   // Utilisable depuis les pages (quiz, notes…) sans se soucier de savoir si les animations tournent
   const rien = () => {};
-  window.Anim = { apparaitre: rien, toast: rien, quiz: rien, confettis: rien, secouer: rien };
+  window.Anim = { apparaitre: rien, toast: rien, quiz: rien, confettis: rien, secouer: rien, ecriture: rien };
   if (calme || !A) { montrer(); return; }
-  const { animate, stagger, spring, utils } = A;
+  const { animate, stagger, spring, splitText, scrambleText, createDrawable, createTimeline } = A;
+  const utils = { set: A.set, random: A.random };
+  const vigie = html.dataset.style === "vigie";
 
   const rebond = (bounce = 0.45, duration = 420) => spring({ bounce, duration });
   // Fin d'animation : on rend l'élément à sa feuille de style (un transform resté en ligne casserait
@@ -29,20 +31,31 @@
     const zone = document.getElementById("contenu");
     if (!zone || !html.classList.contains("entree")) { montrer(); return; }
     const blocs = [...zone.querySelectorAll(SELECTEUR_BLOCS)].filter((el) => !ignorer(el));
-    const ecran = blocs.filter((el) => visible(el)).slice(0, 16);
+    // Les blocs sont dans l'ordre de la page : dès qu'un bloc est sous l'écran, les suivants le sont aussi
+    // (on ne mesure donc pas les centaines d'articles d'Actualités)
+    const ecran = [];
+    let i = 0;
+    for (; i < blocs.length && ecran.length < 16; i++) {
+      const r = blocs[i].getBoundingClientRect();
+      if (r.top >= innerHeight) break;
+      if (r.height > 0 && r.bottom > 0) ecran.push(blocs[i]);
+    }
     if (ecran.length) utils.set(ecran, { opacity: 0, translateY: 14 });
     montrer();
+    titre(zone.querySelector(":scope > h1, :scope > section > h1"));
     if (ecran.length) {
       animate(ecran, { opacity: 1, translateY: 0, duration: 460, delay: stagger(32), ease: "outQuart",
                        onComplete: nettoyer(ecran) });
     }
-    devoiler(blocs.filter((el) => !ecran.includes(el)));
+    // Le reste attend que la première image soit affichée
+    const suite = blocs.slice(i);
+    if (suite.length) setTimeout(() => devoiler(suite), 120);
   }
 
   // ── 2. En descendant : cartes et lignes apparaissent quand elles arrivent à l'écran ──
   function devoiler(els) {
     if (!("IntersectionObserver" in window)) return;
-    const loin = els.filter((el) => !visible(el, 40)).slice(0, 120);
+    const loin = els.slice(0, 120).filter((el) => el.isConnected && !visible(el, 40));
     if (!loin.length) return;
     utils.set(loin, { opacity: 0, translateY: 18 });
     let lot = [], prevu = false;
@@ -73,7 +86,10 @@
     try { avant = sessionStorage.getItem(cle); sessionStorage.setItem(cle, actif ? actif.id : ""); } catch (_) {}
     if (!actif) return;
     const icone = actif.querySelector("svg");
-    if (icone) animate(icone, { scale: [0.7, 1], translateY: [-3, 0], ease: rebond(0.6, 500), onComplete: nettoyer(icone) });
+    if (icone) {
+      animate(icone, { scale: [0.7, 1], translateY: [-3, 0], ease: rebond(0.6, 500), onComplete: nettoyer(icone) });
+      dessiner(icone, 650);
+    }
     const depart = avant && items.find((el) => el.id === avant);
     if (!depart || depart === actif) return;
     const style = getComputedStyle(actif);
@@ -108,6 +124,7 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest(".notes-carte button");
     if (b) animate(b, { scale: [0.9, 1], ease: rebond(0.6, 300) });
+    if (b) try { sessionStorage.setItem("claunote-cartes-en-cours", "1"); } catch (_) {}
   });
 
   // ── 5. Chargements : le bouton qui a lancé l'action respire tant que le serveur travaille ──
@@ -158,6 +175,7 @@
     if (!(d instanceof HTMLDetailsElement) || !d.open) return;
     if (d.matches("[data-menu]")) {
       const liens = d.querySelectorAll(".feuille > *, .feuille-haut > *");
+      liens.forEach((l, i) => { const ic = l.querySelector("svg"); if (ic) dessiner(ic, 520, 60 + i * 30); });
       animate(liens, { opacity: [0, 1], translateY: [8, 0], duration: 260, delay: stagger(22), ease: "outQuart", onComplete: nettoyer([...liens]) });
       return;
     }
@@ -174,9 +192,17 @@
   }, true);
 
   // ── 8. Contenu ajouté (réponses du chat, listes chargées, messages) : il glisse en place ──
+  // Un bloc qui se recharge tout seul (hx-trigger every…) et revient identique ne rejoue pas son animation
+  const dejaVus = new Map();
   document.addEventListener("htmx:load", (e) => {
     const el = e.detail && e.detail.elt;
     if (!el || el === document.body || !el.isConnected || !(el instanceof HTMLElement)) return;
+    if (el.id) {
+      const empreinte = el.className + "|" + el.textContent.length + "|" + el.textContent.slice(0, 200);
+      const avant = dejaVus.get(el.id);
+      dejaVus.set(el.id, empreinte);
+      if (avant === empreinte || (avant && el.matches(".attente"))) return;
+    }
     apparaitre(el);
   });
   document.addEventListener("htmx:afterSwap", (e) => {
@@ -187,6 +213,16 @@
   });
   function apparaitre(el) {
     if (!visible(el, 200)) return;
+    // Réponse de l'IA dans le chat : les mots arrivent comme si elle écrivait (les 120 premiers)
+    const texte = el.matches(".msg.reponse") && el.querySelector(".texte");
+    if (texte && !texte.querySelector(".math, pre, table, figure")) {
+      const decoupe = splitText(texte, { words: true });
+      const mots = decoupe.words.slice(0, 120);
+      animate(el, { opacity: [0, 1], translateY: [10, 0], duration: 300, ease: "outQuad", onComplete: nettoyer(el) });
+      animate(mots, { opacity: [0, 1], translateY: ["0.3em", "0em"], duration: 260, delay: stagger(14), ease: "outQuad",
+                      onComplete: () => decoupe.revert() });
+      return;
+    }
     animate(el, { opacity: [0, 1], translateY: [10, 0], scale: [0.98, 1], ease: rebond(0.3, 420), onComplete: nettoyer(el) });
   }
 
@@ -228,6 +264,86 @@
     });
   }
 
+  // ── 11. Titre de la page : les lettres montent une à une (style Vigie : elles se « décodent ») ──
+  function titre(h1) {
+    if (!h1 || !visible(h1) || h1.textContent.trim().length > 48 || h1.querySelector("svg, img, .math, input")) return;
+    if (vigie) {
+      if (h1.children.length) return;
+      animate(h1, { innerHTML: scrambleText({ chars: "a-z0-9_#", cursor: "▌", revealRate: 45, settleDuration: 220 }) });
+      return;
+    }
+    const decoupe = splitText(h1, { chars: true });
+    animate(decoupe.chars, { opacity: [0, 1], translateY: ["0.5em", "0em"], rotate: [6, 0], delay: stagger(16), ease: rebond(0.45, 560),
+                             onComplete: () => decoupe.revert() });
+  }
+
+  // ── 12. Icônes au trait qui se dessinent (onglet actif, menu Plus) ──
+  function dessiner(svg, duree = 600, delai = 0) {
+    const traits = [...svg.querySelectorAll("path, circle, rect, line, polyline")].filter((t) => t.getAttribute("fill") !== "currentColor");
+    if (!traits.length) return;
+    animate(createDrawable(traits), { draw: ["0 0", "0 1"], duration: duree, delay: delai + 0, ease: "inOutQuad" });
+  }
+
+  // ── 13. Onde orange au toucher (boutons, onglets, cartes cliquables) ──
+  const ONDES = "button:not(:disabled), a.bouton, nav.onglets > a, nav.onglets summary, a.carte, .feuille a, .feuille-haut a, .choix-q";
+  document.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest && e.target.closest(ONDES);
+    if (!el || e.button) return;
+    const r = el.getBoundingClientRect();
+    if (r.width > 900 || r.height > 400) return;   // grands blocs : pas d'onde
+    const cadre = document.createElement("span"), onde = document.createElement("span");
+    cadre.className = "onde-cadre"; onde.className = "onde";
+    const taille = Math.hypot(r.width, r.height) * 2;
+    Object.assign(onde.style, { width: taille + "px", height: taille + "px", left: e.clientX - r.left - taille / 2 + "px",
+                                top: e.clientY - r.top - taille / 2 + "px" });
+    if (getComputedStyle(el).position === "static") el.classList.add("porte-onde");
+    cadre.append(onde); el.append(cadre);
+    animate(onde, { scale: [0, 1], opacity: [0.35, 0], duration: 650, ease: "outQuad",
+                    onComplete: () => { cadre.remove(); if (!el.querySelector(".onde-cadre")) el.classList.remove("porte-onde"); } });
+  }, { passive: true });
+
+  // ── 14. Cases cochées et choix : petit saut ; tâche faite : on la raye en douceur ──
+  document.addEventListener("change", (e) => {
+    const c = e.target;
+    if (!(c instanceof HTMLInputElement) || !["checkbox", "radio"].includes(c.type)) return;
+    const cible = c.closest(".choix-q, .modes label, .choix label") || c;
+    animate(cible, { scale: [c.checked ? 0.92 : 1.04, 1], ease: rebond(0.6, 380), onComplete: nettoyer(cible, ["transform"]) });
+  });
+
+  // ── 15. Chiffres qui défilent jusqu'à leur valeur (Progression, scores) ──
+  function compter(racine) {
+    racine.querySelectorAll(".stat > strong, [data-compter]").forEach((el) => {
+      const texte = [...el.childNodes].find((n) => n.nodeType === 3 && /\d/.test(n.nodeValue));
+      const m = texte && texte.nodeValue.match(/^(\s*)(\d+)(.*)$/s);
+      if (!m || !visible(el) || +m[2] < 2) return;
+      const fin = +m[2], v = { n: 0 };
+      texte.nodeValue = m[1] + "0" + m[3];
+      animate(v, { n: fin, duration: Math.min(1100, 300 + fin * 12), delay: 150, ease: "outExpo",
+                   onUpdate: () => { texte.nodeValue = m[1] + Math.round(v.n) + m[3]; } });
+    });
+  }
+
+  // ── 16. L'IA prépare un document : un brouillon s'écrit ligne par ligne en attendant ──
+  function ecriture(zone) {
+    if (!zone || zone.dataset.anime) return;
+    zone.dataset.anime = "1";
+    const lignes = [...zone.querySelectorAll("i")];
+    const tl = createTimeline({ loop: true, loopDelay: 500 });
+    tl.add(lignes, { scaleX: [0, 1], opacity: [0.2, 1], duration: 520, delay: stagger(240), ease: "inOutQuad" })
+      .add(lignes, { opacity: [1, 0], duration: 400, delay: stagger(40), ease: "inQuad" }, "+=900");
+    document.addEventListener("visibilitychange", () => (document.hidden ? tl.pause() : tl.play()));
+  }
+
+  // ── 17. Le papillon s'envole à l'ouverture de l'appli (une fois par session) ──
+  function envol() {
+    const l = document.getElementById("logo-anime");
+    try { if (!l || l.dataset.etat || sessionStorage.getItem("claunote-envol")) return; sessionStorage.setItem("claunote-envol", "1"); } catch (_) { return; }
+    const img = l.querySelector("img");
+    img.style.transition = "none";
+    animate(img, { translateY: [10, -3, 0], rotate: [-18, 6, 0], scale: [0.4, 1.1, 1], scaleX: [1, 0.7, 1, 0.8, 1], duration: 1000,
+                   ease: "outQuad", onComplete: nettoyer(img, ["transform", "transition"]) });
+  }
+
   // ── Outils pour les pages ──
   const ORANGES = ["#d97757", "#e08a6d", "#f0a487", "#f2c14e", "#b5583a", "#fbeee8"];
   function confettis(depuis, nombre = 28) {
@@ -249,6 +365,7 @@
   window.Anim = {
     apparaitre,
     confettis,
+    ecriture,
     secouer,
     // Petit message en bas d'écran (ex. « Annuler le collage ») : il monte avec un ressort
     // base : le transform que la feuille de style donne déjà au message (ex. son centrage « translateX(-50%) »)
@@ -277,7 +394,10 @@
     glisser(document.querySelector("nav.onglets"), "claunote-onglet-bas");
     glisser(document.querySelector("nav.haut"), "claunote-onglet-haut");
     pastilles(document);
+    compter(document);
     logo();
+    envol();
+    document.querySelectorAll(".ecriture").forEach(ecriture);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", depart, { once: true });
   else depart();

@@ -31,10 +31,13 @@
       if (!sansEntree && !matchMedia("(prefers-reduced-motion: reduce)").matches) h.classList.add("entree");
     } catch (e) {}
     setTimeout(() => h.classList.remove("entree"), 1200);
+    // Chargés sans bloquer la page, et pas du tout si l'appareil demande moins d'animations
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const src of ["/static/vendor/anime.min.js", "/static/animations.js"]) {
+      const s = document.createElement("script"); s.src = src; s.async = false; document.head.append(s);
+    }
   })();
 </script>
-<script src="/static/vendor/anime.umd.min.js" defer></script>
-<script src="/static/animations.js" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="/static/geste.js" defer></script>
 <script>
@@ -378,6 +381,21 @@
   .pastille-onglet { position: absolute; z-index: 0; transform-origin: 0 0; pointer-events: none; background: var(--accent-pale);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
   nav.glisse .actif { background: transparent !important; box-shadow: none !important; }
+  .onde-cadre { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
+  .onde { position: absolute; border-radius: 50%; background: var(--accent); pointer-events: none; }
+  button.principal .onde, a.bouton.principal .onde, .msg.eleve .onde { background: #fff; }
+  .porte-onde { position: relative; }
+  /* L'IA prépare un document : lignes qui s'écrivent en attendant (revision.html) */
+  .ecriture { display: grid; gap: 10px; padding: 18px 20px; margin: 0 0 12px; }
+  .ecriture i { display: block; height: 10px; border-radius: 6px; background: var(--accent-pale); transform-origin: 0 50%; }
+  .ecriture i:first-child { height: 14px; width: 45%; background: color-mix(in srgb, var(--accent) 35%, var(--accent-pale)); }
+  .ecriture i:nth-child(2) { width: 92%; } .ecriture i:nth-child(3) { width: 78%; } .ecriture i:nth-child(4) { width: 86%; }
+  .ecriture i:nth-child(5) { width: 60%; }
+  @media (prefers-reduced-motion: reduce) { .ecriture { display: none; } }
+  /* PC : les cartes cliquables se soulèvent au survol */
+  /* (transition seulement au survol : sinon elle ralentirait les animations d'arrivée, qui passent par transform) */
+  @media (hover: hover) { a.carte:hover, .grille > a:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(60, 40, 20, .12);
+    transition: transform .25s cubic-bezier(.2, .9, .3, 1.3), box-shadow .25s; } }
   .confetti { position: fixed; z-index: 60; width: 9px; height: 9px; margin: -4px 0 0 -4px; border-radius: 2px; pointer-events: none; }
 </style>
 </head>
