@@ -10,7 +10,7 @@
   const rien = () => {};
   window.Anim = { apparaitre: rien, toast: rien, quiz: rien, confettis: rien, secouer: rien, ecriture: rien };
   // Bibliothèque absente ou d'une autre version (vieux fichier gardé en cache) : la page s'affiche sans animations
-  const besoins = ["animate", "stagger", "spring", "splitText", "scrambleText", "createDrawable", "createTimeline", "set", "random"];
+  const besoins = ["animate", "stagger", "spring", "splitText", "scrambleText", "createDrawable", "createTimeline", "set", "random", "remove"];
   if (calme || !A || besoins.some((f) => typeof A[f] !== "function")) { montrer(); return; }
   const { animate, stagger, spring, splitText, scrambleText, createDrawable, createTimeline } = A;
   const utils = { set: A.set, random: A.random };
@@ -87,13 +87,16 @@
     let avant = null;
     try { avant = sessionStorage.getItem(cle); sessionStorage.setItem(cle, actif ? actif.id : ""); } catch (_) {}
     if (!actif) return;
-    const icone = actif.querySelector("svg");
+    const icone = avant !== actif.id && actif.querySelector("svg");   // déjà animée au toucher de l'onglet
     if (icone) {
       animate(icone, { scale: [0.7, 1], translateY: [-3, 0], ease: rebond(0.6, 500), onComplete: nettoyer(icone) });
       dessiner(icone, 650);
     }
     const depart = avant && items.find((el) => el.id === avant);
-    if (!depart || depart === actif) return;
+    if (depart && depart !== actif) pastilleEntre(nav, depart, actif);
+  }
+  function pastilleEntre(nav, depart, actif) {
+    nav.querySelectorAll(".pastille-onglet").forEach((x) => x.remove());
     const style = getComputedStyle(actif);
     const pastille = document.createElement("span");
     pastille.className = "pastille-onglet";
@@ -157,18 +160,84 @@
     if (b && !b.closest(".notes-carte")) respirer(b);
   });
 
-  // ── 6. Changement de page par les onglets : le contenu s'efface doucement pendant le chargement ──
+  // ── 6. Changement de page : pendant que la page suivante se prépare, un squelette qui s'écrit occupe l'écran ──
+  // Actualités (la plus lente) : tout de suite, depuis n'importe quel lien ou filtre. Les autres onglets : seulement
+  // si la page tarde (> 0,45 s) ; avant ça, le contenu s'efface juste doucement.
+  let garde = null, minuteurSquelette = null;
+  const ongletsChanges = [];
+  const lente = (url) => url.pathname === "/actualites";
+  function squelette(titreTexte, cartes) {
+    const zone = document.getElementById("contenu");
+    if (!zone || garde) return;
+    garde = [...zone.childNodes];
+    const h1 = document.createElement("h1");
+    h1.className = "squelette-titre";
+    h1.textContent = titreTexte || "";
+    const blocs = [h1];
+    for (let k = 0; k < cartes; k++) {
+      const c = document.createElement("div");
+      c.className = "carte ecriture";
+      c.setAttribute("aria-hidden", "true");
+      c.innerHTML = "<i></i><i></i><i></i>" + (k % 2 ? "<i></i>" : "");
+      blocs.push(c);
+    }
+    zone.replaceChildren(...blocs);
+    zone.setAttribute("aria-busy", "true");
+    A.remove(zone);   // le fondu de départ s'arrête
+    zone.style.removeProperty("opacity"); zone.style.removeProperty("transform");
+    animate(blocs, { opacity: [0, 1], translateY: [10, 0], duration: 320, delay: stagger(50), ease: "outQuart" });
+    blocs.slice(1).forEach((c, k) => setTimeout(() => ecriture(c), k * 120));
+  }
+  // L'onglet touché devient actif tout de suite (la pastille y glisse), sans attendre la page suivante
+  function choisirOnglet(a) {
+    const nav = a.closest("nav.onglets, nav.haut");
+    if (!nav || a.classList.contains("actif")) return;
+    const cle = nav.matches(".onglets") ? "claunote-onglet-bas" : "claunote-onglet-haut";
+    const avant = nav.querySelector(":scope > a.actif, :scope > details > summary.actif");
+    if (avant) avant.classList.remove("actif");
+    a.classList.add("actif");
+    ongletsChanges.push([a, avant]);
+    try { sessionStorage.setItem(cle, a.id); } catch (_) {}
+    if (avant) pastilleEntre(nav, avant, a);
+    const icone = a.querySelector("svg");
+    if (icone) { animate(icone, { scale: [0.7, 1], translateY: [-3, 0], ease: rebond(0.6, 500), onComplete: nettoyer(icone) }); dessiner(icone, 650); }
+  }
+  const nomDuLien = (a) => {
+    const c = a.cloneNode(true);
+    c.querySelectorAll(".badge, .compteur, small, svg, .onde-cadre").forEach((x) => x.remove());
+    return c.textContent.trim();
+  };
   document.addEventListener("click", (e) => {
-    const a = e.target.closest && e.target.closest("nav.onglets a[href^='/'], nav.haut a[href^='/'], .feuille a[href^='/'], .feuille-haut a[href^='/']");
-    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button || a.target || a.hasAttribute("download")) return;
-    if (a.pathname === location.pathname) return;
+    const a = e.target.closest && e.target.closest("a[href^='/']");
+    if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button || a.target || a.hasAttribute("download")
+        || a.hasAttribute("hx-get") || a.hasAttribute("hx-post")) return;
+    if (a.pathname === location.pathname && a.search === location.search) return;
+    if (lente(a)) { choisirOnglet(a); squelette("Actualités", 6); return; }
+    if (!a.closest("nav.onglets, nav.haut, .feuille, .feuille-haut") || a.pathname === location.pathname) return;
+    choisirOnglet(a);
     const zone = document.getElementById("contenu");
     if (zone) animate(zone, { opacity: 0.35, translateY: 6, duration: 180, ease: "outQuad" });
+    clearTimeout(minuteurSquelette);
+    minuteurSquelette = setTimeout(() => squelette(nomDuLien(a), 4), 450);
+  });
+  // Filtres et recherche d'Actualités (formulaires GET) : même squelette
+  document.addEventListener("submit", (e) => {
+    const f = e.target, verbe = (f.getAttribute("method") || "get").toLowerCase();
+    if (e.defaultPrevented || f.hasAttribute("hx-get") || f.hasAttribute("hx-post")) return;
+    try {
+      const u = new URL(f.action, location.href);
+      // « Tout marquer comme lu » revient aussi sur Actualités
+      if ((verbe === "get" && lente(u)) || (verbe === "post" && u.pathname === "/actualites/tout-lu")) squelette("Actualités", 6);
+    } catch (_) {}
   });
   window.addEventListener("pageshow", (e) => {
-    // Retour arrière (page gardée en mémoire) : le contenu réapparaît
+    // Retour arrière (page gardée en mémoire) : on remet le vrai contenu
+    clearTimeout(minuteurSquelette);
     const zone = document.getElementById("contenu");
-    if (e.persisted && zone) animate(zone, { opacity: 1, translateY: 0, duration: 240, ease: "outQuad", onComplete: nettoyer(zone) });
+    if (!e.persisted || !zone) return;
+    if (garde) { zone.replaceChildren(...garde); zone.removeAttribute("aria-busy"); garde = null; }
+    for (const [a, avant] of ongletsChanges.splice(0).reverse()) { a.classList.remove("actif"); if (avant) avant.classList.add("actif"); }
+    animate(zone, { opacity: 1, translateY: 0, duration: 240, ease: "outQuad", onComplete: nettoyer(zone) });
   });
 
   // ── 7. Menus « Plus » : les entrées arrivent une à une ──
@@ -333,7 +402,7 @@
     const tl = createTimeline({ loop: true, loopDelay: 500 });
     tl.add(lignes, { scaleX: [0, 1], opacity: [0.2, 1], duration: 520, delay: stagger(240), ease: "inOutQuad" })
       .add(lignes, { opacity: [1, 0], duration: 400, delay: stagger(40), ease: "inQuad" }, "+=900");
-    document.addEventListener("visibilitychange", () => (document.hidden ? tl.pause() : tl.play()));
+    document.addEventListener("visibilitychange", () => (document.hidden || !zone.isConnected ? tl.pause() : tl.play()));
   }
 
   // ── 17. Le papillon s'envole à l'ouverture de l'appli (une fois par session) ──
