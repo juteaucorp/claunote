@@ -37,6 +37,7 @@
    ?v=… : nouvelle adresse à chaque mise à jour, jamais l'ancien fichier gardé en cache par Cloudflare #}
 <script src="{{ statique('vendor/anime.min.js') }}" defer></script>
 <script src="{{ statique('animations.js') }}" defer></script>
+<script src="{{ statique('gestes.js') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="/static/geste.js" defer></script>
 <script>
@@ -138,6 +139,18 @@
   .marque .logo[data-etat="genere"] .roue { opacity: 1; transform: none; animation: roue 0.9s linear infinite; }
   .marque .logo[data-etat="fini"] .coche { opacity: 1; transform: none; }
   .marque .logo[data-etat="fini"] .coche path { animation: coche .45s ease-out both; }
+  /* Avec les animations : un cocon qui se balance remplace le cercle pendant la création */
+  .marque .logo .cocon { opacity: 0; transform: scale(.6); padding: 2px; box-sizing: border-box; }
+  .marque .logo .c-balance { transform-box: view-box; transform-origin: 12px 1.5px; }
+  .marque .logo.avec-cocon[data-etat="genere"] .roue { opacity: 0; animation: none; }
+  .marque .logo.avec-cocon[data-etat="genere"] .cocon { opacity: 1; transform: none; }
+  .toile-vol { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 80; pointer-events: none; overflow: visible; }
+  .toile-vol path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; opacity: .55; }
+  .papillon-vol { position: fixed; left: 0; top: 0; z-index: 81; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none;
+    border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .papillon-vol img { width: 100%; height: 100%; display: block; }
+  .bulle-papillon { position: fixed; z-index: 82; padding: 6px 12px; border-radius: 999px; pointer-events: none;
+    background: var(--accent); color: #fff; font-weight: 700; font-size: .85rem; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
   .marque .logo .visuellement-cache { clip-path: inset(50%); white-space: nowrap; }
   @keyframes roue { to { transform: rotate(360deg); } }
   @keyframes coche { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
@@ -395,6 +408,42 @@
   /* (transition seulement au survol : sinon elle ralentirait les animations d'arrivée, qui passent par transform) */
   @media (hover: hover) { a.carte:hover, .grille > a:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(60, 40, 20, .12);
     transition: transform .25s cubic-bezier(.2, .9, .3, 1.3), box-shadow .25s; } }
+  figure.schema.avec-rejouer { position: relative; }
+  .rejouer-schema { position: absolute; top: 8px; right: 8px; padding: 4px 10px; min-height: 0; font-size: .78rem; border-radius: 999px;
+    background: #fff; color: #b5583a; border: 1px solid #e8e4dc; opacity: .8; }
+  .rejouer-schema:hover { opacity: 1; }
+  @media print { .rejouer-schema { display: none; } }
+  /* Gestes au doigt (static/gestes.js) */
+  .flashcard.glissable { touch-action: none; position: relative; user-select: none; -webkit-user-select: none; }
+  .tampon-carte { position: absolute; top: 14px; right: 14px; padding: 4px 12px; border: 3px solid currentColor; border-radius: 10px;
+    font: 800 1.1rem/1.2 ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; transform: rotate(8deg); opacity: 0; pointer-events: none; }
+  .tampon-carte.bien { color: #1f9d55; } .tampon-carte.facile { color: #2b7bd6; }
+  .tampon-carte.revoir { color: #d64545; } .tampon-carte.difficile { color: var(--accent-fonce); }
+  .aide-glisser { display: none; text-align: center; font-size: .85rem; margin: -4px 0 10px; }
+  @media (pointer: coarse) { .aide-glisser { display: block; } }
+  ul.actus { position: relative; }
+  .glissable-x { touch-action: pan-y; position: relative; z-index: 1; background: var(--carte); }
+  .fond-geste { position: absolute; left: 0; right: 0; z-index: 0; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 22px; border-radius: 14px; font-weight: 700; color: #fff; background: var(--bord); transition: background .15s; pointer-events: none; }
+  .fond-geste .g-favori, .fond-geste[data-sens="favori"] .g-lu { opacity: 0; }
+  .fond-geste[data-sens="favori"] .g-favori { opacity: 1; }
+  .fond-geste[data-sens="lu"].pret { background: #1f9d55; } .fond-geste[data-sens="favori"].pret { background: var(--accent); }
+  .carte.avec-poignee { position: relative; }
+  .poignee { display: inline-flex; align-items: center; gap: 4px; float: right; margin: -4px -6px 4px 8px; padding: 6px 10px; min-height: 0;
+    border: 1px dashed var(--bord); border-radius: 10px; background: none; color: var(--doux); font-size: .8rem; cursor: grab; touch-action: none; }
+  .poignee:active { cursor: grabbing; }
+  .fantome-glisse { position: fixed; z-index: 70; margin: 0; pointer-events: none; box-shadow: 0 18px 40px rgba(0,0,0,.22); transform-origin: 30% 20%; }
+  .carte.en-glisse { opacity: .35; }
+  .quai-matieres { position: fixed; z-index: 65; left: 12px; right: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap;
+    gap: 8px; align-items: center; padding: 12px; border-radius: 18px; max-width: 760px; margin: 0 auto; }
+  .quai-matieres > .doux { width: 100%; font-size: .8rem; }
+  .matiere-cible { padding: 8px 14px; border-radius: 999px; background: var(--carte); border: 1.5px solid var(--bord); font-weight: 600; transition: transform .15s, background .15s; }
+  .matiere-cible.proposee { border-color: var(--accent); }
+  .matiere-cible.survol { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(1.12); }
+  .tirer { position: absolute; left: 0; right: 0; height: 56px; margin-top: -56px; display: flex; align-items: center; justify-content: center; gap: 10px;
+    color: var(--doux); font-size: .85rem; opacity: 0; pointer-events: none; }
+  .tirer img { width: 28px; height: 28px; }
+  .tirer.pret { color: var(--accent-fonce); }
   .confetti { position: fixed; z-index: 60; width: 9px; height: 9px; margin: -4px 0 0 -4px; border-radius: 2px; pointer-events: none; }
 </style>
 </head>
@@ -464,7 +513,7 @@
 <div class="bord-haut" aria-hidden="true"></div>
 <header>
   <div class="barre">
-    <a class="marque" href="/">{% set gen = generations_actives() %}<span class="logo" id="logo-anime" data-etat="{{ 'genere' if gen }}" data-actives="{{ gen|join(',') }}" data-compte="{{ (moi() or {}).get('id', '') }}" title="{{ 'Création en cours…' if gen }}"><img src="/static/{{ 'logo-vigie.svg' if ap.style == 'vigie' else 'logo.svg' }}" alt=""><svg class="roue" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24"/></svg><span class="visuellement-cache" role="status" aria-live="polite">{{ 'Création en cours' if gen }}</span></span>Claunote</a>
+    <a class="marque" href="/">{% set gen = generations_actives() %}<span class="logo" id="logo-anime" data-etat="{{ 'genere' if gen }}" data-actives="{{ gen|join(',') }}" data-compte="{{ (moi() or {}).get('id', '') }}" title="{{ 'Création en cours…' if gen }}"><img src="/static/{{ 'logo-vigie.svg' if ap.style == 'vigie' else 'logo.svg' }}" alt=""><svg class="roue" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><svg class="cocon" viewBox="2 0 20 22" aria-hidden="true"><defs><path class="c-autre" d="M12 5C16.6 7.5 17.2 11.5 16.2 15C15.3 18.3 13.4 20.5 12 20.5C10.6 20.5 9 18.6 8.3 15.2C7.4 11.4 8 7.4 12 5Z"/></defs><g class="c-balance"><path d="M12 1.5V5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path class="c-corps" fill="currentColor" d="M12 5C15.5 7 16.5 11 15.8 14.5C15.2 17.8 13.6 20 12 20C10.4 20 8.8 17.8 8.2 14.5C7.5 11 8.5 7 12 5Z"/><path d="M9.4 10.8Q12 12 14.6 10.8M8.9 14.4Q12 15.7 15.1 14.4" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".8"/></g></svg><svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24"/></svg><span class="visuellement-cache" role="status" aria-live="polite">{{ 'Création en cours' if gen }}</span></span>Claunote</a>
     <nav class="haut" aria-label="Menu">
       {# PC : toutes les rubriques en haut (de la place), dans l'ordre choisi ; les onglets cochés règlent le téléphone #}
       {% for cle in ap.onglets + ap.caches %}{{ onglet_haut(cle) }}{% endfor %}

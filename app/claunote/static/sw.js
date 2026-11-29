@@ -1,5 +1,5 @@
 // Claunote hors ligne : les pages déjà ouvertes (fiches, cours, quiz) restent lisibles sans réseau.
-const VERSION = "claunote-v7";
+const VERSION = "claunote-v8";
 const PAGES = "claunote-pages";
 const BASE = ["/hors-ligne", "/static/logo.svg", "/static/icone-192.png", "/static/htmx.min.js", "/static/vendor/anime.min.js"];
 
