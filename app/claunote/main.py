@@ -419,6 +419,25 @@ def bandeau_service() -> tuple[str, str, bool] | None:
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals["bandeau_service"] = bandeau_service
+
+
+# Fichiers statiques versionnés (« /static/animations.js?v=… ») : après une mise à jour, le navigateur et Cloudflare
+# prennent le nouveau fichier au lieu de garder l'ancien en cache (ancien script + nouvelle bibliothèque = animations cassées)
+_VERSIONS_STATIQUES: dict[str, str] = {}
+
+
+def statique(chemin: str) -> str:
+    v = _VERSIONS_STATIQUES.get(chemin)
+    if v is None:
+        try:
+            v = hashlib.sha1((Path(__file__).parent / "static" / chemin).read_bytes()).hexdigest()[:10]
+        except OSError:
+            v = ""
+        _VERSIONS_STATIQUES[chemin] = v
+    return f"/static/{chemin}" + (f"?v={v}" if v else "")
+
+
+templates.env.globals["statique"] = statique
 # Empreinte du contenu d'une page : le rafraîchissement invisible ne touche à la page que si elle a changé
 templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode()).hexdigest()[:16]
 templates.env.globals["nb_a_verifier"] = lambda: db.nb_a_verifier()

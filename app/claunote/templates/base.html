@@ -33,7 +33,7 @@
     setTimeout(() => h.classList.remove("entree"), 1200);
     // Chargés sans bloquer la page, et pas du tout si l'appareil demande moins d'animations
     if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    for (const src of ["/static/vendor/anime.min.js", "/static/animations.js"]) {
+    for (const src of [{{ statique('vendor/anime.min.js')|tojson }}, {{ statique('animations.js')|tojson }}]) {
       const s = document.createElement("script"); s.src = src; s.async = false; document.head.append(s);
     }
   })();
