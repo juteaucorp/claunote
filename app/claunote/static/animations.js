@@ -85,7 +85,15 @@
     const actif = nav.querySelector(":scope > a.actif, :scope > details > summary.actif");
     const items = [...nav.querySelectorAll(":scope > a, :scope > details > summary")];
     let avant = null;
-    try { avant = sessionStorage.getItem(cle); sessionStorage.setItem(cle, actif ? actif.id : ""); } catch (_) {}
+    try {
+      avant = sessionStorage.getItem(cle);
+      // Onglet touché sur la page d'avant : si la bulle n'a pas eu le temps de finir son glissement là-bas
+      // (page arrivée vite), elle le refait ici depuis l'ancien onglet
+      const clic = JSON.parse(sessionStorage.getItem(cle + "-clic") || "null");
+      sessionStorage.removeItem(cle + "-clic");
+      if (clic && actif && clic.vers === actif.id && Date.now() - clic.t < 600) avant = clic.de;
+      sessionStorage.setItem(cle, actif ? actif.id : "");
+    } catch (_) {}
     if (!actif) return;
     const icone = avant !== actif.id && actif.querySelector("svg");   // déjà animée au toucher de l'onglet
     if (icone) {
@@ -197,7 +205,10 @@
     if (avant) avant.classList.remove("actif");
     a.classList.add("actif");
     ongletsChanges.push([a, avant]);
-    try { sessionStorage.setItem(cle, a.id); } catch (_) {}
+    try {
+      sessionStorage.setItem(cle, a.id);
+      sessionStorage.setItem(cle + "-clic", JSON.stringify({ de: avant ? avant.id : "", vers: a.id, t: Date.now() }));
+    } catch (_) {}
     if (avant) pastilleEntre(nav, avant, a);
     const icone = a.querySelector("svg");
     if (icone) { animate(icone, { scale: [0.7, 1], translateY: [-3, 0], ease: rebond(0.6, 500), onComplete: nettoyer(icone) }); dessiner(icone, 650); }
