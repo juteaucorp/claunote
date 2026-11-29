@@ -94,6 +94,7 @@
 {% elif rev.statut == 'en_attente' and not (rev.retouche and contenu) %}
 <div class="carte accent rangee-attente"><span>{% if attente_opus %}Ta {{ genres[rev.genre]|lower }} attend Opus 5.5, en pause (limite du forfait) jusqu'à <strong>{{ attente_opus }}</strong>. Elle se fera toute seule ensuite.{% else %}L'agent prépare ta {{ genres[rev.genre]|lower }}… La page se met à jour toute seule (1 à 3 minutes en général).{% endif %}</span>
   <form method="post" action="/revision/{{ rev.id }}/supprimer" onsubmit="return confirm('Annuler cette demande ?')"><button>Annuler</button></form></div>
+{% if not attente_opus %}<div class="carte ecriture" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>{% endif %}
 {% elif rev.statut == 'erreur' %}
 <div class="carte"><p class="alerte">Erreur : {{ rev.erreur }}</p>
   <div class="actions">
