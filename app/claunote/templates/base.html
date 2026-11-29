@@ -31,13 +31,12 @@
       if (!sansEntree && !matchMedia("(prefers-reduced-motion: reduce)").matches) h.classList.add("entree");
     } catch (e) {}
     setTimeout(() => h.classList.remove("entree"), 1200);
-    // Chargés sans bloquer la page, et pas du tout si l'appareil demande moins d'animations
-    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    for (const src of [{{ statique('vendor/anime.min.js')|tojson }}, {{ statique('animations.js')|tojson }}]) {
-      const s = document.createElement("script"); s.src = src; s.async = false; document.head.append(s);
-    }
   })();
 </script>
+{# defer : prêts avant le premier affichage (chargés après coup, le contenu apparaissait d'un coup : saccade).
+   ?v=… : nouvelle adresse à chaque mise à jour, jamais l'ancien fichier gardé en cache par Cloudflare #}
+<script src="{{ statique('vendor/anime.min.js') }}" defer></script>
+<script src="{{ statique('animations.js') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="/static/geste.js" defer></script>
 <script>
