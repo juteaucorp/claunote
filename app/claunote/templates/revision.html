@@ -144,6 +144,7 @@
       r.hidden = false;
       r.innerHTML = `<strong class="score">${bonnes}/${total}</strong> ${bonnes === total ? "Parfait !" : bonnes >= total * .7 ? "Bien joué." : "Relis les explications des questions ratées."}`;
       r.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (window.Anim) Anim.quiz(questions, r, bonnes, total);   // ratées qui tremblent, score qui défile, confettis à 100 %
       document.getElementById("corriger").hidden = true;
       document.getElementById("recommencer").hidden = false;
       const donnees = new URLSearchParams({ bonnes, total, fait: "1" });

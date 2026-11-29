@@ -42,6 +42,7 @@ Réglages → Serveur → Mise à jour.
 | `app/claunote/db.py` | Schéma PostgreSQL (créé et mis à jour au démarrage) et requêtes |
 | `app/claunote/maj.py`, `infra/maj/` | Mise à jour depuis le site : le site dépose la demande, le service `maj` l'exécute |
 | `app/claunote/appareils.py` | Accès par Internet : appareils approuvés par code |
+| `app/claunote/static/animations.js` | Animations (Anime.js embarqué) : arrivée des pages, onglets, boutons, menus, chargements, quiz ; coupées si l'appareil demande moins d'animations |
 | `infra/` | Caddy (HTTPS local), service de mise à jour et guide d'installation |
 
 <details>
