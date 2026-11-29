@@ -1,7 +1,7 @@
 // Claunote hors ligne : les pages déjà ouvertes (fiches, cours, quiz) restent lisibles sans réseau.
-const VERSION = "claunote-v5";
+const VERSION = "claunote-v6";
 const PAGES = "claunote-pages";
-const BASE = ["/hors-ligne", "/static/logo.svg", "/static/icone-192.png", "/static/htmx.min.js"];
+const BASE = ["/hors-ligne", "/static/logo.svg", "/static/icone-192.png", "/static/htmx.min.js", "/static/vendor/anime.umd.min.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));

@@ -490,6 +490,7 @@
     inserer(bloc, debut, fin);
     dernierCollage = { debut, bloc, brut };
     toast.hidden = false; clearTimeout(minuteurToast);
+    if (window.Anim) Anim.toast(toast, "translateX(-50%)");
     minuteurToast = setTimeout(() => { toast.hidden = true; }, 9000);
   });
   document.getElementById("texte-brut").addEventListener("click", () => {

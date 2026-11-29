@@ -20,6 +20,21 @@
 <meta name="apple-mobile-web-app-title" content="Claunote">
 {% block tete %}{% endblock %}
 <script src="/static/htmx.min.js" defer></script>
+{# Animations (Anime.js embarqué + static/animations.js). « entree » cache le contenu le temps qu'il monte en cascade ;
+   jamais plus de 1,2 s, même si le script ne vient pas. Rien si l'appareil demande moins d'animations. #}
+<script>
+  (() => {
+    const h = document.documentElement;
+    try {
+      const sansEntree = sessionStorage.getItem("claunote-sans-entree");
+      sessionStorage.removeItem("claunote-sans-entree");
+      if (!sansEntree && !matchMedia("(prefers-reduced-motion: reduce)").matches) h.classList.add("entree");
+    } catch (e) {}
+    setTimeout(() => h.classList.remove("entree"), 1200);
+  })();
+</script>
+<script src="/static/vendor/anime.umd.min.js" defer></script>
+<script src="/static/animations.js" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="/static/geste.js" defer></script>
 <script>
@@ -355,6 +370,15 @@
   }
   @keyframes tourner { from { transform: rotate(-90deg); } to { transform: rotate(0deg); } }
   @media (prefers-reduced-motion: reduce) { .paysage svg { animation: none; } }
+  /* Animations (static/animations.js) */
+  html.entree #contenu { opacity: 0; }
+  nav.haut { position: relative; }
+  nav.onglets > a, nav.onglets summary, nav.haut a { z-index: 1; }
+  nav.haut a { position: relative; }
+  .pastille-onglet { position: absolute; z-index: 0; transform-origin: 0 0; pointer-events: none; background: var(--accent-pale);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+  nav.glisse .actif { background: transparent !important; box-shadow: none !important; }
+  .confetti { position: fixed; z-index: 60; width: 9px; height: 9px; margin: -4px 0 0 -4px; border-radius: 2px; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -567,6 +591,8 @@
         : c.type !== "hidden" && c.type !== "file" ? c.value !== c.defaultValue : c.files && c.files.length > 0);
     };
     const planifier = (ms) => { clearTimeout(minuteur); minuteur = setTimeout(rafraichir, ms); };
+    // Rechargement invisible : la page revient telle quelle, sans l'animation d'arrivée
+    const sansEntree = () => { try { sessionStorage.setItem("claunote-sans-entree", "1"); } catch (_) {} };
     async function rafraichir() {
       if (document.hidden || en_cours) return;
       if (Date.now() - geste < 4000) { planifier(5000); return; }  // tu es en train de toucher la page
@@ -579,17 +605,20 @@
         // Apparence changée sur un autre appareil (elle est enregistrée sur le compte) : on la reprend
         const h = doc.documentElement, ici = document.documentElement;
         if ((h.dataset.theme !== ici.dataset.theme || h.dataset.style !== ici.dataset.style) && !modifie(document.body)) {
-          location.reload(); return;
+          sansEntree(); location.reload(); return;
         }
         document.querySelectorAll(".maj[id]").forEach((el) => {
           const neuf = doc.getElementById(el.id);
-          if (neuf && neuf.outerHTML !== el.outerHTML) { el.replaceWith(neuf); if (window.htmx) htmx.process(neuf); }
+          if (neuf && neuf.outerHTML !== el.outerHTML) {
+            el.replaceWith(neuf); if (window.htmx) htmx.process(neuf);
+            document.dispatchEvent(new CustomEvent("claunote:maj", { detail: neuf }));   // pastille qui change : petit « pop »
+          }
         });
         const zone = document.getElementById("contenu"), nouvelle = doc.getElementById("contenu");
         const mode = zone && zone.dataset.vivant;
         if (mode && nouvelle && nouvelle.dataset.empreinte && nouvelle.dataset.empreinte !== zone.dataset.empreinte
             && !modifie(zone) && Date.now() - geste > 4000) {
-          if (mode === "recharger" || nouvelle.dataset.vivant !== mode) { location.reload(); return; }
+          if (mode === "recharger" || nouvelle.dataset.vivant !== mode) { sansEntree(); location.reload(); return; }
           const ouverts = [...zone.querySelectorAll("details")].map((d) => d.open);
           const y = window.scrollY;
           zone.innerHTML = nouvelle.innerHTML;
