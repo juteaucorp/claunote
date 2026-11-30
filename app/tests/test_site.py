@@ -1592,6 +1592,22 @@ def test_revision_complement_hors_cours(client, monkeypatch):
     assert "Complété hors de tes cours" not in client.get("/revision/8").text
 
 
+def test_revision_cite_une_autre_matiere(client, monkeypatch):
+    """Un cours d'une autre matière lu avant le web : badge en haut, matière dans les sources."""
+    rev = {"id": 5, "genre": "fiche", "sujet": "Binaire", "date_eval": None, "erreur": None, "statut": "pret",
+           "doc_ids": [1], "matiere": "Réseau", "reperes": {"D1": 1, "D2": 2, "D3": 3},
+           "contenu": "Masque [D1], vu en Maths [D2]."}
+    monkeypatch.setattr(db, "revision", lambda i: rev)
+    monkeypatch.setattr(db, "documents", lambda ids: [
+        {"id": i, "titre": f"Cours {i}", "nom": "x.pdf", "type": "cours", "matiere": m, "transcription": "t"}
+        for i, m in ((1, "Réseau"), (2, "Maths"), (3, "Anglais")) if i in ids])
+    r = client.get("/revision/5")
+    assert "Aussi vu en Maths" in r.text and "Anglais" not in r.text.split("Aussi vu en")[1].split("<")[0]
+    assert "autre matière : Maths" in r.text and "autre matière : Anglais" not in r.text   # D3 fourni mais pas cité
+    rev["contenu"] = "Masque [D1]."
+    assert "Aussi vu en" not in client.get("/revision/5").text
+
+
 def test_reviser_en_une_phrase(client, monkeypatch):
     """Une phrase → ce qui a été compris (avec une question si la matière manque) → révision ou campagne."""
     monkeypatch.setattr(db, "niveaux_matieres_comptes", lambda: [

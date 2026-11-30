@@ -116,7 +116,8 @@
       let fond = null;
       suivre(li, {
         axe: "x",
-        depart: (e) => !e.target.closest("button, audio, video, input"),
+        // Au doigt seulement : à la souris, glisser sert à sélectionner le texte de l'article
+        depart: (e) => e.pointerType !== "mouse" && !e.target.closest("button, audio, video, input"),
         bouge(dx) {
           if (!fond) {
             fond = document.createElement("div");

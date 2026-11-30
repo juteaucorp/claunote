@@ -17,6 +17,9 @@ Les notes de l'élève (notes.py) sont lues comme des cours, avec leur repère [
 choisis, celles de la matière qui parlent du sujet (toutes si la révision couvre la matière), les siennes
 et les publiques des autres (worker.notes_de_revision). Le repère d'une note mène à la note.
 
+Avant le web, les extraits de ses AUTRES matières qui parlent du sujet (autres_matieres.py) sont lus aussi,
+en fin de liste, l'en-tête marqué « autre matière » : cours de la matière → autres matières → web → [IA].
+
 Des pièces jointes (emploi du temps, dates d'épreuves…) peuvent accompagner la consigne :
 c'est du contexte, pas des cours.
 """
@@ -32,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 import fsrs
 
-from claunote import agent, coherence, profil, schemas
+from claunote import agent, autres_matieres, coherence, profil, schemas
 from claunote.agent import ErreurAgent, demander
 from claunote.rangement import slug
 
@@ -56,8 +59,8 @@ Règles :
   le vocabulaire et les notations du professeur (garde-les), et ce sur quoi il insiste (répété, encadré,
   donné en exercice, en TP ou en contrôle) : c'est la priorité. Laisse l'anecdotique et le hors-sujet.
   Couvre tous les cours fournis qui touchent au sujet, pas seulement les premiers.
-- Le web seulement si c'est utile, à toi d'en juger (WebSearch, WebFetch) : une notion des cours
-  incomplète ou illisible, un point à confirmer (définition, chiffre, article de loi, commande,
+- Le web seulement si c'est utile, à toi d'en juger (WebSearch, WebFetch), et seulement après tous ses
+  documents fournis (y compris ceux de ses autres matières) : une notion des cours incomplète ou illisible, un point à confirmer (définition, chiffre, article de loi, commande,
   date), une erreur probable dans les cours, ou le format officiel d'une épreuve. Si les cours
   suffisent, ne cherche pas. Le web complète ou corrige, il ne remplace jamais les cours : en cas
   de désaccord, garde les deux et signale-le (« Attention : le cours dit…, la source officielle dit… »).
@@ -598,7 +601,7 @@ def generer(genre: str, sujet: str, docs: list[dict], date_eval: dt.date | None 
         a_lire, texte_pieces = preparer_pieces(pieces or [], Path(dossier))
         progres("recentrage" if recentrer else "rédaction")
         texte_prompt = prompt(genre, sujet, date_eval, consigne=consigne, fichiers=a_lire, strict=strict)
-        texte_prompt += consigne_notes(docs)
+        texte_prompt += consigne_notes(docs) + autres_matieres.consigne(docs)
         if reperes_perimetre:
             texte_prompt += "\n" + coherence.CONSIGNE_REPERES
         texte_prompt += recentrer
@@ -644,7 +647,7 @@ def retoucher(rev: dict, demande: str, docs: list[dict], pieces: list[dict] | No
         progres("modification")
         texte_prompt = prompt(genre, rev["sujet"], rev.get("date_eval") if genre == "plan" else None,
                               consigne=consigne, fichiers=a_lire, strict=bool(rev.get("strict")))
-        texte_prompt += consigne_notes(docs)
+        texte_prompt += consigne_notes(docs) + autres_matieres.consigne(docs)
         texte_prompt += RETOUCHE.format(marque=MARQUE_ACTUEL,
                                         demande="\n".join(f"  > {ligne}" for ligne in demande.splitlines()))
         entree = entree_avec_pieces(texte_cours, texte_pieces) + f"\n\n{MARQUE_ACTUEL}\n\n{rev['contenu']}"

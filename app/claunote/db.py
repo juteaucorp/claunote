@@ -2816,19 +2816,24 @@ def bilan_index() -> dict:
     return r
 
 
-def _filtres_passages(niveau, matiere, statuts) -> tuple[str, dict]:
+def _filtres_passages(niveau, matiere, statuts, sauf_matieres=None) -> tuple[str, dict]:
     return ("d.statut = ANY(%(statuts)s) AND (%(niveau)s::text IS NULL OR d.niveau = %(niveau)s) "
-            "AND (%(matiere)s::text IS NULL OR d.matiere = %(matiere)s)",
-            {"statuts": list(statuts), "niveau": niveau or None, "matiere": matiere or None})
+            "AND (%(matiere)s::text IS NULL OR d.matiere = %(matiere)s) "
+            "AND coalesce(d.matiere, '') <> ALL(%(sauf)s::text[])",
+            {"statuts": list(statuts), "niveau": niveau or None, "matiere": matiere or None,
+             "sauf": [m for m in (sauf_matieres or []) if m]})
 
 
 def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | None = None,
-                      matiere: str | None = None, limite: int = 8, statuts=STATUTS_UTILES) -> list[dict]:
+                      matiere: str | None = None, limite: int = 8, statuts=STATUTS_UTILES,
+                      sauf_matieres: list[str] | None = None) -> list[dict]:
     """Passages les plus utiles pour une question : par les mots et par le sens, fusionnés (rangs réciproques).
 
     Chaque passage vient avec son document et un extrait où les mots de la question sont en **gras**.
+    `sauf_matieres` : chercher ailleurs que dans ces matières (autres_matieres.py). La visibilité est celle
+    du compte en cours (row-level security sur documents et passages).
     """
-    where, p = _filtres_passages(niveau, matiere, statuts)
+    where, p = _filtres_passages(niveau, matiere, statuts, sauf_matieres)
     rangs: dict[int, float] = {}
     with connect() as c:
         if requete.strip():

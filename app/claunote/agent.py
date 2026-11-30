@@ -484,8 +484,13 @@ ESPACES_XML = {
 
 def texte_office(chemin: Path) -> str:
     """Texte d'un .docx/.pptx/.xlsx/.odt/.odp/.ods, un paragraphe par ligne (diapos dans l'ordre)."""
+    from claunote.collage import _verifier_zip
     motif, balise = OFFICE[chemin.suffix.lower()]
     prefixe, nom = balise.split(":")
+    try:
+        _verifier_zip(chemin)   # bombe zip : refusée avant toute décompression
+    except ValueError as e:
+        raise ErreurAgent(f"fichier {chemin.suffix} illisible : {e}") from e
     with zipfile.ZipFile(chemin) as z:
         noms = sorted((n for n in z.namelist() if Path(n).match(motif)),
                       key=lambda n: int(re.sub(r"\D", "", Path(n).stem) or 0))

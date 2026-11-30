@@ -61,6 +61,12 @@ class Noeud:
         return {c.lower() for c in (self.attrs.get("class") or "").split()}
 
 
+# Imbrication au-delà : les balises plus profondes sont ignorées (leur texte est gardé). Word ne dépasse jamais
+# une vingtaine de niveaux ; sans borne, un collage piégé (« <b> » × 100 000) faisait planter la conversion
+# (récursion) ou tourner le processeur (chaque fermeture parcourt la pile).
+PROFONDEUR_MAX = 80
+
+
 class _Arbre(HTMLParser):
     """HTML → petit arbre, tolérant (balises non fermées, fermetures en trop)."""
 
@@ -85,6 +91,8 @@ class _Arbre(HTMLParser):
                     break
         if balise in ("ul", "ol", "table") and self.pile[-1].balise == "p":   # une liste dans un <p> le ferme
             self.pile.pop()
+        if len(self.pile) > PROFONDEUR_MAX and balise not in VIDES:
+            return
         n = Noeud(balise, {k.lower(): (v or "") for k, v in attrs}, self.pile[-1])
         self.pile[-1].enfants.append(n)
         if balise not in VIDES:
@@ -518,12 +526,28 @@ def utile(source: str) -> bool:
 # --- Fichier .docx ---------------------------------------------------------------------------------------
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+# Un .docx est un zip : 30 Mo envoyés peuvent se décompresser en plusieurs Go (« bombe zip ») et saturer la mémoire
+# du site. Un vrai document de cours, images comprises, reste très en dessous.
+DECOMPRESSE_MAX = 300 * 1024 * 1024
+XML_MAX = 60 * 1024 * 1024
+
+
+def _verifier_zip(chemin: Path):
+    try:
+        with zipfile.ZipFile(chemin) as z:
+            infos = z.infolist()
+    except (zipfile.BadZipFile, OSError) as e:
+        raise ValueError("ce fichier n'est pas un document Word (.docx) lisible") from e
+    if sum(i.file_size for i in infos) > DECOMPRESSE_MAX or len(infos) > 5000 \
+            or any(i.filename.endswith(".xml") and i.file_size > XML_MAX for i in infos):
+        raise ValueError("document Word anormalement gros une fois décompressé : enregistre-le de nouveau dans Word")
 
 
 def docx_en_markdown(chemin: Path) -> str:
     """Un .docx en Markdown de note : Docling (titres, listes, tableaux, équations) ; sinon lecture simple
     du document.xml (titres, gras, puces, tableaux), toujours possible même sans Docling."""
     from claunote import lecture
+    _verifier_zip(chemin)
     texte = lecture.office(chemin)
     if texte and texte.strip():
         return _nettoyer_docling(texte)

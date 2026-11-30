@@ -142,6 +142,8 @@ services:
     environment:
       TZ: Europe/Paris
       NODE_OPTIONS: --max-old-space-size=256   # Node garde sinon jusqu'à 2 Go avant de faire le ménage
+      # 1 seulement si ton Pronote est hébergé sur ton réseau local (sinon : jamais d'adresse locale appelée)
+      PRONOTE_RESEAU_LOCAL: ${PRONOTE_RESEAU_LOCAL:-0}
     volumes:
       - pronote:/data   # jeton de reconnexion Pronote (jamais le mot de passe)
     # pas de port publié : seuls web et worker lui parlent, sur le réseau Docker

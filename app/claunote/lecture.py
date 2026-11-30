@@ -45,6 +45,12 @@ def office(chemin: Path) -> str | None:
         from docling.document_converter import DocumentConverter
     except ImportError:
         return None
+    from claunote.collage import _verifier_zip
+    try:
+        _verifier_zip(chemin)   # bombe zip (un fichier Office est un zip) : jamais décompressée en mémoire
+    except ValueError as e:
+        print(f"{chemin.name} refusé : {e}", flush=True)
+        return None
     try:
         with _verrou:   # un seul convertisseur, partagé entre les fils du worker
             _convertisseur = _convertisseur or DocumentConverter()
