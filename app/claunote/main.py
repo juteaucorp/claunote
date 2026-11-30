@@ -29,7 +29,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (actualites, agent, anki, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, db, decoupage, demande, demandes_ia,
+from claunote import (actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -2664,11 +2664,16 @@ def voir_revision(request: Request, rev_id: int):
         sources = db.documents([i for i in reperes.values() if int(i) > 0])
     par_id = {d["id"]: d for d in sources}
     notes_lues = _notes_citees(reperes)
+    # Cours d'autres matières vraiment cités (lus avant le web, autres_matieres.py)
+    ailleurs = set(autres_matieres.cites(reperes, rev.get("doc_ids"), rev.get("contenu") or ""))
     return templates.TemplateResponse(request, "revision.html", {
         "rev": rev, "genres": revision.GENRES, "contenu": contenu, "corrige": corrige, "questions": questions,
         "cartes": cartes, "reperes": reperes, "sources": sources or notes_lues, "notes_lues": notes_lues,
         "moi_id": (moi() or {}).get("id"),
         "cours": [(r, par_id[i]) for r, i in reperes.items() if i in par_id],
+        "ailleurs": ailleurs,
+        "matieres_ailleurs": list(dict.fromkeys(par_id[i]["matiere"] for r, i in reperes.items()
+                                                if r in ailleurs and i in par_id and par_id[i].get("matiere"))),
         "pieces": db.pieces_jointes(rev_id, rev.get("campagne_id")),
         "web": {w["repere"]: w for w in web},
         # Ajouts de l'IA hors des cours ([IA] dans le texte, "source": "IA" dans un quiz ou des flashcards)
@@ -3016,7 +3021,21 @@ def _passages(q: str, conv: dict, limite: int = 10) -> list[dict]:
         passages = [{**d, "document_id": d["id"], "texte": (d.get("transcription") or "")[:3000]}
                     for d in db.cours_pour_question(question.requete(q), conv["niveau"], conv["matiere"], 5,
                                                     avec_texte=True, statuts=db.STATUTS_UTILES)]
-    return _notes_pour_question(q, conv, passages) + passages
+    return _notes_pour_question(q, conv, passages) + passages + _passages_ailleurs(q, conv, vecteur)
+
+
+def _passages_ailleurs(q: str, conv: dict, vecteur) -> list[dict]:
+    """Chat limité à une matière : quelques passages de ses AUTRES matières qui en parlent vraiment, après les
+    siens, pour que l'IA s'en serve avant le web (autres_matieres.py). Rien si le chat porte sur tout."""
+    if not conv.get("matiere"):
+        return []
+    try:
+        trouves = db.chercher_passages(question.requete(q), vecteur, limite=autres_matieres.CANDIDATS,
+                                       sauf_matieres=[conv["matiere"]])
+        return [{**p, "autre_matiere": True} for p in autres_matieres._utiles(q, trouves)[:question.AILLEURS_MAX]]
+    except Exception as e:   # la recherche dans la matière suffit
+        print(f"autres matières pour la question impossibles : {e}", flush=True)
+        return []
 
 
 def _notes_pour_question(q: str, conv: dict, passages: list[dict] | None = None) -> list[dict]:

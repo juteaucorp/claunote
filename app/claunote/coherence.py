@@ -139,7 +139,8 @@ Tu reçois : la demande de l'élève, les titres des cours utilisés, le plan du
 éventuellement le plan d'anciens supports de la même matière (le périmètre déjà travaillé).
 Hors sujet = une partie qui traite d'une autre notion, d'une autre matière ou d'un autre niveau que la
 demande, ou qui contredit les anciens supports sans raison. N'est PAS hors sujet : un rappel utile pour
-comprendre, un exemple, une méthode, un ajout marqué [IA] qui reste sur le sujet. Sois indulgent : ne
+comprendre, un exemple, une méthode, un ajout marqué [IA] qui reste sur le sujet, un point du sujet tiré
+d'un cours d'une autre matière (« vu en Maths ») : la même notion vue ailleurs reste dans le sujet. Sois indulgent : ne
 signale que ce qui est clairement à côté.
 Réponds UNIQUEMENT avec un objet JSON :
 {{"dans_le_sujet": true, "ecarts": ["partie « … » : parle de … alors que la demande porte sur …"]}}
@@ -152,7 +153,9 @@ def entree_controle(rev: dict, contenu: str, docs: list[dict], anciens: list[dic
     if rev.get("consigne"):
         lignes.append(f"Consigne : {rev['consigne'][:1500]}")
     lignes.append(f"Matière : {rev.get('matiere') or '?'} ; niveau : {rev.get('niveau') or '?'}")
-    lignes.append("Cours utilisés :\n" + "\n".join(f"- {d.get('titre') or d.get('nom')}" for d in docs[:40]))
+    lignes.append("Cours utilisés :\n" + "\n".join(f"- {d.get('titre') or d.get('nom')}"
+                                                   + (f" (autre matière : {d.get('matiere')})" if d.get("autre_matiere") else "")
+                                                   for d in docs[:40]))
     lignes.append(f"=== Plan du nouveau support ===\n{plan(contenu, rev['genre'])}")
     for a in anciens:
         lignes.append(f"=== Plan d'un ancien support : « {a['sujet']} » ===\n{plan(a['contenu'], a['genre'], 1500)}")

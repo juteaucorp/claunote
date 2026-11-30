@@ -20,6 +20,7 @@
   {% if rev.date_eval %}<span>· Évaluation le {{ rev.date_eval.strftime('%d/%m/%Y') }}</span>{% endif %}
   {% if rev.score %}<span class="etat ok">Dernier score : {{ rev.score.bonnes }}/{{ rev.score.total }}</span>
   {% elif rev.fait_le %}<span class="etat ok">Fait le {{ (rev.fait_le|paris)[:10] }}</span>{% endif %}
+  {% if matieres_ailleurs %}<a class="etat" href="#sources" title="Avant le web, l'IA a cherché dans tes autres matières : ce qu'elle en a repris est cité avec son repère">📚 Aussi vu en {{ matieres_ailleurs|join(', ') }}</a>{% endif %}
   {% if web %}<a class="etat" href="#sources" title="Tes cours restent la base ; le web a servi à compléter ou vérifier">🌐 Complété avec le web · {{ web|length }}</a>{% endif %}
   {% if ajout_ia %}<span class="etat" title="Tes cours ne couvraient pas tout : l'IA a complété, chaque ajout est marqué">✚ Complété hors de tes cours</span>{% endif %}
   {% if rev.strict %}<span class="etat" title="Demandé sans rien ajouter hors de tes cours">Strictement tes cours</span>{% endif %}
@@ -222,7 +223,7 @@
 
 {% if sources or web %}
 <h2 id="sources">Sources</h2>
-{% macro ligne_source(repere, d) %}<li><span class="etiquette">{{ repere }}</span><div class="corps"><a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a> <span class="doux">{{ d.type }}</span></div></li>{% endmacro %}
+{% macro ligne_source(repere, d) %}<li><span class="etiquette">{{ repere }}</span><div class="corps"><a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a> <span class="doux">{{ d.type }}{% if repere in ailleurs %} · autre matière : {{ d.matiere }}{% endif %}</span></div></li>{% endmacro %}
 <ul class="carte lignes">
   {% for repere, d in cours[:12] %}{{ ligne_source(repere, d) }}{% endfor %}
   {% for repere, n in notes_lues %}
@@ -239,7 +240,7 @@
   <ul class="lignes">{% for repere, d in cours[12:] %}{{ ligne_source(repere, d) }}{% endfor %}</ul>
 </details>
 {% endif %}
-{% if web or ajout_ia or notes_lues %}<p class="doux">[D…] = tes cours{% if notes_lues %} et tes notes{% endif %}, la base de ce support.{% if web %} [W…] = pages web consultées par l'agent pour compléter ou vérifier.{% endif %}{% if ajout_ia %} « pas dans tes cours » = ajouté par l'IA.{% endif %}</p>{% endif %}
+{% if web or ajout_ia or notes_lues or ailleurs %}<p class="doux">[D…] = tes cours{% if notes_lues %} et tes notes{% endif %}, la base de ce support.{% if ailleurs %} Ceux d'autres matières ont été lus avant le web.{% endif %}{% if web %} [W…] = pages web consultées par l'agent pour compléter ou vérifier.{% endif %}{% if ajout_ia %} « pas dans tes cours » = ajouté par l'IA.{% endif %}</p>{% endif %}
 {% endif %}
 {% include "_revision_style.html" %}
 {% endblock %}

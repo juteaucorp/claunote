@@ -24,12 +24,15 @@ MODES = {"ia": "IA", "local": "Rapide, sans IA"}
 DOCS_MAX = 6             # documents cités dans une réponse
 TEXTE_CLAUDE = 24_000    # caractères de passages donnés à Claude
 TEXTE_LOCAL = 7_000      # … au modèle local (un processeur lit lentement)
+AILLEURS_MAX = 3         # passages d'autres matières quand le chat porte sur une seule (main._passages_ailleurs)
 HISTORIQUE = 6           # derniers messages de la discussion rappelés à l'IA
 CONFIANCE_LOCALE = 0.7   # en dessous, le modèle local demande l'aide de Claude
 MOT = re.compile(r"\w{2,}")
 STATUTS = {"a_verifier": "classement à vérifier", "hors_cours": "rangé hors cours"}
 
 REGLES = """- Ses documents d'abord : cite le repère [Dn] des points qui en viennent. N'invente rien.
+- Passages dont l'en-tête dit « autre matière » : ses cours d'autres matières sur la même notion. S'ils
+  aident, sers-t'en avant le web et dis d'où ça vient (« vu en Maths [D4] ») ; sinon ignore-les.
 - Son agenda (contrôles, devoirs) est fourni : sers-t'en pour les questions d'organisation.
 - Une question sans rapport avec ses cours (méthode, organisation, culture générale) : réponds quand même.
 - Français, Markdown simple, sans HTML."""
@@ -46,7 +49,8 @@ Règles :
   « ```dot Légende » … « ``` » en Graphviz (`digraph {{ rankdir=LR; A -> B [label="…"] }}`, sans couleurs
   ni polices) ou « ```svg Légende » … « ``` » (`<svg viewBox="0 0 720 H">`, formes simples, texte de taille 14
   au moins, rien qui se chevauche). Le site le dessine. Pas de schéma pour une réponse d'une ligne.
-- Si ses documents ne suffisent pas ou si c'est une info pratique ou récente, tu peux chercher sur le web
+- Si ses documents (y compris ceux d'autres matières) ne suffisent pas, ou si c'est une info pratique ou
+  récente, tu peux chercher sur le web
   (WebSearch, WebFetch), sur des sources fiables ; marque chaque apport du web [W1], [W2]…
 {brouillon}Réponds uniquement avec ta réponse{web_md}.
 """
@@ -107,18 +111,18 @@ def par_document(passages: list[dict]) -> list[dict]:
     for p in passages:
         d = docs.get(p["document_id"])
         if d is None:
-            if len(docs) >= DOCS_MAX:
+            if len(docs) >= DOCS_MAX and not p.get("autre_matiere"):   # ceux d'autres matières (3 au plus) en plus
                 continue
             d = docs[p["document_id"]] = {"id": p["document_id"], "repere": f"D{len(docs) + 1}", "passages": [],
                                           **{k: p.get(k) for k in ("nom", "titre", "niveau", "matiere", "type",
-                                                                   "statut")}}
+                                                                   "statut", "autre_matiere")}}
         d["passages"].append(p)
     return list(docs.values())
 
 
 def _entete(d: dict) -> str:
-    quoi = ", ".join(x for x in (d.get("niveau"), d.get("matiere"), d.get("type"), STATUTS.get(d.get("statut")))
-                     if x)
+    quoi = ", ".join(x for x in (d.get("niveau"), d.get("matiere"), d.get("type"), STATUTS.get(d.get("statut")),
+                                 "autre matière" if d.get("autre_matiere") else None) if x)
     return f"[{d['repere']}] {d.get('titre') or d.get('nom')}" + (f" ({quoi})" if quoi else "")
 
 

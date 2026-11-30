@@ -105,3 +105,14 @@ def test_claude_verifie_le_brouillon_local(monkeypatch):
     contenu, _, _, _, verdict = question.repondre_ia("Et le trunk ?", [], [P1], brouillon=brouillon)
     assert contenu == "Le trunk transporte plusieurs VLAN [D1]." and verdict is False
     assert "Est-ce bien entre switchs ?" in vu["prompt"] and "Le trunk relie deux routeurs." in vu["entree"]
+
+
+def test_passages_d_autres_matieres_en_plus_et_marques():
+    from claunote import question
+    passages = [{"document_id": i, "texte": "t", "titre": f"c{i}", "matiere": "Réseau"} for i in range(1, 8)]
+    passages.append({"document_id": 50, "texte": "binaire", "titre": "Numération", "niveau": "BTS1",
+                     "matiere": "Maths", "autre_matiere": True})
+    docs = question.par_document(passages)
+    assert [d["id"] for d in docs] == [1, 2, 3, 4, 5, 6, 50]      # le 7e cours de la matière non, l'autre matière oui
+    assert question._entete(docs[-1]) == "[D7] Numération (BTS1, Maths, autre matière)"
+    assert "autre matière" in question.REGLES
