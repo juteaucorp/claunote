@@ -115,3 +115,16 @@ def test_cours_prives_jamais_partages(base):
         assert [p["titre"] for p in db.chercher_passages("trunk")] == ["vlan"]
         assert {r["matiere"] for r in db.bibliotheque_partagee()} == {"Réseau"}
     assert db.nb_demandes_ia() == 0
+
+
+def test_passages_des_autres_matieres_selon_la_visibilite(base):
+    """Avant le web : chercher ailleurs que dans la matière, mais jamais dans le privé d'un autre compte."""
+    _cours_admin()
+    with db.pour_compte(1):
+        assert [p["titre"] for p in db.chercher_passages("trunk", sauf_matieres=["Réseau"])] == ["secret"]
+        assert db.chercher_passages("trunk", sauf_matieres=["Réseau", "Maths"]) == []
+        assert len(db.chercher_passages("trunk", sauf_matieres=[])) == 2
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque"])
+    with db.pour_compte(camille), db.partages():
+        assert db.chercher_passages("trunk", sauf_matieres=["Réseau"]) == []          # « secret » est privé
+        assert [p["titre"] for p in db.chercher_passages("trunk", sauf_matieres=["Maths"])] == ["vlan"]

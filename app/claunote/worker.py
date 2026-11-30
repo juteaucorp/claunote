@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
-from claunote import (actualites, agent, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, local, modeles,
+from claunote import (actualites, agent, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, local, modeles,
                       ical, notes, notifications, ocr, pdf, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
@@ -749,6 +749,7 @@ def traiter_revision(kd: KDrive, rev: dict):
     activite(quoi)
     docs = db.documents(rev["doc_ids"])
     docs += notes_de_revision(rev, docs)   # ses notes (et les publiques des autres) lues comme des cours
+    docs += autres_matieres.chercher(rev, docs)   # avant le web : ce qu'il a vu sur le sujet dans d'autres matières
     perimetre, anciens = coherence.preparer(rev)   # anciens supports + autres cours : rester dans le sujet
 
     def rediger(recentrer: str = ""):
@@ -838,7 +839,7 @@ def retoucher_revision(kd: KDrive, rev: dict, quoi: str):
     try:
         docs = db.documents(rev["doc_ids"])
         contenu, web = revision.retoucher(
-            rev, rev["retouche"], docs + notes_des_reperes(rev),
+            rev, rev["retouche"], docs + notes_des_reperes(rev) + autres_matieres.depuis_reperes(rev),
             pieces=kdrive_seul.avec_contenu(db.pieces_jointes(rev["id"], rev.get("campagne_id"), contenu=True)), memoire=db.Condenses(),
             progres=lambda etape: activite(f"{quoi} : {etape}"))
     except ErreurAgent as e:
