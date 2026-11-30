@@ -29,7 +29,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (actualites, agent, anki, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, comptes, db, decoupage, demande, demandes_ia,
+from claunote import (actualites, agent, anki, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -419,6 +419,25 @@ def bandeau_service() -> tuple[str, str, bool] | None:
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals["bandeau_service"] = bandeau_service
+
+
+# Fichiers statiques versionnés (« /static/animations.js?v=… ») : après une mise à jour, le navigateur et Cloudflare
+# prennent le nouveau fichier au lieu de garder l'ancien en cache (ancien script + nouvelle bibliothèque = animations cassées)
+_VERSIONS_STATIQUES: dict[str, str] = {}
+
+
+def statique(chemin: str) -> str:
+    v = _VERSIONS_STATIQUES.get(chemin)
+    if v is None:
+        try:
+            v = hashlib.sha1((Path(__file__).parent / "static" / chemin).read_bytes()).hexdigest()[:10]
+        except OSError:
+            v = ""
+        _VERSIONS_STATIQUES[chemin] = v
+    return f"/static/{chemin}" + (f"?v={v}" if v else "")
+
+
+templates.env.globals["statique"] = statique
 # Empreinte du contenu d'une page : le rafraîchissement invisible ne touche à la page que si elle a changé
 templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode()).hexdigest()[:16]
 templates.env.globals["nb_a_verifier"] = lambda: db.nb_a_verifier()
@@ -430,6 +449,7 @@ templates.env.globals["turnstile_requis"] = turnstile.requis   # captcha par Int
 templates.env.globals["turnstile_cle"] = turnstile.cle_site
 templates.env.globals["mdp_par_defaut"] = lambda: bool((moi() or {}).get("mdp_defaut"))
 templates.env.globals["moi"] = moi
+templates.env.globals["generations_actives"] = lambda: db.generations(moi()["id"])["actives"] if moi() else []
 templates.env.globals["voir_en_tant_que"] = apercu_en_cours   # « Voir en tant que » en cours (bandeau de base.html)
 templates.env.globals["apparence"] = lambda: apparence.lire(moi())   # thème et style du compte (base.html)
 templates.env.globals["rubriques"] = apparence.RUBRIQUES
@@ -511,7 +531,11 @@ def rendu_markdown(texte: str | None) -> str:
     # Le HTML brut éventuel de la transcription est neutralisé avant le rendu
     texte = texte.replace("&", "&amp;").replace("<", "&lt;")
     rendu = formules.restaurer(markdown.markdown(texte, extensions=["tables", "fenced_code"]), maths)
+    rendu = RE_SAUT.sub("<br>", rendu)   # « <br> » écrit dans une case de tableau : un retour à la ligne (seule balise permise)
     return schemas.restaurer(liens_surs(rendu), figures)
+
+
+RE_SAUT = re.compile(r"&lt;br\s*/?&gt;", re.I)
 
 
 SCHEMA_URL = re.compile(r"^\s*([a-z][a-z0-9+.\-]*)\s*:", re.I)
@@ -553,6 +577,13 @@ def avec_sources(rendu: str, reperes: dict, web: list[dict] | None = None) -> Ma
     return Markup(re.sub(r"\[IA\]", HORS_COURS, rendu))
 
 
+def lien_source(source_id) -> str:
+    """Lien d'un repère [Dn] : le cours, ou la note (identifiant négatif)."""
+    i = int(source_id)
+    return f"/notes/{-i}" if i < 0 else f"/doc/{i}"
+
+
+templates.env.filters["lien_source"] = lien_source
 HORS_COURS = '<span class="ajout-ia" title="Ajouté par l\'IA : ce n\'est pas dans tes cours">pas dans tes cours</span>'
 templates.env.globals["HORS_COURS"] = Markup(HORS_COURS)
 
@@ -1767,12 +1798,17 @@ def document(request: Request, doc_id: int):
         "niveaux": NIVEAUX, "types": TYPES, "matieres": db.matieres(),
         "matiere_publique": (doc["niveau"], doc["matiere"]) in db.matieres_publiques()
         if doc["statut"] == "classe" and db.plusieurs_comptes() else False,
-        "notes_cours": _notes_cours(doc_id)})
+        **_notes_du_cours(doc)})
 
 
-def _notes_cours(doc_id: int) -> list[dict]:
-    """Ses notes rattachées à ce cours (section « Mes notes » de la page du cours)."""
-    return db.notes_du_document(doc_id) if comptes.peut(moi(), "notes") else []
+def _notes_du_cours(doc: dict) -> dict:
+    """Section « Notes » de la page d'un cours : ses notes rattachées, les notes publiques des autres sur ce
+    cours, et ses notes de la matière pas encore liées (à lier en un appui)."""
+    if not comptes.peut(moi(), "notes") or doc.get("statut") != "classe":
+        return {"notes_cours": [], "notes_publiques_cours": [], "notes_a_lier": []}
+    return {"notes_cours": db.notes_du_document(doc["id"]),
+            "notes_publiques_cours": db.notes_publiques_du_document(doc["id"]),
+            "notes_a_lier": db.notes_a_lier(doc.get("niveau"), doc.get("matiere"), doc["id"])}
 
 
 def _page_carte_mentale(request: Request, texte: str, titre: str, retour: str) -> HTMLResponse:
@@ -2411,8 +2447,12 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
     noms = sorted({r["matiere"] for r in db.niveaux_matieres()})
     evaluations = [{**e, "cours": pronote.trouver_matiere(e["matiere"], noms)}
                    for e in db.evenements_a_venir("evaluation", 14)][:4]
+    # Ce que les autres comptes ont rendu public (fiches, quiz, campagnes) : lisible ici, en lecture seule
+    revisions_publiques = db.partages_revisions() if db.plusieurs_comptes() else []
+    campagnes_publiques = db.partages_campagnes() if db.plusieurs_comptes() else []
     return templates.TemplateResponse(request, "reviser.html", {
         **contexte, "campagnes": campagnes, "du_jour": du_jour, "jour": jour, "compte": db.compte_revisions(),
+        "revisions_publiques": revisions_publiques, "campagnes_publiques": campagnes_publiques,
         "evaluations": evaluations, "paris": pronote.PARIS,
         "a_choisir": bool(db.niveaux_matieres()) or _partages_utilisables(), "a_archiver": archivage.nb_propositions()})
 
@@ -2428,11 +2468,12 @@ def nouvelle_revision(request: Request, sujet: str = "", matiere: str = "", date
     """Formulaire d'une révision ; les paramètres le préremplissent (depuis l'agenda Pronote, un cours, une note)."""
     document = db.document(doc) if doc else None
     jointes = db.notes_choisies([note]) if note and comptes.peut(moi(), "notes") else []
-    if document and comptes.peut(moi(), "notes"):
-        jointes += [n for n in db.notes_du_document(document["id"]) if n["id"] != note]
+    if document and comptes.peut(moi(), "notes"):   # ses notes sur ce cours et les publiques des autres
+        jointes += [n for n in db.notes_du_document(document["id"]) + db.notes_publiques_du_document(document["id"])
+                    if n["id"] != note]
     return templates.TemplateResponse(request, "reviser_nouvelle.html", {
         "choix": db.niveaux_matieres_comptes(), "genres": revision.GENRES, "document": document,
-        "notes_jointes": jointes,
+        "notes_jointes": jointes, "moi_id": (moi() or {}).get("id"),
         "demain": dt.date.today() + dt.timedelta(days=1),
         "pre": {"sujet": sujet, "matiere": matiere, "date_eval": date_eval, "genre": genre or "fiche"}})
 
@@ -2471,20 +2512,25 @@ async def demander_revision(request: Request):
         sujet = sujet or f"{matiere} ({niveau})"
     if not ids:
         raise HTTPException(400, "aucun document classé pour ce choix")
-    pieces = await _pieces(f) + _notes_jointes(f)
-    rev_id = db.creer_revision(genre, sujet, ids, eval_le, consigne=consigne, strict=bool(f.get("strict")))
+    pieces = await _pieces(f)
+    note_ids, exclues = _choix_notes(f)
+    rev_id = db.creer_revision(genre, sujet, ids, eval_le, consigne=consigne, strict=bool(f.get("strict")),
+                               note_ids=note_ids, notes_exclues=exclues)
     if pieces:
         db.ajouter_pieces(pieces, revision_id=rev_id)
     db.demander_scan()
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
 
 
-def _notes_jointes(f) -> list[tuple[str, bytes]]:
-    """Notes cochées pour une fiche, un quiz… : jointes au support comme le contexte de l'élève (ses mots à lui)."""
+def _choix_notes(f) -> tuple[list[int], list[int]]:
+    """(notes cochées : toujours lues, notes décochées : jamais). Les notes de la matière et des cours que le
+    formulaire ne montrait pas sont choisies par le worker au moment d'écrire (worker.notes_de_revision).
+    Le worker ne lit que les siennes et les publiques des autres, quels que soient les numéros envoyés."""
     if not comptes.peut(moi(), "notes"):
-        return []
-    ids = list(dict.fromkeys(int(i) for i in f.getlist("note_ids") if str(i).isdigit()))
-    return [notes.piece_jointe(n) for n in db.notes_choisies(ids)]
+        return [], []
+    cochees = list(dict.fromkeys(int(i) for i in f.getlist("note_ids") if str(i).isdigit()))
+    vues = {int(i) for i in f.getlist("notes_vues") if str(i).isdigit()}
+    return cochees, sorted(vues - set(cochees))
 
 
 def descriptions_genres() -> dict:
@@ -2577,7 +2623,19 @@ async def lancer_demande(request: Request):
 
 
 def _sources(reperes: dict) -> dict[int, str]:
-    return {d["id"]: d["titre"] or d["nom"] for d in db.documents(sorted(set((reperes or {}).values())))}
+    """{id: titre} des cours et des notes (identifiant négatif) cités, pour le PDF."""
+    ids = sorted(set((reperes or {}).values()))
+    titres = {d["id"]: d["titre"] or d["nom"] for d in db.documents([i for i in ids if int(i) > 0])}
+    titres.update({-n["id"]: f"Note : {notes.titre_affiche(n)}"
+                   for n in db.notes_lisibles([-int(i) for i in ids if int(i) < 0])})
+    return titres
+
+
+def _notes_citees(reperes: dict) -> list[tuple[str, dict]]:
+    """(repère, note) des notes lues par une révision : les siennes et les publiques des autres."""
+    ids = {r: -int(i) for r, i in (reperes or {}).items() if int(i) < 0}
+    par_id = {n["id"]: n for n in db.notes_lisibles(list(ids.values()))} if ids else {}
+    return [(r, par_id[i]) for r, i in ids.items() if i in par_id]
 
 
 @app.get("/revision/{rev_id}", response_class=HTMLResponse)
@@ -2603,11 +2661,13 @@ def voir_revision(request: Request, rev_id: int):
             contenu = avec_sources(rendu_markdown(rev["contenu"]), reperes, web)
     # Sources : ses cours, et ceux qu'on lui partage (un invité fait aussi ses fiches avec les cours de l'admin)
     with (nullcontext() if comptes.est_admin(moi()) else db.partages()):
-        sources = db.documents(list(reperes.values()))
+        sources = db.documents([i for i in reperes.values() if int(i) > 0])
     par_id = {d["id"]: d for d in sources}
+    notes_lues = _notes_citees(reperes)
     return templates.TemplateResponse(request, "revision.html", {
         "rev": rev, "genres": revision.GENRES, "contenu": contenu, "corrige": corrige, "questions": questions,
-        "cartes": cartes, "reperes": reperes, "sources": sources,
+        "cartes": cartes, "reperes": reperes, "sources": sources or notes_lues, "notes_lues": notes_lues,
+        "moi_id": (moi() or {}).get("id"),
         "cours": [(r, par_id[i]) for r, i in reperes.items() if i in par_id],
         "pieces": db.pieces_jointes(rev_id, rev.get("campagne_id")),
         "web": {w["repere"]: w for w in web},
@@ -2956,16 +3016,22 @@ def _passages(q: str, conv: dict, limite: int = 10) -> list[dict]:
         passages = [{**d, "document_id": d["id"], "texte": (d.get("transcription") or "")[:3000]}
                     for d in db.cours_pour_question(question.requete(q), conv["niveau"], conv["matiere"], 5,
                                                     avec_texte=True, statuts=db.STATUTS_UTILES)]
-    return _notes_pour_question(q, conv) + passages
+    return _notes_pour_question(q, conv, passages) + passages
 
 
-def _notes_pour_question(q: str, conv: dict) -> list[dict]:
-    """Ses propres notes qui en parlent, en tête des passages : ce qu'il a compris et noté lui-même."""
+def _notes_pour_question(q: str, conv: dict, passages: list[dict] | None = None) -> list[dict]:
+    """Les notes qui en parlent (les siennes, puis les publiques des autres), et celles rattachées aux cours
+    trouvés, en tête des passages : ce que l'élève a compris et noté lui-même."""
     if not comptes.peut(moi(), "notes"):
         return []
     try:
-        return [notes.comme_passage(n) for n in db.notes_pour_question(q, conv["niveau"], conv["matiere"],
-                                                                        notes.NB_POUR_QUESTION)]
+        trouvees = db.notes_pour_question(q, conv["niveau"], conv["matiere"], notes.NB_POUR_QUESTION)
+        cours = list(dict.fromkeys(p["document_id"] for p in passages or [] if int(p.get("document_id") or 0) > 0))[:5]
+        if cours:
+            deja = {n["id"] for n in trouvees}
+            trouvees += [n for n in db.notes_pour_revision(cours, [], None)
+                         if n["document_id"] in cours and n["id"] not in deja][:notes.NB_POUR_QUESTION]
+        return [notes.comme_passage(n, (moi() or {}).get("id")) for n in trouvees]
     except Exception as e:   # la recherche dans les cours suffit
         print(f"notes pour la question impossibles : {e}", flush=True)
         return []
@@ -3773,8 +3839,8 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         if not groupes or groupes[-1][0] != jour:
             groupes.append((jour, []))
         groupes[-1][1].append(a)
-    sujets = db.sujets()
-    flux_l = db.flux_liste()
+    sujets = db.sujets(comptes=False)   # noms et liens seulement : compter les articles de chacun coûtait cher
+    flux_l = db.flux_liste(comptes=False)
 
     recherche = {"q": q, "categorie": categorie, "type": type, "periode": periode, "non_lus": "1" if non_lus else "",
                  "tri": "pertinence" if tri == "pertinence" else ""}
@@ -4215,6 +4281,17 @@ def claude_reessayer():
     return "Test demandé : le worker essaie Claude dans les secondes qui viennent (résultat sur la page État)."
 
 
+@app.get("/generations")
+def generations_en_cours(suivies: str = ""):
+    """Logo animé (base.html) : les créations IA du compte en cours, et parmi `suivies` celles finies depuis.
+    Toujours le compte de la requête (« Voir en tant que » : celui qu'on regarde), jamais ceux des autres."""
+    compte = moi()
+    if not compte:
+        return JSONResponse({"actives": [], "finies": []})
+    cles = [c for c in suivies.split(",") if c][:50]
+    return JSONResponse(db.generations(compte["id"], cles), headers={"Cache-Control": "no-store"})
+
+
 @app.get("/etat", response_class=HTMLResponse)
 def page_etat(request: Request):
     """Santé du service : worker, Claude (limite du forfait), kDrive, file d'attente, modèles utilisés."""
@@ -4424,13 +4501,48 @@ def apercu_note(contenu: str = Form("")):
     return HTMLResponse(str(rendu))
 
 
+@app.post("/notes/coller")
+def coller_dans_note(html_: str = Form("", alias="html")):
+    """Collage depuis Word, Google Docs, une page web… : le HTML du presse-papiers en Markdown (collage.py)."""
+    if len(html_) > collage.HTML_MAX:
+        raise HTTPException(413, "collage trop gros : colle-le en plusieurs fois")
+    return JSONResponse({"markdown": collage.html_en_markdown(html_)})
+
+
+DOCX_MAX = 30 * 1024 * 1024
+
+
+@app.post("/notes/importer")
+async def importer_dans_note(fichier: UploadFile = File(...)):
+    """Un .docx choisi dans l'éditeur : son texte mis en forme (titres, listes, gras, tableaux), à insérer."""
+    nom = PurePosixPath((fichier.filename or "document.docx").replace("\\", "/")).name
+    if PurePosixPath(nom).suffix.lower() != ".docx":
+        raise HTTPException(400, "choisis un document Word (.docx) ; un vieux .doc : ouvre-le et enregistre-le en .docx")
+    contenu = await fichier.read(DOCX_MAX + 1)
+    if len(contenu) > DOCX_MAX:
+        raise HTTPException(413, f"document trop gros ({DOCX_MAX // 1024 // 1024} Mo au maximum)")
+    with tempfile.TemporaryDirectory() as dossier:
+        chemin = Path(dossier) / "document.docx"
+        chemin.write_bytes(contenu)
+        try:
+            texte = await run_in_threadpool(collage.docx_en_markdown, chemin)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    if len(texte) > notes.CONTENU_MAX:
+        raise HTTPException(413, "document trop long pour une note")
+    return JSONResponse({"markdown": texte, "titre": PurePosixPath(nom).stem[:notes.TITRE_MAX]})
+
+
 @app.get("/notes/pour-reviser", response_class=HTMLResponse)
 def notes_pour_reviser(request: Request, niveau_matiere: str = "", deja_: str = Query("", alias="deja")):
     """Formulaire d'une fiche ou d'un quiz : ses notes de la matière choisie, à cocher pour les joindre."""
     niveau, matiere = notes.matiere_choisie(niveau_matiere)
     deja = {int(i) for i in deja_.split(",") if i.strip().isdigit()}
-    liste = [n for n in (db.notes_matiere(niveau, matiere) if matiere else []) if n["id"] not in deja]
-    return templates.TemplateResponse(request, "_notes_reviser.html", {"liste": liste, "matiere": matiere})
+    liste = (db.notes_matiere(niveau, matiere) + db.notes(niveau=niveau, matiere=matiere, publiques_des_autres=True)
+             if matiere else [])
+    liste = [n for n in liste if n["id"] not in deja]
+    return templates.TemplateResponse(request, "_notes_reviser.html", {"liste": liste, "matiere": matiere,
+                                                                        "moi_id": (moi() or {}).get("id")})
 
 
 @app.get("/notes/cours", response_class=HTMLResponse)
@@ -4487,6 +4599,17 @@ async def enregistrer_note(request: Request, note_id: int):
 @app.post("/notes/{note_id}/visibilite")
 def visibilite_note(note_id: int, valeur: str = Form(...)):
     return _visibilite("notes", note_id, valeur, f"/notes/{note_id}")
+
+
+@app.post("/notes/{note_id}/lier")
+def lier_note(note_id: int, document_id: str = Form(""), suite: str = Form("")):
+    """Rattache sa note à un cours qu'il peut lire (depuis la page du cours), ou la détache (vide)."""
+    _note_a_moi(note_id)
+    cours = db.cours_lisible(int(document_id)) if document_id.isdigit() else None
+    if document_id and cours is None:
+        raise HTTPException(404, "cours introuvable")
+    db.lier_note(note_id, cours["id"] if cours else None, *((cours["niveau"], cours["matiere"]) if cours else ()))
+    return RedirectResponse(_suite_sure(suite) if suite else f"/notes/{note_id}", status_code=303)
 
 
 @app.post("/notes/{note_id}/{action}")
@@ -4586,7 +4709,7 @@ def partage_document(request: Request, doc_id: int):
     if doc is None:
         raise HTTPException(404)
     return templates.TemplateResponse(request, "partage_doc.html", {
-        "doc": doc, "transcription": rendu_markdown(doc["transcription"]), "notes_cours": _notes_cours(doc_id)})
+        "doc": doc, "transcription": rendu_markdown(doc["transcription"]), **_notes_du_cours(doc)})
 
 
 @app.get("/partages/doc/{doc_id}/fichier")
@@ -4603,20 +4726,91 @@ def partage_revision(request: Request, rev_id: int):
     if rev is None:
         raise HTTPException(404)
     reperes = rev["reperes"] or {}
-    sources = db.documents_partages(list(reperes.values()))   # seulement les cours publics eux aussi
+    sources = db.documents_partages([i for i in reperes.values() if int(i) > 0])   # seulement les cours publics eux aussi
     visibles = {r: i for r, i in reperes.items() if i in {d["id"] for d in sources}}
+    notes_lues = [(r, n) for r, n in _notes_citees(reperes) if n["public"]]   # notes publiques seulement
+    visibles.update({r: -n["id"] for r, n in notes_lues})
     web = rev.get("sources_web") or []
-    contenu, questions, cartes = None, [], []
+    contenu, corrige, questions, cartes = None, None, [], []
     if rev["genre"] == "quiz":
         questions = json.loads(rev["contenu"] or "[]")
     elif rev["genre"] == "cartes":
         cartes = db.cartes_partagees(rev_id)
     else:
-        contenu = Markup(str(avec_sources(rendu_markdown(rev["contenu"]), visibles, web))
-                         .replace('href="/doc/', 'href="/partages/doc/'))
+        def rendu(texte):
+            return Markup(str(avec_sources(rendu_markdown(texte), visibles, web))
+                          .replace('href="/doc/', 'href="/partages/doc/'))
+        if rev["genre"] == "examen":
+            sujet, corr = revision.separer_corrige(rev["contenu"])
+            contenu, corrige = rendu(sujet), (rendu(corr) if corr else None)
+        else:
+            contenu = rendu(rev["contenu"])
     return templates.TemplateResponse(request, "partage_revision.html", {
-        "rev": rev, "genres": revision.GENRES, "contenu": contenu, "questions": questions, "cartes": cartes,
-        "sources": sources, "reperes": visibles})
+        "rev": rev, "genres": revision.GENRES, "contenu": contenu, "corrige": corrige, "questions": questions,
+        "cartes": cartes, "sources": sources, "reperes": visibles, "notes_lues": notes_lues})
+
+
+# Révision publique d'un autre compte : PDF, carte mentale, export Anki, comme pour la sienne (rien ne s'écrit)
+
+def _revision_partagee(rev_id: int) -> dict:
+    rev = db.revision_partagee(rev_id)
+    if rev is None:
+        raise HTTPException(404)
+    return rev
+
+
+def _sources_partagees(reperes: dict) -> dict[int, str]:
+    """{id: titre} des sources d'une révision partagée, pour le PDF : seulement les cours et notes publics."""
+    ids = [int(i) for i in (reperes or {}).values()]
+    titres = {d["id"]: d["titre"] or d["nom"] for d in db.documents_partages([i for i in ids if i > 0])}
+    titres.update({-n["id"]: f"Note : {notes.titre_affiche(n)}"
+                   for _, n in _notes_citees(reperes or {}) if n["public"]})
+    return titres
+
+
+@app.get("/partages/revision/{rev_id}/pdf")
+def partage_revision_pdf(rev_id: int, corrige: int = 1, telecharger: int = 0):
+    rev = _revision_partagee(rev_id)
+    cartes = db.cartes_partagees(rev_id) if rev["genre"] == "cartes" else None
+    contenu = pdf.revision_pdf(rev, _sources_partagees(rev["reperes"]), cartes, corrige=bool(corrige))
+    suffixe = "" if corrige or rev["genre"] not in ("quiz", "examen") else " (sujet)"
+    return _pdf(contenu, pdf.nom(f"{revision.COURTS[rev['genre']]} {rev['sujet']}{suffixe}"), bool(telecharger))
+
+
+@app.get("/partages/campagne/{campagne_id}/pdf")
+def partage_campagne_pdf(campagne_id: int, corrige: int = 1, telecharger: int = 0):
+    """Livret d'une campagne publique : ses supports prêts, comme le sien."""
+    campagne, revs = db.campagne_partagee(campagne_id)
+    if campagne is None:
+        raise HTTPException(404)
+    revs = [r for r in (db.revision_partagee(x["id"]) for x in revs) if r]
+    reperes = {}
+    for r in revs:
+        reperes.update({f"{r['id']}:{k}": v for k, v in (r["reperes"] or {}).items()})
+    contenu = pdf.campagne_pdf(campagne, revs, _sources_partagees(reperes), corrige=bool(corrige))
+    return _pdf(contenu, pdf.nom(campagne["titre"]), bool(telecharger))
+
+
+@app.get("/partages/revision/{rev_id}/carte-mentale", response_class=HTMLResponse)
+def partage_revision_carte_mentale(request: Request, rev_id: int):
+    rev = _revision_partagee(rev_id)
+    if rev["genre"] not in revision.GENRES_TEXTE:
+        raise HTTPException(404)
+    texte = revision.separer_corrige(rev["contenu"])[0] if rev["genre"] == "examen" else rev["contenu"]
+    return _page_carte_mentale(request, revision.separer_web(texte)[0], rev["sujet"], f"/partages/revision/{rev_id}")
+
+
+@app.get("/partages/revision/{rev_id}/anki")
+def partage_revision_anki(rev_id: int):
+    rev = _revision_partagee(rev_id)
+    cartes = db.cartes_partagees(rev_id) if rev["genre"] == "cartes" else []
+    if not cartes:
+        raise HTTPException(404, "aucune flashcard")
+    titres = _sources_partagees(rev["reperes"])
+    deck = anki.paquet(rev_id, rev["sujet"], cartes, {r: titres.get(int(i), "") for r, i in (rev["reperes"] or {}).items()})
+    nom = f"claunote-{rangement.slug(rev['sujet'])[:40]}.apkg"
+    return Response(anki.exporter([deck]), media_type="application/apkg",
+                    headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 
 
 @app.get("/partages/campagne/{campagne_id}", response_class=HTMLResponse)

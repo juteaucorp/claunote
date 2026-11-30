@@ -113,6 +113,10 @@ ALTER TABLE revisions ADD COLUMN IF NOT EXISTS strict BOOLEAN NOT NULL DEFAULT f
 -- Modification demandée par l'élève (« ajoute un exemple sur… ») en attente, et l'historique de celles faites
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS retouche TEXT;
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS retouches JSONB NOT NULL DEFAULT '[]';
+-- Notes lues par l'IA (worker.notes_de_revision) : cochées dans le formulaire (toujours lues) et décochées (jamais).
+-- Les autres notes de la matière et des cours sont choisies au moment de la rédaction.
+ALTER TABLE revisions ADD COLUMN IF NOT EXISTS note_ids INT[] NOT NULL DEFAULT '{}';
+ALTER TABLE revisions ADD COLUMN IF NOT EXISTS notes_exclues INT[] NOT NULL DEFAULT '{}';
 -- Archivage (archivage.py) : ce qui ne sert plus sort des listes et des flashcards du jour, sans être supprimé.
 -- garder_jusqu_au : « Garder » sur une proposition, pas reproposé avant cette date.
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS ouverte_le TIMESTAMPTZ;       -- dernière ouverture de la page
@@ -634,6 +638,9 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+-- Page Actualités rapide : les articles d'un compte par date, d'une source, d'un sujet (sans parcourir toute la table)
+CREATE INDEX IF NOT EXISTS articles_compte_publie ON articles (compte_id, publie_le DESC);
+CREATE INDEX IF NOT EXISTS articles_flux_publie ON articles (flux_id, publie_le DESC);
 -- Pronote : chaque compte relie le sien. Deux élèves de la même classe ont les mêmes contrôles (mêmes ids tirés du
 -- contenu) : la clé devient (compte, id). Ce qui existait reste à l'admin d'origine.
 DO $$
@@ -1382,7 +1389,8 @@ def niveaux_matieres():
 
 
 def creer_revision(genre: str, sujet: str, doc_ids: list[int], date_eval=None, consigne: str = "",
-                   campagne_id: int | None = None, strict: bool = False) -> int:
+                   campagne_id: int | None = None, strict: bool = False, note_ids: list[int] | None = None,
+                   notes_exclues: list[int] | None = None) -> int:
     """La matière de la révision est celle de son premier cours (filtre de l'historique).
     Un sujet trop long (une demande collée en entier) donne un titre court ; le texte entier va à l'IA."""
     from claunote.revision import titre_court  # import ici : revision charge l'agent
@@ -1392,10 +1400,12 @@ def creer_revision(genre: str, sujet: str, doc_ids: list[int], date_eval=None, c
     sujet = court
     with connect() as c:
         return c.execute(
-            """INSERT INTO revisions (genre, sujet, doc_ids, date_eval, consigne, campagne_id, strict, niveau, matiere)
-               SELECT %s, %s, %s, %s, %s, %s, %s, d.niveau, d.matiere
+            """INSERT INTO revisions (genre, sujet, doc_ids, date_eval, consigne, campagne_id, strict, niveau, matiere,
+                                    note_ids, notes_exclues)
+               SELECT %s, %s, %s, %s, %s, %s, %s, d.niveau, d.matiere, %s, %s
                FROM (SELECT 1) AS x LEFT JOIN documents d ON d.id = %s RETURNING id""",
-            (genre, sujet, doc_ids, date_eval, consigne, campagne_id, strict, doc_ids[0] if doc_ids else None)
+            (genre, sujet, doc_ids, date_eval, consigne, campagne_id, strict, list(note_ids or []),
+             list(notes_exclues or []), doc_ids[0] if doc_ids else None)
         ).fetchone()["id"]
 
 
@@ -1447,6 +1457,33 @@ def revisions_en_attente():
     """Révisions à générer ; dans une campagne, dans l'ordre où elles ont été demandées."""
     with connect() as c:
         return c.execute("SELECT * FROM revisions WHERE statut = 'en_attente' ORDER BY essais, cree_le, id").fetchall()
+
+
+# Logo animé (base.html) : les créations IA demandées par le compte, en cours ou tout juste finies.
+# Clés : « r12 » (fiche, quiz, plan, cartes, modification…), « c3 » (programme de campagne), « f:BTS1 » (référentiel).
+# Une demande qui attend l'accord de l'admin (validation « attente ») ou refusée n'est pas « en cours ».
+_GENERATIONS = """
+    SELECT 'r' || id AS cle, statut, validation FROM revisions
+     WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'r' || id = ANY(%(suivies)s))
+    UNION ALL
+    SELECT 'c' || id, statut, validation FROM campagnes
+     WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'c' || id = ANY(%(suivies)s))
+    UNION ALL
+    SELECT 'f:' || niveau, CASE WHEN statut IN ('a_chercher', 'en_cours') THEN 'en_attente' ELSE statut END, NULL
+      FROM formations
+     WHERE compte_id = %(compte)s AND (statut IN ('a_chercher', 'en_cours') OR 'f:' || niveau = ANY(%(suivies)s))"""
+
+
+def generations(compte_id: int, suivies: list[str] | tuple = ()) -> dict:
+    """{"actives": clés en cours, "finies": parmi `suivies`, celles maintenant prêtes}. Filtre explicite par compte :
+    l'admin en « Tout voir » ne voit tourner que ses propres demandes."""
+    suivies = [str(c)[:80] for c in suivies][:50]
+    with connect() as c:
+        lignes = c.execute(_GENERATIONS, {"compte": compte_id, "suivies": suivies}).fetchall()
+    actives = sorted(l["cle"] for l in lignes
+                     if l["statut"] == "en_attente" and l["validation"] not in ("attente", "refusee"))
+    finies = sorted(l["cle"] for l in lignes if l["statut"] == "pret" and l["cle"] in suivies)
+    return {"actives": actives, "finies": finies}
 
 
 def maj_revision(rev_id: int, statut: str, contenu=None, reperes=None, erreur=None, kdrive_id=None, web=None,
@@ -2809,18 +2846,34 @@ def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | N
 PERTINENT = ("((cardinality(a.sujets) > 0 AND (a.tri <> 'ia' OR a.score >= %(seuil)s)) OR f.notifier)")
 # Nombre de sources différentes qui racontent la même information (sur 3 jours) : une histoire très reprise compte plus
 COUVERTURE = ("(CASE WHEN a.evenement IS NULL THEN 1 ELSE (SELECT count(DISTINCT a2.flux_id) FROM articles a2 "
-              "WHERE a2.evenement = a.evenement AND a2.publie_le > a.publie_le - interval '3 days' "
+              "WHERE a2.evenement = a.evenement AND a2.compte_id = a.compte_id AND a2.publie_le > a.publie_le - interval '3 days' "
               "AND a2.publie_le < a.publie_le + interval '3 days') END)")
 SEUIL_POUR_TOI = 0.5
 
 
-def sujets():
+def _du_compte(alias: str = "a") -> str:
+    """Filtre explicite sur le compte en cours, en plus de la row-level security : la règle de la base
+    (« compte_id = claunote_compte() OR claunote_tout() ») ne peut pas se servir d'un index, la base lisait alors les
+    articles de tous les comptes, ligne par ligne. Rien de plus large que la règle : « Tout voir » et le travail
+    interne (sans compte) gardent tout."""
+    ctx = _compte.get()
+    return f"{alias}.compte_id = {int(ctx[0])}" if ctx and not ctx[1] else "true"
+
+
+def sujets(comptes: bool = True):
+    """Sujets suivis ; comptes=False : sans le nombre d'articles de chacun (la page Actualités n'en montre pas)."""
+    if not comptes:
+        with connect() as c:
+            return c.execute("""SELECT s.*, f.id AS recherche_id, f.erreur AS recherche_erreur, NULL::bigint AS n
+                                FROM sujets s LEFT JOIN flux f ON f.sujet_id = s.id ORDER BY s.nom""").fetchall()
     with connect() as c:
         return c.execute(
-            """SELECT s.*, f.id AS recherche_id, f.erreur AS recherche_erreur,
-                      (SELECT count(*) FROM articles a WHERE s.id = ANY(a.sujets)
-                        AND (a.tri <> 'ia' OR a.score >= %s)) AS n
-               FROM sujets s LEFT JOIN flux f ON f.sujet_id = s.id ORDER BY s.nom""", (SEUIL_POUR_TOI,)).fetchall()
+            # Les articles comptés en un seul passage (avant : un parcours complet de la table par sujet)
+            f"""SELECT s.*, f.id AS recherche_id, f.erreur AS recherche_erreur, coalesce(c.n, 0) AS n
+               FROM sujets s LEFT JOIN flux f ON f.sujet_id = s.id
+               LEFT JOIN (SELECT x.sujet, count(*) AS n FROM articles a, unnest(a.sujets) AS x(sujet)
+                          WHERE {_du_compte()} AND (a.tri <> 'ia' OR a.score >= %s) GROUP BY x.sujet) c ON c.sujet = s.id
+               ORDER BY s.nom""", (SEUIL_POUR_TOI,)).fetchall()
 
 
 def sujet_ajouter(nom: str, description: str, mots_cles: list[str], notifier: bool = True) -> int | None:
@@ -2844,14 +2897,24 @@ def sujet_supprimer(sujet_id: int):
         c.execute("DELETE FROM sujets WHERE id = %s", (sujet_id,))
 
 
-def flux_liste():
+def flux_liste(comptes: bool = True):
+    """Sources ; comptes=False : sans leurs nombres d'articles ni leur dernier article (inutiles sur la page Actualités)."""
+    if not comptes:
+        with connect() as c:
+            return c.execute(
+                """SELECT f.*, s.nom AS sujet, NULL::bigint AS n, NULL::bigint AS non_lus, NULL::timestamptz AS dernier,
+                          NULL::text AS media
+                   FROM flux f LEFT JOIN sujets s ON s.id = f.sujet_id
+                   ORDER BY f.sujet_id IS NOT NULL, lower(coalesce(nullif(f.titre, ''), f.url))""").fetchall()
     with connect() as c:
         return c.execute(
-            """SELECT f.*, s.nom AS sujet, (SELECT count(*) FROM articles a WHERE a.flux_id = f.id) AS n,
-                      (SELECT count(*) FROM articles a WHERE a.flux_id = f.id AND NOT a.lu) AS non_lus,
-                      (SELECT max(publie_le) FROM articles a WHERE a.flux_id = f.id) AS dernier,
+            # Les comptes de chaque source en un seul passage (avant : 4 sous-requêtes par source, ~4 s avec 75 sources)
+            f"""SELECT f.*, s.nom AS sujet, coalesce(c.n, 0) AS n, coalesce(c.non_lus, 0) AS non_lus, c.dernier,
                       (SELECT a.media FROM articles a WHERE a.flux_id = f.id ORDER BY a.publie_le DESC LIMIT 1) AS media
                FROM flux f LEFT JOIN sujets s ON s.id = f.sujet_id
+               LEFT JOIN (SELECT a.flux_id, count(*) AS n, count(*) FILTER (WHERE NOT a.lu) AS non_lus,
+                                 max(a.publie_le) AS dernier
+                          FROM articles a WHERE {_du_compte()} GROUP BY a.flux_id) c ON c.flux_id = f.id
                ORDER BY f.sujet_id IS NOT NULL, lower(coalesce(nullif(f.titre, ''), f.url))""").fetchall()
 
 
@@ -3040,6 +3103,15 @@ def ids_par_cles(cles: list[str]) -> dict[str, int]:
         return {r["cle"]: r["id"] for r in c.execute("SELECT id, cle FROM articles WHERE cle = ANY(%s)", (list(cles),)).fetchall()}
 
 
+def images_recentes(limite: int = 360, heures: int = 48) -> list[str]:
+    """Illustrations des articles arrivés ces dernières heures, les plus récents d'abord (vignettes à préparer)."""
+    with connect() as c:
+        return [r["image"] for r in c.execute(
+            """SELECT image, max(cree_le) AS le FROM articles
+               WHERE cree_le > now() - make_interval(hours => %s) AND image <> ''
+               GROUP BY image ORDER BY le DESC LIMIT %s""", (heures, limite)).fetchall()]
+
+
 def articles_par_ids(ids: list[int]):
     if not ids:
         return []
@@ -3098,7 +3170,7 @@ def articles(vue: str = "pour_toi", sujet_id: int | None = None, flux_id: int | 
     (page, total). tri « importance » (comme Techmeme) : jour par jour, les alertes, puis les histoires les plus
     importantes et les plus reprises par tes sources, avant les autres. Recherche : mots racinisés en français (« failles » trouve « faille », "phrase exacte",
     -exclu, OU), et sinon chaque mot tel quel, sans accents (« securite » trouve « sécurité »)."""
-    where, p = ["true"], {"seuil": SEUIL_POUR_TOI, "limite": limite, "decalage": decalage}
+    where, p = [_du_compte()], {"seuil": SEUIL_POUR_TOI, "limite": limite, "decalage": decalage}
     q = (q or "").strip()[:200]
     rang = "0"
     if q:
@@ -3142,15 +3214,23 @@ def articles(vue: str = "pour_toi", sujet_id: int | None = None, flux_id: int | 
         ordre = (f"(a.publie_le AT TIME ZONE 'Europe/Paris')::date DESC, a.alerte DESC, "
                  f"coalesce(a.score, 0.55) + 0.05 * least({COUVERTURE} - 1, 4) DESC, ")
     with connect() as c:
-        lignes = c.execute(
-            f"""SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier,
-                       f.categorie, count(*) OVER () AS total,
-                       ARRAY(SELECT s.nom FROM sujets s WHERE s.id = ANY(a.sujets) ORDER BY s.nom) AS noms_sujets
+        # En deux temps : l'ordre et le total sur les seuls numéros (léger), puis les articles complets de la page.
+        # Avant, chaque article correspondant (des milliers) était lu en entier juste pour être compté.
+        page = c.execute(
+            f"""SELECT a.id, count(*) OVER () AS total
                 FROM articles a JOIN flux f ON f.id = a.flux_id
                 WHERE {' AND '.join(where)}
                 ORDER BY {ordre}a.publie_le DESC, a.id DESC
                 LIMIT %(limite)s OFFSET %(decalage)s""", p).fetchall()
-    return lignes, (lignes[0]["total"] if lignes else 0)
+        if not page:
+            return [], 0
+        par_id = {l["id"]: l for l in c.execute(
+            """SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier, f.categorie,
+                      ARRAY(SELECT s.nom FROM sujets s WHERE s.id = ANY(a.sujets) ORDER BY s.nom) AS noms_sujets
+               FROM articles a JOIN flux f ON f.id = a.flux_id WHERE a.id = ANY(%s)""",
+            ([l["id"] for l in page],)).fetchall()}
+    total = page[0]["total"]
+    return [{**par_id[l["id"]], "total": total} for l in page if l["id"] in par_id], total
 
 
 def actualites_depuis(depuis, limite: int = 5) -> dict:
@@ -3163,13 +3243,13 @@ def actualites_depuis(depuis, limite: int = 5) -> dict:
                        count(DISTINCT coalesce(a.evenement, a.id::text)) AS histoires,
                        count(*) FILTER (WHERE NOT a.lu) AS non_lus
                 FROM articles a JOIN flux f ON f.id = a.flux_id
-                WHERE a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}""", p).fetchone()
+                WHERE {_du_compte()} AND a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}""", p).fetchone()
         tops = c.execute(
             f"""SELECT * FROM (SELECT DISTINCT ON (coalesce(a.evenement, a.id::text)) a.id, a.evenement, a.titre, a.titre_ia, a.lien,
                        a.pourquoi, a.alerte, a.score, a.lu, a.publie_le, coalesce(nullif(f.titre, ''), f.site) AS source,
                        {COUVERTURE} AS sources
                 FROM articles a JOIN flux f ON f.id = a.flux_id
-                WHERE a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}
+                WHERE {_du_compte()} AND a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}
                 ORDER BY coalesce(a.evenement, a.id::text), a.alerte DESC, a.score DESC NULLS LAST, a.publie_le DESC) t
                 ORDER BY alerte DESC, coalesce(score, 0.55) + 0.05 * least(sources - 1, 4) DESC, publie_le DESC
                 LIMIT %(limite)s""", p).fetchall()
@@ -3186,7 +3266,7 @@ def tendances(heures: int = 24, avant: int = 96, limite: int = 8) -> list[dict]:
                       count(*) FILTER (WHERE a.publie_le <= now() - make_interval(hours => %(h)s)) AS avant,
                       bool_or(a.alerte AND a.publie_le > now() - make_interval(hours => %(h)s)) AS alerte
                FROM articles a
-               WHERE a.notion IS NOT NULL AND a.tri <> 'attente' AND coalesce(a.score, 0.5) >= 0.3
+               WHERE {du_compte} AND a.notion IS NOT NULL AND a.tri <> 'attente' AND coalesce(a.score, 0.5) >= 0.3
                  AND a.publie_le > now() - make_interval(hours => %(tout)s)
                GROUP BY lower(a.notion)
                HAVING count(*) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) >= 2
@@ -3194,11 +3274,13 @@ def tendances(heures: int = 24, avant: int = 96, limite: int = 8) -> list[dict]:
                ORDER BY bool_or(a.alerte AND a.publie_le > now() - make_interval(hours => %(h)s)) DESC,
                         count(DISTINCT a.flux_id) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) DESC,
                         count(*) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) DESC
-               LIMIT %(limite)s""", {"h": heures, "tout": heures + avant, "limite": limite}).fetchall()
+               LIMIT %(limite)s""".replace("{du_compte}", _du_compte()),
+            {"h": heures, "tout": heures + avant, "limite": limite}).fetchall()
 
 
 def histoire_lue(article_id: int, jours: int = 7) -> list[int]:
     """L'article et tous ceux qui racontent la même information (même étiquette) : lus d'un coup."""
+    pastille_oublier()
     with connect() as c:
         return [r["id"] for r in c.execute(
             """UPDATE articles SET lu = true WHERE id = %(id)s OR (evenement IS NOT NULL AND evenement =
@@ -3214,23 +3296,44 @@ def article(article_id: int):
 def article_maj(article_id: int, **champs):
     champs = {k: bool(v) for k, v in champs.items() if k in {"lu", "favori"}}
     if champs:
+        pastille_oublier()
         with connect() as c:
             c.execute(f"UPDATE articles SET {', '.join(f'{k} = %s' for k in champs)} WHERE id = %s",
                       (*champs.values(), article_id))
 
 
 def articles_tout_lu(vue: str = "pour_toi"):
+    pastille_oublier()
     with connect() as c:
         c.execute(f"UPDATE articles a SET lu = true FROM flux f WHERE f.id = a.flux_id AND NOT a.lu"
                   f"{' AND ' + PERTINENT if vue == 'pour_toi' else ''}", {"seuil": SEUIL_POUR_TOI})
 
 
+_pastille: dict = {}   # (compte, tout voir) → (moment, nombre) : la même page la demande jusqu'à trois fois
+PASTILLE_CACHE = 3.0
+
+
+def pastille_oublier():
+    _pastille.clear()
+
+
 def nb_actualites_nouvelles() -> int:
-    """Pastille du menu : articles « Pour toi » pas encore lus des 3 derniers jours."""
+    """Pastille du menu : articles « Pour toi » pas encore lus des 3 derniers jours (gardée 3 s : le menu et les
+    onglets de la page la demandent chacun ; oubliée dès qu'un article est lu ici)."""
+    cle_ = _compte.get()
+    deja = _pastille.get(cle_)
+    if deja and time.monotonic() - deja[0] < PASTILLE_CACHE:
+        return deja[1]
+    n = _nb_actualites_nouvelles()
+    _pastille[cle_] = (time.monotonic(), n)
+    return n
+
+
+def _nb_actualites_nouvelles() -> int:
     with connect() as c:
         return c.execute(
             f"""SELECT count(*) AS n FROM articles a JOIN flux f ON f.id = a.flux_id
-                WHERE NOT a.lu AND a.publie_le > now() - interval '3 days' AND {PERTINENT}""",
+                WHERE {_du_compte()} AND NOT a.lu AND a.publie_le > now() - interval '3 days' AND {PERTINENT}""",
             {"seuil": SEUIL_POUR_TOI}).fetchone()["n"]
 
 
@@ -3631,7 +3734,7 @@ def revision_partagee(rev_id: int):
 
 def cartes_partagees(rev_id: int):
     with partages(), connect() as c:
-        return c.execute("SELECT recto, verso FROM cartes WHERE revision_id = %s AND claunote_revision_publique(%s) "
+        return c.execute("SELECT id, recto, verso, source FROM cartes WHERE revision_id = %s AND claunote_revision_publique(%s) "
                          "ORDER BY id", (rev_id, rev_id)).fetchall()
 
 
@@ -3764,7 +3867,8 @@ def titres_documents_tous(ids: list[int]) -> dict[int, str]:
 
 _NOTE_COLS = ("n.id, n.titre, n.niveau, n.matiere, n.document_id, n.epinglee, n.public, n.archive_le, n.cree_le, "
               "n.maj_le, n.compte_id, left(n.contenu, 600) AS debut, length(n.contenu) AS taille, "
-              "coalesce(nullif(a.nom, ''), a.identifiant) AS auteur")
+              "coalesce(nullif(a.nom, ''), a.identifiant) AS auteur, "
+              "(SELECT coalesce(nullif(d.titre, ''), d.nom) FROM documents d WHERE d.id = n.document_id) AS cours_titre")
 _NOTE_DE = "notes n LEFT JOIN comptes a ON a.id = n.compte_id"
 _A_L_AUTEUR = "compte_id = claunote_compte()"
 
@@ -3878,6 +3982,76 @@ def notes_matiere(niveau: str, matiere: str):
                          (matiere, niveau)).fetchall()
 
 
+def notes_publiques_du_document(doc_id: int):
+    """Les notes que les autres comptes ont rendues publiques sur ce cours (lecture seule)."""
+    with partages(), connect() as c:
+        return c.execute(f"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.document_id = %s AND n.public "
+                         "AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() ORDER BY n.maj_le DESC",
+                         (doc_id,)).fetchall()
+
+
+def notes_a_lier(niveau: str | None, matiere: str | None, doc_id: int):
+    """Ses notes de la matière d'un cours qui ne sont rattachées à aucun cours : à lier en un appui."""
+    if not matiere:
+        return []
+    with connect() as c:
+        return c.execute(f"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.matiere = %s AND n.niveau IS NOT DISTINCT FROM %s "
+                         f"AND n.document_id IS NULL AND n.archive_le IS NULL AND n.{_A_L_AUTEUR} "
+                         "ORDER BY n.epinglee DESC, n.maj_le DESC", (matiere, niveau)).fetchall()
+
+
+def lier_note(note_id: int, document_id: int | None, niveau: str | None = None, matiere: str | None = None) -> bool:
+    """Rattache sa note à un cours (ou la détache : None). Une note sans matière prend celle du cours."""
+    with connect() as c:
+        return c.execute(f"UPDATE notes SET document_id = %s, niveau = CASE WHEN matiere IS NULL THEN %s ELSE niveau END, "
+                         f"matiere = coalesce(matiere, %s) WHERE id = %s AND {_A_L_AUTEUR}",
+                         (document_id, niveau, matiere, note_id)).rowcount == 1
+
+
+def notes_pour_revision(doc_ids: list[int], matieres: list[tuple[str | None, str]], sujet: str | None = None,
+                        choisies: list[int] | None = None, exclues: list[int] | None = None):
+    """Notes que l'IA lit avec les cours d'une révision : les siennes et celles que les autres ont rendues
+    publiques (jamais une note privée d'un autre), pas archivées, pas vides.
+
+        cochées dans le formulaire ─┐
+        rattachées aux cours lus ───┼─► toujours
+        de la matière ──────────────┴─► toutes si la révision couvre la matière entière (`sujet` vide),
+                                        sinon celles qui parlent du sujet (un mot du sujet suffit)
+    `exclues` : décochées par l'élève, jamais lues. Ordre : cochées et rattachées, puis les plus proches du sujet."""
+    from claunote import notes as n_
+    requete = n_.requete_prefixe(sujet or "")
+    souple = requete.replace(" & ", " | ") if requete else None
+    niveaux = [niv or "" for niv, _ in matieres]
+    noms = [mat for _, mat in matieres]
+    with partages(), connect() as c:
+        return c.execute(
+            f"""SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE}
+               WHERE n.archive_le IS NULL AND length(btrim(n.contenu)) > 0
+                 AND (n.compte_id = claunote_compte() OR n.public) AND NOT (n.id = ANY(%(exclues)s))
+                 AND (n.id = ANY(%(choisies)s) OR n.document_id = ANY(%(docs)s)
+                      OR (EXISTS (SELECT 1 FROM unnest(%(niveaux)s::text[], %(noms)s::text[]) AS m(niv, mat)
+                                  WHERE n.matiere = m.mat AND coalesce(n.niveau, '') = m.niv)
+                          AND (%(souple)s::text IS NULL OR n.recherche @@ to_tsquery('french', %(souple)s))))
+               ORDER BY coalesce(n.id = ANY(%(choisies)s) OR n.document_id = ANY(%(docs)s), false) DESC,
+                        CASE WHEN %(souple)s::text IS NULL THEN 0
+                             ELSE ts_rank(n.recherche, to_tsquery('french', %(souple)s)) END DESC,
+                        n.compte_id <> claunote_compte(), n.epinglee DESC, n.maj_le DESC, n.id""",
+            {"exclues": list(exclues or []), "choisies": list(choisies or []), "docs": list(doc_ids or []),
+             "niveaux": niveaux, "noms": noms, "souple": souple}).fetchall()
+
+
+def notes_lisibles(ids: list[int]):
+    """Notes citées par une révision : les siennes et les publiques des autres, dans l'ordre demandé."""
+    if not ids:
+        return []
+    with partages(), connect() as c:
+        lignes = c.execute(f"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} "
+                           "WHERE n.id = ANY(%s) AND (n.compte_id = claunote_compte() OR n.public)",
+                           (list(ids),)).fetchall()
+    par_id = {n["id"]: n for n in lignes}
+    return [par_id[i] for i in ids if i in par_id]
+
+
 def notes_choisies(ids: list[int]):
     """Notes cochées (les siennes seulement), texte compris."""
     if not ids:
@@ -3888,24 +4062,28 @@ def notes_choisies(ids: list[int]):
 
 
 def notes_pour_question(q: str, niveau: str | None, matiere: str | None, limite: int = 3):
-    """Ses notes qui parlent de la question (chat « Une question »), dans la matière choisie s'il y en a une."""
+    """Les notes qui parlent de la question (chat « Une question »), dans la matière choisie s'il y en a une :
+    les siennes et celles que les autres ont rendues publiques, les plus proches d'abord."""
     from claunote import notes as n_
     requete = n_.requete_prefixe(q)
     if not requete:
         return []
-    conditions, params = [f"{_A_L_AUTEUR}", "archive_le IS NULL", "recherche @@ to_tsquery('french', %s)"], [requete]
+    conditions = ["(n.compte_id = claunote_compte() OR n.public)", "n.archive_le IS NULL",
+                  "n.recherche @@ to_tsquery('french', %s)"]
+    params = [requete]
     if matiere:
-        conditions.append("matiere = %s")
+        conditions.append("n.matiere = %s")
         params.append(matiere)
     if niveau:
-        conditions.append("niveau IS NOT DISTINCT FROM %s")
+        conditions.append("n.niveau IS NOT DISTINCT FROM %s")
         params.append(niveau)
-    with connect() as c:
+    with partages(), connect() as c:
         # Les mots d'une question ne sont pas tous dans la note : au moins l'un d'eux (|), les meilleures d'abord
         souple = requete.replace(" & ", " | ")
         params[0] = souple
-        return c.execute(f"SELECT * FROM notes WHERE {' AND '.join(conditions)} "
-                         "ORDER BY ts_rank(recherche, to_tsquery('french', %s)) DESC LIMIT %s",
+        return c.execute(f"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} "
+                         f"WHERE {' AND '.join(conditions)} "
+                         "ORDER BY ts_rank(n.recherche, to_tsquery('french', %s)) DESC, n.compte_id <> claunote_compte() LIMIT %s",
                          (*params, requete, limite)).fetchall()
 
 

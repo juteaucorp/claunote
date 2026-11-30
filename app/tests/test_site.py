@@ -38,6 +38,7 @@ def anonyme(monkeypatch):
                                                     "note": "Le dossier « BTS1 » indique BTS1", "origine": "BTS1"}])
     monkeypatch.setattr(db, "nb_a_verifier", lambda: 1)
     monkeypatch.setattr(db, "nb_import_a_confirmer", lambda: 0)
+    monkeypatch.setattr(db, "generations", lambda compte_id, suivies=(): {"actives": [], "finies": []})
     monkeypatch.setattr(db, "sensibles", lambda decision=None, jours=30: [])
     monkeypatch.setattr(db, "decoupages", lambda limite=10: [])
     monkeypatch.setattr(db, "nb_evaluations_proches", lambda: 0)
@@ -71,6 +72,10 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "cles_acces", lambda: [])
     # Notes : aucune par défaut (tests/test_notes.py les remplace par une fausse base)
     monkeypatch.setattr(db, "notes_du_document", lambda doc_id: [])
+    monkeypatch.setattr(db, "notes_publiques_du_document", lambda doc_id: [])
+    monkeypatch.setattr(db, "notes_a_lier", lambda niveau, matiere, doc_id: [])
+    monkeypatch.setattr(db, "notes_lisibles", lambda ids: [])
+    monkeypatch.setattr(db, "notes_pour_revision", lambda *a, **k: [])
     monkeypatch.setattr(db, "chercher_notes", lambda q, limite=10: [])
     monkeypatch.setattr(db, "notes_pour_question", lambda q, n, m, limite=3: [])
     monkeypatch.setattr(db, "partages_notes", lambda: [])
@@ -1874,3 +1879,30 @@ def test_agenda_sans_pronote_mais_avec_lien_ical(agenda, monkeypatch):
     monkeypatch.setattr(db, "etat_valeur", lambda k: valeurs.get(k))
     r = agenda.get("/agenda")
     assert "Connecter Pronote" in r.text and "Emploi du temps" in r.text and "B12" in r.text
+
+
+def test_logo_anime_pendant_une_creation(client, monkeypatch):
+    """Une création IA de CE compte en cours : cercle qui tourne à la place du papillon, sur toutes les pages."""
+    assert 'data-etat=""' in client.get("/reviser").text            # rien en cours : le papillon
+    vus = []
+    monkeypatch.setattr(db, "generations", lambda compte_id, suivies=(): vus.append((compte_id, list(suivies)))
+                        or {"actives": ["r5"], "finies": [] if suivies else []})
+    for page in ("/reviser", "/bibliotheque", "/agenda"):
+        r = client.get(page)
+        assert r.status_code == 200 and 'data-etat="genere"' in r.text and 'data-actives="r5"' in r.text
+    monkeypatch.setattr(db, "generations", lambda compte_id, suivies=(): vus.append((compte_id, list(suivies)))
+                        or {"actives": [], "finies": ["r5"]})
+    r = client.get("/generations?suivies=r5,c2")
+    assert r.json() == {"actives": [], "finies": ["r5"]} and r.headers["cache-control"] == "no-store"
+    assert vus[-1] == (1, ["r5", "c2"])                                 # toujours le compte connecté
+
+
+def test_generations_sans_connexion(anonyme):
+    assert anonyme.get("/generations", follow_redirects=False).status_code in (303, 401)
+
+
+def test_scripts_d_animation_versionnes(client):
+    # Après une mise à jour, le navigateur et Cloudflare doivent reprendre les nouveaux fichiers (pas l'ancien en cache)
+    page = client.get("/bibliotheque").text
+    assert "/static/animations.js?v=" in page and "/static/vendor/anime.min.js?v=" in page
+    assert main.statique("absent.js") == "/static/absent.js"

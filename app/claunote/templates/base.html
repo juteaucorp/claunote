@@ -20,6 +20,24 @@
 <meta name="apple-mobile-web-app-title" content="Claunote">
 {% block tete %}{% endblock %}
 <script src="/static/htmx.min.js" defer></script>
+{# Animations (Anime.js embarqué + static/animations.js). « entree » cache le contenu le temps qu'il monte en cascade ;
+   jamais plus de 1,2 s, même si le script ne vient pas. Rien si l'appareil demande moins d'animations. #}
+<script>
+  (() => {
+    const h = document.documentElement;
+    try {
+      const sansEntree = sessionStorage.getItem("claunote-sans-entree");
+      sessionStorage.removeItem("claunote-sans-entree");
+      if (!sansEntree && !matchMedia("(prefers-reduced-motion: reduce)").matches) h.classList.add("entree");
+    } catch (e) {}
+    setTimeout(() => h.classList.remove("entree"), 1200);
+  })();
+</script>
+{# defer : prêts avant le premier affichage (chargés après coup, le contenu apparaissait d'un coup : saccade).
+   ?v=… : nouvelle adresse à chaque mise à jour, jamais l'ancien fichier gardé en cache par Cloudflare #}
+<script src="{{ statique('vendor/anime.min.js') }}" defer></script>
+<script src="{{ statique('animations.js') }}" defer></script>
+<script src="{{ statique('gestes.js') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="/static/geste.js" defer></script>
 <script>
@@ -63,7 +81,7 @@
     --verre: rgba(255, 255, 255, .7); --verre-fort: rgba(255, 255, 255, .93); --verre-bord: rgba(255, 255, 255, .7);
     --verre-reflet: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 -1px 0 rgba(255, 255, 255, .25);
     --verre-ombre: 0 8px 32px rgba(60, 40, 20, .14), 0 1px 3px rgba(60, 40, 20, .08);
-    --verre-flou: blur(22px) saturate(180%); --entete: rgba(250, 249, 245, .82);
+    --verre-flou: blur(22px) saturate(180%); --entete: var(--fond-doux);
     --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(217, 119, 87, .16), transparent 60%),
       radial-gradient(90% 50% at 0% 100%, rgba(240, 190, 140, .18), transparent 60%);
   }
@@ -74,7 +92,7 @@
       --alerte: #f0a487; --ok: #7cc28d; --ombre: none;
       --verre: rgba(40, 38, 36, .66); --verre-fort: rgba(40, 38, 36, .93); --verre-bord: rgba(255, 255, 255, .12);
       --verre-reflet: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(255, 255, 255, .04);
-      --verre-ombre: 0 8px 32px rgba(0, 0, 0, .45); --entete: rgba(35, 34, 32, .82);
+      --verre-ombre: 0 8px 32px rgba(0, 0, 0, .45); --entete: var(--fond-doux);
       --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(224, 138, 109, .14), transparent 60%),
         radial-gradient(90% 50% at 0% 100%, rgba(160, 90, 60, .12), transparent 60%);
   {% endset %}
@@ -102,13 +120,44 @@
   h1 { font-size: 1.9rem; line-height: 1.25; margin: 4px 0 20px; }
   h2 { font-size: 1.25rem; line-height: 1.3; margin: 32px 0 12px; }
 
-  /* En-tête en verre léger : le fond de la page continue dessous, sans bande d'une autre couleur */
-  header { position: sticky; top: 0; z-index: 10; isolation: isolate; border-bottom: 1px solid var(--bord); padding-top: env(safe-area-inset-top); }
-  header::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--entete);
-    -webkit-backdrop-filter: var(--verre-flou); backdrop-filter: var(--verre-flou); transform: translateZ(0); }
+  /* En-tête net et opaque, de la couleur du fond (= theme-color, donc la barre d'état de l'iPhone se fond dedans).
+     Plus de flou : sur iPhone le texte qui défile dessous donnait une bande floue et sale sous l'encoche. */
+  header { position: sticky; top: 0; z-index: 10; isolation: isolate; border-bottom: 1px solid var(--bord); padding-top: env(safe-area-inset-top);
+    background: var(--entete); }
+  /* iOS 26 (appli sur l'écran d'accueil) floute tout ce qui passe sous la barre d'état et ~40 pt en dessous (« scroll edge
+     effect »), logo et titre de l'en-tête compris, SAUF si un bloc fixe, pleine largeur, de couleur unie et touchable occupe
+     le bord haut : WebKit reprend alors sa couleur au lieu du flou. Ce bandeau est ce bloc (hauteur 0 hors iPhone). */
+  .bord-haut { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); z-index: 30; background-color: var(--entete); }
   .barre { max-width: 1040px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 8px 14px; }
   .marque { display: flex; align-items: center; gap: 10px; font-size: 1.35rem; color: var(--texte); text-decoration: none; margin-right: auto; }
-  .marque img { width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--bord); background: #fff; }
+  .marque .logo { position: relative; flex: none; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--bord);
+    background: #fff; color: #d97757; overflow: hidden; }
+  .marque .logo > * { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .3s, transform .3s; }
+  /* Logo animé : une de TES créations IA en cours (fiche, quiz, campagne…) → cercle qui tourne ; finie → coche, puis papillon */
+  .marque .logo .roue, .marque .logo .coche { opacity: 0; transform: scale(.6); padding: 7px; box-sizing: border-box; }
+  .marque .logo[data-etat="genere"] img, .marque .logo[data-etat="fini"] img { opacity: 0; transform: scale(.6); }
+  .marque .logo[data-etat="genere"] .roue { opacity: 1; transform: none; animation: roue 0.9s linear infinite; }
+  .marque .logo[data-etat="fini"] .coche { opacity: 1; transform: none; }
+  .marque .logo[data-etat="fini"] .coche path { animation: coche .45s ease-out both; }
+  /* Avec les animations : un cocon qui se balance remplace le cercle pendant la création */
+  .marque .logo .cocon { opacity: 0; transform: scale(.6); padding: 2px; box-sizing: border-box; }
+  .marque .logo .c-balance { transform-box: view-box; transform-origin: 12px 1.5px; }
+  .marque .logo.avec-cocon[data-etat="genere"] .roue { opacity: 0; animation: none; }
+  .marque .logo.avec-cocon[data-etat="genere"] .cocon { opacity: 1; transform: none; }
+  .toile-vol { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 80; pointer-events: none; overflow: visible; }
+  .toile-vol path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; opacity: .55; }
+  .papillon-vol { position: fixed; left: 0; top: 0; z-index: 81; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none;
+    border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .papillon-vol img { width: 100%; height: 100%; display: block; }
+  .bulle-papillon { position: fixed; z-index: 82; padding: 6px 12px; border-radius: 999px; pointer-events: none;
+    background: var(--accent); color: #fff; font-weight: 700; font-size: .85rem; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .marque .logo .visuellement-cache { clip-path: inset(50%); white-space: nowrap; }
+  @keyframes roue { to { transform: rotate(360deg); } }
+  @keyframes coche { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .marque .logo[data-etat="genere"] .roue { animation-duration: 2.4s; }
+    .marque .logo[data-etat="fini"] .coche path { animation: none; }
+  }
   nav.haut { display: flex; flex-wrap: nowrap; gap: 2px; white-space: nowrap; }
   nav.haut a { color: var(--texte); text-decoration: none; padding: 6px 11px; border-radius: 999px; font-weight: 500; font-size: .95rem; }
   nav.haut a:hover { background: var(--bord); }
@@ -148,7 +197,8 @@
     nav.haut, .outils { display: none; }
     .barre { padding: 8px 12px; }
     .marque { font-size: 1.2rem; }
-    .marque img { width: 32px; height: 32px; border-radius: 9px; }
+    .marque .logo { width: 32px; height: 32px; border-radius: 9px; }
+    .marque .logo .roue, .marque .logo .coche { padding: 6px; }
     .icone-entete { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; color: var(--texte); }
     .icone-entete:active { background: var(--bord); }
     /* Barre d'onglets flottante en verre, comme iOS 26 */
@@ -335,6 +385,66 @@
   }
   @keyframes tourner { from { transform: rotate(-90deg); } to { transform: rotate(0deg); } }
   @media (prefers-reduced-motion: reduce) { .paysage svg { animation: none; } }
+  /* Animations (static/animations.js) */
+  html.entree #contenu { opacity: 0; }
+  nav.haut { position: relative; }
+  nav.onglets > a, nav.onglets summary, nav.haut a { z-index: 1; }
+  nav.haut a { position: relative; }
+  .pastille-onglet { position: absolute; z-index: 0; transform-origin: 0 0; pointer-events: none; background: var(--accent-pale);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+  nav.glisse .actif { background: transparent !important; box-shadow: none !important; }
+  .onde-cadre { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
+  .onde { position: absolute; border-radius: 50%; background: var(--accent); pointer-events: none; }
+  button.principal .onde, a.bouton.principal .onde, .msg.eleve .onde { background: #fff; }
+  .porte-onde { position: relative; }
+  /* L'IA prépare un document : lignes qui s'écrivent en attendant (revision.html) */
+  .ecriture { display: grid; gap: 10px; padding: 18px 20px; margin: 0 0 12px; }
+  .ecriture i { display: block; height: 10px; border-radius: 6px; background: var(--accent-pale); transform-origin: 0 50%; }
+  .ecriture i:first-child { height: 14px; width: 45%; background: color-mix(in srgb, var(--accent) 35%, var(--accent-pale)); }
+  .ecriture i:nth-child(2) { width: 92%; } .ecriture i:nth-child(3) { width: 78%; } .ecriture i:nth-child(4) { width: 86%; }
+  .ecriture i:nth-child(5) { width: 60%; }
+  @media (prefers-reduced-motion: reduce) { .ecriture { display: none; } }
+  /* PC : les cartes cliquables se soulèvent au survol */
+  /* (transition seulement au survol : sinon elle ralentirait les animations d'arrivée, qui passent par transform) */
+  @media (hover: hover) { a.carte:hover, .grille > a:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(60, 40, 20, .12);
+    transition: transform .25s cubic-bezier(.2, .9, .3, 1.3), box-shadow .25s; } }
+  figure.schema.avec-rejouer { position: relative; }
+  .rejouer-schema { position: absolute; top: 8px; right: 8px; padding: 4px 10px; min-height: 0; font-size: .78rem; border-radius: 999px;
+    background: #fff; color: #b5583a; border: 1px solid #e8e4dc; opacity: .8; }
+  .rejouer-schema:hover { opacity: 1; }
+  @media print { .rejouer-schema { display: none; } }
+  /* Gestes au doigt (static/gestes.js) */
+  .flashcard.glissable { touch-action: none; position: relative; user-select: none; -webkit-user-select: none; }
+  .tampon-carte { position: absolute; top: 14px; right: 14px; padding: 4px 12px; border: 3px solid currentColor; border-radius: 10px;
+    font: 800 1.1rem/1.2 ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; transform: rotate(8deg); opacity: 0; pointer-events: none; }
+  .tampon-carte.bien { color: #1f9d55; } .tampon-carte.facile { color: #2b7bd6; }
+  .tampon-carte.revoir { color: #d64545; } .tampon-carte.difficile { color: var(--accent-fonce); }
+  .aide-glisser { display: none; text-align: center; font-size: .85rem; margin: -4px 0 10px; }
+  @media (pointer: coarse) { .aide-glisser { display: block; } }
+  ul.actus { position: relative; }
+  .glissable-x { touch-action: pan-y; position: relative; z-index: 1; background: var(--carte); }
+  .fond-geste { position: absolute; left: 0; right: 0; z-index: 0; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 22px; border-radius: 14px; font-weight: 700; color: #fff; background: var(--bord); transition: background .15s; pointer-events: none; }
+  .fond-geste .g-favori, .fond-geste[data-sens="favori"] .g-lu { opacity: 0; }
+  .fond-geste[data-sens="favori"] .g-favori { opacity: 1; }
+  .fond-geste[data-sens="lu"].pret { background: #1f9d55; } .fond-geste[data-sens="favori"].pret { background: var(--accent); }
+  .carte.avec-poignee { position: relative; }
+  .poignee { display: inline-flex; align-items: center; gap: 4px; float: right; margin: -4px -6px 4px 8px; padding: 6px 10px; min-height: 0;
+    border: 1px dashed var(--bord); border-radius: 10px; background: none; color: var(--doux); font-size: .8rem; cursor: grab; touch-action: none; }
+  .poignee:active { cursor: grabbing; }
+  .fantome-glisse { position: fixed; z-index: 70; margin: 0; pointer-events: none; box-shadow: 0 18px 40px rgba(0,0,0,.22); transform-origin: 30% 20%; }
+  .carte.en-glisse { opacity: .35; }
+  .quai-matieres { position: fixed; z-index: 65; left: 12px; right: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap;
+    gap: 8px; align-items: center; padding: 12px; border-radius: 18px; max-width: 760px; margin: 0 auto; }
+  .quai-matieres > .doux { width: 100%; font-size: .8rem; }
+  .matiere-cible { padding: 8px 14px; border-radius: 999px; background: var(--carte); border: 1.5px solid var(--bord); font-weight: 600; transition: transform .15s, background .15s; }
+  .matiere-cible.proposee { border-color: var(--accent); }
+  .matiere-cible.survol { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(1.12); }
+  .tirer { position: absolute; left: 0; right: 0; height: 56px; margin-top: -56px; display: flex; align-items: center; justify-content: center; gap: 10px;
+    color: var(--doux); font-size: .85rem; opacity: 0; pointer-events: none; }
+  .tirer img { width: 28px; height: 28px; }
+  .tirer.pret { color: var(--accent-fonce); }
+  .confetti { position: fixed; z-index: 60; width: 9px; height: 9px; margin: -4px 0 0 -4px; border-radius: 2px; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -400,9 +510,10 @@
       {% if peut('organiser') %}<a href="/a-verifier">{{ icone('organiser') }}<span>Ranger<small>à vérifier, matières, tous les documents</small></span>{% if attente - a_importer %}<span class="badge">{{ attente - a_importer }}</span>{% endif %}</a>{% endif %}
       <a href="/reglages">{{ icone('compte') }}<span>Réglages<small>{% if admin %}ton compte, administration{% else %}ton compte, notifications, tes données{% endif %}</small></span>{% if a_regler %}<span class="badge">{{ a_regler }}</span>{% endif %}</a>
 {% endmacro %}
+<div class="bord-haut" aria-hidden="true"></div>
 <header>
   <div class="barre">
-    <a class="marque" href="/"><img src="/static/{{ 'logo-vigie.svg' if ap.style == 'vigie' else 'logo.svg' }}" alt="">Claunote</a>
+    <a class="marque" href="/">{% set gen = generations_actives() %}<span class="logo" id="logo-anime" data-etat="{{ 'genere' if gen }}" data-actives="{{ gen|join(',') }}" data-compte="{{ (moi() or {}).get('id', '') }}" title="{{ 'Création en cours…' if gen }}"><img src="/static/{{ 'logo-vigie.svg' if ap.style == 'vigie' else 'logo.svg' }}" alt=""><svg class="roue" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><svg class="cocon" viewBox="2 0 20 22" aria-hidden="true"><defs><path class="c-autre" d="M12 5C16.6 7.5 17.2 11.5 16.2 15C15.3 18.3 13.4 20.5 12 20.5C10.6 20.5 9 18.6 8.3 15.2C7.4 11.4 8 7.4 12 5Z"/></defs><g class="c-balance"><path d="M12 1.5V5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path class="c-corps" fill="currentColor" d="M12 5C15.5 7 16.5 11 15.8 14.5C15.2 17.8 13.6 20 12 20C10.4 20 8.8 17.8 8.2 14.5C7.5 11 8.5 7 12 5Z"/><path d="M9.4 10.8Q12 12 14.6 10.8M8.9 14.4Q12 15.7 15.1 14.4" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".8"/></g></svg><svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24"/></svg><span class="visuellement-cache" role="status" aria-live="polite">{{ 'Création en cours' if gen }}</span></span>Claunote</a>
     <nav class="haut" aria-label="Menu">
       {# PC : toutes les rubriques en haut (de la place), dans l'ordre choisi ; les onglets cochés règlent le téléphone #}
       {% for cle in ap.onglets + ap.caches %}{{ onglet_haut(cle) }}{% endfor %}
@@ -546,6 +657,8 @@
         : c.type !== "hidden" && c.type !== "file" ? c.value !== c.defaultValue : c.files && c.files.length > 0);
     };
     const planifier = (ms) => { clearTimeout(minuteur); minuteur = setTimeout(rafraichir, ms); };
+    // Rechargement invisible : la page revient telle quelle, sans l'animation d'arrivée
+    const sansEntree = () => { try { sessionStorage.setItem("claunote-sans-entree", "1"); } catch (_) {} };
     async function rafraichir() {
       if (document.hidden || en_cours) return;
       if (Date.now() - geste < 4000) { planifier(5000); return; }  // tu es en train de toucher la page
@@ -558,17 +671,20 @@
         // Apparence changée sur un autre appareil (elle est enregistrée sur le compte) : on la reprend
         const h = doc.documentElement, ici = document.documentElement;
         if ((h.dataset.theme !== ici.dataset.theme || h.dataset.style !== ici.dataset.style) && !modifie(document.body)) {
-          location.reload(); return;
+          sansEntree(); location.reload(); return;
         }
         document.querySelectorAll(".maj[id]").forEach((el) => {
           const neuf = doc.getElementById(el.id);
-          if (neuf && neuf.outerHTML !== el.outerHTML) { el.replaceWith(neuf); if (window.htmx) htmx.process(neuf); }
+          if (neuf && neuf.outerHTML !== el.outerHTML) {
+            el.replaceWith(neuf); if (window.htmx) htmx.process(neuf);
+            document.dispatchEvent(new CustomEvent("claunote:maj", { detail: neuf }));   // pastille qui change : petit « pop »
+          }
         });
         const zone = document.getElementById("contenu"), nouvelle = doc.getElementById("contenu");
         const mode = zone && zone.dataset.vivant;
         if (mode && nouvelle && nouvelle.dataset.empreinte && nouvelle.dataset.empreinte !== zone.dataset.empreinte
             && !modifie(zone) && Date.now() - geste > 4000) {
-          if (mode === "recharger" || nouvelle.dataset.vivant !== mode) { location.reload(); return; }
+          if (mode === "recharger" || nouvelle.dataset.vivant !== mode) { sansEntree(); location.reload(); return; }
           const ouverts = [...zone.querySelectorAll("details")].map((d) => d.open);
           const y = window.scrollY;
           zone.innerHTML = nouvelle.innerHTML;
@@ -594,6 +710,64 @@
     planifier(PERIODE);
   })();
   {% endif %}
+  // Logo animé : tant qu'une création IA demandée par CE compte tourne (fiche, quiz, plan, cartes, modification,
+  // programme de campagne, référentiel…), le papillon devient un cercle qui tourne, sur toutes les pages ;
+  // finie → une coche ~2 s, puis le papillon. Les demandes des autres comptes n'y changent rien.
+  (() => {
+    const logo = document.getElementById("logo-anime");
+    if (!logo || !logo.dataset.compte) return;
+    const CLE = "claunote-generations-" + logo.dataset.compte, VITE = 3000, CALME = 30000;
+    const statut = logo.querySelector("[role=status]");
+    // Gardées 2 h : en revenant plus tard, la coche dit encore « c'est prêt » ; des jours après, plus rien
+    const lire = () => {
+      try { const v = JSON.parse(localStorage.getItem(CLE) || "{}"); return Date.now() - (v.t || 0) < 7200000 ? v.cles || [] : []; }
+      catch (_) { return []; }
+    };
+    const garder = (l) => { try { localStorage.setItem(CLE, JSON.stringify({ t: Date.now(), cles: l })); } catch (_) {} };
+    const actuelles = logo.dataset.actives ? logo.dataset.actives.split(",") : [], avant = lire();
+    // Suivies : en cours au dernier coup d'œil, sur cette page ou la précédente (une fin pendant un changement de page
+    // garde sa coche)
+    let suivies = [...new Set([...avant, ...actuelles])];
+    let minuteur = null, fin = null, en_cours = false;
+    const afficher = (actives, finies) => {
+      if (actives.length) {
+        clearTimeout(fin); fin = null;
+        logo.dataset.etat = "genere"; logo.title = "Création en cours…"; statut.textContent = "Création en cours";
+      } else if (finies.length) {
+        logo.dataset.etat = "fini"; logo.title = "C'est prêt !"; statut.textContent = "Création terminée";
+        clearTimeout(fin);
+        fin = setTimeout(() => { logo.dataset.etat = ""; logo.title = ""; statut.textContent = ""; fin = null; }, 2200);
+      } else if (!fin) {
+        logo.dataset.etat = ""; logo.title = ""; statut.textContent = "";   // erreur, ou en attente de l'accord de l'admin
+      }
+    };
+    const planifier = (ms) => { clearTimeout(minuteur); minuteur = setTimeout(regarder, ms); };
+    async function regarder() {
+      if (document.hidden || en_cours) return;
+      en_cours = true;
+      let attente = suivies.length ? VITE : CALME;
+      try {
+        const r = await fetch("/generations?suivies=" + encodeURIComponent(suivies.join(",")),
+                              { credentials: "same-origin", cache: "no-store" });
+        if (!r.ok) throw new Error(r.status);
+        const { actives, finies } = await r.json();
+        afficher(actives, finies);
+        suivies = actives; garder(actives);
+        attente = actives.length ? VITE : CALME;
+      } catch (_) {
+        attente = suivies.length ? VITE * 3 : CALME * 2;   // réseau coupé : on espace
+      } finally {
+        en_cours = false;
+        planifier(attente);
+      }
+    }
+    // Une demande vient de partir (formulaire, bouton htmx) : on regarde tout de suite après
+    document.addEventListener("htmx:afterRequest", () => planifier(1200));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) planifier(300); });
+    window.addEventListener("pageshow", (e) => { if (e.persisted) planifier(300); });
+    garder(suivies);
+    planifier(avant.some((c) => !actuelles.includes(c)) ? 300 : suivies.length ? VITE : CALME);
+  })();
   {% if not sans_nav %}
   // Pastille sur l'icône de l'appli (flashcards du jour + évaluations de la semaine)
   if (navigator.setAppBadge) {

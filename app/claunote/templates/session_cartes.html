@@ -3,8 +3,15 @@
 {% block contenu %}
 <p class="fil"><a href="/cartes">Flashcards</a> › {{ carte.sujet if carte and paquet else 'Toutes' }}</p>
 {% if not carte %}
-<div class="carte accent"><strong>Bravo, plus rien à revoir aujourd'hui.</strong>
+<div class="carte accent" id="bravo-cartes"><strong>Bravo, plus rien à revoir aujourd'hui.</strong>
   <p class="doux">Les cartes reviendront quand il faudra. <a href="/cartes">Retour aux paquets</a></p></div>
+<script>
+  // Paquet terminé à l'instant (une carte vient d'être notée) : confettis
+  document.addEventListener("DOMContentLoaded", () => {
+    try { if (!sessionStorage.getItem("claunote-cartes-en-cours")) return; sessionStorage.removeItem("claunote-cartes-en-cours"); } catch (e) { return; }
+    setTimeout(() => window.Anim && Anim.confettis(document.getElementById("bravo-cartes")), 350);
+  });
+</script>
 {% else %}
 <p class="doux">{{ reste }} carte{{ 's' if reste > 1 }} à revoir{% if carte.repetitions == 0 and not carte.vue_le %} · nouvelle carte{% endif %}</p>
 <div class="carte flashcard">
@@ -12,7 +19,7 @@
   <details id="reponse">
     <summary>Voir la réponse <span class="doux clavier">(espace)</span></summary>
     <div class="verso">{{ carte.verso|maths }}
-      {% if carte.source in reperes %}<p class="doux"><a href="/doc/{{ reperes[carte.source] }}">[{{ carte.source }}] voir le cours</a></p>{% endif %}
+      {% if carte.source in reperes %}<p class="doux"><a href="{{ reperes[carte.source]|lien_source }}">[{{ carte.source }}] voir {{ 'la note' if reperes[carte.source] < 0 else 'le cours' }}</a></p>{% endif %}
     </div>
   </details>
 </div>
