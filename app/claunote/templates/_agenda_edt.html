@@ -1,0 +1,54 @@
+{# Emploi du temps des 2 semaines (Pronote, ou le lien iCal de secours) : inclus par agenda.html #}
+{% set JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."] %}
+{% set MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."] %}
+  <h2 id="emploi-du-temps">Emploi du temps</h2>
+  {% if edt_jours %}
+  {% set aujourdhui = maintenant.date() %}
+  <div class="edt-jours" role="tablist">
+    {% for j in edt_jours %}
+    <button type="button" role="tab" class="edt-onglet{{ ' entreprise' if j.entreprise }}" data-jour="{{ j.date.isoformat() }}"
+      aria-selected="{{ 'true' if loop.first else 'false' }}">
+      <span>{{ "Auj." if j.date == aujourdhui else JOURS[j.date.weekday()] }}</span><strong>{{ j.date.day }}</strong>
+    </button>
+    {% endfor %}
+  </div>
+  {% for j in edt_jours %}
+  <div class="carte edt-jour" data-jour="{{ j.date.isoformat() }}" {{ 'hidden' if not loop.first }}>
+    <div class="doux edt-titre">{{ JOURS[j.date.weekday()]|capitalize }} {{ j.date.day }} {{ MOIS[j.date.month - 1] }}
+      {% if j.entreprise %} · en entreprise{% endif %}</div>
+    <ul class="lignes">
+      {% for c in j.creneaux %}
+      <li class="edt-creneau{{ ' dispense' if c.dispense }}{{ ' en-cours' if c.maintenant }}">
+        <div class="edt-heure">{{ c.debut.strftime('%H:%M') }}<br><span class="doux">{{ c.fin.strftime('%H:%M') }}</span></div>
+        <div class="corps">
+          {% if c.dispense %}<strong>En entreprise</strong><div class="doux">Dispensé{% if c.matiere %} · {{ c.matiere|matiere }}{% endif %}</div>
+          {% else %}<strong>{{ c.matiere|matiere }}</strong>
+            {% if c.controle %}<span class="edt-badge">Contrôle</span>{% endif %}
+            {% if c.maintenant %}<span class="edt-badge maintenant">Maintenant</span>{% endif %}
+            <div class="doux">{{ [c.salle, c.prof, c.statut]|select|join(' · ') }}</div>
+            {% if peut('notes') and c.matiere and j.date <= aujourdhui %}<a class="edt-note" href="/notes/nouvelle?{{ {'pronote': c.matiere, 'jour': j.date.isoformat()}|urlencode }}">📝 Prendre des notes</a>{% endif %}
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+  {% if avance and avance.suggestions %}
+  <div class="carte accent" id="avant-les-cours">
+    <strong>À revoir avant tes cours {{ "de demain" if (avance.date - aujourdhui).days == 1 else "de " ~ JOURS[avance.date.weekday()] ~ " " ~ avance.date.day }}</strong>
+    <ul class="lignes">
+      {% for s in avance.suggestions %}
+      <li><div class="corps"><strong>{{ s.matiere }}</strong> <span class="doux">à {{ s.debut.strftime('%H:%M') }}</span>
+        <div class="doux">{% if s.cartes %}{{ s.cartes }} flashcard{{ 's' if s.cartes > 1 }} à revoir{% endif %}{% if s.cartes and s.fiche %} · {% endif %}{% if s.fiche %}fiche « {{ s.fiche.sujet }} »{% endif %}</div></div>
+        <div class="fin actions">
+          {% if s.cartes and s.paquet %}<a class="bouton principal" href="/cartes/session?paquet={{ s.paquet }}">Réviser</a>{% endif %}
+          {% if s.fiche %}<a class="bouton" href="/revision/{{ s.fiche.id }}">Fiche</a>{% endif %}
+        </div></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+  {% else %}
+  <p class="doux">L'emploi du temps arrive à la prochaine synchronisation.</p>
+  {% endif %}

@@ -13,6 +13,12 @@
   <span class="doux">Sur la VM : <code>docker compose up -d</code>.</span></div>
 {% endif %}
 
+{% if pause %}
+<div class="carte accent" id="pause-pronote"><strong>Pronote bloque Claunote pour le moment</strong> (il prend les connexions répétées pour une attaque).
+  Claunote arrête d'insister et réessaiera une seule fois vers <strong>{{ pause.jusqu.strftime('%H:%M') }}</strong>{% if pause.autre_jour %} le {{ pause.jusqu.strftime('%d/%m') }}{% endif %}.
+  {% if ical.actif %}En attendant, <strong>l'emploi du temps vient du lien iCal</strong> : pas de nouvelles notes, devoirs ni documents, mais l'agenda et les alertes de cours modifiés continuent.
+  {% else %}<a href="#ical">Ajoute le lien iCal de Pronote</a> pour garder ton emploi du temps en attendant.{% endif %}</div>
+{% endif %}
 {% if not etat.connecte %}
   {% if etat.injoignable %}
   <div class="carte">Le service <code>pronote</code> ne tourne pas. Sur la VM : <code>docker compose up -d --build</code>.</div>
@@ -24,6 +30,9 @@
 
   {% include "_pronote_connexion.html" %}
   {% endif %}
+  {% if ical.actif %}
+  {% include "_agenda_edt.html" %}
+  {% endif %}
 
 {% else %}
   <div class="carte">
@@ -32,7 +41,7 @@
     <div class="doux">Dernière synchronisation : {{ synchro|quand if synchro else 'jamais' }}
       {% if erreurs_synchro %} · <span class="alerte">{{ erreurs_synchro }}</span>{% endif %}</div>
     <div class="actions" style="margin-top:10px">
-      <form method="post" action="/agenda/synchroniser"><button class="principal">Synchroniser</button></form>
+      <form method="post" action="/agenda/synchroniser"><button class="principal" {{ "disabled title=\"Pronote bloque Claunote : nouvel essai automatique plus tard\"" if pause }}>Synchroniser</button></form>
       <form method="post" action="/agenda/deconnexion" onsubmit="return confirm('Déconnecter Pronote ?')"><button>Déconnecter</button></form>
     </div>
     <details id="reconnexion" {{ 'open' if erreurs_synchro }}>
@@ -42,57 +51,8 @@
     </details>
   </div>
 
-  <h2 id="emploi-du-temps">Emploi du temps</h2>
-  {% if edt_jours %}
-  {% set aujourdhui = maintenant.date() %}
-  <div class="edt-jours" role="tablist">
-    {% for j in edt_jours %}
-    <button type="button" role="tab" class="edt-onglet{{ ' entreprise' if j.entreprise }}" data-jour="{{ j.date.isoformat() }}"
-      aria-selected="{{ 'true' if loop.first else 'false' }}">
-      <span>{{ "Auj." if j.date == aujourdhui else JOURS[j.date.weekday()] }}</span><strong>{{ j.date.day }}</strong>
-    </button>
-    {% endfor %}
-  </div>
-  {% for j in edt_jours %}
-  <div class="carte edt-jour" data-jour="{{ j.date.isoformat() }}" {{ 'hidden' if not loop.first }}>
-    <div class="doux edt-titre">{{ JOURS[j.date.weekday()]|capitalize }} {{ j.date.day }} {{ MOIS[j.date.month - 1] }}
-      {% if j.entreprise %} · en entreprise{% endif %}</div>
-    <ul class="lignes">
-      {% for c in j.creneaux %}
-      <li class="edt-creneau{{ ' dispense' if c.dispense }}{{ ' en-cours' if c.maintenant }}">
-        <div class="edt-heure">{{ c.debut.strftime('%H:%M') }}<br><span class="doux">{{ c.fin.strftime('%H:%M') }}</span></div>
-        <div class="corps">
-          {% if c.dispense %}<strong>En entreprise</strong><div class="doux">Dispensé{% if c.matiere %} · {{ c.matiere|matiere }}{% endif %}</div>
-          {% else %}<strong>{{ c.matiere|matiere }}</strong>
-            {% if c.controle %}<span class="edt-badge">Contrôle</span>{% endif %}
-            {% if c.maintenant %}<span class="edt-badge maintenant">Maintenant</span>{% endif %}
-            <div class="doux">{{ [c.salle, c.prof, c.statut]|select|join(' · ') }}</div>
-            {% if peut('notes') and c.matiere and j.date <= aujourdhui %}<a class="edt-note" href="/notes/nouvelle?{{ {'pronote': c.matiere, 'jour': j.date.isoformat()}|urlencode }}">📝 Prendre des notes</a>{% endif %}
-          {% endif %}
-        </div>
-      </li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endfor %}
-  {% if avance and avance.suggestions %}
-  <div class="carte accent" id="avant-les-cours">
-    <strong>À revoir avant tes cours {{ "de demain" if (avance.date - aujourdhui).days == 1 else "de " ~ JOURS[avance.date.weekday()] ~ " " ~ avance.date.day }}</strong>
-    <ul class="lignes">
-      {% for s in avance.suggestions %}
-      <li><div class="corps"><strong>{{ s.matiere }}</strong> <span class="doux">à {{ s.debut.strftime('%H:%M') }}</span>
-        <div class="doux">{% if s.cartes %}{{ s.cartes }} flashcard{{ 's' if s.cartes > 1 }} à revoir{% endif %}{% if s.cartes and s.fiche %} · {% endif %}{% if s.fiche %}fiche « {{ s.fiche.sujet }} »{% endif %}</div></div>
-        <div class="fin actions">
-          {% if s.cartes and s.paquet %}<a class="bouton principal" href="/cartes/session?paquet={{ s.paquet }}">Réviser</a>{% endif %}
-          {% if s.fiche %}<a class="bouton" href="/revision/{{ s.fiche.id }}">Fiche</a>{% endif %}
-        </div></li>
-      {% endfor %}
-    </ul>
-  </div>
-  {% endif %}
-  {% else %}
-  <p class="doux">L'emploi du temps arrive à la prochaine synchronisation.</p>
-  {% endif %}
+  {% include "_agenda_edt.html" %}
+
 
   <h2>Évaluations à venir</h2>
   {% for e in evaluations %}
@@ -164,6 +124,31 @@
   {% else %}
   <p class="doux">Pas encore de notes sur cette période.</p>
   {% endif %}
+{% endif %}
+
+{% if not etat.injoignable or ical.actif %}
+<details class="carte" id="ical" {{ 'open' if (pause and not ical.actif) or ical.erreur }}>
+  <summary><strong>Calendrier de secours (iCal)</strong>{% if ical.actif %} <span class="doux">· relié</span>{% endif %}</summary>
+  <p class="doux">Si Pronote bloque Claunote, ou qu'il se déconnecte, Claunote lit ton emploi du temps dans le lien iCal
+    que donne Pronote, au lieu d'insister. Pas de notes, devoirs ni documents par ce lien, mais l'agenda, les notifications
+    calées sur tes cours et les alertes de cours modifiés continuent.</p>
+  {% if ical.actif %}
+  <p>Lien : <code>{{ ical.lien }}</code>{% if ical.maj %} <span class="doux">· lu {{ ical.maj|quand }}</span>{% endif %}
+    {% if ical.erreur %}<br><span class="alerte">{{ ical.erreur }}</span>{% endif %}</p>
+  {% else %}
+  <p class="doux"><strong>Où le trouver :</strong> sur Pronote (site web), ouvre <strong>Emploi du temps</strong>, touche le
+    bouton <strong>iCal</strong> (petit calendrier, en haut à droite), puis copie le lien proposé et colle-le ici.</p>
+  {% endif %}
+  <form method="post" action="/agenda/ical" class="actions">
+    <input type="url" name="lien" inputmode="url" autocomplete="off" placeholder="https://….index-education.net/pronote/ical/…"
+      {{ '' if ical.actif else 'required' }} style="flex:1;min-width:0">
+    <button class="principal">{{ 'Remplacer' if ical.actif else 'Enregistrer' }}</button>
+  </form>
+  {% if ical.actif %}
+  <form method="post" action="/agenda/ical" onsubmit="return confirm('Retirer le lien iCal ?')" style="margin-top:8px">
+    <input type="hidden" name="retirer" value="1"><button>Retirer le lien</button></form>
+  {% endif %}
+</details>
 {% endif %}
 
 <style>

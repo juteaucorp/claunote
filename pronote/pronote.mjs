@@ -123,6 +123,8 @@ const MESSAGES = {
   UnreachableError: "Impossible de joindre le serveur Pronote.",
 };
 
+const BLOCAGES = ["SuspendedIPError", "RateLimitedError"];
+
 export class ErreurPronote extends Error {
   constructor(message, statut = 400) {
     super(message);
@@ -140,6 +142,8 @@ export const traduire = (e, fetcher = null) => {
   }
   const err = new ErreurPronote(message, 502);
   err.cause = e; // gardé pour les logs du service
+  // Pronote nous voit comme une attaque (trop de connexions) : Claunote arrête d'insister et passe au calendrier iCal
+  err.bloque = BLOCAGES.includes(e?.name) || [403, 429].includes(d?.statut);
   return err;
 };
 

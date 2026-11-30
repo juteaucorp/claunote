@@ -1829,3 +1829,48 @@ def test_kdrive_seul_cours_et_pieces_lus_par_le_cache(client, monkeypatch, tmp_p
                                                        "kdrive_id": piece} if i == 3 else None)
     r = client.get("/piece/3")
     assert r.status_code == 200 and r.content == b"\x89PNG" and r.headers["content-type"] == "image/png"
+
+
+def test_agenda_pronote_bloque_et_lien_ical(agenda, monkeypatch):
+    import json
+    from datetime import datetime, timedelta
+    from claunote import ical, pronote
+    FauxPronote.etat_ = {"connecte": True, "nom": "MARTIN Camille", "classe": "BTS SIO 2"}
+    valeurs = {"pronote_synchro": "2026-10-23T14:00"}
+    monkeypatch.setattr(db, "etat_valeur", lambda k: valeurs.get(k))
+    monkeypatch.setattr(db, "etat_ecrire", lambda k, v: valeurs.pop(k, None) if v is None else valeurs.update({k: v}))
+    r = agenda.get("/agenda")
+    assert "Calendrier de secours (iCal)" in r.text and "pour le moment" not in r.text
+    jusqu = datetime.now(pronote.PARIS) + timedelta(hours=2)
+    valeurs["pronote_pause"] = json.dumps({"jusqu": jusqu.isoformat(), "niveau": 1, "bloque": True})
+    r = agenda.get("/agenda")
+    assert "Pronote bloque Claunote pour le moment" in r.text and jusqu.strftime("%H:%M") in r.text
+    assert "Ajoute le lien iCal de Pronote" in r.text and "disabled" in r.text
+    # Lien collé : vérifié, gardé, et lu tout de suite puisque Pronote est en pause
+    from tests.test_ical import ICS
+    monkeypatch.setattr(ical, "telecharger", lambda url, client=None: ICS)
+    lus = []
+    monkeypatch.setattr(ical, "synchroniser", lambda compte_id=None: lus.append(1) or 2)
+    r = agenda.post("/agenda/ical", data={"lien": "webcal://l.index-education.net/pronote/ical/x.ics?icalsecurise=S"})
+    assert "Lien iCal enregistré" in r.text and lus == [1]
+    assert valeurs["pronote_ical"] == "https://l.index-education.net/pronote/ical/x.ics?icalsecurise=S"
+    assert "l.index-education.net/pronote/ical/x.ics?…" in r.text and "icalsecurise=S" not in r.text
+    assert "l'emploi du temps vient du lien iCal" in r.text
+    r = agenda.post("/agenda/ical", data={"lien": "http://pas-https"})
+    assert "commence par https://" in r.text
+    r = agenda.post("/agenda/ical", data={"retirer": "1"})
+    assert "Lien iCal retiré" in r.text and "pronote_ical" not in valeurs
+
+
+def test_agenda_sans_pronote_mais_avec_lien_ical(agenda, monkeypatch):
+    import json
+    from datetime import datetime, timedelta
+    from claunote import pronote
+    demain = (datetime.now(pronote.PARIS) + timedelta(days=1)).replace(hour=8, minute=0, second=0, microsecond=0)
+    edt = {"du": (demain - timedelta(days=1)).isoformat(), "au": (demain + timedelta(days=20)).isoformat(),
+           "creneaux": [{"debut": demain.isoformat(), "fin": (demain + timedelta(hours=2)).isoformat(),
+                         "matiere": "SISR - RESEAUX", "dispense": False, "genre": "lesson", "salle": "B12", "prof": ""}]}
+    valeurs = {"pronote_ical": "https://l.fr/x.ics", "pronote_edt": json.dumps(edt)}
+    monkeypatch.setattr(db, "etat_valeur", lambda k: valeurs.get(k))
+    r = agenda.get("/agenda")
+    assert "Connecter Pronote" in r.text and "Emploi du temps" in r.text and "B12" in r.text

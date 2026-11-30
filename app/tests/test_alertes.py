@@ -179,11 +179,11 @@ def test_changement_de_cours_passe_en_cours():
     assert "edt:" in nt.URGENTES
 
 
-def test_verification_toutes_les_15_min_et_a_7h12():
+def test_verification_toutes_les_30_min_et_a_7h12():
     jour = dt.date(2026, 11, 23)
     assert worker.verification_due(h(jour, 10), None)
-    assert not worker.verification_due(h(jour, 10, 10), h(jour, 10))
-    assert worker.verification_due(h(jour, 10, 15), h(jour, 10))
+    assert not worker.verification_due(h(jour, 10, 15), h(jour, 10))   # plus toutes les 15 min : Pronote bloquait
+    assert worker.verification_due(h(jour, 10, 30), h(jour, 10))
     assert not worker.verification_due(h(jour, 23), h(jour, 22, 0))           # la nuit : rien
     assert worker.verification_due(h(jour, 7, 12), h(jour, 7, 5))            # les notes de 7 h 10
     assert not worker.verification_due(h(jour, 7, 14), h(jour, 7, 12))
