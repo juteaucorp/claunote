@@ -331,6 +331,12 @@ async def en_tetes_securite(request: Request, call_next):
         r.headers.setdefault(nom, valeur)
     if turnstile.actif() and r.headers.get("content-security-policy") == CSP:
         r.headers["content-security-policy"] = CSP_TURNSTILE
+    if request.url.path.startswith("/static/") and r.status_code == 200:
+        # Fichiers fixes : sans durée, le navigateur redemandait chaque script à chaque page (un aller-retour de plus
+        # par fichier, sensible par Internet). Adresse versionnée par statique() (?v=empreinte) : gardée un an, la
+        # prochaine version a une autre adresse ; les autres (logo, icônes) : une heure.
+        r.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if request.query_params.get("v")
+                                      else "public, max-age=3600")
     if appareils.par_tunnel(request.headers):   # nom de domaine Cloudflare : HTTPS obligatoire pendant 1 an
         r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return r
@@ -2048,12 +2054,22 @@ def _matieres_depot() -> dict[str, list[str]]:
     return {n: list(dict.fromkeys(noms)) for n, noms in par_niveau.items()}
 
 
+PAR_PAGE_RECHERCHE = 30
+
+
 @app.get("/recherche", response_class=HTMLResponse)
-def recherche(request: Request, q: str = ""):
-    """Résultats exacts (tous les mots), puis « aussi en rapport » : passages proches par les mots ou le sens."""
-    resultats = db.recherche(q) if q.strip() else []
+def recherche(request: Request, q: str = "", page: str = ""):
+    """Résultats exacts (tous les mots), par pages de 30 (aucune limite : « Résultats suivants »), puis « aussi en
+    rapport » : passages proches par les mots ou le sens (première page seulement)."""
+    page = max(_entier_ou_rien(page) or 1, 1)
+    resultats = db.recherche(q, PAR_PAGE_RECHERCHE + 1, (page - 1) * PAR_PAGE_RECHERCHE) if q.strip() else []
+    suivante = len(resultats) > PAR_PAGE_RECHERCHE
+    resultats = resultats[:PAR_PAGE_RECHERCHE]
+    total = len(resultats) + (page - 1) * PAR_PAGE_RECHERCHE
+    if suivante or page > 1:
+        total = db.recherche_total(q)
     proches = []
-    if q.strip():
+    if q.strip() and page == 1:
         try:
             vecteur = index.vecteur_question(q) if not ressources.sature() else None
             vus = {r["id"] for r in resultats}
@@ -2063,9 +2079,10 @@ def recherche(request: Request, q: str = ""):
                     proches.append({**p, "id": p["document_id"]})
         except Exception as e:  # index pas encore créé : la recherche exacte suffit
             print(f"recherche par passages impossible : {e}", flush=True)
-    dans_notes = db.chercher_notes(q) if q.strip() and comptes.peut(moi(), "notes") else []
-    return templates.TemplateResponse(request, "recherche.html", {"q": q, "resultats": resultats,
-                                                                  "proches": proches[:8], "dans_notes": dans_notes})
+    dans_notes = db.chercher_notes(q, None) if q.strip() and page == 1 and comptes.peut(moi(), "notes") else []
+    return templates.TemplateResponse(request, "recherche.html", {
+        "q": q, "resultats": resultats, "proches": proches[:8], "dans_notes": dans_notes, "total": total,
+        "page": page, "suivante": suivante, "debut": (page - 1) * PAR_PAGE_RECHERCHE})
 
 
 @app.get("/a-verifier", response_class=HTMLResponse)
@@ -2127,7 +2144,7 @@ def mettre_hors_cours(doc_id: int, retour: str = Form("/hors-cours")):
 @app.get("/hors-cours", response_class=HTMLResponse)
 def page_hors_cours(request: Request):
     return templates.TemplateResponse(request, "hors_cours.html", {
-        "docs": db.hors_cours(), "niveaux": NIVEAUX, "types": TYPES, "matieres": db.matieres()})
+        "docs": db.hors_cours(None), "niveaux": NIVEAUX, "types": TYPES, "matieres": db.matieres()})
 
 
 # --- Organiser : actions de masse -------------------------------------------
@@ -2436,7 +2453,7 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
                 "matieres": db.matieres_revisions(), "aujourdhui": aujourdhui}
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == "historique":
         return templates.TemplateResponse(request, "_historique.html", contexte)
-    campagnes = db.campagnes(6)
+    campagnes = db.campagnes(None)   # toutes (non archivées) : avant, les 6 dernières seulement, les autres introuvables
     du_jour = db.campagne_du_jour(aujourdhui)
     jour = None
     if du_jour:
@@ -3766,6 +3783,21 @@ def _entier_ou_rien(v: str | None) -> int | None:
         return None
 
 
+def _un_par_source(articles: list[dict]) -> list[dict]:
+    """Le premier article de chaque site, dans l'ordre."""
+    vus: dict[str, dict] = {}
+    for a in articles:
+        vus.setdefault(a["source"], a)
+    return list(vus.values())
+
+
+def _total_actu(total: int, page: int) -> str:
+    """Le total d'articles, ou « plus de 1 000 » quand il a été plafonné (voir db.articles)."""
+    if total >= page * PAR_PAGE_ACTU + db.PLAFOND_TOTAL:
+        return "plus de " + f"{total // 100 * 100:,}".replace(",", "\u202f")
+    return str(total)
+
+
 @app.get("/actualites", response_class=HTMLResponse)
 def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", flux: str = "",
                     page: str = "", article: str = "", q: str = "", categorie: str | None = None,
@@ -3822,6 +3854,8 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                          "points": [{**x, "articles": [sources[i] for i in x["ids"] if i in sources]}
                                     for x in p["points"]]}
             essentiel["points"] = [{**x, "lu": all(a["lu"] for a in x["articles"]),
+                                    # Un lien par site (le même nom répété quatre fois n'apprenait rien)
+                                    "liens": _un_par_source(x["articles"]),
                                     "sources": len({a["source"] for a in x["articles"]}),
                                     "nouveau": bool(precedente and any(a["cree_le"] > precedente for a in x["articles"]))}
                                    for x in essentiel["points"] if x["articles"]]
@@ -3854,7 +3888,8 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         "recherche": recherche, "filtres": filtres, "types": TYPES_ACTU, "periodes": PERIODES_ACTU,
         "categories": _categories_actu(flux_l),
         "vue": vue, "vues": VUES_ACTU, "sujet": sujet, "flux": flux, "groupes": groupes, "total": total,
-        "page": page, "pages": -(-total // PAR_PAGE_ACTU), "par": PAR_PAGE_ACTU, "lien_page": lien_page,
+        "page": page, "pages": -(-total // PAR_PAGE_ACTU),
+        "total_txt": _total_actu(total, page), "par": PAR_PAGE_ACTU, "lien_page": lien_page,
         "sujets": sujets, "flux_liste": flux_l, "article": article, "paris": pronote.PARIS,
         "sujet_nom": next((s["nom"] for s in sujets if s["id"] == sujet), None),
         "flux_nom": next((f["titre"] or f["url"] for f in flux_l if f["id"] == flux), None),

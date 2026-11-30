@@ -641,6 +641,21 @@ END $$;
 -- Page Actualités rapide : les articles d'un compte par date, d'une source, d'un sujet (sans parcourir toute la table)
 CREATE INDEX IF NOT EXISTS articles_compte_publie ON articles (compte_id, publie_le DESC);
 CREATE INDEX IF NOT EXISTS articles_flux_publie ON articles (flux_id, publie_le DESC);
+-- « Pour toi » par importance (jour par jour) : l'index donne déjà les jours dans l'ordre, la base ne trie plus que
+-- les articles des premiers jours au lieu de tous (avant : chaque article du compte lu et classé à chaque page)
+CREATE INDEX IF NOT EXISTS articles_compte_jour ON articles
+    (compte_id, ((publie_le AT TIME ZONE 'Europe/Paris')::date) DESC, publie_le DESC);
+-- Recherche mot à mot sans accents (« securite » trouve « sécurité ») : texte à plat + index trigrammes, au lieu de
+-- recalculer le texte de chaque article à chaque recherche (~1 s avec 60 000 articles)
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS plat TEXT GENERATED ALWAYS AS (
+    translate(lower(titre || ' ' || extrait || ' ' || coalesce(pourquoi, '') || ' ' || coalesce(notion, '')),
+              'àâäáãåçéèêëíìîïñóòôöõúùûüýÿœæ', 'aaaaaaceeeeiiiinooooouuuuyyoa')) STORED;
+DO $$ BEGIN
+    CREATE EXTENSION IF NOT EXISTS pg_trgm;
+    CREATE INDEX IF NOT EXISTS articles_plat ON articles USING gin (plat gin_trgm_ops);
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'pg_trgm indisponible : recherche mot à mot sans index (%)', SQLERRM;
+END $$;
 -- Pronote : chaque compte relie le sien. Deux élèves de la même classe ont les mêmes contrôles (mêmes ids tirés du
 -- contenu) : la clé devient (compte, id). Ce qui existait reste à l'admin d'origine.
 DO $$
@@ -971,7 +986,7 @@ def liste(niveau: str, matiere: str, type_: str):
             "ORDER BY date_doc DESC NULLS LAST, cree_le DESC", (niveau, matiere, type_)).fetchall()
 
 
-def recherche(q: str, limite: int = 30):
+def recherche(q: str, limite: int = 30, decalage: int = 0):
     with connect() as c:
         return c.execute(
             """SELECT id, titre, nom, niveau, matiere, type, statut,
@@ -979,7 +994,14 @@ def recherche(q: str, limite: int = 30):
                                   'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait
                FROM documents, websearch_to_tsquery('french', %s) AS requete
                WHERE recherche @@ requete
-               ORDER BY ts_rank(recherche, requete) DESC LIMIT %s""", (q, limite)).fetchall()
+               ORDER BY ts_rank(recherche, requete) DESC, id DESC LIMIT %s OFFSET %s""", (q, limite, decalage)).fetchall()
+
+
+def recherche_total(q: str) -> int:
+    """Combien de documents contiennent tous les mots (la page n'en montre qu'une partie à la fois)."""
+    with connect() as c:
+        return c.execute("SELECT count(*) AS n FROM documents WHERE recherche @@ websearch_to_tsquery('french', %s)",
+                         (q,)).fetchone()["n"]
 
 
 # Ce qui attend le compte connecté lui-même : même avec « Tout voir », l'admin ne range pas les dépôts des autres
@@ -1142,7 +1164,7 @@ def marquer_a_ranger(ids: list[int], valeur: bool = True):
         c.execute("UPDATE documents SET a_ranger = %s WHERE id = ANY(%s)", (valeur, ids))
 
 
-def hors_cours(limite: int = 100):
+def hors_cours(limite: int | None = 100):
     with connect() as c:
         return c.execute("SELECT id, nom, titre, resume, date_doc, cree_le, origine, count(*) OVER () AS total "
                          "FROM documents WHERE statut = 'hors_cours' "
@@ -1616,8 +1638,8 @@ def campagne(campagne_id: int):
         return c.execute("SELECT * FROM campagnes WHERE id = %s", (campagne_id,)).fetchone()
 
 
-def campagnes(limite: int = 20):
-    """Campagnes récentes avec l'avancement de leurs révisions."""
+def campagnes(limite: int | None = 20):
+    """Campagnes récentes avec l'avancement de leurs révisions (limite=None : toutes)."""
     with connect() as c:
         return c.execute(
             """SELECT k.*, count(r.id) AS nb, count(r.id) FILTER (WHERE r.statut = 'pret') AS pretes,
@@ -3112,14 +3134,25 @@ def images_recentes(limite: int = 360, heures: int = 48) -> list[str]:
                GROUP BY image ORDER BY le DESC LIMIT %s""", (heures, limite)).fetchall()]
 
 
+def _editeur(ligne: dict) -> dict:
+    """Google Actualités : le vrai site (« … - Le Monde » à la fin du titre) au lieu de « Google Actualités : sujet »,
+    répété à chaque article et qui faisait croire à une seule source."""
+    if (ligne.get("lien") or "").startswith("https://news.google.com/") and " - " in (ligne.get("titre") or ""):
+        nom = ligne["titre"].rsplit(" - ", 1)[1].strip()
+        if 1 < len(nom) <= 50:
+            return {**ligne, "source": nom}
+    return ligne
+
+
 def articles_par_ids(ids: list[int]):
     if not ids:
         return []
     with connect() as c:
-        return c.execute(
+        lignes = c.execute(
             """SELECT a.id, a.titre, a.titre_ia, a.lien, a.lu, a.alerte, a.cree_le, a.publie_le, a.notion, a.evenement,
                       coalesce(nullif(f.titre, ''), f.site) AS source
                FROM articles a JOIN flux f ON f.id = a.flux_id WHERE a.id = ANY(%s)""", (ids,)).fetchall()
+    return [_editeur(l) for l in lignes]
 
 
 def articles_annonces(ids: list[int]):
@@ -3162,12 +3195,18 @@ def motifs_recherche(q: str) -> tuple[list[str], list[str]]:
     return voulus[:8], exclus[:8]
 
 
+# Au-delà, le total n'est plus compté exactement (« plus de 1 000 ») : compter des dizaines de milliers d'articles à
+# chaque page coûtait plus cher que tout le reste de la page
+PLAFOND_TOTAL = 1000
+
+
 def articles(vue: str = "pour_toi", sujet_id: int | None = None, flux_id: int | None = None,
              limite: int = 30, decalage: int = 0, non_lus_jours: int | None = None, q: str = "",
              categorie: str | None = None, media: str | None = None, jours: int | None = None,
              non_lus: bool = False, tri: str = "recents") -> tuple[list, int]:
     """Articles de la page Actualités, les plus récents d'abord (ou les plus pertinents pour une recherche) :
-    (page, total). tri « importance » (comme Techmeme) : jour par jour, les alertes, puis les histoires les plus
+    (page, total). Le total est exact jusqu'à decalage + limite + PLAFOND_TOTAL, plafonné au-delà.
+    tri « importance » (comme Techmeme) : jour par jour, les alertes, puis les histoires les plus
     importantes et les plus reprises par tes sources, avant les autres. Recherche : mots racinisés en français (« failles » trouve « faille », "phrase exacte",
     -exclu, OU), et sinon chaque mot tel quel, sans accents (« securite » trouve « sécurité »)."""
     where, p = [_du_compte()], {"seuil": SEUIL_POUR_TOI, "limite": limite, "decalage": decalage}
@@ -3175,13 +3214,18 @@ def articles(vue: str = "pour_toi", sujet_id: int | None = None, flux_id: int | 
     rang = "0"
     if q:
         p["q"] = q
-        p["motifs"], p["exclus"] = motifs_recherche(q)
-        texte = ("translate(lower(a.titre || ' ' || a.extrait || ' ' || coalesce(a.pourquoi, '') || ' ' || "
-                 f"coalesce(a.notion, '') || ' ' || coalesce(f.titre, '')), '{ACCENTS[0]}', '{ACCENTS[1]}')")
+        voulus, exclus = motifs_recherche(q)
+        # Chaque mot dans le texte à plat de l'article (index trigrammes) ou dans le nom de sa source
+        sources = _sources_par_motif(voulus + exclus)
+        mots = []
+        for i, m in enumerate(voulus):
+            p[f"m{i}"], p[f"fm{i}"] = m, sources[m]
+            mots.append(f"(a.plat LIKE %(m{i})s OR a.flux_id = ANY(%(fm{i})s::int[]))")
         where.append("(a.recherche @@ websearch_to_tsquery('french', %(q)s)"
-                     + (f" OR ({texte} LIKE ALL(%(motifs)s::text[]))" if p["motifs"] else "") + ")")
-        if p["exclus"]:
-            where.append(f"NOT ({texte} LIKE ANY(%(exclus)s::text[]))")
+                     + (f" OR ({' AND '.join(mots)})" if mots else "") + ")")
+        for i, m in enumerate(exclus):
+            p[f"x{i}"], p[f"fx{i}"] = m, sources[m]
+            where.append(f"NOT (a.plat LIKE %(x{i})s OR a.flux_id = ANY(%(fx{i})s::int[]))")
         rang = "ts_rank(a.recherche, websearch_to_tsquery('french', %(q)s))"
     if categorie is not None:
         where.append("f.categorie = %(categorie)s")
@@ -3213,24 +3257,37 @@ def articles(vue: str = "pour_toi", sujet_id: int | None = None, flux_id: int | 
     elif tri == "importance":
         ordre = (f"(a.publie_le AT TIME ZONE 'Europe/Paris')::date DESC, a.alerte DESC, "
                  f"coalesce(a.score, 0.55) + 0.05 * least({COUVERTURE} - 1, 4) DESC, ")
+    p["plafond"] = decalage + limite + PLAFOND_TOTAL
+    filtre = f"FROM articles a JOIN flux f ON f.id = a.flux_id WHERE {' AND '.join(where)}"
     with connect() as c:
-        # En deux temps : l'ordre et le total sur les seuls numéros (léger), puis les articles complets de la page.
-        # Avant, chaque article correspondant (des milliers) était lu en entier juste pour être compté.
-        page = c.execute(
-            f"""SELECT a.id, count(*) OVER () AS total
-                FROM articles a JOIN flux f ON f.id = a.flux_id
-                WHERE {' AND '.join(where)}
-                ORDER BY {ordre}a.publie_le DESC, a.id DESC
-                LIMIT %(limite)s OFFSET %(decalage)s""", p).fetchall()
+        # La page seule (la base s'arrête aux premiers articles dans l'ordre de l'index), puis le total à part,
+        # plafonné. Avant : « count(*) OVER () » lisait et classait chaque article correspondant à chaque page.
+        page = c.execute(f"SELECT a.id {filtre} ORDER BY {ordre}a.publie_le DESC, a.id DESC "
+                         "LIMIT %(limite)s OFFSET %(decalage)s", p).fetchall()
         if not page:
             return [], 0
+        if len(page) < limite:
+            total = decalage + len(page)
+        else:
+            total = c.execute(f"SELECT count(*) AS n FROM (SELECT 1 {filtre} LIMIT %(plafond)s) t", p).fetchone()["n"]
         par_id = {l["id"]: l for l in c.execute(
             """SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier, f.categorie,
                       ARRAY(SELECT s.nom FROM sujets s WHERE s.id = ANY(a.sujets) ORDER BY s.nom) AS noms_sujets
                FROM articles a JOIN flux f ON f.id = a.flux_id WHERE a.id = ANY(%s)""",
             ([l["id"] for l in page],)).fetchall()}
-    total = page[0]["total"]
-    return [{**par_id[l["id"]], "total": total} for l in page if l["id"] in par_id], total
+    return [_editeur({**par_id[l["id"]], "total": total}) for l in page if l["id"] in par_id], total
+
+
+def _sources_par_motif(motifs: list[str]) -> dict[str, list[int]]:
+    """Pour chaque mot cherché : les sources du compte dont le nom le contient (peu de lignes, lues une fois)."""
+    if not motifs:
+        return {}
+    with connect() as c:
+        flux = c.execute(f"""SELECT id, translate(lower(coalesce(titre, '')), '{ACCENTS[0]}', '{ACCENTS[1]}') AS nom
+                             FROM flux a WHERE {_du_compte()}""").fetchall()
+    # Motif LIKE « %mot% » (caractères spéciaux échappés par _motif) → le mot tel quel
+    mots = {m: re.sub(r"\\(.)", r"\1", m[1:-1]) for m in motifs}
+    return {m: [f["id"] for f in flux if mot in f["nom"]] for m, mot in mots.items()}
 
 
 def actualites_depuis(depuis, limite: int = 5) -> dict:
@@ -3253,7 +3310,7 @@ def actualites_depuis(depuis, limite: int = 5) -> dict:
                 ORDER BY coalesce(a.evenement, a.id::text), a.alerte DESC, a.score DESC NULLS LAST, a.publie_le DESC) t
                 ORDER BY alerte DESC, coalesce(score, 0.55) + 0.05 * least(sources - 1, 4) DESC, publie_le DESC
                 LIMIT %(limite)s""", p).fetchall()
-    return {**r, "a_la_une": tops}
+    return {**r, "a_la_une": [_editeur(t) for t in tops]}
 
 
 def tendances(heures: int = 24, avant: int = 96, limite: int = 8) -> list[dict]:
@@ -4087,8 +4144,8 @@ def notes_pour_question(q: str, niveau: str | None, matiere: str | None, limite:
                          (*params, requete, limite)).fetchall()
 
 
-def chercher_notes(q: str, limite: int = 10):
-    """Recherche du site : ses notes en cours qui contiennent tous les mots, extrait surligné."""
+def chercher_notes(q: str, limite: int | None = 10):
+    """Recherche du site : ses notes en cours qui contiennent tous les mots, extrait surligné (limite=None : toutes)."""
     with connect() as c:
         return c.execute(
             f"""SELECT n.id, n.titre, n.niveau, n.matiere, n.maj_le, left(n.contenu, 600) AS debut,

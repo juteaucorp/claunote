@@ -69,7 +69,7 @@
   </nav>
   {% if sujets or categories %}
   <details class="panneau-filtres">
-    <summary>Sujets{% if categories %} et catégories{% endif %}</summary>
+    <summary>Sujets{% if categories %}<span class="long"> et catégories</span>{% endif %}</summary>
     <div class="choix">
       {% if sujets %}<p class="doux">Sujets suivis</p>
       <nav class="puces" aria-label="Sujets">{% for s in sujets %}<a href="/actualites?sujet={{ s.id }}" class="{{ 'actif' if sujet == s.id }}">{{ s.nom }}</a>{% endfor %}</nav>{% endif %}
@@ -81,7 +81,7 @@
 </div>
 
 {% if filtres %}
-<p class="filtre resultats"><strong>{{ total }}</strong> résultat{{ 's' if total > 1 }}{% if recherche.q %} pour « {{ recherche.q }} »{% endif %}{% if flux_nom %} dans <strong>{{ flux_nom }}</strong>{% endif %}{% if recherche.categorie %} · {{ recherche.categorie }}{% endif %}
+<p class="filtre resultats"><strong>{{ total_txt }}</strong> résultat{{ 's' if total > 1 }}{% if recherche.q %} pour « {{ recherche.q }} »{% endif %}{% if flux_nom %} dans <strong>{{ flux_nom }}</strong>{% endif %}{% if recherche.categorie %} · {{ recherche.categorie }}{% endif %}
   · <a href="/actualites?vue=tout">effacer</a></p>
 {% elif flux_nom %}
 <p class="filtre">Flux : <strong>{{ flux_nom }}</strong> · <a href="/actualites?vue=tout">voir tous les flux</a></p>
@@ -110,7 +110,7 @@
       <div class="sources doux">
         {% if p.nouveau %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
         {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
-        {% for a in p.articles %}{% if a.lien %}<a href="{{ a.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
+        {% for a in p.liens or p.articles %}{% if a.lien %}<a href="{{ a.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
     </li>
     {% endfor %}
   </ol>
@@ -151,8 +151,8 @@
 <div class="outils-actu">
   {% if vue == 'pour_toi' and not sujet and not filtres and not flux %}
   <div class="segments" role="group" aria-label="Ordre">
-    <a href="/actualites?vue=pour_toi" class="{{ 'actif' if tri == 'importance' }}">Le plus important</a>
-    <a href="/actualites?vue=pour_toi&amp;tri=recents" class="{{ 'actif' if tri == 'recents' }}">Le plus récent</a>
+    <a href="/actualites?vue=pour_toi" class="{{ 'actif' if tri == 'importance' }}"><span class="long">Le plus important</span><span class="court">Important</span></a>
+    <a href="/actualites?vue=pour_toi&amp;tri=recents" class="{{ 'actif' if tri == 'recents' }}"><span class="long">Le plus récent</span><span class="court">Récent</span></a>
   </div>
   {% endif %}
   <div class="segments affichage" role="group" aria-label="Affichage">
@@ -239,7 +239,7 @@
 {% if pages > 1 %}
 <nav class="pagination" aria-label="Pages">
   {% if page > 1 %}<a class="bouton" href="{{ lien_page(page - 1) }}">‹ Plus récents</a>{% else %}<span></span>{% endif %}
-  <span class="doux">{{ (page - 1) * par + 1 }}–{{ [page * par, total]|min }} sur {{ total }}</span>
+  <span class="doux">{{ (page - 1) * par + 1 }}–{{ [page * par, total]|min }} sur {{ total_txt }}</span>
   {% if page < pages %}<a class="bouton" href="{{ lien_page(page + 1) }}">Plus anciens ›</a>{% else %}<span></span>{% endif %}
 </nav>
 {% endif %}
@@ -324,6 +324,8 @@
   .panneau-filtres summary::after { content: " ▾"; }
   .panneau-filtres[open] summary::after { content: " ▴"; }
   .panneau-filtres summary { white-space: nowrap; padding: 7px 8px; }
+  /* Téléphone : « Sujets ▾ » tout court, pour que « Favoris » ne passe plus sous le bouton */
+  @media (max-width: 520px) { .panneau-filtres summary .long { display: none; } }
   .panneau-filtres .choix { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; padding: 8px 14px 12px;
     background: var(--carte); border: 1px solid var(--bord); border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
   .panneau-filtres .choix p { margin: 6px 0 4px; font-size: .78rem; }
@@ -387,6 +389,17 @@
   @media (max-width: 760px) { .tendances { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
   .outils-actu { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 0; }
   .outils-actu .tout-lu { margin: 0 0 0 auto; }
+  .segments .court { display: none; }
+  /* Téléphone : ordre, affichage et « Tout lu » sur une seule ligne (une ligne de moins avant le premier article) */
+  @media (max-width: 520px) {
+    .outils-actu { flex-wrap: nowrap; gap: 6px; }
+    .segments .long { display: none; }
+    .segments .court { display: inline; }
+    .outils-actu .segments a, .outils-actu .segments button { padding: 5px 10px; }
+    .outils-actu .segments { flex: none; }
+    .outils-actu .tout-lu .petit { padding: 5px 12px; font-size: .82rem; white-space: nowrap; min-height: 0; }
+    .outils-actu .tout-lu svg { display: none; }
+  }
   .segments { display: inline-flex; border: 1px solid var(--bord); border-radius: 999px; overflow: hidden; background: var(--carte); }
   .segments a, .segments button { padding: 5px 12px; font-size: .82rem; font-weight: 500; color: var(--doux); text-decoration: none; border: 0;
     background: none; border-radius: 0; min-height: 0; cursor: pointer; }
