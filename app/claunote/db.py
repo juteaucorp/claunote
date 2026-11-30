@@ -641,6 +641,9 @@ END $$;
 -- Page Actualités rapide : les articles d'un compte par date, d'une source, d'un sujet (sans parcourir toute la table)
 CREATE INDEX IF NOT EXISTS articles_compte_publie ON articles (compte_id, publie_le DESC);
 CREATE INDEX IF NOT EXISTS articles_flux_publie ON articles (flux_id, publie_le DESC);
+-- Pop-up des alertes urgentes (« ! ») sur les autres pages : montrée une seule fois par alerte et par compte
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS alerte_vue BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS articles_alerte_a_voir ON articles (compte_id, publie_le DESC) WHERE alerte AND NOT alerte_vue;
 -- « Pour toi » par importance (jour par jour) : l'index donne déjà les jours dans l'ordre, la base ne trie plus que
 -- les articles des premiers jours au lieu de tous (avant : chaque article du compte lu et classé à chaque page)
 CREATE INDEX IF NOT EXISTS articles_compte_jour ON articles
@@ -3397,6 +3400,43 @@ def _nb_actualites_nouvelles() -> int:
             f"""SELECT count(*) AS n FROM articles a JOIN flux f ON f.id = a.flux_id
                 WHERE {_du_compte()} AND NOT a.lu AND a.publie_le > now() - interval '3 days' AND {PERTINENT}""",
             {"seuil": SEUIL_POUR_TOI}).fetchone()["n"]
+
+
+ALERTE_POPUP_HEURES = 48   # une alerte plus vieille ne surgit plus : elle reste marquée « ! » dans Actualités
+
+
+def alertes_a_montrer(heures: int = ALERTE_POPUP_HEURES) -> list[dict]:
+    """Alertes urgentes du compte en cours pas encore vues (ni lues, ni montrées en pop-up, ni vues sur Actualités),
+    les plus récentes d'abord. Rien en « Tout voir » ni sans compte : on ne surgit pas avec l'alerte d'un autre."""
+    ctx = _compte.get()
+    if not ctx or ctx[1]:
+        return []
+    with connect() as c:
+        return [dict(r) for r in c.execute(
+            f"""SELECT a.id, a.titre, a.titre_ia, a.pourquoi, a.evenement, a.publie_le,
+                       coalesce(nullif(f.titre, ''), f.site) AS source
+                FROM articles a JOIN flux f ON f.id = a.flux_id
+                WHERE {_du_compte()} AND a.alerte AND NOT a.alerte_vue AND NOT a.lu
+                  AND a.publie_le > now() - make_interval(hours => %s)
+                ORDER BY a.publie_le DESC LIMIT 30""", (heures,)).fetchall()]
+
+
+def alertes_vues(ids: list[int] | None = None) -> int:
+    """Ces alertes (et leurs reprises, même événement) ont été montrées : elles ne surgiront plus.
+    Sans ids : toutes celles du compte (la page Actualités est ouverte, il les a sous les yeux).
+    Jamais pendant un « Voir en tant que » : l'admin qui regarde ne les voit pas à la place du compte."""
+    ctx = _compte.get()
+    if en_lecture_seule() or not ctx or ctx[1] or (ids is not None and not ids):
+        return 0
+    with connect() as c:
+        if ids is None:
+            return c.execute(f"UPDATE articles a SET alerte_vue = true WHERE {_du_compte()} AND a.alerte AND NOT a.alerte_vue").rowcount
+        return c.execute(
+            f"""UPDATE articles a SET alerte_vue = true
+                WHERE {_du_compte()} AND a.alerte AND NOT a.alerte_vue
+                  AND (a.id = ANY(%(ids)s) OR a.evenement IN (SELECT evenement FROM articles
+                                                              WHERE id = ANY(%(ids)s) AND evenement IS NOT NULL))""",
+            {"ids": [int(i) for i in ids]}).rowcount
 
 
 # --- Journal de sécurité (securite.py) ------------------------------------------

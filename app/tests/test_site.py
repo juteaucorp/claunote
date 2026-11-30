@@ -96,6 +96,8 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "notification_directe", lambda cle, titre, corps, url: alertes.append((titre, corps)) or None)
     monkeypatch.setattr(db, "abonnements", lambda: [])
     monkeypatch.setattr(db, "nb_actualites_nouvelles", lambda: 0)
+    monkeypatch.setattr(db, "alertes_a_montrer", lambda: [])   # pop-up des alertes urgentes (base.html)
+    monkeypatch.setattr(db, "alertes_vues", lambda ids=None: 0)
     monkeypatch.setattr(db, "articles", lambda *a, **k: ([], 0))
     monkeypatch.setattr(db, "tendances", lambda *a, **k: [])
     monkeypatch.setattr(db, "actualites_depuis", lambda depuis, limite=5: {"nouveaux": 0, "alertes": 0, "histoires": 0,
