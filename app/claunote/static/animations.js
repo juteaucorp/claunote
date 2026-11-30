@@ -358,7 +358,9 @@
     if (!h1 || !visible(h1) || h1.textContent.trim().length > 48 || h1.querySelector("svg, img, .math, input")) return;
     if (vigie) {
       if (h1.children.length) return;
-      animate(h1, { innerHTML: scrambleText({ chars: "a-z0-9_#", cursor: "▌", revealRate: 45, settleDuration: 220 }) });
+      // textContent, jamais innerHTML : scrambleText part du TEXTE du titre (un titre de note « <img onerror=…> »
+      // serait sinon réécrit en vraie balise, donc exécuté)
+      animate(h1, { textContent: scrambleText({ chars: "a-z0-9_#", cursor: "▌", revealRate: 45, settleDuration: 220 }) });
       return;
     }
     const decoupe = splitText(h1, { chars: true });
@@ -591,7 +593,10 @@
     const p = document.createElement("div");
     p.className = "papillon-vol";
     p.setAttribute("aria-hidden", "true");
-    p.innerHTML = `<img src="${l.querySelector("img").getAttribute("src")}" alt="">`;
+    const image = document.createElement("img");
+    image.src = l.querySelector("img").getAttribute("src");
+    image.alt = "";
+    p.append(image);
     document.body.append(toile, p);
     const ailes = animate(p.querySelector("img"), { scaleX: [1, 0.3], duration: 140, loop: true, alternate: true, ease: "inOutSine" });
     const trajet = A.createMotionPath(chemin);
