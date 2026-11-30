@@ -12,7 +12,7 @@ class FauxComptes:
         self.comptes = {1: {"id": 1, "identifiant": "admin", "nom": None, "hash": None, "mdp_defaut": False,
                             "role": "admin", "droits": [], "actif": True, "generation": 0, "tout_voir": False,
                             "expire_le": None, "conditions_version": None, "conditions_le": None, "cree_par": None,
-                            "connecte_le": None, "cree_le": dt.datetime.now(dt.timezone.utc),
+                            "connecte_le": None, "connexion_appareil": None, "vu_le": None, "vu_appareil": None, "cree_le": dt.datetime.now(dt.timezone.utc),
                             "nb_documents": 0, "nb_revisions": 0}}
         self.invitations = {}
         self.depots = {}
@@ -94,6 +94,7 @@ def faux_comptes(monkeypatch):
 @pytest.fixture(autouse=True)
 def memoires_vides():
     """Verdicts d'actualités gardés en mémoire du worker : vides à chaque test."""
-    from claunote import actualites
+    from claunote import actualites, connexions
     actualites._VERDICTS.clear()
+    connexions._dernier_ecrit.clear()   # dernière activité : écrite au plus toutes les 5 min par compte
     yield
