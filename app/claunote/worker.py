@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 import httpx
 
 from claunote import (actualites, agent, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, local, modeles,
-                      notes, notifications, ocr, pdf, pronote, rangement, reglages, ressources, revision, sensible,
+                      ical, notes, notifications, ocr, pdf, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
                             SansForfait, analyser)
@@ -1213,6 +1213,8 @@ def synchro_pronote(prochaine: float) -> float:
 
 def _synchro_compte(compte_id: int) -> bool:
     qui = "" if compte_id == 1 else f" (compte {compte_id})"
+    if pronote.pause(compte_id):   # Pronote bloque : on n'insiste pas (l'emploi du temps vient du lien iCal)
+        return True
     try:
         r = pronote.synchroniser(compte_id=compte_id)
         if r.get("expire"):
@@ -1718,16 +1720,20 @@ def actualites_boucle():
         ARRET.wait(30)
 
 
-VERIF_PRONOTE = dt.timedelta(minutes=int(os.environ.get("PRONOTE_VERIF_MIN", "15") or 0))
+# Chaque vérification est une connexion complète à Pronote : trop rapprochées, Pronote y voit une attaque et bloque
+# Claunote. Jamais moins de 30 min (0 la coupe).
+VERIF_MIN = 30
+VERIF_PRONOTE = dt.timedelta(minutes=(lambda m: m and max(m, VERIF_MIN))(int(os.environ.get("PRONOTE_VERIF_MIN", "30") or 0)))
 # Jour sans cours ni aujourd'hui ni demain (week-end, vacances, entreprise toute la journée) : une vérification
-# par heure suffit (les notes arrivent quand même dans l'heure ; un cours de demain modifié est vu à 15 min).
-VERIF_CALME = dt.timedelta(minutes=int(os.environ.get("PRONOTE_VERIF_CALME_MIN", "60") or 0))
+# toutes les 2 h suffit (un cours de demain modifié est quand même vu à 30 min près).
+VERIF_CALME = dt.timedelta(minutes=int(os.environ.get("PRONOTE_VERIF_CALME_MIN", "120") or 0))
+VERIF_ICAL = dt.timedelta(minutes=30)       # lien iCal de secours (un simple fichier, sans connexion)
 VERIF_JOURNEE = (dt.time(6), dt.time(22))   # la nuit, rien ne bouge sur Pronote (la synchro des 3 h suffit)
 VERIF_NOTES = dt.time(7, 12)                # les notes arrivent en général vers 7 h 10
 
 
 def verification_due(maintenant: dt.datetime, derniere: dt.datetime | None, calme: bool = False) -> bool:
-    """Vérification rapide de Pronote : toutes les 15 min de 6 h à 22 h (toutes les heures un jour calme),
+    """Vérification rapide de Pronote : toutes les 30 min de 6 h à 22 h (toutes les 2 h un jour calme),
     plus une juste après 7 h 10."""
     if not VERIF_PRONOTE:
         return False
@@ -1756,6 +1762,7 @@ def verification_boucle():
     les retarde pas). Chaque compte a son rythme (jour calme d'après SON emploi du temps)."""
     debut = dt.datetime.now(pronote.PARIS)   # la synchro complète du démarrage vient de tout relever
     dernieres: dict[int, dt.datetime] = {}
+    icals: dict[int, dt.datetime] = {}
     while not ARRET.is_set():
         maintenant = dt.datetime.now(pronote.PARIS)
         try:
@@ -1763,7 +1770,10 @@ def verification_boucle():
         except Exception:
             relies = [1]
         for compte_id in relies:
-            derniere = dernieres.setdefault(compte_id, debut)
+            if _secours_ical(compte_id, maintenant, icals):
+                continue
+            # Une synchro complète vient de passer : elle vaut une vérification (une connexion de moins)
+            derniere = max(dernieres.setdefault(compte_id, debut), _derniere_synchro(compte_id) or debut)
             if not (verification_due(maintenant, derniere)
                     and verification_due(maintenant, derniere, _calme(maintenant, compte_id))):
                 continue
@@ -1777,6 +1787,48 @@ def verification_boucle():
             except Exception as e:
                 log(f"pronote{qui} : vérification rapide impossible : {e}")
         ARRET.wait(60)
+
+
+def _derniere_synchro(compte_id: int) -> dt.datetime | None:
+    try:
+        return pronote.date_locale(db.etat_valeur(pronote.cle("pronote_synchro", compte_id)))
+    except Exception:
+        return None
+
+
+def ical_du(maintenant: dt.datetime, derniere: dt.datetime | None) -> bool:
+    """Lien iCal relu toutes les 30 min de 6 h à 22 h (et tout de suite la première fois)."""
+    return derniere is None or (VERIF_JOURNEE[0] <= maintenant.time() < VERIF_JOURNEE[1]
+                                and maintenant - derniere >= VERIF_ICAL)
+
+
+def _pronote_indisponible(compte_id: int) -> bool:
+    """Pronote en pause (il bloque Claunote), ou pas relié / déconnecté : le lien iCal prend le relais."""
+    if pronote.pause(compte_id):
+        return True
+    try:
+        return not pronote.Client(compte_id=compte_id).etat().get("connecte")
+    except pronote.ErreurPronote:
+        return False   # service arrêté : on ne sait pas, on ne change rien
+
+
+def _secours_ical(compte_id: int, maintenant: dt.datetime, derniers: dict[int, dt.datetime]) -> bool:
+    """Emploi du temps lu dans le lien iCal quand Pronote n'est pas utilisable. Vrai si c'est le cas (pas de
+    vérification Pronote alors)."""
+    try:
+        if not ical.lien(compte_id) or not _pronote_indisponible(compte_id):
+            return False
+    except Exception:
+        return False
+    if ical_du(maintenant, derniers.get(compte_id)):
+        derniers[compte_id] = maintenant
+        qui = "" if compte_id == 1 else f" (compte {compte_id})"
+        try:
+            n = ical.synchroniser(compte_id)
+            log(f"pronote{qui} : indisponible, emploi du temps lu dans le lien iCal ({n} cours)")
+        except Exception as e:
+            log(f"pronote{qui} : lien iCal illisible : {e}")
+    return True
 
 
 def _calme(maintenant: dt.datetime, compte_id: int = 1) -> bool:

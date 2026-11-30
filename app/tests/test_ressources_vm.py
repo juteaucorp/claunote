@@ -10,12 +10,12 @@ from tests.test_actualites import SUJETS, Base, article
 from tests.test_emploi_du_temps import DONNEES, LUNDI, MARDI, creneau, h
 
 
-def test_verification_toutes_les_heures_un_jour_calme():
+def test_verification_toutes_les_2_heures_un_jour_calme():
     jour = dt.date(2026, 11, 28)
-    assert worker.verification_due(h(jour, 10, 15), h(jour, 10))                  # jour normal : 15 min
-    assert not worker.verification_due(h(jour, 10, 15), h(jour, 10), calme=True)  # calme : pas encore
-    assert not worker.verification_due(h(jour, 10, 59), h(jour, 10), calme=True)
-    assert worker.verification_due(h(jour, 11), h(jour, 10), calme=True)
+    assert worker.verification_due(h(jour, 10, 30), h(jour, 10))                  # jour normal : 30 min
+    assert not worker.verification_due(h(jour, 10, 30), h(jour, 10), calme=True)  # calme : pas encore
+    assert not worker.verification_due(h(jour, 11, 59), h(jour, 10), calme=True)
+    assert worker.verification_due(h(jour, 12), h(jour, 10), calme=True)
     assert worker.verification_due(h(jour, 7, 12), h(jour, 7, 5), calme=True)     # les notes de 7 h 10, toujours
     assert not worker.verification_due(h(jour, 23), h(jour, 20), calme=True)      # la nuit : rien
 

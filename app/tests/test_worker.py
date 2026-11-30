@@ -1243,3 +1243,50 @@ def test_synchro_previent_si_pronote_deconnecte(monkeypatch):
     monkeypatch.setattr(pronote, "synchroniser", lambda compte_id=None: {"connecte": False, "expire": True})
     monkeypatch.setattr(notifications, "pronote_deconnecte", vus.append)
     assert worker._synchro_compte(5) and vus == [5]
+
+
+def test_pas_de_synchro_pronote_pendant_la_pause(monkeypatch):
+    from claunote import pronote, worker
+    monkeypatch.setattr(pronote, "pause", lambda i=None, m=None: {"jusqu": None})
+    monkeypatch.setattr(pronote, "synchroniser", lambda compte_id=None: pytest.fail("Pronote appelé pendant la pause"))
+    assert worker._synchro_compte(1)   # pas un échec : pas de nouvel essai dans 15 min
+
+
+def test_lien_ical_quand_pronote_indisponible(monkeypatch):
+    import datetime as dt
+    from claunote import ical, pronote, worker
+    lus, liens, pauses = [], {1: "https://l.fr/x.ics"}, {}
+    monkeypatch.setattr(ical, "lien", lambda i=None: liens.get(i))
+    monkeypatch.setattr(ical, "synchroniser", lambda i=None: lus.append(i) or 12)
+    monkeypatch.setattr(pronote, "pause", lambda i=None, m=None: pauses.get(i))
+
+    class Relie:
+        def __init__(self, compte_id=None):
+            self.compte = compte_id
+
+        def etat(self):
+            return {"connecte": self.compte != 2}
+    monkeypatch.setattr(pronote, "Client", Relie)
+    m = dt.datetime(2026, 11, 30, 10, tzinfo=pronote.PARIS)
+    derniers = {}
+    assert not worker._secours_ical(1, m, derniers) and lus == []      # Pronote relié et pas en pause : Pronote
+    pauses[1] = {"jusqu": m + dt.timedelta(hours=2)}
+    assert worker._secours_ical(1, m, derniers) and lus == [1]         # Pronote bloque : le lien iCal
+    assert worker._secours_ical(1, m + dt.timedelta(minutes=10), derniers) and lus == [1]   # 30 min entre deux
+    assert worker._secours_ical(1, m + dt.timedelta(minutes=30), derniers) and lus == [1, 1]
+    liens[2] = "https://l.fr/y.ics"
+    assert worker._secours_ical(2, m, derniers) and lus[-1] == 2       # Pronote pas relié : le lien iCal aussi
+    assert not worker._secours_ical(3, m, derniers)                    # sans lien : rien ne change
+
+
+def test_verification_jamais_sous_30_min(monkeypatch):
+    import importlib
+    from claunote import worker
+    monkeypatch.setenv("PRONOTE_VERIF_MIN", "5")
+    try:
+        assert importlib.reload(worker).VERIF_PRONOTE.total_seconds() == 30 * 60
+        monkeypatch.setenv("PRONOTE_VERIF_MIN", "0")
+        assert not importlib.reload(worker).VERIF_PRONOTE
+    finally:
+        monkeypatch.delenv("PRONOTE_VERIF_MIN")
+        importlib.reload(worker)

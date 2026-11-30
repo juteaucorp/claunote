@@ -31,7 +31,7 @@ from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import (actualites, agent, anki, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, progression,
-                      pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
+                      ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
 from claunote.kdrive import KDrive, KDriveIndisponible
@@ -4116,7 +4116,13 @@ def _agenda(request: Request, erreur: str | None = None, message: str | None = N
     except pronote.ErreurPronote:
         # Service arrêté (mise à jour, redémarrage) : l'agenda de la dernière synchro reste lisible
         etat = {"connecte": bool(db.etat_valeur(pronote.cle("pronote_synchro"))), "injoignable": True}
-    ctx = {"etat": etat, "erreur": erreur, "message": message}
+    pause = pronote.pause()
+    if pause:
+        pause["autre_jour"] = pause["jusqu"].date() != dt.datetime.now(pronote.PARIS).date()
+    ctx = {"etat": etat, "erreur": erreur, "message": message, "pause": pause,
+           "ical": _sans_erreur(ical.etat) or {}}
+    if not etat.get("connecte") and ctx["ical"].get("actif"):
+        ctx |= _emploi_du_temps([])   # pas de Pronote : l'emploi du temps du lien iCal
     if etat.get("connecte"):
         matieres = sorted({r["matiere"] for r in db.niveaux_matieres()})
         evaluations = [{**e, "cours": pronote.trouver_matiere(e["matiere"], matieres)}
@@ -4155,6 +4161,7 @@ def _demander_documents():
 def _connecter(request: Request, connexion) -> HTMLResponse:
     try:
         connexion()
+        pronote.noter_succes()   # la connexion a marché : Pronote ne bloque plus, fin de la pause
         r = pronote.synchroniser()
     except pronote.ErreurPronote as e:
         return _agenda(request, erreur=str(e))
@@ -4192,6 +4199,42 @@ def agenda_synchroniser(request: Request):
     if r.get("preparees"):
         msg += f" {len(r['preparees'])} révision(s) lancée(s)."
     return _agenda(request, message=msg)
+
+
+@app.post("/agenda/ical", response_class=HTMLResponse)
+def agenda_ical(request: Request, lien: str = Form(""), retirer: bool = Form(False)):
+    """Lien iCal de Pronote : l'emploi du temps de secours quand Pronote bloque Claunote."""
+    if retirer:
+        ical.enregistrer(None)
+        return _agenda(request, message="Lien iCal retiré.")
+    try:
+        url = ical.valider(lien)
+        cours = ical.lire(ical.telecharger(url), *_fenetre_ical())
+    except ical.ErreurIcal as e:
+        return _agenda(request, erreur=str(e))
+    ical.enregistrer(url)
+    message = f"Lien iCal enregistré : {len(cours)} cours trouvés sur 4 semaines."
+    if pronote.pause() or not _pronote_connecte():
+        try:   # Pronote indisponible : l'emploi du temps vient de ce lien dès maintenant
+            ical.synchroniser()
+            message += " L'emploi du temps vient de ce lien tant que Pronote n'est pas disponible."
+        except ical.ErreurIcal as e:
+            return _agenda(request, erreur=str(e))
+    else:
+        message += " Il prendra le relais si Pronote bloque Claunote."
+    return _agenda(request, message=message)
+
+
+def _fenetre_ical() -> tuple[dt.datetime, dt.datetime]:
+    du = dt.datetime.now(pronote.PARIS).replace(hour=0, minute=0, second=0, microsecond=0)
+    return du, du + dt.timedelta(days=ical.JOURS)
+
+
+def _pronote_connecte() -> bool:
+    try:
+        return bool(pronote.Client().etat().get("connecte"))
+    except pronote.ErreurPronote:
+        return False
 
 
 @app.post("/agenda/deconnexion")

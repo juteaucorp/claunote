@@ -157,13 +157,14 @@ def _actif() -> bool:
 
 
 def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
-                 maintenant: dt.datetime | None = None) -> list[dict]:
-    """Relevé reçu → alertes des cours modifiés ; garde le relevé pour la prochaine fois. Renvoie les changements."""
+                 maintenant: dt.datetime | None = None, cle: str = "pronote_cours") -> list[dict]:
+    """Relevé reçu → alertes des cours modifiés ; garde le relevé pour la prochaine fois. Renvoie les changements.
+    `cle` : relevé de Pronote, ou celui du calendrier iCal de secours (ical.py), jamais comparés entre eux."""
     if cours is None:   # la section a échoué : on ne conclut rien
         return []
     maintenant = maintenant or dt.datetime.now(PARIS)
     try:
-        ancien = json.loads(db.etat_valeur(db.cle_du_compte("pronote_cours")) or "null")
+        ancien = json.loads(db.etat_valeur(db.cle_du_compte(cle)) or "null")
     except ValueError:
         ancien = None
     nouveau = {"du": du, "au": au, "cours": cours}
@@ -176,7 +177,7 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
     # Le passé ne sert plus : seulement à partir d'aujourd'hui
     aujourd_hui = maintenant.astimezone(PARIS).replace(hour=0, minute=0, second=0, microsecond=0)
     garde["cours"] = [c for c in garde["cours"] if (_date(c.get("debut")) or aujourd_hui) >= aujourd_hui]
-    db.etat_ecrire(db.cle_du_compte("pronote_cours"), json.dumps(garde))
+    db.etat_ecrire(db.cle_du_compte(cle), json.dumps(garde))
     if trouves and _actif():
         for jour in sorted({c["jour"] for c in trouves}):
             du_jour = [c for c in trouves if c["jour"] == jour]

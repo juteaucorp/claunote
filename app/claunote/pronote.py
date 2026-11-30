@@ -55,7 +55,11 @@ LIBELLES_NOTE = {1: "Abs", 2: "Disp", 3: "N.Not", 4: "Inapte", 5: "N.Rdu", 6: "A
 
 
 class ErreurPronote(Exception):
-    pass
+    """`bloque` : Pronote refuse Claunote (trop de connexions vues comme une attaque). `statut` : HTTP du service
+    (502 = Pronote a mal répondu ; 409 = pas connecté ; None = le service lui-même ne répond pas)."""
+    def __init__(self, message: str, bloque: bool = False, statut: int | None = None):
+        super().__init__(message)
+        self.bloque, self.statut = bloque, statut
 
 
 def compte_courant() -> int:
@@ -91,7 +95,8 @@ class Client:
             raise ErreurPronote(f"Le service Pronote ne répond pas ({e.__class__.__name__}).") from e
         donnees = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         if r.status_code >= 400:
-            raise ErreurPronote(donnees.get("erreur") or f"Erreur {r.status_code} du service Pronote.")
+            raise ErreurPronote(donnees.get("erreur") or f"Erreur {r.status_code} du service Pronote.",
+                                bool(donnees.get("bloque")), r.status_code)
         return donnees
 
     def etat(self) -> dict:
@@ -118,6 +123,104 @@ class Client:
     def documents(self, deja: list[str]) -> dict:
         """Documents des profs pas encore récupérés (contenu en base64), par lots de 40 Mo."""
         return self._appel("POST", "/documents", {"deja": deja}, timeout=600)
+
+
+# --- Pause quand Pronote bloque ------------------------------------------------------
+#
+# Chaque appel au service = une connexion complète à Pronote. Trop rapprochées, Pronote les prend pour une attaque
+# et coupe l'accès ; réessayer toutes les 15 min prolonge le blocage. Donc :
+#
+#   Pronote bloque (IP suspendue, trop de requêtes, HTTP 403/429)   →  pause 2 h, puis 4 h, 8 h… (24 h au plus)
+#   3 échecs de suite sans raison claire                             →  pause 1 h, puis 2 h, 4 h… (24 h au plus)
+#   une connexion qui marche                                         →  fin de la pause
+#
+# Pendant la pause, plus aucun appel à Pronote : l'emploi du temps vient du lien iCal (ical.py).
+
+PAUSE_BLOCAGE = dt.timedelta(hours=2)
+PAUSE_ECHECS = dt.timedelta(hours=1)
+PAUSE_MAX = dt.timedelta(hours=24)
+ECHECS_AVANT_PAUSE = 3
+
+
+class PronoteEnPause(ErreurPronote):
+    """Pronote est en pause pour ce compte : aucun appel tant qu'elle dure."""
+
+
+def _garde(i: int, faire):
+    """Appel à Pronote sous la pause du compte : refusé pendant la pause, échec compté, succès qui la lève."""
+    p = pause(i)
+    if p:
+        raise PronoteEnPause(f"Pronote bloque les connexions de Claunote : pause jusqu'à {p['jusqu']:%H:%M}"
+                             + (f" le {p['jusqu']:%d/%m}" if p["jusqu"].date() != dt.datetime.now(PARIS).date() else "")
+                             + ", l'emploi du temps vient du lien iCal en attendant.")
+    if _pause_lue(i).get("niveau"):
+        # Retour après une pause : le relevé des cours d'avant est périmé, les changements vus entre-temps par le
+        # lien iCal ne doivent pas être annoncés une deuxième fois
+        db.etat_ecrire(cle("pronote_cours", i), None)
+    try:
+        r = faire()
+    except ErreurPronote as e:
+        pose = noter_echec(e, i)
+        if pose and pose["premiere"]:
+            from claunote import notifications
+            notifications.pronote_bloque(i, pose["jusqu"])
+        raise
+    if r is not None and r.get("connecte", True):
+        noter_succes(i)
+    return r
+
+
+def _pause_lue(compte_id: int | None = None) -> dict:
+    import json
+    try:
+        d = json.loads(db.etat_valeur(cle("pronote_pause", compte_id)) or "{}")
+    except Exception:   # valeur abîmée ou base injoignable un instant : pas de pause plutôt que tout bloquer
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def pause(compte_id: int | None = None, maintenant: dt.datetime | None = None) -> dict | None:
+    """Pause en cours : {jusqu (datetime), raison, bloque}, ou None si Claunote peut appeler Pronote."""
+    d = _pause_lue(compte_id)
+    jusqu = date_locale(d.get("jusqu"))
+    if not jusqu or jusqu <= (maintenant or dt.datetime.now(PARIS)):
+        return None
+    return {"jusqu": jusqu, "raison": d.get("raison") or "", "bloque": bool(d.get("bloque"))}
+
+
+def noter_echec(e: Exception, compte_id: int | None = None, maintenant: dt.datetime | None = None) -> dict | None:
+    """Un appel à Pronote a échoué : pause s'il bloque ou après 3 échecs. Renvoie la pause posée (ou None).
+    Le service Pronote arrêté ou un compte pas connecté ne comptent pas : Pronote n'y est pour rien."""
+    import json
+    if not isinstance(e, ErreurPronote) or not (e.bloque or e.statut == 502):
+        return None
+    maintenant = maintenant or dt.datetime.now(PARIS)
+    d = _pause_lue(compte_id)
+    echecs = int(d.get("echecs") or 0) + 1
+    niveau = int(d.get("niveau") or 0)
+    pose = None
+    if e.bloque or echecs >= ECHECS_AVANT_PAUSE:
+        niveau += 1
+        duree = min((PAUSE_BLOCAGE if e.bloque else PAUSE_ECHECS) * 2 ** (niveau - 1), PAUSE_MAX)
+        pose = {"jusqu": (maintenant + duree).isoformat(timespec="minutes"), "raison": str(e)[:300],
+                "bloque": e.bloque}
+        echecs = 0
+    db.etat_ecrire(cle("pronote_pause", compte_id),
+                   json.dumps({**d, **(pose or {}), "echecs": echecs, "niveau": niveau}))
+    if pose:
+        return {**pose, "jusqu": date_locale(pose["jusqu"]), "premiere": niveau == 1}
+    return None
+
+
+def noter_succes(compte_id: int | None = None):
+    """Pronote a répondu : fin de la pause. Le relevé du lien iCal est oublié : à la prochaine pause, il repart
+    de zéro (sans annoncer de vieux changements)."""
+    d = _pause_lue(compte_id)
+    if not d:
+        return
+    db.etat_ecrire(cle("pronote_pause", compte_id), None)
+    if d.get("niveau"):
+        db.etat_ecrire(cle("ical_cours", compte_id), None)
 
 
 def normaliser(texte: str) -> str:
@@ -265,7 +368,7 @@ def synchroniser(client: Client | None = None, compte_id: int | None = None) -> 
     Renvoie le résumé affiché sur le site."""
     i = int(compte_id or compte_courant())
     with db.pour_compte(i):
-        return _synchroniser(client or Client(compte_id=i))
+        return _garde(i, lambda: _synchroniser(client or Client(compte_id=i)))
 
 
 def _synchroniser(client: Client) -> dict:
@@ -297,22 +400,25 @@ JOURS_VERIFICATION = 8   # la semaine qui vient, plus le jour même
 
 
 def verifier(client: Client | None = None, compte_id: int | None = None) -> dict:
-    """Vérification rapide (toutes les 15 min en journée, et vers 7 h 10 pour les notes) : emploi du temps et
+    """Vérification rapide (toutes les 30 min en journée, et vers 7 h 10 pour les notes) : emploi du temps et
     notes seulement. Prévient d'un cours modifié dans la semaine ou d'une nouvelle note."""
     i = int(compte_id or compte_courant())
     with db.pour_compte(i):
-        client = client or Client(compte_id=i)
-        if not client.etat().get("connecte"):
-            return {"connecte": False}
-        d = client.verification(JOURS_VERIFICATION)
-        emploi_du_temps.enregistrer(d.get("emploi_du_temps"), d.get("du"), d.get("au"))
-        notes = d.get("notes")
-        if notes:   # notes à jour sur l'Agenda aussi (aucun contrôle ni devoir touché : sources vides)
-            db.enregistrer_pronote([], date_locale(d["du"]), [], notes["notes"], notes["periode"])
-        from claunote import alertes
-        cours = alertes.suivre_cours(d.get("cours"), d.get("du"), d.get("au"))
-        nouvelles = alertes.suivre_notes(notes)
-        return {"connecte": True, "changements": len(cours), "notes": len(nouvelles), "erreurs": d.get("erreurs") or []}
+        return _garde(i, lambda: _verifier(client or Client(compte_id=i)))
+
+
+def _verifier(client: Client) -> dict:
+    if not client.etat().get("connecte"):
+        return {"connecte": False}
+    d = client.verification(JOURS_VERIFICATION)
+    emploi_du_temps.enregistrer(d.get("emploi_du_temps"), d.get("du"), d.get("au"))
+    notes = d.get("notes")
+    if notes:   # notes à jour sur l'Agenda aussi (aucun contrôle ni devoir touché : sources vides)
+        db.enregistrer_pronote([], date_locale(d["du"]), [], notes["notes"], notes["periode"])
+    from claunote import alertes
+    cours = alertes.suivre_cours(d.get("cours"), d.get("du"), d.get("au"))
+    nouvelles = alertes.suivre_notes(notes)
+    return {"connecte": True, "changements": len(cours), "notes": len(nouvelles), "erreurs": d.get("erreurs") or []}
 
 
 LOTS_DOCUMENTS = 5  # lots de 40 Mo au plus par passage
@@ -331,7 +437,7 @@ def importer_documents(kd, inbox_id: int, client: Client | None = None, compte_i
     """
     i = int(compte_id or compte_courant())
     with db.pour_compte(i):
-        return _importer_documents(kd, inbox_id, client or Client(compte_id=i), i)
+        return _garde(i, lambda: _importer_documents(kd, inbox_id, client or Client(compte_id=i), i))
 
 
 def _importer_documents(kd, inbox_id: int, client: Client, compte_id: int) -> dict | None:

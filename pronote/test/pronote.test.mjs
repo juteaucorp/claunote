@@ -429,3 +429,17 @@ test("un fichier de jeton par compte Claunote", async () => {
   assert.notEqual(comptes.pour("7"), comptes.pour(null));
   assert.equal((await comptes.pour("7").etat()).connecte, false);
 });
+
+test("blocage par Pronote (IP suspendue, trop de requêtes, HTTP 403/429) : erreur marquée « bloque »", () => {
+  for (const nom of ["SuspendedIPError", "RateLimitedError"]) {
+    const e = new Error("x");
+    e.name = nom;
+    assert.equal(traduire(e).bloque, true);
+  }
+  const e = new Error("x");
+  e.name = "PageUnavailableError";
+  assert.equal(traduire(e, { dernier: { methode: "GET", url: "https://x/", statut: 429 } }).bloque, true);
+  assert.equal(traduire(e, { dernier: { methode: "GET", url: "https://x/", statut: 302 } }).bloque, false);
+  e.name = "BadCredentialsError";
+  assert.equal(traduire(e).bloque, false);
+});
