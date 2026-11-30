@@ -467,6 +467,9 @@ CREATE TABLE IF NOT EXISTS comptes (
 );
 ALTER TABLE comptes ADD COLUMN IF NOT EXISTS conditions_version TEXT;     -- conditions d'utilisation acceptées
 ALTER TABLE comptes ADD COLUMN IF NOT EXISTS conditions_le TIMESTAMPTZ;
+ALTER TABLE comptes ADD COLUMN IF NOT EXISTS connexion_appareil TEXT;   -- appareil de la dernière connexion
+ALTER TABLE comptes ADD COLUMN IF NOT EXISTS vu_le TIMESTAMPTZ;         -- dernière activité (toutes les 5 min)
+ALTER TABLE comptes ADD COLUMN IF NOT EXISTS vu_appareil TEXT;
 INSERT INTO comptes (id, identifiant, role) SELECT 1, 'admin', 'admin' WHERE NOT EXISTS (SELECT 1 FROM comptes);
 SELECT setval(pg_get_serial_sequence('comptes', 'id'), GREATEST((SELECT max(id) FROM comptes), 1));
 -- Jetons d'invitation et de nouveau mot de passe : seule leur empreinte est gardée, 15 min, un seul usage
@@ -3496,7 +3499,7 @@ def securite_ip_connue(ip: str) -> bool:
 # Toujours sans filtre par compte : ces tables servent à la connexion et à l'administration.
 
 COLONNES_COMPTE = {"nom", "hash", "mdp_defaut", "role", "droits", "actif", "generation", "tout_voir", "connecte_le",
-                   "expire_le", "conditions_version", "conditions_le"}
+                   "expire_le", "conditions_version", "conditions_le", "connexion_appareil", "vu_le", "vu_appareil"}
 
 
 def comptes():

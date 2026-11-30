@@ -368,3 +368,69 @@ def test_migration_invites_sur_demande(faux_comptes, monkeypatch):
 def test_fil_par_defaut_reserve_a_l_admin():
     assert comptes.droit_requis("/actualites/defaut", "POST") == "admin"
     assert comptes.droit_requis("/actualites/suivre-defaut", "POST") == "actualites"
+
+
+IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+          "Version/18.1 Mobile/15E148 Safari/604.1")
+
+
+def test_appareil_lisible():
+    from claunote import connexions
+    assert connexions.systeme_navigateur(IPHONE) == "iPhone · Safari"
+    assert connexions.systeme_navigateur(IPHONE.replace(" Safari/604.1", "").replace("Version/18.1 ", "")) == "iPhone · appli"
+    assert connexions.systeme_navigateur("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like "
+                                         "Gecko) Chrome/131.0 Safari/537.36 Edg/131.0") == "Windows · Edge"
+    assert connexions.systeme_navigateur("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile "
+                                         "Safari/537.36") == "Android · Chrome"
+    assert connexions.systeme_navigateur("Mozilla/5.0 (Macintosh; Intel Mac OS X 14.6; rv:132.0) Gecko/20100101 "
+                                         "Firefox/132.0") == "Mac · Firefox"
+    assert connexions.systeme_navigateur("") == "appareil inconnu"
+    maintenant = dt.datetime(2026, 11, 30, 18, tzinfo=dt.timezone.utc)
+    assert connexions.depuis(maintenant - dt.timedelta(seconds=20), maintenant) == "à l'instant"
+    assert connexions.depuis(maintenant - dt.timedelta(minutes=12), maintenant) == "il y a 12 min"
+    assert connexions.depuis(maintenant - dt.timedelta(hours=3), maintenant) == "il y a 3 h"
+    assert connexions.depuis(maintenant - dt.timedelta(hours=30), maintenant) == "hier"
+    assert connexions.depuis(maintenant - dt.timedelta(days=5), maintenant) == "il y a 5 jours"
+    assert connexions.depuis(None) == ""
+    assert connexions.en_ligne(maintenant - dt.timedelta(minutes=2), maintenant)
+    assert not connexions.en_ligne(maintenant - dt.timedelta(minutes=6), maintenant) and not connexions.en_ligne(None)
+
+
+def test_admin_voit_la_derniere_connexion_et_activite(client, faux_comptes):
+    jeton = _inviter(client)
+    page = client.get("/comptes").text
+    invite = TestClient(main.app, headers={"User-Agent": IPHONE})
+    r = invite.post("/invitation", data={"jeton": jeton, "identifiant": "camille", "mot_de_passe": MDP,
+                                         "confirmation": MDP, "accepte": "1"}, follow_redirects=False)
+    assert r.status_code == 303
+    k = faux_comptes.comptes[2]
+    assert k["connecte_le"] and k["vu_le"] and k["connexion_appareil"] == "iPhone · Safari · VPN"
+    page = client.get("/comptes").text
+    assert "Dernière connexion : <strong>" in page and "Dernière activité" in page
+    assert "iPhone · Safari · VPN" in page and "● en ligne" in page
+    # l'activité est notée au plus toutes les 5 min, sans repasser par le mot de passe
+    avant = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
+    k.update(vu_le=avant, connecte_le=avant)
+    invite.get("/")
+    assert k["vu_le"] == avant   # moins de 5 min depuis la connexion : rien d'écrit
+    main.connexions._dernier_ecrit.clear()
+    invite.get("/")
+    assert k["vu_le"] > avant and k["connecte_le"] == avant   # activité, pas une nouvelle connexion
+    page = client.get("/comptes").text
+    assert "01/01/2026 01:00" in page   # heure de Paris
+
+
+def test_compte_jamais_connecte(client, faux_comptes):
+    _creer(_inviter(client))
+    faux_comptes.comptes[2].update(connecte_le=None, vu_le=None, connexion_appareil=None, vu_appareil=None)
+    page = client.get("/comptes").text
+    assert "<strong>Jamais connecté</strong>" in page and "ne s'est encore jamais connecté" in page
+
+
+def test_voir_en_tant_que_ne_compte_pas_comme_activite(client, faux_comptes):
+    _creer(_inviter(client))
+    faux_comptes.comptes[2].update(vu_le=None)
+    main.connexions._dernier_ecrit.clear()
+    assert client.post("/comptes/2/apercu", follow_redirects=False).status_code == 303
+    client.get("/")
+    assert faux_comptes.comptes[2]["vu_le"] is None

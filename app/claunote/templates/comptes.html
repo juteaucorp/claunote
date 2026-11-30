@@ -79,9 +79,23 @@
     {% if not k.actif %}<span class="etiquette eteint">désactivé</span>{% endif %}
     {% if k.expire_le %}<span class="etiquette">jusqu'au {{ k.expire_le|paris }}</span>{% endif %}
     {% if k.id == moi().id %}<span class="doux">(toi)</span>{% endif %}
+    {% if en_ligne(k.vu_le) %}<span class="etiquette en-ligne">● en ligne</span>{% endif %}
     {% set ses_appareils = appareils_internet.get(k.id, []) %}
-    <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s){% if k.connecte_le %} · vu {{ k.connecte_le|paris }}{% else %} · jamais connecté{% endif %}
+    <br><span class="derniere-connexion">{% if k.connecte_le %}Dernière connexion : <strong>{{ k.connecte_le|paris }}</strong> <span class="doux">({{ k.connecte_le|depuis }})</span>{% else %}<strong>Jamais connecté</strong>{% endif %}</span>
+    <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s)
       · {% if ses_appareils %}{{ ses_appareils|length }} appareil{{ 's' if ses_appareils|length > 1 }} par Internet{% else %}aucun appareil par Internet{% endif %}</span></summary>
+  <div class="connexion-compte">
+    <strong>Connexion</strong>
+    {% if k.connecte_le or k.vu_le %}
+    <dl>
+      <dt>Dernière connexion</dt>
+      <dd>{% if k.connecte_le %}{{ k.connecte_le|paris }} <span class="doux">({{ k.connecte_le|depuis }})</span>{% if k.connexion_appareil %}<br><span class="doux">{{ k.connexion_appareil }}</span>{% endif %}{% else %}<span class="doux">pas encore enregistrée</span>{% endif %}</dd>
+      <dt>Dernière activité</dt>
+      <dd>{% if k.vu_le %}{{ k.vu_le|paris }} <span class="doux">({{ k.vu_le|depuis }})</span>{% if k.vu_appareil %}<br><span class="doux">{{ k.vu_appareil }}</span>{% endif %}{% else %}<span class="doux">pas encore enregistrée</span>{% endif %}</dd>
+    </dl>
+    <p class="doux">Une connexion dure 30 jours : la dernière activité dit quand le site a vraiment été ouvert (à 5 min près, heure de Paris).</p>
+    {% else %}<p class="doux">Ce compte ne s'est encore jamais connecté.</p>{% endif %}
+  </div>
   <div class="appareils-compte" id="appareils-{{ k.id }}">
     <strong>Appareils par Internet</strong>{% if not tunnel %} <span class="doux">(contrôle coupé : CLAUNOTE_TUNNEL_APPAREILS=0)</span>{% endif %}
     {% if ses_appareils %}
@@ -182,6 +196,14 @@
   .jetons form { margin: 0; }
   .appareils-compte { border-top: 1px solid var(--bord); margin-top: 12px; padding-top: 10px; }
   .appareils-compte .jetons { margin: 8px 0; }
+  .etiquette.en-ligne { color: var(--ok); border-color: var(--ok); }
+  .derniere-connexion { font-size: .92rem; color: var(--texte); font-weight: 400; }
+  .connexion-compte { border-top: 1px solid var(--bord); margin-top: 12px; padding-top: 10px; }
+  .connexion-compte dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0; }
+  .connexion-compte dt { color: var(--doux); }
+  .connexion-compte dd { margin: 0; overflow-wrap: anywhere; }
+  .connexion-compte p { margin: 4px 0 0; font-size: .85rem; }
+  @media (max-width: 480px) { .connexion-compte dl { grid-template-columns: 1fr; gap: 2px; } .connexion-compte dd { margin-bottom: 6px; } }
   .actions-appareil { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
   .actions-appareil form { display: flex; gap: 6px; align-items: center; }
   .actions-appareil select { width: auto; max-width: 180px; }

@@ -29,7 +29,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, db, decoupage, demande, demandes_ia,
+from claunote import (actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -181,6 +181,8 @@ async def exiger_connexion(request: Request, call_next):
         if comptes.peut(compte, droit) and (comptes.besoin_claude(chemin, request.method) or (
                 comptes.creation_ia(chemin, request.method) and comptes.niveau_forfait(compte) == "aucun")):
             droit = "claude"   # refusé : pas de forfait en autonomie (ou « Aucun » pour une fiche, un quiz…)
+        if not vu and not chemin.startswith("/static/"):
+            connexions.noter_activite(compte["id"], request)   # l'aperçu de l'admin ne compte pas
         jeton, jeton_apercu = _moi.set(compte), _apercu.set(vu)
         # La base ne montre que les données de ce compte (« Tout voir » : l'admin voit tout), refus compris
         try:
@@ -531,6 +533,8 @@ def quand(iso: str | None) -> str:
 
 templates.env.filters["quand"] = quand
 templates.env.globals["appareil_par_defaut"] = appareils.par_defaut
+templates.env.filters["depuis"] = connexions.depuis
+templates.env.globals["en_ligne"] = connexions.en_ligne
 templates.env.filters["paris"] = lambda d: d.astimezone(pronote.PARIS).strftime("%d/%m/%Y %H:%M") if d else ""
 templates.env.filters["jour_iso"] = dt.date.fromisoformat
 templates.env.filters["instant_iso"] = dt.datetime.fromisoformat
@@ -708,7 +712,7 @@ def _cookie_session(request: Request, reponse: Response, compte: dict):
     reponse.set_cookie(auth.COOKIE, auth.creer_session(_cle_sessions(request.app), compte), max_age=auth.DUREE,
                        httponly=True, samesite="lax", secure=_https(request))
     try:
-        db.maj_compte(compte["id"], connecte_le=dt.datetime.now(dt.timezone.utc))
+        connexions.noter_connexion(compte["id"], request)
     except Exception:
         pass
 
