@@ -526,4 +526,4 @@ def test_pop_up_alerte_une_fois_par_alerte_et_par_compte(base):
         assert len(db.alertes_a_montrer()) == 3
         with db.lecture_seule():   # l'admin qui regarde comme lui ne les « voit » pas à sa place
             assert db.alertes_vues() == 0
-        assert db.alertes_vues() == 3 and db.alertes_a_montrer() == []
+        assert db.alertes_vues() == 4 and db.alertes_a_montrer() == []   # la vieille (72 h) aussi : tout est vu
