@@ -227,6 +227,12 @@
   }
 
   main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+  /* Sélection de texte : Safari remplit les blancs d'une sélection jusqu'au bord du bloc « racine » le plus proche
+     (sans rien de positionné, c'était body : bande sur toute la largeur de la fenêtre, et décalée en hauteur car
+     peinte dans un autre calque que le texte). main et les cartes positionnés = la sélection reste dans la carte. */
+  main, .carte { position: relative; }
+  /* Les commandes ne se sélectionnent pas avec le texte qu'on glisse autour */
+  button, a.bouton, .bouton-icone, .icone-entete, nav.onglets, header nav, .badge, .pastilles a { -webkit-user-select: none; user-select: none; }
   body { -webkit-tap-highlight-color: transparent; }
   input, select, textarea { max-width: 100%; }
   textarea { font: inherit; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); }
