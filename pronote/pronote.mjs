@@ -2,7 +2,9 @@
 // évaluations à venir, devoirs, notes. Le mot de passe n'est jamais gardé :
 // seul le jeton de reconnexion de Pronote est stocké, et il change à chaque connexion.
 import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { BlockList, isIP } from "node:net";
 import { dirname, join } from "node:path";
 
 const JOUR = 24 * 60 * 60 * 1000;
@@ -41,6 +43,39 @@ export function pageLisible(html) {
   return null;
 }
 
+// Adresses jamais appelées : la VM, ses services Docker (base, Ollama, site…), le réseau local. Chaque compte saisit
+// l'adresse de SON Pronote : sans ce garde-fou, une adresse « http://ollama:11434 » ferait sonder le réseau interne
+// par ce service (et la réponse HTTP s'afficherait dans le message d'erreur).
+const LOCAUX = new BlockList();
+for (const [reseau, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 4], ["240.0.0.0", 4]]) {
+  LOCAUX.addSubnet(reseau, bits, "ipv4");
+}
+for (const [reseau, bits] of [["::", 127], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]]) LOCAUX.addSubnet(reseau, bits, "ipv6");
+
+export function adresseLocale(ip) {
+  const v4 = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/iu)?.[1];   // IPv4 écrite en IPv6
+  if (v4) return LOCAUX.check(v4, "ipv4");
+  const famille = isIP(ip);
+  return famille === 0 || LOCAUX.check(ip, famille === 6 ? "ipv6" : "ipv4");
+}
+
+/** Refuse une adresse qui mène au réseau local (PRONOTE_RESEAU_LOCAL=1 : Pronote hébergé sur le réseau local). */
+export async function verifierHotePublic(url, resoudre = lookup) {
+  if (process.env.PRONOTE_RESEAU_LOCAL === "1") return;
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new ErreurPronote("Adresse Pronote invalide.", 400);
+  const hote = url.hostname.replace(/^\[|\]$/gu, "");
+  let adresses;
+  try {
+    adresses = isIP(hote) ? [hote] : (await resoudre(hote, { all: true })).map((a) => a.address);
+  } catch {
+    return;   // nom introuvable : la requête échouera d'elle-même, avec le message habituel
+  }
+  if (!adresses.length || adresses.some(adresseLocale)) {
+    throw new ErreurPronote("Cette adresse mène au réseau local : seulement un Pronote sur Internet (…index-education.net).", 400);
+  }
+}
+
 /**
  * Fetcher passé à Pawnote, qui corrige ce qui la fait échouer sur certains serveurs :
  * - Pawnote ne suit pas les redirections : on suit celles des GET (cookies compris), comme
@@ -49,11 +84,13 @@ export function pageLisible(html) {
  *   servie au user-agent de l'appli mobile) : on retente avec un navigateur de bureau, comme
  *   pronotepy, et si rien ne marche on garde la page dans `diagnostic` pour comprendre.
  */
-export function creerFetcher({ fetch: f = globalThis.fetch, journal = console.log, diagnostic = null } = {}) {
+export function creerFetcher({ fetch: f = globalThis.fetch, journal = console.log, diagnostic = null,
+  verifierHote = f === globalThis.fetch ? verifierHotePublic : null } = {}) {
   let uaBureau = false;
 
   async function echange(url, methode, entetes, corps) {
     for (let saut = 0; ; saut++) {
+      if (verifierHote) await verifierHote(url);   // à chaque saut : une redirection ne mène pas non plus au réseau local
       const r = await f(url.href, { redirect: "manual", headers: entetes, method: methode, body: corps });
       const lieu = r.headers.get("location");
       // Les cookies posés pendant une redirection suivent (session de l'établissement)
