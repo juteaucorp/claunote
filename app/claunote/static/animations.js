@@ -195,6 +195,11 @@
     zone.style.removeProperty("opacity"); zone.style.removeProperty("transform");
     animate(blocs, { opacity: [0, 1], translateY: [10, 0], duration: 320, delay: stagger(50), ease: "outQuart" });
     blocs.slice(1).forEach((c, k) => setTimeout(() => ecriture(c), k * 120));
+    // Filet : si la page suivante n'arrive pas (navigation annulée, hors ligne), le vrai contenu revient
+    setTimeout(() => {
+      if (!garde || !zone.isConnected) return;
+      zone.replaceChildren(...garde); zone.removeAttribute("aria-busy"); garde = null;
+    }, 20000);
   }
   // L'onglet touché devient actif tout de suite (la pastille y glisse), sans attendre la page suivante
   function choisirOnglet(a) {
@@ -238,7 +243,8 @@
     try {
       const u = new URL(f.action, location.href);
       // « Tout marquer comme lu » revient aussi sur Actualités
-      if ((verbe === "get" && lente(u)) || (verbe === "post" && u.pathname === "/actualites/tout-lu")) squelette("Actualités", 6);
+      // Après coup : retiré de la page pendant l'événement, le formulaire ne partirait jamais (squelette sans fin)
+      if ((verbe === "get" && lente(u)) || (verbe === "post" && u.pathname === "/actualites/tout-lu")) setTimeout(() => squelette("Actualités", 6), 0);
     } catch (_) {}
   });
   window.addEventListener("pageshow", (e) => {
