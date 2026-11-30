@@ -1,5 +1,5 @@
 // Claunote hors ligne : les pages déjà ouvertes (fiches, cours, quiz) restent lisibles sans réseau.
-const VERSION = "claunote-v8";
+const VERSION = "claunote-v9";
 const PAGES = "claunote-pages";
 const BASE = ["/hors-ligne", "/static/logo.svg", "/static/icone-192.png", "/static/htmx.min.js", "/static/vendor/anime.min.js"];
 
@@ -31,8 +31,15 @@ self.addEventListener("fetch", (e) => {
   }
   if (req.method !== "GET") return;
   if (url.pathname.startsWith("/static/")) {
-    // Fichiers fixes : le cache d'abord
-    e.respondWith(caches.match(req).then((r) => r || fetch(req)));
+    // Fichiers fixes : le cache d'abord ; une adresse versionnée (?v=…) ne change jamais, elle est gardée pour
+    // le hors ligne et les pages suivantes
+    e.respondWith(caches.match(req).then((r) => r || fetch(req).then((rep) => {
+      if (rep.ok && url.searchParams.has("v")) {
+        const copie = rep.clone();
+        caches.open(VERSION).then((c) => c.put(req, copie));
+      }
+      return rep;
+    })));
     return;
   }
   if (req.mode === "navigate" && url.origin === location.origin) {

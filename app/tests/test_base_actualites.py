@@ -499,3 +499,32 @@ def test_listes_rapides_memes_resultats_et_compte_separe(base):
         assert db.articles("tout")[1] == 14   # « Tout voir » : tous les comptes, comme avant
     with db.sans_compte():
         assert len(db.images_recentes()) == 7   # même image chez deux comptes : une seule vignette
+
+
+def test_page_et_total_sans_tout_compter(base, monkeypatch):
+    """La page ne lit que ses articles ; le total reste exact sous le plafond, plafonné au-delà (« plus de … »)."""
+    monkeypatch.setattr(db, "PLAFOND_TOTAL", 5)
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    db.articles_ajouter(flux_id, [{"cle": f"k{i}", "lien": f"https://ex.fr/{i}", "titre": f"Article {i}", "extrait": "",
+                                   "publie_le": maintenant - dt.timedelta(hours=i)} for i in range(20)], annonce=True)
+    page, total = db.articles("tout", limite=3)
+    assert [a["titre"] for a in page] == ["Article 0", "Article 1", "Article 2"]
+    assert total == 3 + 5   # plafonné : limite + PLAFOND_TOTAL
+    page, total = db.articles("tout", limite=3, decalage=18)
+    assert [a["titre"] for a in page] == ["Article 18", "Article 19"] and total == 20   # dernière page : exact
+    monkeypatch.setattr(db, "PLAFOND_TOTAL", 1000)
+    assert db.articles("tout", limite=3)[1] == 20
+    assert [a["titre"] for a in db.articles("pour_toi", tri="importance", limite=50)[0]] == []   # aucun sujet : rien
+
+
+def test_google_actualites_montre_le_vrai_site(base):
+    flux_id = db.flux_ajouter("https://news.google.com/rss/search?q=x", "Google Actualités : Cybersécurité", "news.google.com")
+    db.articles_ajouter(flux_id, [
+        {"cle": "g1", "lien": "https://news.google.com/rss/articles/abc", "titre": "Fuite au CHU de Bordeaux - Le Monde",
+         "extrait": "", "publie_le": dt.datetime.now(dt.timezone.utc)},
+        {"cle": "g2", "lien": "https://news.google.com/rss/articles/def", "titre": "Sans tiret", "extrait": "",
+         "publie_le": dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)}], annonce=True)
+    page = db.articles("tout")[0]
+    assert [a["source"] for a in page] == ["Le Monde", "Google Actualités : Cybersécurité"]
+    assert {a["source"] for a in db.articles_par_ids([a["id"] for a in page])} == {"Le Monde", "Google Actualités : Cybersécurité"}
