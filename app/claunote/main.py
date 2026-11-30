@@ -464,6 +464,29 @@ templates.env.globals["contact"] = (os.environ.get("CLAUNOTE_CONTACT") or "").st
 templates.env.globals["disque_admin"] = lambda: disque.etat() if comptes.est_admin(moi()) else None
 templates.env.globals["nb_mises_a_jour"] = maj.disponibles
 templates.env.globals["nb_actualites"] = lambda: db.nb_actualites_nouvelles()
+
+
+def alerte_urgente() -> dict | None:
+    """Pop-up sur les autres pages (base.html) : l'alerte « ! » la plus récente pas encore vue, et combien d'autres.
+    Les reprises d'un même événement comptent pour une. Une panne de base ne casse jamais la page."""
+    try:
+        liste = db.alertes_a_montrer()
+    except Exception as e:
+        print(f"alerte urgente : {e}", flush=True)
+        return None
+    if not liste:
+        return None
+    a = liste[0]
+    histoires = {x["evenement"] or f"#{x['id']}" for x in liste}
+    d = a["publie_le"].astimezone(pronote.PARIS)
+    jour = (dt.datetime.now(pronote.PARIS).date() - d.date()).days
+    return {"id": a["id"], "ids": [x["id"] for x in liste], "titre": a["titre_ia"] or a["titre"],
+            "resume": a["pourquoi"] or "", "source": a["source"] or "",
+            "quand": ("hier à " if jour == 1 else "" if jour <= 0 else d.strftime("%d/%m à ")) + d.strftime("%H:%M"),
+            "autres": len(histoires) - 1, "url": f"/actualites?article={a['id']}#a{a['id']}"}
+
+
+templates.env.globals["alerte_urgente"] = alerte_urgente
 templates.env.globals["nb_alertes_securite"] = securite.nb_nouvelles_alertes
 templates.env.globals["nb_demandes_ia"] = lambda: demandes_ia.nb_en_attente() if comptes.est_admin(moi()) else 0
 # Page d'une révision ou d'une campagne : la demande d'un compte sans forfait attend-elle l'admin ?
@@ -3814,6 +3837,11 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         except Exception as e:
             print(f"actualités : heure de lecture non notée : {e}", flush=True)
     precedente = actualites.visite(noter=vraie_visite and not db.en_lecture_seule())
+    if vraie_visite:   # tu es sur Actualités : les alertes sont sous tes yeux, pas besoin de pop-up ailleurs
+        try:
+            db.alertes_vues()
+        except Exception as e:
+            print(f"actualités : alertes non marquées vues : {e}", flush=True)
     liste, total = db.articles(vue, sujet, flux, PAR_PAGE_ACTU, (page - 1) * PAR_PAGE_ACTU, q=q, categorie=categorie,
                                media=TYPES_ACTU[type][0] if type else None,
                                jours=PERIODES_ACTU[periode][0] if periode else None, non_lus=non_lus, tri=tri)
@@ -3906,6 +3934,13 @@ def actualite_lue(article_id: int):
     db.article_maj(article_id, lu=True)
     actualites.noter_lecture()
     return {"ok": True}
+
+
+@app.post("/actualites/alertes/vues")
+def actualites_alertes_vues(ids: str = Form("")):
+    """Le pop-up d'alerte vient d'être montré : ces alertes (et leurs reprises) ne surgiront plus, sur aucun appareil."""
+    liste = [int(i) for i in ids.split(",") if i.strip().isdigit()][:30]
+    return {"ok": True, "vues": db.alertes_vues(liste)}
 
 
 @app.get("/actualites/vigie", response_class=HTMLResponse)

@@ -499,3 +499,31 @@ def test_listes_rapides_memes_resultats_et_compte_separe(base):
         assert db.articles("tout")[1] == 14   # « Tout voir » : tous les comptes, comme avant
     with db.sans_compte():
         assert len(db.images_recentes()) == 7   # même image chez deux comptes : une seule vignette
+
+
+def test_pop_up_alerte_une_fois_par_alerte_et_par_compte(base):
+    invite = db.creer_compte("camille", "h", "invite", ["actualites"])
+    ids = {}
+    for compte in (1, invite):
+        with db.pour_compte(compte):
+            flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+        with db.pour_compte(compte), db.connect() as c:
+            ids[compte] = {
+                "forti": _actu(c, flux_id, "forti", "FortiOS exploitée", 1, alerte=True, evenement="fortios"),
+                "forti2": _actu(c, flux_id, "forti2", "FortiOS : reprise", 2, alerte=True, evenement="fortios"),
+                "fuite": _actu(c, flux_id, "fuite", "Fuite massive", 3, alerte=True),
+                "vieille": _actu(c, flux_id, "vieille", "Vieille alerte", 72, alerte=True),
+                "banal": _actu(c, flux_id, "banal", "Article banal", 1),
+            }
+    a = ids[1]
+    with db.pour_compte(1):
+        assert [x["id"] for x in db.alertes_a_montrer()] == [a["forti"], a["forti2"], a["fuite"]]
+        db.alertes_vues([a["forti"]])   # montrée : sa reprise (même événement) aussi
+        assert [x["id"] for x in db.alertes_a_montrer()] == [a["fuite"]]
+        db.article_maj(a["fuite"], lu=True)   # déjà lue : plus de pop-up
+        assert db.alertes_a_montrer() == []
+    with db.pour_compte(invite):   # l'autre compte a encore les siennes
+        assert len(db.alertes_a_montrer()) == 3
+        with db.lecture_seule():   # l'admin qui regarde comme lui ne les « voit » pas à sa place
+            assert db.alertes_vues() == 0
+        assert db.alertes_vues() == 3 and db.alertes_a_montrer() == []

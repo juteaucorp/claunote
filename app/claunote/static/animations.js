@@ -8,7 +8,8 @@
   const A = window.anime;
   // Utilisable depuis les pages (quiz, notes…) sans se soucier de savoir si les animations tournent
   const rien = () => {};
-  window.Anim = { apparaitre: rien, toast: rien, quiz: rien, confettis: rien, secouer: rien, ecriture: rien };
+  window.Anim = { apparaitre: rien, toast: rien, quiz: rien, confettis: rien, secouer: rien, ecriture: rien, alerte: rien,
+                 alerteFin: (el, fini) => fini() };
   // Bibliothèque absente ou d'une autre version (vieux fichier gardé en cache) : la page s'affiche sans animations
   const besoins = ["animate", "stagger", "spring", "splitText", "scrambleText", "createDrawable", "createTimeline", "set", "random", "remove"];
   if (calme || !A || besoins.some((f) => typeof A[f] !== "function")) { montrer(); return; }
@@ -649,8 +650,27 @@
     }
   }
   const secouer = (el) => animate(el, { translateX: [0, -9, 8, -6, 4, -2, 0], duration: 460, ease: "inOutSine", onComplete: nettoyer(el) });
+  // Alerte urgente (pop-up de base.html) : le voile se pose, la carte surgit avec un ressort en se redressant,
+  // le « ! » gonfle puis tremble comme une sonnette, les lignes arrivent l'une après l'autre
+  function alerte(pop) {
+    const fond = pop.querySelector(".pop-alerte-fond"), carte = pop.querySelector(".pop-alerte-carte");
+    const signe = pop.querySelector(".pop-alerte-signe b");
+    const lignes = [...carte.children].filter((e) => !e.matches(".pop-alerte-signe, .pop-alerte-fermer, .pop-alerte-temps"));
+    animate(fond, { opacity: [0, 1], duration: 320, ease: "outQuad", onComplete: nettoyer(fond) });
+    animate(carte, { opacity: [0, 1], scale: [0.55, 1], translateY: [50, 0], rotate: [-7, 0], ease: rebond(0.5, 700), onComplete: nettoyer(carte) });
+    animate(signe, { scale: [0, 1.3, 1], duration: 620, delay: 160, ease: "outBack", onComplete: nettoyer(signe) });
+    setTimeout(() => pop.isConnected && animate(signe, { rotate: [0, -16, 14, -10, 7, -3, 0], duration: 700, ease: "inOutSine", onComplete: nettoyer(signe) }), 780);
+    animate(lignes, { opacity: [0, 1], translateY: [14, 0], delay: stagger(70, { start: 260 }), duration: 420, ease: "outCubic", onComplete: nettoyer(lignes) });
+  }
+  function alerteFin(pop, fini) {
+    const fond = pop.querySelector(".pop-alerte-fond"), carte = pop.querySelector(".pop-alerte-carte");
+    animate(fond, { opacity: 0, duration: 260, ease: "inQuad" });
+    animate(carte, { opacity: 0, scale: 0.86, translateY: -24, duration: 260, ease: "inQuad", onComplete: fini });
+  }
   window.Anim = {
     apparaitre,
+    alerte,
+    alerteFin,
     confettis,
     ecriture,
     secouer,

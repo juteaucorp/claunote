@@ -974,3 +974,54 @@ def test_vignettes_preparees_apres_le_releve(tmp_path, monkeypatch):
     assert ac.prechauffer_vignettes() == 2
     assert sorted(vues) == ["https://img.fr/1.jpg", "https://img.fr/2.jpg"]
     assert ac.vignette("https://img.fr/1.jpg") == b"\xff\xd8jpeg" and len(vues) == 2   # ensuite : depuis le cache
+
+
+# --- Pop-up des alertes urgentes sur les autres pages ---------------------------------------------------
+
+def _alerte_pop(monkeypatch, vues):
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    alertes = [{"id": 7, "titre": "Faille FortiOS", "titre_ia": "Fortinet : faille critique exploitée", "pourquoi": "Patcher <vite>",
+                "evenement": "fortios", "publie_le": maintenant, "source": "CERT-FR"},
+               {"id": 8, "titre": "FortiOS encore", "titre_ia": None, "pourquoi": None, "evenement": "fortios",
+                "publie_le": maintenant, "source": "Next"},
+               {"id": 9, "titre": "Fuite France Travail", "titre_ia": None, "pourquoi": None, "evenement": None,
+                "publie_le": maintenant, "source": "Numerama"}]
+    monkeypatch.setattr(db, "alertes_a_montrer", lambda: alertes)
+    monkeypatch.setattr(db, "alertes_vues", lambda ids=None: vues.append(ids) or 1)
+    monkeypatch.setattr(db, "sujets", lambda **k: [])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+
+
+def _donnees_pop(html):
+    debut = html.index('id="maj-alerte-urgente" class="maj">') + len('id="maj-alerte-urgente" class="maj">')
+    return json.loads(html[debut:html.index("</script>", debut)])
+
+
+def test_pop_up_alerte_sur_les_autres_pages(client, monkeypatch):
+    vues = []
+    _alerte_pop(monkeypatch, vues)
+    r = client.get("/bibliotheque")
+    a = _donnees_pop(r.text)
+    assert a["id"] == 7 and a["ids"] == [7, 8, 9] and a["titre"] == "Fortinet : faille critique exploitée"
+    assert a["autres"] == 1   # deux reprises du même événement = une seule autre alerte
+    assert a["url"] == "/actualites?article=7#a7" and a["source"] == "CERT-FR"
+    assert "Patcher <vite>" not in r.text   # texte de l'IA échappé dans la page (le script le pose en textContent)
+    assert vues == []          # simplement affichée dans la page : pas encore « vue »
+    # Sur Actualités : pas de pop-up, et toutes les alertes sont vues (sauf le rafraîchissement invisible)
+    r = client.get("/actualites")
+    assert _donnees_pop(r.text) is None and vues == [None]
+    client.get("/actualites", headers={"X-Rafraichir": "1"})
+    assert vues == [None]
+    # Le pop-up montré : ces alertes ne surgissent plus
+    r = client.post("/actualites/alertes/vues", data={"ids": "7,8,x,9"})
+    assert r.json()["ok"] and vues[-1] == [7, 8, 9]
+
+
+def test_pop_up_alerte_sans_alerte_ni_base(client, monkeypatch):
+    monkeypatch.setattr(db, "alertes_a_montrer", lambda: [])
+    assert _donnees_pop(client.get("/agenda").text) is None
+    def panne():
+        raise RuntimeError("base coupée")
+    monkeypatch.setattr(db, "alertes_a_montrer", panne)
+    r = client.get("/bibliotheque")
+    assert r.status_code == 200 and _donnees_pop(r.text) is None
