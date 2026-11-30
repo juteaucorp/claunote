@@ -585,7 +585,7 @@ def test_easter_egg_vigie(client, monkeypatch):
                                                      "notifier": False, "n": 1, "dernier": MAINTENANT,
                                                      "erreur": None, "echecs": 0, "site": ""}])
     r = client.get("/actualites")
-    assert '<script src="/static/geste.js" defer>' in r.text   # 10 appuis (fichier à part)
+    assert '<script src="/static/geste.js?v=' in r.text   # 10 appuis (fichier à part)
     assert "vigie" not in r.text.lower() and "easter" not in r.text.lower()   # rien d'explicite dans la page
     geste = client.get("/static/geste.js").text
     assert "vigie" not in geste and "L2FjdHVhbGl0ZXMvdmlnaWU=" in geste   # adresse encodée
@@ -1025,3 +1025,9 @@ def test_pop_up_alerte_sans_alerte_ni_base(client, monkeypatch):
     monkeypatch.setattr(db, "alertes_a_montrer", panne)
     r = client.get("/bibliotheque")
     assert r.status_code == 200 and _donnees_pop(r.text) is None
+
+def test_essentiel_un_lien_par_site_et_total_plafonne():
+    a = [{"id": 1, "source": "Google"}, {"id": 2, "source": "Le Monde"}, {"id": 3, "source": "Google"}]
+    assert [x["id"] for x in main._un_par_source(a)] == [1, 2]
+    assert main._total_actu(42, 1) == "42"
+    assert main._total_actu(main.PAR_PAGE_ACTU + db.PLAFOND_TOTAL, 1) == "plus de 1 000"

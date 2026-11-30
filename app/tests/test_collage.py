@@ -1,5 +1,7 @@
 """Collage depuis Word / Google Docs dans une note (HTML → Markdown), import d'un .docx, et leurs routes."""
 import io
+
+import pytest
 import zipfile
 
 from claunote import collage, lecture, main
@@ -135,3 +137,36 @@ def test_editeur_a_les_outils(client, monkeypatch):
     assert r.status_code == 200
     for x in ('id="bouton-tableau"', 'id="bouton-word"', 'id="editeur-tableau"', "/notes/coller", "/notes/importer"):
         assert x in r.text
+
+
+# --- Collages et fichiers piégés (audit sécurité 2026-11-30) ---------------------------------------------
+
+def test_collage_tres_imbrique_ne_plante_pas():
+    """« <b> » × 100 000 : plus de RecursionError ni de fermetures qui parcourent une pile géante."""
+    import time
+    debut = time.monotonic()
+    md = collage.html_en_markdown("<div>" * 100_000 + "texte gardé" + "</div>" * 100_000)
+    assert "texte gardé" in md
+    md = collage.html_en_markdown("<b>" * 100_000 + "x" + "</i>" * 100_000)
+    assert "x" in md
+    assert time.monotonic() - debut < 20
+
+
+def test_collage_ne_garde_ni_script_ni_lien_javascript():
+    md = collage.html_en_markdown('<a href="javascript:alert(1)">lien</a><script>alert(2)</script>'
+                                  '<img src=x onerror=alert(3)><p>texte</p>')
+    assert "alert(2)" not in md and "onerror" not in md and "<" not in md
+
+
+def test_docx_bombe_zip_refusee(tmp_path):
+    import zipfile
+    chemin = tmp_path / "bombe.docx"
+    with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        with z.open("word/document.xml", "w", force_zip64=True) as f:
+            morceau = b"\0" * (1 << 20)
+            for _ in range(collage.XML_MAX // len(morceau) + 2):
+                f.write(morceau)
+    assert chemin.stat().st_size < 2_000_000
+    with pytest.raises(ValueError, match="décompressé"):
+        collage.docx_en_markdown(chemin)

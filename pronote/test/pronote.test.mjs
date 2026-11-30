@@ -3,7 +3,7 @@ import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { creerCompte, creerFetcher, lireQr, listerPieces, pageLisible, traduire } from "../pronote.mjs";
+import { adresseLocale, creerCompte, creerFetcher, lireQr, listerPieces, pageLisible, traduire, verifierHotePublic } from "../pronote.mjs";
 
 const maths = { id: "s1", name: "MATHEMATIQUES", inGroups: false };
 const reseau = { id: "s2", name: "SISR - RESEAUX", inGroups: false };
@@ -442,4 +442,26 @@ test("blocage par Pronote (IP suspendue, trop de requêtes, HTTP 403/429) : erre
   assert.equal(traduire(e, { dernier: { methode: "GET", url: "https://x/", statut: 302 } }).bloque, false);
   e.name = "BadCredentialsError";
   assert.equal(traduire(e).bloque, false);
+});
+
+test("adresse du réseau local refusée (SSRF vers les services Docker)", async () => {
+  const resoudre = (adresses) => async () => adresses.map((address) => ({ address }));
+  for (const ip of ["127.0.0.1", "10.0.0.5", "172.18.0.3", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1"]) {
+    assert.equal(adresseLocale(ip), true, ip);
+  }
+  assert.equal(adresseLocale("185.35.31.10"), false);
+  await assert.rejects(verifierHotePublic(new URL("http://ollama:11434/"), resoudre(["172.18.0.4"])), /réseau local/u);
+  await assert.rejects(verifierHotePublic(new URL("https://10.0.0.1/pronote/"), resoudre([])), /réseau local/u);
+  await assert.rejects(verifierHotePublic(new URL("https://x.fr/"), resoudre(["203.0.113.9", "127.0.0.1"])), /réseau local/u);
+  await verifierHotePublic(new URL("https://demo.index-education.net/pronote/"), resoudre(["185.35.31.10"]));
+  // Redirection vers le réseau local : refusée au saut suivant
+  const vus = [];
+  const fetcher = creerFetcher({
+    fetch: async (u) => (vus.push(u), { status: 302, headers: new Headers({ location: "http://db:5432/" }), text: async () => "" }),
+    journal: () => {},
+    verifierHote: (u) => verifierHotePublic(u, resoudre([u.hostname === "db" ? "172.18.0.2" : "185.35.31.10"])),
+  });
+  await assert.rejects(fetcher({ url: new URL("https://lycee.index-education.net/pronote/mobile.eleve.html"), method: "GET", headers: {} }),
+    /réseau local/u);
+  assert.equal(vus.length, 1);
 });

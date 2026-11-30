@@ -19,7 +19,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Claunote">
 {% block tete %}{% endblock %}
-<script src="/static/htmx.min.js" defer></script>
+<script src="{{ statique('htmx.min.js') }}" defer></script>
 {# Animations (Anime.js embarqué + static/animations.js). « entree » cache le contenu le temps qu'il monte en cascade ;
    jamais plus de 1,2 s, même si le script ne vient pas. Rien si l'appareil demande moins d'animations. #}
 <script>
@@ -39,7 +39,7 @@
 <script src="{{ statique('animations.js') }}" defer></script>
 <script src="{{ statique('gestes.js') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
-<script src="/static/geste.js" defer></script>
+<script src="{{ statique('geste.js') }}" defer></script>
 <script>
   // Formules $…$ (spans .math, voir formules.py) : KaTeX, embarqué, chargé seulement sur les pages qui en ont,
   // et redessiné quand le contenu change (chat, rafraîchissement invisible, HTMX)

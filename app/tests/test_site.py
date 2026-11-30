@@ -45,7 +45,7 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "document", lambda i: DOC if i == 1 else None)
     monkeypatch.setattr(db, "liste", lambda *a: [DOC])
     monkeypatch.setattr(db, "matieres", lambda: ["Réseaux"])
-    monkeypatch.setattr(db, "recherche", lambda q: [{**DOC, "extrait": "les <b>VLAN</b> <i>x</i>"}])
+    monkeypatch.setattr(db, "recherche", lambda q, *a, **k: [{**DOC, "extrait": "les <b>VLAN</b> <i>x</i>"}])
     monkeypatch.setattr(db, "demander_scan", lambda: appels.append("scan"))
     monkeypatch.setattr(db, "maj", lambda i, **k: appels.append(("maj", i, k)))
     monkeypatch.setattr(db, "niveaux_matieres", lambda: [{"niveau": "BTS1", "matiere": "Réseaux"}])
@@ -788,7 +788,7 @@ def test_reclasser_depuis_la_page_du_document(client, monkeypatch):
 
 def test_page_hors_cours(client, monkeypatch):
     import datetime as dt
-    monkeypatch.setattr(db, "hors_cours", lambda: [{"id": 4, "nom": "bulletin.pdf", "titre": "Bulletin T1",
+    monkeypatch.setattr(db, "hors_cours", lambda limite=100: [{"id": 4, "nom": "bulletin.pdf", "titre": "Bulletin T1",
                                                     "resume": "Notes du 1er trimestre", "date_doc": None,
                                                     "cree_le": dt.datetime(2026, 10, 23, 12, 0, tzinfo=dt.timezone.utc),
                                                     "origine": None}])
@@ -1615,7 +1615,7 @@ def test_reviser_en_une_phrase(client, monkeypatch):
     monkeypatch.setattr(db, "niveaux_matieres_comptes", lambda: [
         {"niveau": "BTS1", "matiere": "Réseaux", "n": 3}, {"niveau": "BTS2", "matiere": "Réseaux", "n": 2},
         {"niveau": "BTS2", "matiere": "CEJM", "n": 4}])
-    monkeypatch.setattr(db, "recherche", lambda q: [])
+    monkeypatch.setattr(db, "recherche", lambda q, *a, **k: [])
     assert "Dis-moi ce que tu veux réviser" in client.get("/reviser").text
     r = client.post("/reviser/demande", data={"texte": "une fiche de réseaux sur les vlan"})
     assert "Voilà ce que j&#39;ai compris" in r.text or "Voilà ce que j'ai compris" in r.text
@@ -1924,3 +1924,23 @@ def test_scripts_d_animation_versionnes(client):
     page = client.get("/bibliotheque").text
     assert "/static/animations.js?v=" in page and "/static/vendor/anime.min.js?v=" in page
     assert main.statique("absent.js") == "/static/absent.js"
+    assert "/static/htmx.min.js?v=" in page and "/static/geste.js?v=" in page
+
+
+def test_fichiers_fixes_gardes_en_cache(client):
+    """Adresse versionnée : gardée un an (la version suivante a une autre adresse) ; sinon une heure."""
+    r = client.get(main.statique("htmx.min.js"))
+    assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert client.get("/static/logo.svg").headers["cache-control"] == "public, max-age=3600"
+    assert "immutable" not in client.get("/bibliotheque").headers.get("cache-control", "")
+
+
+def test_recherche_sans_limite_par_pages(client, monkeypatch):
+    """Plus de 30 documents trouvés : tous accessibles, page par page (avant : les 30 premiers seulement)."""
+    docs = [{**DOC, "id": i, "titre": f"VLAN {i}", "extrait": "x"} for i in range(1, 46)]
+    monkeypatch.setattr(db, "recherche", lambda q, limite=30, decalage=0: docs[decalage:decalage + limite])
+    monkeypatch.setattr(db, "recherche_total", lambda q: len(docs))
+    r = client.get("/recherche", params={"q": "vlan"}).text
+    assert "45 résultats · 1–30" in r and "VLAN 30" in r and "VLAN 31<" not in r and "page=2" in r
+    r = client.get("/recherche", params={"q": "vlan", "page": 2}).text
+    assert "31–45" in r and "VLAN 45" in r and "Résultats suivants" not in r and "Précédents" in r

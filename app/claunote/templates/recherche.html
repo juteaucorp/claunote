@@ -5,7 +5,7 @@
 <form action="/recherche" class="actions form-recherche"><input type="search" name="q" value="{{ q }}" placeholder="ex. suites géométriques, ou une question" aria-label="Recherche" enterkeyhint="search" {{ 'autofocus' if not q }}>
   <button class="principal">Chercher</button>
   <button formaction="/demander" formmethod="post">Demander à l'IA</button></form>
-{% if q %}<p class="doux">{{ resultats|length }} résultat{{ 's' if resultats|length > 1 }}{% if dans_notes %} · {{ dans_notes|length }} note{{ 's' if dans_notes|length > 1 }}{% endif %}{% if not resultats and not proches %} : essaie <strong>Demander à l'IA</strong>, elle lit tous tes documents.{% endif %}</p>{% endif %}
+{% if q %}<p class="doux">{{ total }} résultat{{ 's' if total > 1 }}{% if page > 1 or suivante %} · {{ debut + 1 }}–{{ debut + resultats|length }}{% endif %}{% if dans_notes %} · {{ dans_notes|length }} note{{ 's' if dans_notes|length > 1 }}{% endif %}{% if not resultats and not proches %} : essaie <strong>Demander à l'IA</strong>, elle lit tous tes documents.{% endif %}</p>{% endif %}
 {% if dans_notes %}
 <h2>Dans tes notes</h2>
 {% for n in dans_notes %}
@@ -24,6 +24,12 @@
   <p>{{ r.extrait|surligner }}</p>
 </div>
 {% endfor %}
+{% if page > 1 or suivante %}
+<nav class="pagination" aria-label="Pages">
+  {% if page > 1 %}<a class="bouton" href="/recherche?{{ {'q': q, 'page': page - 1}|urlencode }}">‹ Précédents</a>{% else %}<span></span>{% endif %}
+  {% if suivante %}<a class="bouton" href="/recherche?{{ {'q': q, 'page': page + 1}|urlencode }}">Résultats suivants ›</a>{% endif %}
+</nav>
+{% endif %}
 {% if proches %}
 <h2>Aussi en rapport</h2>
 {% for r in proches %}
@@ -35,6 +41,7 @@
 {% endfor %}
 {% endif %}
 <style>
+  .pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
   .form-recherche { flex-wrap: wrap; }
   .form-recherche input { flex: 1 1 260px; min-width: 0; }
   @media (max-width: 640px) { .form-recherche button { flex: 1; } }
