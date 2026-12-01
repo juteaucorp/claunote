@@ -466,10 +466,18 @@
   .matiere-cible { padding: 8px 14px; border-radius: 999px; background: var(--carte); border: 1.5px solid var(--bord); font-weight: 600; transition: transform .15s, background .15s; }
   .matiere-cible.proposee { border-color: var(--accent); }
   .matiere-cible.survol { background: var(--accent); border-color: var(--accent); color: var(--sur-accent, #fff); transform: scale(1.12); }
-  .tirer { position: absolute; left: 0; right: 0; height: 56px; margin-top: -56px; display: flex; align-items: center; justify-content: center; gap: 10px;
-    color: var(--doux); font-size: .85rem; opacity: 0; pointer-events: none; }
-  .tirer img { width: 28px; height: 28px; }
-  .tirer.pret { color: var(--accent-fonce); }
+  .tirer { position: absolute; left: 0; right: 0; height: 52px; margin-top: -52px; display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; transition: opacity .15s; }
+  /* Roue d'iPhone (UIRefreshControl) : 12 traits gris, un « dégradé » qui tourne par crans pendant l'actualisation */
+  .roue-tirer { position: relative; width: 26px; height: 26px; color: var(--doux); }
+  .roue-tirer i { position: absolute; left: 50%; top: 0; width: 2.4px; height: 7px; margin-left: -1.2px; border-radius: 2px; background: currentColor;
+    transform-origin: 50% 13px; }
+  .tirer.tourne .roue-tirer { animation: roue-tirer .9s steps(12) infinite; }
+  .tirer.tourne .roue-tirer i { opacity: .25; }
+  .tirer.tourne .roue-tirer i:nth-child(1) { opacity: 1; } .tirer.tourne .roue-tirer i:nth-child(12) { opacity: .85; }
+  .tirer.tourne .roue-tirer i:nth-child(11) { opacity: .7; } .tirer.tourne .roue-tirer i:nth-child(10) { opacity: .55; }
+  .tirer.tourne .roue-tirer i:nth-child(9) { opacity: .4; }
+  @keyframes roue-tirer { to { transform: rotate(360deg); } }
   .confetti { position: fixed; z-index: 60; width: 9px; height: 9px; margin: -4px 0 0 -4px; border-radius: 2px; pointer-events: none; }
   /* Alerte urgente (« ! » d'Actualités) sur les autres pages : un pop-up au centre, quelques secondes, une fois par alerte */
   .pop-alerte { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; }

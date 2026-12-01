@@ -244,15 +244,25 @@
     if (!zone) return;
     const ind = document.createElement("div");
     ind.className = "tirer";
-    ind.innerHTML = '<img src="/static/logo.svg" alt=""><span>Tire pour actualiser</span>';
+    // Comme sur iPhone : une petite roue à 12 traits qui se remplit en tirant, puis tourne pendant l'actualisation
+    ind.setAttribute("aria-hidden", "true");
+    const roue = document.createElement("span");
+    roue.className = "roue-tirer";
+    const traits = Array.from({ length: 12 }, (_, i) => {
+      const t = document.createElement("i");
+      t.style.transform = `rotate(${i * 30}deg)`;
+      roue.append(t);
+      return t;
+    });
+    ind.append(roue);
     zone.before(ind);
-    const img = ind.querySelector("img"), texte = ind.querySelector("span");
+    const remplir = (p) => traits.forEach((t, i) => { t.style.opacity = p * 12 > i ? "" : "0"; });
     const SEUIL = 80;
     let y0 = null, x0 = 0, dy = 0, enCours = false, decide = false;
     const remettre = () => {
       ind.classList.remove("pret");
-      texte.textContent = "Tire pour actualiser";
-      bouger([zone, ind], { translateY: 0, ease: ressort(0.3, 420), onComplete: () => { nettoyer(zone)(); ind.style.opacity = 0; } });
+      ind.style.opacity = 0;   // la roue s'efface tout de suite, sans repasser sur ce qui est au-dessus
+      bouger([zone, ind], { translateY: 0, ease: ressort(0.3, 420), onComplete: nettoyer(zone) });
     };
     document.addEventListener("touchstart", (e) => {
       if (enCours || window.scrollY > 0 || e.touches.length > 1 || e.target.closest("input, textarea, select, .feuille")) { y0 = null; return; }
@@ -274,12 +284,10 @@
       const tire = Math.min(140, dy * 0.45);
       zone.style.transform = ind.style.transform = `translateY(${tire}px)`;
       ind.style.opacity = Math.min(1, tire / 40);
-      const p = Math.min(1, tire / (SEUIL * 0.45 * 2.2));
-      img.style.transform = `rotate(${p * 360}deg) scaleX(${1 - p * 0.4 * Math.abs(Math.sin(tire / 9))})`;
       const pret = dy * 0.45 >= SEUIL * 0.5;
+      remplir(Math.min(1, (dy * 0.45) / (SEUIL * 0.5)));
       if (pret && !ind.classList.contains("pret")) vibrer();
       ind.classList.toggle("pret", pret);
-      texte.textContent = pret ? "Relâche pour actualiser" : "Tire pour actualiser";
     }, { passive: false });
     // Doigt pris par le système (appel, geste d'iOS) : touchcancel, jamais touchend ; la page restait décalée
     document.addEventListener("touchcancel", () => {
@@ -292,14 +300,13 @@
       y0 = null;
       const pret = ind.classList.contains("pret");
       if (!pret) {
-        bouger([zone, ind], { translateY: 0, ease: ressort(0.3, 420), onComplete: () => { nettoyer(zone)(); ind.style.opacity = 0; } });
+        ind.style.opacity = 0;   // la roue s'efface tout de suite, sans repasser sur ce qui est au-dessus
+      bouger([zone, ind], { translateY: 0, ease: ressort(0.3, 420), onComplete: nettoyer(zone) });
         return;
       }
       enCours = true;
-      texte.textContent = "Actualisation…";
-      bouger([zone, ind], { translateY: 56, ease: ressort(0.3, 420) });
-      img.style.transform = "";
-      bouger(img, { scaleX: [1, 0.35, 1], duration: 260, loop: true, ease: "inOutSine" });   // le papillon bat des ailes
+      ind.classList.add("tourne");
+      bouger([zone, ind], { translateY: 52, ease: ressort(0.15, 380) });
       try {
         if (page === "/actualites") await fetch("/actualites/relever", { method: "POST", credentials: "same-origin" });
       } catch (_) {}
