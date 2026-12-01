@@ -134,7 +134,7 @@ def note_pdf(note: dict) -> bytes:
     from claunote import notes
     infos = ["Note", note.get("matiere"), note.get("niveau")]
     s = section({"sujet": notes.titre_affiche(note), "genre": "note", "statut": "pret",
-                 "contenu": note.get("contenu") or ""}, {})
+                 "contenu": notes.cases_en_symboles(note.get("contenu") or "")}, {})
     s["genre"] = "Note"
     html = _env.get_template("pdf.html").render(
         titre=notes.titre_affiche(note), sous_titre=" · ".join(x for x in infos if x), sections=[s], programme=None,

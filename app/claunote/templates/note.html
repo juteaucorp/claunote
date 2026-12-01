@@ -336,6 +336,20 @@
       if (r.ok && nouvelles && ici) { ici.replaceWith(document.importNode(nouvelles, true)); if (window.htmx) htmx.process(document.getElementById("options-note")); }
     } catch (e) {}
   }
+  // Dupliquer, épingler, archiver… juste après une frappe : la note est d'abord enregistrée (sinon la copie, faite
+  // depuis la base, perdait les derniers mots tapés)
+  document.addEventListener("submit", async (e) => {
+    const f = e.target;
+    if (!f.closest || !f.closest("#options-note") || !(sale || minuteur || envoi) || f.dataset.envoye || f.hasAttribute("onsubmit")) return;
+    e.preventDefault();
+    try { await enregistrer(); if (envoi) await envoi; } catch (err) {}
+    f.dataset.envoye = "1";
+    f.submit();
+  }, true);
+  document.addEventListener("click", (e) => {   // PDF, texte, fiche avec cette note : le texte à jour part d'abord
+    const a = e.target.closest && e.target.closest("#options-note a[href]");
+    if (a && (sale || minuteur)) enregistrer();
+  }, true);
   titre.addEventListener("input", () => { document.title = `${titre.value.trim() || "Nouvelle note"} · Claunote`; });
 
   form.addEventListener("input", (e) => { if (e.target === texte) { ajuster(); compter(); } if (e.target.name !== "matiere_autre" || matiere.value === "__autre__") plusTard(); });
@@ -406,7 +420,7 @@
     const morceaux = v.split(/(```[\s\S]*?(?:```|$))/);
     let vus = 0;
     for (let i = 0; i < morceaux.length; i += 2) {
-      const re = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/gm;
+      const re = /^([ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(\])/gm;   // aussi dans une citation
       let m;
       while ((m = re.exec(morceaux[i]))) {
         if (vus++ === rang) {
