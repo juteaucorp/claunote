@@ -222,7 +222,10 @@
       {% if a.pourquoi %}<p class="pourquoi">{{ a.pourquoi|marquer(recherche.q) }}</p>
       {% elif a.extrait and a.extrait != a.titre %}<p class="extrait doux">{{ a.extrait|marquer(recherche.q) }}</p>{% endif %}
       {% if a.media == 'audio' and a.media_url %}<button type="button" class="petit ecouter" data-audio="{{ a.media_url }}" data-lu-id="{{ a.id }}">▶ Écouter</button>{% endif %}
-      {% if a.aussi %}<p class="aussi doux">Aussi chez {% for x in a.aussi[:4] %}{% if x.lien %}<a href="{{ x.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ x.id }}" title="{{ x.titre }}">{{ x.source }}</a>{% else %}{{ x.source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if a.aussi|length > 4 %} et {{ a.aussi|length - 4 }} autre{{ 's' if a.aussi|length > 5 }}{% endif %}</p>{% endif %}
+      {# Un site par nom : deux articles du même site sur la même info ne donnent plus « Aussi chez X, X » #}
+      {% set autres = a.aussi|unique(attribute='source')|rejectattr('source', 'equalto', a.source)|list %}
+      {% if autres %}<p class="aussi doux">Aussi chez {% for x in autres[:4] %}{% if x.lien %}<a href="{{ x.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ x.id }}" title="{{ x.titre }}">{{ x.source }}</a>{% else %}{{ x.source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if autres|length > 4 %} et {{ autres|length - 4 }} autre{{ 's' if autres|length > 5 }}{% endif %}</p>
+      {% elif a.aussi %}{% set x = a.aussi[0] %}<p class="aussi doux">{% if x.lien %}<a href="{{ x.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ x.id }}" title="{{ x.titre }}">{% endif %}{{ a.aussi|length }} autre{{ 's' if a.aussi|length > 1 }} article{{ 's' if a.aussi|length > 1 }} de {{ a.source }}{% if x.lien %}</a>{% endif %}</p>{% endif %}
       {% set c = cours.get(a.notion) if a.notion else none %}
       {% if a.noms_sujets or a.notion %}<div class="sujets">
         {% if a.notion %}{% if c %}<a class="notion" href="/doc/{{ c.id }}" title="Revoir ton cours : {{ c.titre or c.nom }}">{{ icone('cours', 14) }}{{ a.notion }} · ton cours</a>{% else %}<span class="notion" title="Notion de cours">{{ icone('cours', 14) }}{{ a.notion }}</span>{% endif %}{% endif %}

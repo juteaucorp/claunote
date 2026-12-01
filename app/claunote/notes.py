@@ -66,7 +66,10 @@ def extrait(texte: str | None, n: int = 160) -> str:
     t = re.sub(r"(^|\n)\s*(#{1,6}|[-*+>]|\d+[.)])\s+", " ", t)
     t = re.sub(r"\[[ xX]\]\s*", "", t)
     t = re.sub(r"\s*(?<!\\)\|\s*", " · ", t).replace("\\|", "|")                    # cases d'un tableau
+    formules = []
+    t = re.sub(r"\$[^$\n]+\$", lambda m: formules.append(m.group(0)) or f"\x00{len(formules) - 1}\x00", t)
     t = re.sub(r"[*_`]+|~~", "", t)
+    t = re.sub(r"\x00(\d+)\x00", lambda m: formules[int(m.group(1))], t)
     t = re.sub(r"\s+", " ", t)
     t = re.sub(r"(^|\s)·(\s·)+", r"\1·", t).strip(" ·")
     return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
@@ -94,7 +97,8 @@ def requete_prefixe(q: str) -> str | None:
 
 
 CASE = re.compile(r"<li>(\s*<p>)?\s*\[([ xX])\]\s*")
-CASE_SOURCE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]", re.M)
+# « > - [ ] » (case dans une citation) compte aussi : l'aperçu en fait une case, son rang doit être le même ici
+CASE_SOURCE = re.compile(r"^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]", re.M)
 
 
 def cases_a_cocher(rendu: str, cochables: bool = False) -> str:
@@ -122,6 +126,15 @@ def cocher(contenu: str, rang: int, fait: bool) -> str:
                 return "".join(morceaux)
             vus += 1
     return contenu
+
+
+def cases_en_symboles(contenu: str) -> str:
+    """Pour le PDF : « - [ ] » / « - [x] » en ☐ / ☑ (hors blocs de code), sinon le PDF montrait « [ ] » brut."""
+    morceaux = re.split(r"(```.*?(?:```|$))", contenu or "", flags=re.S)
+    for i in range(0, len(morceaux), 2):
+        morceaux[i] = CASE_SOURCE.sub(lambda m: m.group(0)[:m.start(1) - m.start(0) - 1]
+                                      + ("☐" if m.group(1) == " " else "☑"), morceaux[i])
+    return "".join(morceaux)
 
 
 def nom_fichier(note: dict) -> str:
