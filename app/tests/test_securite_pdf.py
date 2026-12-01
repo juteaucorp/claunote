@@ -54,19 +54,22 @@ def test_pdf_d_une_note_ne_charge_rien_du_reseau(serveur):
 
 
 def test_graphviz_sans_fichiers_ni_secrets(monkeypatch):
-    """Le code d'un schéma n'ouvre aucune image du disque (mode serveur de Graphviz) et ne reçoit pas .env."""
+    """Un schéma qui ouvrirait un fichier du disque est refusé sans lancer Graphviz ; Graphviz ne reçoit pas .env."""
     monkeypatch.setenv("DATABASE_URL", "postgresql://secret")
-    vu = {}
+    monkeypatch.setenv("KDRIVE_TOKEN", "secret")
+    vus = []
 
     def faux_run(cmd, **kw):
-        vu.update(kw)
+        vus.append(kw["env"])
         return subprocess.CompletedProcess(cmd, 1, b"", b"")
 
     monkeypatch.setattr(schemas, "graphviz_present", lambda: True)
     monkeypatch.setattr(schemas.subprocess, "run", faux_run)
     schemas.dot_en_svg.cache_clear()
-    schemas.dot_en_svg('digraph { a [image="/etc/secret.png"] }')
+    for piege in ('digraph { a [image="/etc/secret.png"] }', 'digraph { a [shapefile="/x"] }',
+                  'digraph { graph [imagepath="/"] }', 'digraph { a [label=<<TABLE><TR><TD><IMG SRC="/x"/></TD></TR></TABLE>>] }'):
+        assert schemas.dot_en_svg(piege) is None
+    assert vus == []
+    schemas.dot_en_svg("digraph { a -> b }")
     schemas.dot_en_svg.cache_clear()
-    env = vu["env"]
-    assert env["SERVER_NAME"] and env["GV_FILE_PATH"]
-    assert "DATABASE_URL" not in env
+    assert len(vus) == 1 and "DATABASE_URL" not in vus[0] and "KDRIVE_TOKEN" not in vus[0] and "PATH" in vus[0]
