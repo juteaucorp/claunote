@@ -15,7 +15,10 @@
 <script>try { localStorage.setItem("claunote-theme", "{{ ap.theme }}"); } catch (e) {}</script>
 <link rel="apple-touch-icon" href="/static/icone-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+{# Pas de status-bar-style « black-translucent » : depuis iOS 26.1, il fait flouter par le système la barre d'état ET le haut
+   de la page (logo, titre, icônes), sans moyen de l'empêcher côté page (un en-tête fixe ne change que la couleur).
+   Sans lui, iOS pose une barre d'état opaque de la couleur theme-color, au-dessus de la page, nette.
+   iOS ne lit ce réglage qu'à l'ajout sur l'écran d'accueil : il faut supprimer l'appli et la rajouter. #}
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Claunote">
 {% block tete %}{% endblock %}
