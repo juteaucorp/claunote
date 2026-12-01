@@ -24,3 +24,11 @@ def test_aucun_marqueur_de_conflit_git():
     fautifs = [str(f) for f in racine.rglob("*") if f.suffix in (".js", ".html", ".py", ".css") and "vendor" not in f.parts
                and any(l.startswith(("<<<<<<< ", ">>>>>>> ")) for l in f.read_text(errors="ignore").splitlines())]
     assert fautifs == []
+
+
+def test_haptique_seulement_au_vrai_toucher():
+    """Retours haptiques (static/haptique.js) : jamais de HTML injecté, seulement les touchers réels, rien sur PC."""
+    js = (STATIC / "haptique.js").read_text()
+    assert "innerHTML" not in js
+    assert "e.isTrusted" in js and "pointer: coarse" in js
+    assert "interrupteur.checked = interrupteur.defaultChecked" in js   # le rafraîchissement invisible n'est pas bloqué

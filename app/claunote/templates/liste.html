@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}{{ matiere }} · {{ niveau }}{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
@@ -11,6 +12,6 @@
   <div class="doux">{% if lecture_seule %}{{ d.auteur }} · {% endif %}{{ d.chapitre if d.chapitre and d.chapitre != d.titre else '' }}{% if d.date_doc %}{{ ' · ' if d.chapitre and d.chapitre != d.titre }}{{ d.date_doc.strftime('%d/%m/%Y') }}{% endif %}</div>
 </div>
 {% else %}
-<p>Aucun document ici.</p>
+<div class="carte vide"><span class="vide-icone">{{ icone('document', 24) }}</span><p class="doux">Aucun document ici.</p></div>
 {% endfor %}
 {% endblock %}

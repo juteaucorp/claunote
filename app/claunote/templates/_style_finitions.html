@@ -1,0 +1,142 @@
+{# Finitions « premium » : même DA (ivoire, terracotta, titres à empattement, papillon), mais une échelle commune
+   (espacements, rayons, profondeurs), une typo plus fine, des champs et boutons plus soignés, et la profondeur en
+   sombre. Inclus à la fin de la feuille de base.html : ces règles passent après les anciennes. Commentaires en Jinja :
+   un commentaire CSS s'afficherait dans le code de chaque page. #}
+  :root {
+    {# Échelle d'espacement (4 · 8 · 12 · 16 · 24 · 32) et de rayons #}
+    --e-1: 4px; --e-2: 8px; --e-3: 12px; --e-4: 16px; --e-5: 24px; --e-6: 32px;
+    --r-s: 10px; --r-m: 14px; --r-l: 22px; --r-rond: 999px;
+    {# Profondeurs : 1 = carte posée, 2 = carte soulevée / menu, 3 = fenêtre au-dessus de tout #}
+    --elev-1: 0 1px 1px rgba(60, 40, 20, .03), 0 2px 6px rgba(60, 40, 20, .035), 0 10px 24px -12px rgba(60, 40, 20, .10);
+    --elev-2: 0 2px 4px rgba(60, 40, 20, .04), 0 12px 32px -8px rgba(60, 40, 20, .16);
+    --elev-3: 0 4px 10px rgba(60, 40, 20, .06), 0 28px 64px -12px rgba(60, 40, 20, .26);
+    --reflet: inset 0 1px 0 rgba(255, 255, 255, .8);
+    --ombre: var(--elev-1);
+    --anneau: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+    --bord-fort: color-mix(in srgb, var(--bord) 70%, var(--doux));
+    --tertiaire: color-mix(in srgb, var(--doux) 75%, var(--fond-doux));
+    --courbe: cubic-bezier(.2, .8, .2, 1);
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236f6b63' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  {% set finitions_sombres %}
+    {# En sombre, l'ancienne ombre était « none » : tout était plat. Une vraie ombre + un liseré de lumière en haut #}
+    --elev-1: inset 0 1px 0 rgba(255, 255, 255, .035), 0 1px 2px rgba(0, 0, 0, .35), 0 10px 24px -14px rgba(0, 0, 0, .55);
+    --elev-2: inset 0 1px 0 rgba(255, 255, 255, .05), 0 2px 6px rgba(0, 0, 0, .35), 0 16px 40px -10px rgba(0, 0, 0, .6);
+    --elev-3: inset 0 1px 0 rgba(255, 255, 255, .06), 0 6px 14px rgba(0, 0, 0, .4), 0 32px 72px -12px rgba(0, 0, 0, .7);
+    --reflet: inset 0 1px 0 rgba(255, 255, 255, .06);
+    --lueur: 38%;
+    --ombre: var(--elev-1);
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a7a299' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  {% endset %}
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { {{ finitions_sombres }} } }
+  :root[data-theme="sombre"] { {{ finitions_sombres }} }
+
+  {# ── Typographie : rendu plus fin, titres équilibrés, chiffres alignés ── #}
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;
+    -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  h1, h2, h3 { text-wrap: balance; }
+  p, li, .doux { text-wrap: pretty; }
+  h1 { letter-spacing: -.022em; }
+  h2 { letter-spacing: -.012em; }
+  h3 { line-height: 1.35; letter-spacing: -.005em; }
+  .badge, .compteur, .pastille-etat, table, time, .stat strong, [data-compter] { font-variant-numeric: tabular-nums; }
+  .badge { font-weight: 700; letter-spacing: -.01em; }
+  nav.onglets .badge, .bouton-icone .badge { box-shadow: 0 0 0 2px var(--fond-doux); }
+  .fil { font-size: .86rem; letter-spacing: .005em; }
+  ::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+  kbd { font: 600 .74rem/1 ui-monospace, "SF Mono", Menlo, monospace; padding: 2px 5px; border-radius: 5px; border: 1px solid var(--bord-fort);
+    border-bottom-width: 2px; background: var(--carte); color: var(--doux); }
+  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .88em; padding: .1em .35em; border-radius: 6px;
+    background: color-mix(in srgb, var(--bord) 55%, transparent); }
+  pre code { padding: 0; background: none; }
+  hr { border: 0; height: 1px; background: var(--bord); margin: var(--e-5) 0; }
+
+  {# ── Cartes : profondeur douce, liseré de lumière en haut ── #}
+  .carte { box-shadow: var(--ombre); }
+  .carte.accent { box-shadow: none; }
+  .feuille-haut { box-shadow: var(--elev-3); border-color: var(--bord); }
+  @media (hover: hover) { a.carte:hover, .grille > a:hover { box-shadow: var(--elev-2); border-color: var(--bord-fort); } }
+  {# Toucher (téléphone) : une carte cliquable s'enfonce un peu, comme un bouton d'iOS #}
+  @media (pointer: coarse) {
+    a.carte:active, .grille > a:active, .lignes > li > a:active { transform: scale(.985); }
+    a.carte, .grille > a { -webkit-tap-highlight-color: transparent; }
+  }
+
+  {# ── Boutons : dégradé à peine visible, reflet, ombre teintée ; états désactivé et pressé ── #}
+  button, a.bouton { box-shadow: 0 1px 1px rgba(60, 40, 20, .04); }
+  button:not(.principal):hover, a.bouton:not(.principal):hover { background-color: color-mix(in srgb, var(--accent) 5%, var(--carte)); }
+  button.principal, a.bouton.principal {
+    background-image: linear-gradient(180deg, color-mix(in srgb, #fff 10%, transparent), transparent 60%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px color-mix(in srgb, var(--accent-fonce) 35%, transparent),
+      0 6px 16px -6px color-mix(in srgb, var(--accent) var(--lueur, 70%), transparent);
+    font-weight: 600; letter-spacing: .005em; }
+  a.bouton.principal:hover { background-color: var(--accent-fonce); border-color: var(--accent-fonce); color: var(--sur-accent, #fff); }
+  button:active:not(:disabled), a.bouton:active { filter: brightness(.96); }
+  button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: not-allowed; box-shadow: none; }
+  button:disabled:hover { border-color: var(--bord); background-color: var(--carte); }
+  button.principal:disabled:hover { background-color: var(--accent); border-color: var(--accent); }
+  .bouton-icone { box-shadow: 0 1px 1px rgba(60, 40, 20, .04); }
+
+  {# ── Champs : survol, anneau de focus doux (clavier et doigt), listes déroulantes avec un vrai chevron ── #}
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea {
+    box-shadow: inset 0 1px 2px rgba(60, 40, 20, .04); }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):hover, select:hover, textarea:hover {
+    border-color: var(--bord-fort); }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, select:focus, textarea:focus {
+    outline: none; border-color: var(--accent); box-shadow: var(--anneau); }
+  .champ-oublie, .champ-oublie:focus { outline: none; border-color: var(--alerte) !important;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--alerte) 20%, transparent) !important; }
+  ::placeholder { color: var(--tertiaire); opacity: 1; }
+  select:not([multiple]):not([size]) { -webkit-appearance: none; appearance: none; padding-right: 34px;
+    background-image: var(--chevron); background-repeat: no-repeat; background-position: right 12px center; background-size: 12px; }
+  {# Boutons et liens : anneau au clavier seulement (rien au clic de souris) #}
+  button:focus-visible, a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  button:focus-visible, a.bouton:focus-visible, a.carte:focus-visible { border-radius: inherit; }
+  label { -webkit-tap-highlight-color: transparent; }
+  input[type=checkbox], input[type=radio] { cursor: pointer; }
+  fieldset { border: 1px solid var(--bord); border-radius: var(--r-m); padding: var(--e-3) var(--e-4); }
+  legend { padding: 0 6px; font-weight: 600; font-size: .92rem; }
+
+  {# ── Pastilles et listes ── #}
+  .pastilles a { box-shadow: 0 1px 1px rgba(60, 40, 20, .03); }
+  .lignes > li { border-bottom-color: color-mix(in srgb, var(--bord) 80%, transparent); }
+  table.notes th { font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--doux); }
+
+  {# ── Une icône devant un texte (bandeaux, titres de bloc) : alignée, de la couleur du bloc ── #}
+  .ligne-icone { display: flex; align-items: flex-start; gap: 10px; }
+  .ligne-icone > svg { flex: none; margin-top: .18em; color: var(--accent-fonce); }
+  p.ligne-icone, strong.ligne-icone { display: flex; }
+  .carte.accent.ligne-icone, .carte.alerte.ligne-icone { align-items: center; }
+  .carte.accent.ligne-icone > svg, .carte.alerte.ligne-icone > svg { margin-top: 0; }
+  .carte.alerte.ligne-icone > svg { color: var(--alerte); }
+  .bandeau-apercu .ligne-icone { flex: 1 1 260px; }
+  button > svg, a.bouton > svg { flex: none; vertical-align: -.2em; }
+  button.photo { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+
+  {# ── États vides : une icône dans une pastille douce, texte centré et court ── #}
+  .carte.vide { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 28px 22px 24px; }
+  .carte.vide > p { margin: 4px 0; max-width: 46ch; }
+  .carte.vide > p.doux { font-size: .9rem; line-height: 1.55; }
+  .carte.vide > p strong:only-child { font-size: 1.04rem; }
+  .carte.vide .bouton, .carte.vide > p > .bouton { margin-top: 10px; }
+  .vide-icone { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 16px;
+    color: var(--accent-fonce); background: var(--accent-pale); box-shadow: var(--reflet), 0 0 0 6px color-mix(in srgb, var(--accent-pale) 45%, transparent); }
+
+  {# ── En-tête et barre d'onglets ── #}
+  .marque .logo { box-shadow: 0 1px 2px rgba(60, 40, 20, .08), inset 0 0 0 .5px rgba(60, 40, 20, .04); }
+  @media (max-width: 1000px) {
+    nav.onglets { box-shadow: var(--verre-reflet), var(--elev-3); }
+    nav.onglets > a, nav.onglets summary { letter-spacing: .01em; }
+    nav.onglets svg { transition: transform .25s var(--courbe); }
+    nav.onglets .actif svg { transform: translateY(-1px); }
+  }
+
+  {# ── Barres de défilement (PC) fines, aux couleurs du thème ── #}
+  @media (pointer: fine) {
+    html { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--doux) 35%, transparent) transparent; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    nav.onglets svg { transition: none; }
+    a.carte:active, .grille > a:active, .lignes > li > a:active { transform: none; }
+  }

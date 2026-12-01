@@ -34,8 +34,8 @@
   </nav>
   {% endif %}
   {% elif filtre or m or q %}
-  <div class="carte doux">Rien ne correspond à ces filtres.</div>
+  <div class="carte vide"><span class="vide-icone">{{ icone('recherche', 24) }}</span><p class="doux">Rien ne correspond à ces filtres.</p></div>
   {% else %}
-  <div class="carte doux">Tes fiches, quiz, flashcards et épreuves blanches apparaîtront ici.</div>
+  <div class="carte vide"><span class="vide-icone">{{ icone('fiche', 24) }}</span><p class="doux">Tes fiches, quiz, flashcards et épreuves blanches apparaîtront ici.</p></div>
   {% endif %}
 </div>

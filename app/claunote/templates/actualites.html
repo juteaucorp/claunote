@@ -173,14 +173,14 @@
 {% endif %}
 
 {% if not flux_liste %}
-<div class="carte vide">
+<div class="carte vide"><span class="vide-icone">{{ icone('actualites', 24) }}</span>
   <p><strong>Aucun flux pour l'instant.</strong></p>
   <p class="doux">Ajoute l'adresse d'un site ou de son flux RSS, et les sujets que tu suis : je trie les articles pour toi
     et te préviens des plus importants.</p>
   <a class="bouton principal" href="/actualites/sources">Ajouter des sources</a>
 </div>
 {% elif not groupes %}
-<div class="carte vide">
+<div class="carte vide"><span class="vide-icone">{{ icone('relancer' if en_attente else 'recherche' if filtres else 'etoile' if vue == 'favoris' else 'check', 24) }}</span>
   {% if en_attente %}
   <p><strong>Premier relevé en cours…</strong></p>
   <p class="doux">Les articles arrivent d'ici une minute.</p>

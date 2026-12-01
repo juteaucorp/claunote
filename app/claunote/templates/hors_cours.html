@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}Hors cours{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
@@ -30,6 +31,6 @@
   </form>
 </details>
 {% else %}
-<p>Aucun document hors cours.</p>
+<div class="carte vide"><span class="vide-icone">{{ icone('hors', 24) }}</span><p class="doux">Aucun document hors cours.</p></div>
 {% endfor %}
 {% endblock %}
