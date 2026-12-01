@@ -156,7 +156,7 @@
   .msg { max-width: 92%; padding: 10px 14px; border-radius: 18px; line-height: 1.55; overflow-wrap: anywhere; }
   .msg p:first-child, .msg .texte > :first-child { margin-top: 0; }
   .msg p:last-child, .msg .texte > :last-child { margin-bottom: 0; }
-  .msg.eleve { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 6px; }
+  .msg.eleve { align-self: flex-end; background: var(--accent); color: var(--sur-accent, #fff); border-bottom-right-radius: 6px; }
   .msg.eleve a { color: #fff; }
   .msg.reponse { align-self: flex-start; background: var(--carte); border: 1px solid var(--bord); border-bottom-left-radius: 6px; box-shadow: var(--ombre); }
   .msg.local { background: var(--fond-doux); }
@@ -171,7 +171,7 @@
   .points i:nth-child(2) { animation-delay: .15s; } .points i:nth-child(3) { animation-delay: .3s; }
   @keyframes saut { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-4px); } }
   @media (prefers-reduced-motion: reduce) { .points i { animation: none; opacity: .7; } }
-  .saisie { display: grid; gap: 10px; position: sticky; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 2; }
+  .saisie { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; position: sticky; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 2; }
   .saisie textarea { width: 100%; resize: vertical; min-height: 56px; }
   #bouton-formule { display: inline-flex; align-items: center; gap: 6px; }
   .zone-photo { position: relative; margin: 10px 0; touch-action: none; user-select: none; overflow: hidden; border-radius: 8px; width: fit-content; max-width: 100%; }
@@ -188,9 +188,10 @@
   .avertissement { margin: 0; font-size: .88rem; }
   .lignes li.actif { background: var(--accent-pale); }
   .icone-seule { padding: 6px; border: 0; background: none; color: var(--doux); }
+  @media (max-width: 1000px) { .saisie { bottom: calc(env(safe-area-inset-bottom) + 84px); } }  /* au-dessus des onglets du bas (≤ 1000 px) */
   @media (max-width: 760px) {
     .msg { max-width: 100%; }
-    .saisie { bottom: calc(env(safe-area-inset-bottom) + 84px); padding: 12px; gap: 8px; }  /* au-dessus des onglets du bas */
+    .saisie { padding: 12px; gap: 8px; }
     .saisie textarea { min-height: 44px; }
     .saisie .options button { flex: 1 0 100%; justify-content: center; }
   }

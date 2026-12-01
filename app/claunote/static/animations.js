@@ -20,8 +20,16 @@
   const rebond = (bounce = 0.45, duration = 420) => spring({ bounce, duration });
   // Fin d'animation : on rend l'élément à sa feuille de style (un transform resté en ligne casserait
   // les position: fixed/sticky de ses enfants, ex. le bandeau « Annuler » des notes)
+  // Un formulaire avec un champ name="style" (Réglages › Apparence) masque son vrai style : form.style est le champ.
+  // L'erreur arrêtait le nettoyage des blocs suivants (transform restés en ligne)
+  const styleDe = (el) => {
+    const s = el && el.style;
+    if (s && typeof s.removeProperty === "function") return s;
+    const d = el instanceof HTMLElement && Object.getOwnPropertyDescriptor(HTMLElement.prototype, "style");
+    return d && d.get ? d.get.call(el) : null;
+  };
   const nettoyer = (els, props = ["opacity", "transform"]) => () =>
-    [].concat(els).forEach((el) => props.forEach((p) => el.style.removeProperty(p)));
+    [].concat(els).forEach((el) => { const s = styleDe(el); if (s) props.forEach((p) => s.removeProperty(p)); });
   const visible = (el, marge = 0) => {
     const r = el.getBoundingClientRect();
     return r.height > 0 && r.bottom > -marge && r.top < innerHeight + marge;
@@ -229,6 +237,11 @@
     if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button || a.target || a.hasAttribute("download")
         || a.hasAttribute("hx-get") || a.hasAttribute("hx-post")) return;
     if (a.pathname === location.pathname && a.search === location.search) return;
+    // Après les autres écouteurs du clic : l'onglet Actualités touché sur Actualités remonte en haut (geste.js,
+    // preventDefault) au lieu de changer de page ; le squelette restait alors 20 s à la place des articles
+    setTimeout(() => { if (!e.defaultPrevented) partir(a); }, 0);
+  });
+  function partir(a) {
     if (lente(a)) { choisirOnglet(a); squelette("Actualités", 6); return; }
     if (!a.closest("nav.onglets, nav.haut, .feuille, .feuille-haut") || a.pathname === location.pathname) return;
     choisirOnglet(a);
@@ -236,7 +249,7 @@
     if (zone) animate(zone, { opacity: 0.35, translateY: 6, duration: 180, ease: "outQuad" });
     clearTimeout(minuteurSquelette);
     minuteurSquelette = setTimeout(() => squelette(nomDuLien(a), 4), 450);
-  });
+  }
   // Filtres et recherche d'Actualités (formulaires GET) : même squelette
   document.addEventListener("submit", (e) => {
     const f = e.target, verbe = (f.getAttribute("method") || "get").toLowerCase();

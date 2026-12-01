@@ -36,6 +36,8 @@
   .liste-ndc { margin: 8px 0 0; padding-left: 18px; } .liste-ndc li { margin: 4px 0; }
   .notes-du-cours .en-ligne { display: inline; margin: 0; }
   .notes-du-cours .lien { border: 0; background: none; padding: 2px 4px; min-height: 0; color: var(--accent-fonce); font-weight: 600; cursor: pointer; font-size: .9em; }
+  /* Au doigt : zone d'appui de « Délier » / « Lier ici » agrandie (27 px de haut), sans espacer les lignes */
+  @media (pointer: coarse) { .notes-du-cours .lien { padding: 10px 8px; margin: -8px 0; } }
   .sous-ndc { margin: 12px 0 0; } .a-lier { margin-top: 10px; } .a-lier summary { cursor: pointer; color: var(--accent-fonce); font-weight: 600; }
   .pied-ndc { margin: 10px 0 0; font-size: .85em; }
 </style>

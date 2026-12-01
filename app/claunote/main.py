@@ -565,6 +565,7 @@ def rendu_markdown(texte: str | None) -> str:
     texte = texte.replace("&", "&amp;").replace("<", "&lt;")
     rendu = formules.restaurer(markdown.markdown(texte, extensions=["tables", "fenced_code"]), maths)
     rendu = RE_SAUT.sub("<br>", rendu)   # « <br> » écrit dans une case de tableau : un retour à la ligne (seule balise permise)
+    rendu = schemas.code_lisible(rendu)   # « a < b » dans du code : affiché tel quel, pas « &lt; »
     return schemas.restaurer(liens_surs(rendu), figures)
 
 
@@ -2538,12 +2539,15 @@ async def demander_revision(request: Request):
     date_eval, doc_id = f.get("date_eval") or "", f.get("doc_id")
     if genre not in revision.GENRES:
         raise HTTPException(400, "genre inconnu")
-    eval_le = dt.date.fromisoformat(date_eval) if date_eval else None
+    try:
+        eval_le = dt.date.fromisoformat(date_eval) if date_eval else None
+    except ValueError:
+        raise HTTPException(400, "date invalide")
     if genre == "plan" and (eval_le is None or eval_le <= dt.date.today()):
         raise HTTPException(400, "un plan de révision demande une date d'évaluation future")
     choisis = [int(i) for i in f.getlist("doc_ids") if str(i).isdigit()]
     if doc_id:
-        doc = db.document(int(doc_id))
+        doc = db.document(int(doc_id)) if str(doc_id).isdigit() else None
         if doc is None:
             raise HTTPException(404)
         ids, sujet = [int(doc_id)], sujet or doc["titre"] or doc["nom"]
@@ -2854,7 +2858,8 @@ def page_archives(request: Request):
 
 
 def _retour(retour: str) -> str:
-    return retour if retour.startswith("/") and not retour.startswith("//") else "/archives"
+    # Mêmes règles que _suite_sure : « /\\site.fr » ou une tabulation mèneraient hors du site
+    return retour if retour and _suite_sure(retour) == retour else "/archives"
 
 
 @app.post("/archives/{action}")
@@ -3987,7 +3992,8 @@ def page_vigie(request: Request):
     """Page cachée (easter egg : 10 appuis rapides sur l'onglet Actualités, voir base.html) : Vigie, l'outil de veille d'un ami.
     Pas d'iframe : Vigie demande une connexion et la CSP (frame-src 'self') reste fermée ; une carte et un lien.
     La trouver débloque le style Vigie dans Réglages → Apparence."""
-    nouveau = apparence.debloquer_vigie(moi())
+    # « Voir en tant que » : l'admin qui regarde ne débloque rien à la place du compte (et la base refuse d'écrire)
+    nouveau = False if db.en_lecture_seule() else apparence.debloquer_vigie(moi())
     ap = apparence.lire(moi())
     return templates.TemplateResponse(request, "vigie.html", {   # la page cachée est toujours en Vigie sombre (aperçu)
         "url": VIGIE_URL, "nouveau": nouveau, "style": ap["style"],

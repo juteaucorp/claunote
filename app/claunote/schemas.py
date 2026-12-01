@@ -26,7 +26,10 @@ from markupsafe import Markup
 
 LANGAGES = {"dot": "dot", "graphviz": "dot", "svg": "svg"}
 # Bloc ```dot|svg Légende … ``` ou <svg>…</svg> écrit directement
+# Un autre bloc de code (```html, ```python…) est reconnu pour être laissé tel quel : un <svg> d'exemple dans le
+# code d'un TP web n'est ni dessiné à sa place, ni retiré du code s'il est incomplet
 MOTIF = re.compile(r"^[ \t]*```[ \t]*(?P<langage>dot|graphviz|svg)\b[ \t]*(?P<legende>[^\n]*)\n(?P<code>.*?)^[ \t]*```[ \t]*$"
+                   r"|^[ \t]*```(?P<autre>[^\n]*)\n.*?^[ \t]*```[ \t]*$"
                    r"|(?P<nu><svg\b[^>]*>.*?</svg>)", re.M | re.S | re.I)
 JETON = "SCHEMAJETON{}FIN"
 RE_JETON = re.compile(r"(?:<p>\s*)?SCHEMAJETON(\d+)FIN(?:\s*</p>)?")
@@ -65,6 +68,20 @@ def _nombre(valeur: str | None) -> float | None:
         return None
 
 
+RE_ESPERLUETTE = re.compile(r"&(?!#\d+;|#x[0-9a-fA-F]+;)(?:([A-Za-z][A-Za-z0-9]*);)?")
+
+
+def _entite(m) -> str:
+    """« & » seul → &amp; ; entité HTML (&nbsp;, &eacute;) → son caractère ; entités XML gardées."""
+    nom = m.group(1)
+    if nom is None:
+        return "&amp;"
+    if nom in ("lt", "gt", "amp", "quot", "apos"):
+        return m.group(0)
+    caractere = html.unescape(m.group(0))
+    return "&amp;" + nom + ";" if caractere == m.group(0) else html.escape(caractere)
+
+
 def nettoyer_svg(code: str) -> str | None:
     """SVG sûr et redimensionnable (balises de dessin seulement), ou None s'il est illisible."""
     code = code.strip()
@@ -76,6 +93,8 @@ def nettoyer_svg(code: str) -> str | None:
         code = code.replace("<svg", f'<svg xmlns="{SVG}"', 1)
     if "xlink:" in code and "xmlns:xlink" not in code.split(">", 1)[0]:
         code = code.replace("<svg", f'<svg xmlns:xlink="{XLINK}"', 1)
+    code = RE_ESPERLUETTE.sub(_entite, code)   # « TCP & UDP », « &nbsp; » : XML invalide, le dessin disparaissait
+    code = re.sub(r"<(?![A-Za-z_/!?])", "&lt;", code)   # « x < 5 », « a <= b » dans un texte : jamais une balise
     try:
         racine = ET.fromstring(code)
     except ET.ParseError:
@@ -172,7 +191,7 @@ def _bloc(m) -> tuple[str, str, str]:
 def figure(code: str | None, legende: str = "") -> Markup:
     """<figure> d'un schéma (bloc ```…``` ou code seul) ; vide s'il est illisible."""
     code = (code or "").strip()
-    m = MOTIF.search(code)
+    m = next((x for x in MOTIF.finditer(code) if x.group("autre") is None), None)
     quoi = None
     if m:
         quoi, code, legende = _bloc(m)[0], _bloc(m)[1], legende or _bloc(m)[2]
@@ -189,6 +208,8 @@ def proteger(texte: str) -> tuple[str, list[str]]:
     figures: list[str] = []
 
     def jeton(m):
+        if m.group("autre") is not None:
+            return m.group(0)
         quoi, code, legende = _bloc(m)
         rendu = figure(m.group(0), legende)
         if not rendu:
@@ -221,6 +242,16 @@ def restaurer(rendu: str, figures: list[str]) -> str:
                         encadres(re.sub(rf"<p>{COUPE}</p>\n?", "", rendu)))
 
 
+RE_CODE = re.compile(r"(<code\b[^>]*>)(.*?)(</code>)", re.S)
+
+
+def code_lisible(rendu: str) -> str:
+    """Le texte est neutralisé (& → &amp;, < → &lt;) AVANT le Markdown, qui échappe encore le contenu du code :
+    « WHERE age < 18 » ou « a && b » sortaient en « &lt; », « &amp;&amp; » dans les blocs et le code en ligne.
+    Le code est ramené à un seul échappement (toujours sûr : rien n'y redevient une balise)."""
+    return RE_CODE.sub(lambda m: m.group(1) + re.sub(r"&amp;(amp|lt);", r"&\1;", m.group(2)) + m.group(3), rendu)
+
+
 def nettoyer(texte: str) -> tuple[str, int, int]:
     """À la génération : retire les schémas illisibles. Renvoie (texte, schémas gardés, schémas retirés).
     Sans Graphviz installé (poste de développement), les schémas dot sont gardés tels quels."""
@@ -228,6 +259,8 @@ def nettoyer(texte: str) -> tuple[str, int, int]:
 
     def trier(m):
         nonlocal gardes, retires
+        if m.group("autre") is not None:
+            return m.group(0)
         quoi, code, _ = _bloc(m)
         if (quoi == "dot" and not graphviz_present()) or dessiner(code, quoi):
             gardes += 1
@@ -239,7 +272,7 @@ def nettoyer(texte: str) -> tuple[str, int, int]:
 
 def sans_schemas(texte: str) -> str:
     """Le texte sans ses schémas (extraits, recherche, cartes mentales)."""
-    return MOTIF.sub("", texte or "")
+    return MOTIF.sub(lambda m: m.group(0) if m.group("autre") is not None else "", texte or "")
 
 
 # --- Encadrés : « > **À retenir** … » devient un bloc coloré (site et PDF) ---------------------

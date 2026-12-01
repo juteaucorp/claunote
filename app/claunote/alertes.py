@@ -153,7 +153,19 @@ def _cours_dans(releve: dict, du: str | None, au: str | None) -> int:
 
 def _actif() -> bool:
     from claunote import notifications   # notifications importe pronote, qui importe ce module
-    return bool(notifications.preferences(None).get("pronote", True)) and bool(db.abonnements())
+    # Les réglages du compte suivi (avant : toujours ceux de l'admin d'origine, même pour le Pronote d'un invité)
+    return bool(notifications.preferences().get("pronote", True)) and bool(db.abonnements())
+
+
+def _origine() -> bool:
+    return (db.compte_actuel() or 1) == 1
+
+
+def _du_compte(cle: str) -> str:
+    """Clé de notification propre au compte suivi. Deux élèves de la même classe ont les mêmes cours et les mêmes
+    devoirs : sans ça, la clé (unique dans toute la base) prise par le premier empêchait l'alerte du second.
+    L'admin d'origine garde ses clés d'avant (comme notifications.apres_synchro_pronote)."""
+    return cle if _origine() else f"{cle}@{int(db.compte_actuel())}"[:400]
 
 
 def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
@@ -183,7 +195,7 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
             du_jour = [c for c in trouves if c["jour"] == jour]
             if len(du_jour) < GROUPER:
                 for c in du_jour:
-                    db.notifier(c["cle"], c["titre"], c["corps"], "/agenda")
+                    db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda")
                 continue
             empreinte = hashlib.sha1("".join(c["cle"] for c in du_jour).encode()).hexdigest()[:10]
             quand = _quand(du_jour[0]["debut"], maintenant.astimezone(PARIS)).rsplit(" ", 1)[0]
@@ -191,7 +203,7 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
             titre = (f"{annules} cours annulés {quand}" if annules == len(du_jour)
                      else f"{len(du_jour)} cours modifiés {quand}")
             corps = " · ".join(f"{c['debut']:%H:%M} {c['matiere']} : {c['quoi'].lower()}" for c in du_jour)
-            db.notifier(f"edt:{jour}:groupe:{empreinte}", titre, corps[:300], "/agenda")
+            db.notifier(_du_compte(f"edt:{jour}:groupe:{empreinte}"), titre, corps[:300], "/agenda")
     return trouves
 
 
@@ -219,12 +231,14 @@ def suivre_notes(notes: dict | None) -> list[dict]:
     """Notes reçues → une notification pour celles jamais vues. Renvoie les nouvelles notes."""
     if not notes:
         return []
-    liste = cles_notes(notes.get("notes"))
-    premiere_fois = not db.etat_valeur(db.cle_du_compte("pronote_notes_suivies"))
+    liste = [(_du_compte(cle), n) for cle, n in cles_notes(notes.get("notes"))]
+    # Un invité repart d'un premier passage silencieux avec ses clés à lui (ses notes déjà connues ne sonnent pas)
+    suivies = db.cle_du_compte("pronote_notes_suivies" if _origine() else "pronote_notes_suivies_compte")
+    premiere_fois = not db.etat_valeur(suivies)
     actif = not premiere_fois and _actif()
     nouvelles = [(cle, n) for cle, n in liste if not db.notification_connue(cle)]
     if premiere_fois:
-        db.etat_ecrire(db.cle_du_compte("pronote_notes_suivies"), "1")
+        db.etat_ecrire(suivies, "1")
     if not nouvelles:
         return []
     if not actif:   # premier passage, ou notifications Pronote coupées : on note sans annoncer
@@ -245,7 +259,7 @@ def suivre_notes(notes: dict | None) -> list[dict]:
         return [n]
     corps = " · ".join(f"{n.get('matiere')} {_libelle(n)}" for _, n in nouvelles)
     empreinte = hashlib.sha1("".join(cle for cle, _ in nouvelles).encode()).hexdigest()[:16]
-    db.notifier(f"note:groupe:{empreinte}", f"{len(nouvelles)} nouvelles notes", corps[:300], "/agenda")
+    db.notifier(_du_compte(f"note:groupe:{empreinte}"), f"{len(nouvelles)} nouvelles notes", corps[:300], "/agenda")
     for cle, n in nouvelles:   # chaque note est connue : pas ré-annoncée seule ensuite
         db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda", statut="ignore")
     return [n for _, n in nouvelles]

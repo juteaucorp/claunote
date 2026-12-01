@@ -73,7 +73,7 @@ def test_rien_de_dangereux_et_vide():
 
 def test_rendu_d_une_case_sur_deux_lignes():
     rendu = main.rendu_markdown("| a | b |\n| - | - |\n| x <br> y | `<br>` |")
-    assert "x <br> y" in rendu and "<code>&amp;lt;br&gt;</code>" in rendu
+    assert "x <br> y" in rendu and "<code>&lt;br&gt;</code>" in rendu   # code affiché tel quel
     assert "<script" not in main.rendu_markdown("<script> <br onload=x>")
 
 

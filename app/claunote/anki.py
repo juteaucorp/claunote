@@ -10,6 +10,8 @@ from pathlib import Path
 
 import genanki
 
+from claunote import formules
+
 MODELE = genanki.Model(
     1_607_392_319,  # identifiant fixe du modèle « Claunote »
     "Claunote",
@@ -26,7 +28,17 @@ MODELE = genanki.Model(
 
 
 def _texte(s: str) -> str:
-    return html.escape(s).replace("\n", "<br>")
+    """Échappé, sauts de ligne gardés ; les formules $…$ deviennent \\(…\\) ou \\[…\\], que Anki dessine
+    avec MathJax (sans ça, « $\\frac{a}{b}$ » s'affichait tel quel dans Anki et AnkiDroid)."""
+    proteges, maths = formules.proteger(s or "")
+
+    def formule(m):
+        i = int(m.group(1))
+        if i >= len(maths):
+            return m.group(0)
+        latex, bloc = maths[i]
+        return (r"\[{}\]" if bloc else r"\({}\)").format(html.escape(latex))
+    return formules.RE_JETON.sub(formule, html.escape(proteges).replace("\n", "<br>"))
 
 
 def nom_paquet(sujet: str) -> str:
