@@ -32,7 +32,7 @@
   <a class="bouton principal" href="/campagne/{{ campagne.id }}/pdf" target="_blank">{{ icone('pdf', 18) }}<span>Livret PDF</span></a>
   <a class="bouton" href="#" data-partager data-pdf="/campagne/{{ campagne.id }}/pdf" data-nom="{{ campagne.titre|replace('/', '-') }}.pdf" data-titre="{{ campagne.titre }}">{{ icone('partager', 18) }}<span>Partager</span></a>
   {% endif %}
-  <details class="menu-plus">
+  <details class="menu-actions">
     <summary aria-label="Plus d'actions">{{ icone('plus', 20) }}</summary>
     <div class="feuille-menu">
       {% if pretes %}<a href="/campagne/{{ campagne.id }}/pdf?corrige=0" target="_blank">{{ icone('examen', 18) }} Livret sans corrigés</a>

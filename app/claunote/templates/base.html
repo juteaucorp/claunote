@@ -181,7 +181,8 @@
   .feuille-haut a, .feuille-haut button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px;
     background: none; color: var(--texte); text-decoration: none; font-weight: 500; font-size: .95rem; text-align: left; min-height: 0; }
   .feuille-haut a:hover, .feuille-haut button:hover { background: var(--fond-doux); }
-  .feuille-haut svg { width: 20px; height: 20px; color: var(--doux); }
+  .feuille-haut svg { flex: none; width: 20px; height: 20px; color: var(--doux); }  /* flex: none : un texte sur deux lignes écrasait l icône */
+  .feuille a > svg, .feuille button > svg { flex: none; }
   .feuille-haut form { margin: 0; }
   .feuille-haut a.cache-pc { display: none; }   /* PC : déjà dans la barre du haut */
   .feuille-haut .badge { margin-left: auto; }
