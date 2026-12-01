@@ -57,9 +57,15 @@ DOT = ["dot", "-Tsvg", "-Gbgcolor=transparent", "-Gfontname=DejaVu Sans", "-Gfon
 
 # Le code d'un schéma vient d'une note ou de l'IA : Graphviz ne lit aucun fichier du disque (image="/…", <IMG SRC>).
 # SERVER_NAME le met en mode « serveur web » : les images ne viennent que de GV_FILE_PATH, un dossier qui n'existe pas.
-# Environnement minimal : rien de .env (base, jetons) n'arrive au programme.
-ENV_DOT = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "SERVER_NAME": "claunote",
-           "GV_FILE_PATH": "/claunote-aucune-image/"}
+# Les secrets de .env (base, jetons, mots de passe) ne lui sont pas transmis.
+SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|MOT_DE_PASSE|KEY|CLE|DATABASE|^CLAUNOTE|^KDRIVE|^CLOUDFLARE|^TURNSTILE|^VAPID|"
+                    r"^PRONOTE|^POSTGRES|^PG", re.I)
+
+
+def env_dot() -> dict:
+    env = {k: v for k, v in os.environ.items() if not SECRET.search(k)}
+    env.update(SERVER_NAME="claunote", GV_FILE_PATH="/claunote-aucune-image/")
+    return env
 
 
 def graphviz_present() -> bool:
@@ -167,7 +173,7 @@ def dot_en_svg(code: str) -> str | None:
     if len(code) > TAILLE_MAX or not graphviz_present():
         return None
     try:
-        r = subprocess.run(DOT, input=code.encode(), capture_output=True, timeout=20, cwd="/", env=ENV_DOT)
+        r = subprocess.run(DOT, input=code.encode(), capture_output=True, timeout=20, cwd="/", env=env_dot())
     except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode != 0 or b"<svg" not in r.stdout:
