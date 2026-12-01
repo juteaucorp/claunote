@@ -86,6 +86,47 @@ def test_fermer_un_compte_garde_ses_donnees(base):
     assert _documents() == []
 
 
+def test_effacer_un_compte_envoie_ses_fichiers_a_la_corbeille(base):
+    """Effacer ses données : les fichiers de ses cours et de ses dépôts partent aussi (rien d'orphelin sur kDrive),
+    comme ses réglages dans `etat` ; ceux des autres comptes restent."""
+    invite = db.creer_compte("camille", "h", "invite", [])
+    db.creer(100, "admin.pdf")
+    with db.pour_compte(invite):
+        d = db.creer(200, "camille.pdf")
+        db.maj(d, kdrive_md_id=201)
+    db.noter_depot(300, invite)
+    db.noter_depot(400, 1)
+    db.etat_ecrire(f"raccourci_scan:{invite}", "{}")
+    db.etat_ecrire(f"apparence:{invite}", "{}")
+    db.etat_ecrire(f"apparence:{invite}1", "{}")   # un autre compte (id qui commence pareil) : gardé
+    db.etat_ecrire("apparence:1", "{}")
+    db.fermer_compte(invite)
+    db.supprimer_compte(invite)
+    assert sorted(db.corbeille()) == [200, 201, 300]
+    assert db.etat_frais(f"raccourci_scan:{invite}") is None and db.etat_frais(f"apparence:{invite}") is None
+    assert db.etat_frais(f"apparence:{invite}1") == "{}" and db.etat_frais("apparence:1") == "{}"
+
+
+def test_comptes_et_journal_fermes_au_role_des_comptes(base):
+    """Au nom d'un compte, la base ne livre ni empreinte de mot de passe, ni jeton d'invitation, ni journal, et
+    refuse de modifier un compte : seul le travail interne (sans_compte) y touche. Le nom d'auteur reste lisible."""
+    import psycopg
+    invite = db.creer_compte("camille", "h", "invite", [])
+    db.securite_noter("test", "info", None, None, False, None, None, "x", False)
+    interdits = ["SELECT hash FROM comptes", "SELECT * FROM comptes", "SELECT * FROM invitations",
+                 "SELECT * FROM securite", "UPDATE comptes SET role = 'admin' WHERE id = claunote_compte()",
+                 "DELETE FROM securite"]
+    with db.pour_compte(invite):
+        for sql in interdits:
+            with db.connect() as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(sql)
+        with db.connect() as c:
+            assert c.execute("SELECT identifiant FROM comptes WHERE id = %s", (invite,)).fetchone()["identifiant"] == "camille"
+    with db.pour_compte(1):                                 # l'admin aussi, au nom de son compte : le journal passe
+        assert db.securite_journal()[1] == 1 and db.securite_bilan() is not None
+    assert db.compte(invite)["role"] == "invite"
+
+
 def test_notifications_a_leur_compte(base):
     invite = db.creer_compte("camille", "h", "invite", [])
     db.enregistrer_abonnement("https://push/admin", "p", "a")              # sans compte : l'admin

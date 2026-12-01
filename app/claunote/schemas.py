@@ -17,6 +17,7 @@ Un schéma illisible (code faux) est retiré du support à la génération (nett
 import functools
 import hashlib
 import html
+import os
 import re
 import shutil
 import subprocess
@@ -52,6 +53,13 @@ DOT = ["dot", "-Tsvg", "-Gbgcolor=transparent", "-Gfontname=DejaVu Sans", "-Gfon
        "-Nfontname=DejaVu Sans", "-Nfontsize=12", "-Nshape=box", "-Nstyle=rounded,filled", "-Nfillcolor=#fdf1ea",
        "-Ncolor=#d97757", "-Npenwidth=1.2", "-Nmargin=0.14,0.08", "-Efontname=DejaVu Sans", "-Efontsize=10",
        "-Ecolor=#6f6b63", "-Earrowsize=0.8"]
+
+
+# Le code d'un schéma vient d'une note ou de l'IA : Graphviz ne lit aucun fichier du disque (image="/…", <IMG SRC>).
+# SERVER_NAME le met en mode « serveur web » : les images ne viennent que de GV_FILE_PATH, un dossier qui n'existe pas.
+# Environnement minimal : rien de .env (base, jetons) n'arrive au programme.
+ENV_DOT = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "SERVER_NAME": "claunote",
+           "GV_FILE_PATH": "/claunote-aucune-image/"}
 
 
 def graphviz_present() -> bool:
@@ -159,7 +167,7 @@ def dot_en_svg(code: str) -> str | None:
     if len(code) > TAILLE_MAX or not graphviz_present():
         return None
     try:
-        r = subprocess.run(DOT, input=code.encode(), capture_output=True, timeout=20, cwd="/")
+        r = subprocess.run(DOT, input=code.encode(), capture_output=True, timeout=20, cwd="/", env=ENV_DOT)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode != 0 or b"<svg" not in r.stdout:
