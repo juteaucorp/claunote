@@ -29,11 +29,7 @@
     return d && d.get ? d.get.call(el) : null;
   };
   const nettoyer = (els, props = ["opacity", "transform"]) => () =>
-<<<<<<< HEAD
-    [].concat(els).forEach((el) => el.style instanceof CSSStyleDeclaration && props.forEach((p) => el.style.removeProperty(p)));
-=======
     [].concat(els).forEach((el) => { const s = styleDe(el); if (s) props.forEach((p) => s.removeProperty(p)); });
->>>>>>> origin/main
   const visible = (el, marge = 0) => {
     const r = el.getBoundingClientRect();
     return r.height > 0 && r.bottom > -marge && r.top < innerHeight + marge;
@@ -356,9 +352,10 @@
     a.textContent = ancien; z.textContent = n;
     rouleau.append(a, z);
     b.replaceChildren(rouleau);
+    b.classList.add("roule");
     animate(a, { translateY: ["0%", monte ? "-110%" : "110%"], opacity: [1, 0], duration: 360, delay: 200, ease: "inOutQuad" });
     animate(z, { translateY: [monte ? "110%" : "-110%", "0%"], opacity: [0, 1], delay: 200, ease: rebond(0.5, 480),
-                 onComplete: () => { if (b.firstChild === rouleau) b.textContent = n; } });
+                 onComplete: () => { if (b.firstChild === rouleau) b.textContent = n; b.classList.remove("roule"); } });
     animate(b, { scale: [1, 1.18, 1], duration: 520, delay: 200, ease: "outQuad", onComplete: nettoyer(b) });
   }
   document.addEventListener("claunote:maj", (e) => e.detail && pastilles(e.detail));
