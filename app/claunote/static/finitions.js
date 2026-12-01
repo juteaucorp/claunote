@@ -193,22 +193,6 @@
     maj();
   }
 
-  // ── 9. Images (vignettes, photos) : elles se posent en fondu au lieu d'apparaître d'un coup ──
-  function images(racine) {
-    racine.querySelectorAll("main img").forEach((img) => {
-      if (img.complete || img.dataset.fondu || /^(data|blob):/.test(img.getAttribute("src") || "")) return;
-      img.dataset.fondu = "1";
-      img.style.opacity = "0";
-      const montrer = () => img.style.removeProperty("opacity");
-      img.addEventListener("load", () => {
-        if (!visible(img)) { montrer(); return; }
-        animate(img, { opacity: [0, 1], duration: 380, ease: "outQuad", onComplete: montrer });
-      }, { once: true });
-      img.addEventListener("error", montrer, { once: true });
-      setTimeout(() => { if (!img.complete) montrer(); }, 6000);   // réseau lent : l'image se dessine comme d'habitude
-    });
-  }
-
   // ── 10. Changement de thème (Réglages → Apparence) : le nouveau thème s'ouvre en cercle depuis le bouton ──
   const CLE_THEME = "claunote-theme-bascule";
   document.addEventListener("submit", (e) => {
@@ -272,13 +256,12 @@
   const lancer = () => {
     survolOnglets(document.querySelector("nav.haut"));
     ombreEntete();
-    images(document);
     revelerTheme();
     confirmations(document);
   };
   document.addEventListener("htmx:load", (e) => {
     const el = e.detail && e.detail.elt;
-    if (el instanceof HTMLElement && el !== document.body) { images(el); confirmations(el); }
+    if (el instanceof HTMLElement && el !== document.body) confirmations(el);
   });
   const depart = () => { try { lancer(); } catch (err) { console.error("finitions :", err); } };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", depart, { once: true });
