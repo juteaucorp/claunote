@@ -17,6 +17,7 @@ Un schéma illisible (code faux) est retiré du support à la génération (nett
 import functools
 import hashlib
 import html
+import os
 import re
 import shutil
 import subprocess
@@ -52,6 +53,19 @@ DOT = ["dot", "-Tsvg", "-Gbgcolor=transparent", "-Gfontname=DejaVu Sans", "-Gfon
        "-Nfontname=DejaVu Sans", "-Nfontsize=12", "-Nshape=box", "-Nstyle=rounded,filled", "-Nfillcolor=#fdf1ea",
        "-Ncolor=#d97757", "-Npenwidth=1.2", "-Nmargin=0.14,0.08", "-Efontname=DejaVu Sans", "-Efontsize=10",
        "-Ecolor=#6f6b63", "-Earrowsize=0.8"]
+
+
+# Le code d'un schéma vient d'une note ou de l'IA : Graphviz n'y lit aucun fichier du disque. Les attributs qui en
+# ouvrent un (image, shapefile, imagepath, fontpath, <IMG SRC> d'une étiquette HTML) font refuser le schéma. (Le mode
+# « serveur web » de Graphviz, SERVER_NAME, empêche les versions récentes de dessiner quoi que ce soit.)
+LIT_UN_FICHIER = re.compile(r"\b(image|shapefile|imagepath|fontpath)\s*=|<\s*img\b", re.I)
+# Les secrets de .env (base, jetons, mots de passe) ne lui sont pas transmis.
+SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|MOT_DE_PASSE|KEY|CLE|DATABASE|^CLAUNOTE|^KDRIVE|^CLOUDFLARE|^TURNSTILE|^VAPID|"
+                    r"^PRONOTE|^POSTGRES|^PG", re.I)
+
+
+def env_dot() -> dict:
+    return {k: v for k, v in os.environ.items() if not SECRET.search(k)}
 
 
 def graphviz_present() -> bool:
@@ -156,10 +170,10 @@ def nettoyer_svg(code: str) -> str | None:
 @functools.lru_cache(maxsize=256)
 def dot_en_svg(code: str) -> str | None:
     """Graphviz → SVG nettoyé ; None si le code est faux ou si Graphviz n'est pas installé."""
-    if len(code) > TAILLE_MAX or not graphviz_present():
+    if len(code) > TAILLE_MAX or LIT_UN_FICHIER.search(code) or not graphviz_present():
         return None
     try:
-        r = subprocess.run(DOT, input=code.encode(), capture_output=True, timeout=20, cwd="/")
+        r = subprocess.run(DOT, input=code.encode(), capture_output=True, timeout=20, cwd="/", env=env_dot())
     except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode != 0 or b"<svg" not in r.stdout:

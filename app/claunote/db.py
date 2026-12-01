@@ -738,6 +738,12 @@ CREATE TABLE IF NOT EXISTS reglages (
     maj_par  INT
 );
 REVOKE ALL ON reglages FROM claunote_compte;   -- jamais lisible au nom d'un compte, même chiffré
+-- Comptes (empreintes des mots de passe, rôles), invitations (jetons) et journal de sécurité : écrits seulement par le
+-- travail interne (sans_compte). Au nom d'un compte, la base refuse : une requête détournée ne pourrait ni lire une
+-- empreinte ou un jeton, ni se donner le rôle admin, ni effacer une trace du journal. Seuls le nom et le rôle d'un
+-- compte restent lisibles (« par Camille » sur un élément public).
+REVOKE ALL ON comptes, invitations, securite FROM claunote_compte;
+GRANT SELECT (id, identifiant, nom, role, actif) ON comptes TO claunote_compte;   -- auteur d'un élément public
 -- Notifications et appareils abonnés : à un compte (NULL : les admins, comme les alertes de sécurité)
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS compte_id INT REFERENCES comptes(id) ON DELETE CASCADE;
 ALTER TABLE notifications ALTER COLUMN compte_id SET DEFAULT claunote_compte();
@@ -3482,13 +3488,13 @@ def securite_noter(type: str, gravite: str, ip: str | None, pays: str | None, in
 
 
 def securite_alerte_envoyee(evenement_id: int):
-    with connect() as c:
+    with sans_compte(), connect() as c:   # journal fermé au rôle des comptes : lu par le travail interne
         c.execute("UPDATE securite SET alerte = true WHERE id = %s", (evenement_id,))
 
 
 def securite_journal(gravite: str | None = None, limite: int = 100, decalage: int = 0) -> tuple[list[dict], int]:
     filtre, params = ("WHERE gravite = %s", [gravite]) if gravite else ("", [])
-    with connect() as c:
+    with sans_compte(), connect() as c:
         total = c.execute(f"SELECT count(*) AS n FROM securite {filtre}", params).fetchone()["n"]
         lignes = c.execute(f"SELECT * FROM securite {filtre} ORDER BY le DESC, id DESC LIMIT %s OFFSET %s",
                            params + [limite, decalage]).fetchall()
@@ -3497,7 +3503,7 @@ def securite_journal(gravite: str | None = None, limite: int = 100, decalage: in
 
 def securite_bilan() -> dict:
     """Comptes des dernières 24 h et 7 jours, par gravité, et dernière alerte."""
-    with connect() as c:
+    with sans_compte(), connect() as c:
         r = c.execute("""SELECT
               count(*) FILTER (WHERE le > now() - interval '24 hours' AND gravite = 'alerte') AS alertes_24h,
               count(*) FILTER (WHERE le > now() - interval '24 hours' AND gravite = 'attention') AS attention_24h,
@@ -3511,14 +3517,14 @@ def securite_bilan() -> dict:
 
 
 def securite_nb_alertes_depuis(depuis: str | None) -> int:
-    with connect() as c:
+    with sans_compte(), connect() as c:
         return c.execute("SELECT count(*) AS n FROM securite WHERE gravite = 'alerte' AND le > COALESCE(%s::timestamptz, "
                          "now() - interval '7 days')", (depuis,)).fetchone()["n"]
 
 
 def securite_ip_connue(ip: str) -> bool:
     """Cette adresse s'est-elle déjà connectée avec succès (90 derniers jours) ?"""
-    with connect() as c:
+    with sans_compte(), connect() as c:
         return c.execute("SELECT 1 FROM securite WHERE type = 'connexion_ok' AND ip = %s "
                          "AND le > now() - interval '90 days' LIMIT 1", (ip,)).fetchone() is not None
 
@@ -3586,9 +3592,21 @@ def fermer_compte(compte_id: int):
 
 
 def supprimer_compte(compte_id: int):
-    """Effacer : le compte et toutes ses données (documents, révisions, cartes…) partent avec lui (ON DELETE CASCADE)."""
+    """Effacer : le compte et toutes ses données (documents, révisions, cartes…) partent avec lui (ON DELETE CASCADE).
+    Les fichiers de ses cours (scan, transcription, variante) et de ses dépôts pas encore triés partent à la corbeille
+    (le worker les y envoie) : sans ça, ils restaient sur kDrive ou la VM, rattachés à personne. Ses réglages rangés
+    dans `etat` (jeton du raccourci iOS, apparence, Pronote…) partent aussi."""
     with sans_compte(), connect() as c:
+        c.execute(
+            """INSERT INTO kdrive_corbeille (kdrive_id)
+               SELECT f FROM (SELECT unnest(ARRAY[kdrive_id, kdrive_md_id, variante_kdrive_id]) AS f
+                              FROM documents WHERE compte_id = %(id)s
+                              UNION SELECT kdrive_id FROM depots WHERE compte_id = %(id)s) x
+               WHERE f IS NOT NULL ON CONFLICT DO NOTHING""", {"id": compte_id})
         c.execute("DELETE FROM comptes WHERE id = %s", (compte_id,))
+        if int(compte_id) != 1:   # clés « nom:<id> » (cle_du_compte) ; celles du compte 1 n'ont pas de suffixe
+            c.execute("DELETE FROM etat WHERE cle LIKE %s", (f"%:{int(compte_id)}",))
+    _etat_perime()
 
 
 def nb_admins_actifs(sauf: int | None = None) -> int:

@@ -7,6 +7,7 @@ import datetime as dt
 import json
 import re
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import markdown
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -103,9 +104,40 @@ def section(rev: dict, sources: dict[int, str], cartes: list[dict] | None = None
     return s
 
 
+STATIQUE = (Path(__file__).parent / "static").resolve()
+
+
+def ressource_permise(url: str) -> bool:
+    """Ce que WeasyPrint peut charger en fabriquant un PDF : une image embarquée (data:) ou un fichier du dossier
+    static (logo). Jamais le réseau ni le reste du disque : le texte d'une note (ou d'une révision) est écrit par
+    son auteur, et une image « ![](http://service-interne/…) » ou « ![](file:///…) » ferait agir le serveur."""
+    schema = url.split(":", 1)[0].lower() if ":" in url else ""
+    if schema == "data":
+        return True
+    if schema != "file":
+        return False
+    try:
+        chemin = Path(unquote(urlsplit(url).path)).resolve()
+    except (OSError, ValueError):
+        return False
+    return chemin.is_relative_to(STATIQUE)
+
+
+def _chargeur():
+    from weasyprint import URLFetcher
+
+    class Chargeur(URLFetcher):
+        def fetch(self, url, headers=None):
+            if not ressource_permise(url):
+                raise ValueError("ressource refusée dans un PDF")
+            return super().fetch(url, headers)
+
+    return Chargeur(allowed_protocols=("data", "file"), allow_redirects=False)
+
+
 def rendre(html: str) -> bytes:
     from weasyprint import HTML  # lourd à charger : seulement quand on fabrique un PDF
-    return HTML(string=html, base_url=str(Path(__file__).parent)).write_pdf()
+    return HTML(string=html, base_url=str(Path(__file__).parent), url_fetcher=_chargeur()).write_pdf()
 
 
 def revision_pdf(rev: dict, sources: dict[int, str], cartes: list[dict] | None = None, corrige: bool = True) -> bytes:
