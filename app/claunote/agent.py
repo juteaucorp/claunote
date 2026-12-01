@@ -265,8 +265,11 @@ def _date(valeur):
 def _sans_cloture(texte: str) -> str:
     """Retire les balises ```markdown … ``` qu'un modèle met parfois autour d'une transcription."""
     texte = texte.strip()
-    if texte.startswith("```") and texte.endswith("```") and "\n" in texte:
-        texte = texte[texte.index("\n") + 1:-3].strip()
+    m = re.fullmatch(r"```[ \t]*(markdown|md)?[ \t]*\n(.*?)\n?[ \t]*```", texte, re.S | re.I)
+    # Une transcription qui commence ET finit par du code (TP : « ```python … ``` texte ``` … ``` ») n'est pas
+    # entourée d'une clôture : retirer sa première et sa dernière ligne cassait tous ses blocs de code
+    if m and (m.group(1) or not re.search(r"^[ \t]*```", m.group(2), re.M)):
+        texte = m.group(2).strip()
     return texte
 
 

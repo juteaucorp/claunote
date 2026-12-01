@@ -109,9 +109,11 @@
 
   // ── 2. Actualités : glisser un article ──
   function actualites() {
-    const liste = document.querySelector("ul.actus");
-    if (!liste) return;
-    liste.querySelectorAll(":scope > li[id^='a']").forEach((li) => {
+    // Une liste par jour (ul.actus) : toutes, pas seulement celle d'aujourd'hui
+    document.querySelectorAll("ul.actus").forEach(glisserArticles);
+  }
+  function glisserArticles(liste) {
+    liste.querySelectorAll(":scope > li[id^='a']:not(.glissable-x)").forEach((li) => {
       li.classList.add("glissable-x");
       let fond = null;
       suivre(li, {
@@ -246,15 +248,28 @@
     zone.before(ind);
     const img = ind.querySelector("img"), texte = ind.querySelector("span");
     const SEUIL = 80;
-    let y0 = null, dy = 0, enCours = false;
+    let y0 = null, x0 = 0, dy = 0, enCours = false, decide = false;
+    const remettre = () => {
+      ind.classList.remove("pret");
+      texte.textContent = "Tire pour actualiser";
+      bouger([zone, ind], { translateY: 0, ease: ressort(0.3, 420), onComplete: () => { nettoyer(zone)(); ind.style.opacity = 0; } });
+    };
     document.addEventListener("touchstart", (e) => {
       if (enCours || window.scrollY > 0 || e.touches.length > 1 || e.target.closest("input, textarea, select, .feuille")) { y0 = null; return; }
-      y0 = e.touches[0].clientY; dy = 0;
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; decide = false;
     }, { passive: true });
     document.addEventListener("touchmove", (e) => {
       if (y0 === null) return;
       dy = e.touches[0].clientY - y0;
-      if (dy <= 0 || window.scrollY > 0) { if (dy < 0) y0 = null; return; }
+      // Un article glissé de côté (lu / favori) en haut de page ne tire pas aussi la page vers le bas
+      if (!decide) {
+        // Safari décide du défilement au premier mouvement : on le retient dès le début (sinon plus rien ne s'annule)
+        if (Math.hypot(e.touches[0].clientX - x0, dy) <= 8) { if (dy > 0 && window.scrollY <= 0) e.preventDefault(); return; }
+        decide = true;
+        if (Math.abs(e.touches[0].clientX - x0) > Math.abs(dy)) { y0 = null; return; }
+      }
+      // Tirée puis remontée au-delà du départ : la page revient en place (elle restait décalée)
+      if (dy <= 0 || window.scrollY > 0) { if (dy < 0) { y0 = null; if (zone.style.transform) remettre(); } return; }
       e.preventDefault();
       const tire = Math.min(140, dy * 0.45);
       zone.style.transform = ind.style.transform = `translateY(${tire}px)`;
@@ -266,6 +281,12 @@
       ind.classList.toggle("pret", pret);
       texte.textContent = pret ? "Relâche pour actualiser" : "Tire pour actualiser";
     }, { passive: false });
+    // Doigt pris par le système (appel, geste d'iOS) : touchcancel, jamais touchend ; la page restait décalée
+    document.addEventListener("touchcancel", () => {
+      if (y0 === null) return;
+      y0 = null;
+      remettre();
+    }, { passive: true });
     document.addEventListener("touchend", async () => {
       if (y0 === null) return;
       y0 = null;
@@ -288,6 +309,9 @@
   }
 
   const depart = () => { flashcards(); actualites(); aVerifier(); tirer(); };
+  // Rafraîchissement invisible (base.html) : le contenu a été remplacé, les nouveaux articles et documents
+  // reçoivent leurs gestes (sans ça, plus rien ne glissait après la première mise à jour)
+  document.addEventListener("claunote:contenu", () => { actualites(); aVerifier(); });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", depart, { once: true });
   else depart();
 })();

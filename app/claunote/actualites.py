@@ -30,6 +30,7 @@
   (sinon la sélection de départ), alertes activées sur chaque sujet. Il change une source ou un sujet : son fil
   devient le sien (« personnalisé ») ; un bouton le remet sur le fil par défaut.
 """
+import contextvars
 import datetime as dt
 import hashlib
 import html
@@ -37,6 +38,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -1193,18 +1195,67 @@ def regrouper(liste: list[dict], depuis: dt.datetime | None = None) -> list[dict
     return cartes
 
 
+# « Revoir ton cours » : chaque recherche classe TOUS les cours qui contiennent la notion (ts_rank lit leur texte
+# entier) : ~30 à 300 ms par notion avec quelques milliers de cours, jusqu'à 12 par page, à chaque affichage et à
+# chaque rafraîchissement invisible (20 s). Gardé en mémoire par compte : frais 10 min ; plus vieux (jusqu'à 1 jour),
+# montré tout de suite et refait en arrière-plan. Les cours changent rarement, le lien suit au plus tard 10 min après.
+COURS_FRAIS = 600
+COURS_GARDE = 86400
+_COURS: dict[tuple, tuple[float, dict | None]] = {}
+_cours_en_cours: set[tuple] = set()
+_cours_verrou = threading.Lock()
+
+
+def _chercher_cours(cle: tuple, notion: str) -> dict | None:
+    try:
+        r = db.recherche(notion, 1)
+    except Exception as e:   # recherche impossible : la page s'affiche sans le lien
+        log(f"cours lié à « {notion} » introuvable : {e}")
+        raise
+    finally:
+        with _cours_verrou:
+            _cours_en_cours.discard(cle)
+    trouve = r[0] if r else None
+    with _cours_verrou:
+        if len(_COURS) > 5000:
+            _COURS.clear()
+        _COURS[cle] = (time.monotonic(), trouve)
+    return trouve
+
+
 def cours_lies(notions: list[str], limite: int = 12) -> dict[str, dict]:
     """Notion de cours → ton cours le plus proche (recherche plein texte), pour « Revoir ton cours »."""
     trouves = {}
+    # Le compte (et ses partages) : chacun ne voit que ses cours
+    contexte = (db._compte.get(), db._partages.get())
     for n in list(dict.fromkeys(n for n in notions if n))[:limite]:
-        try:
-            r = db.recherche(n, 1)
-        except Exception as e:   # recherche impossible : la page s'affiche sans le lien
-            log(f"cours lié à « {n} » introuvable : {e}")
-            continue
+        cle = (contexte, n)
+        garde = _COURS.get(cle)
+        age = time.monotonic() - garde[0] if garde else None
+        if garde and age < COURS_GARDE:
+            if age >= COURS_FRAIS:
+                with _cours_verrou:
+                    relancer = cle not in _cours_en_cours
+                    _cours_en_cours.add(cle)
+                if relancer:   # dans le même contexte de compte que la page, sans la faire attendre
+                    tache = contextvars.copy_context()
+                    threading.Thread(target=lambda: tache.run(_cours_silencieux, cle, n), daemon=True).start()
+            r = garde[1]
+        else:
+            try:
+                r = _chercher_cours(cle, n)
+            except Exception:
+                continue
         if r:
-            trouves[n] = r[0]
+            trouves[n] = r
     return trouves
+
+
+def _cours_silencieux(cle: tuple, notion: str):
+    try:
+        _chercher_cours(cle, notion)
+    except Exception:
+        pass
 
 
 # --- Vignettes : l'image de l'article, passée par le site ---------------------------------

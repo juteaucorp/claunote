@@ -96,5 +96,6 @@ def memoires_vides():
     """Verdicts d'actualités gardés en mémoire du worker : vides à chaque test."""
     from claunote import actualites, connexions
     actualites._VERDICTS.clear()
+    actualites._COURS.clear()   # « Revoir ton cours » gardé 10 min par notion
     connexions._dernier_ecrit.clear()   # dernière activité : écrite au plus toutes les 5 min par compte
     yield

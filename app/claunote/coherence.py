@@ -170,7 +170,11 @@ def lire_controle(texte: str) -> dict:
         d = json.loads(m.group(0))
     except ValueError as e:
         raise ErreurAgent(f"contrôle illisible : {e}") from e
-    ecarts = [str(e).strip()[:300] for e in (d.get("ecarts") or []) if str(e).strip()][:5]
+    if not isinstance(d, dict):
+        raise ErreurAgent(f"contrôle illisible : {(texte or '')[:200]!r}")
+    ecarts = d.get("ecarts") or []
+    ecarts = [ecarts] if isinstance(ecarts, str) else ecarts if isinstance(ecarts, list) else []   # pas lettre par lettre
+    ecarts = [str(e).strip()[:300] for e in ecarts if str(e).strip()][:5]
     # « hors sujet » sans dire où : rien à corriger, on ne refait pas le support pour si peu
     return {"ok": d.get("dans_le_sujet") is not False or not ecarts, "ecarts": ecarts}
 

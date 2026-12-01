@@ -1543,7 +1543,7 @@ def renommer_revision(rev_id: int, sujet: str):
 def relancer_revision(rev_id: int):
     with connect() as c:
         c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, retouche = NULL, "
-                  "validation = NULL WHERE id = %s", (rev_id,))
+                  "validation = NULL, essais = 0 WHERE id = %s", (rev_id,))   # relancée : ses essais repartent de zéro
 
 
 def demander_retouche(rev_id: int, demande: str) -> bool:
@@ -2068,13 +2068,15 @@ def evenements_a_venir(genre: str | None = None, jours: int = 60):
 
 
 def evenement(ev_id: str):
+    """Son évaluation. Deux élèves de la même classe ont le même id (tiré du contenu) : avec « Tout voir », l'admin
+    tombait sur celle d'un autre et la liait à sa propre révision."""
     with connect() as c:
-        return c.execute("SELECT * FROM pronote_evenements WHERE id = %s", (ev_id,)).fetchone()
+        return c.execute(f"SELECT * FROM pronote_evenements WHERE id = %s AND {A_MOI}", (ev_id,)).fetchone()
 
 
 def lier_revision(ev_id: str, rev_id: int):
     with connect() as c:
-        c.execute("UPDATE pronote_evenements SET revision_id = %s WHERE id = %s", (rev_id, ev_id))
+        c.execute(f"UPDATE pronote_evenements SET revision_id = %s WHERE id = %s AND {A_MOI}", (rev_id, ev_id))
 
 
 def notes_recentes(limite: int = 20):
@@ -4106,11 +4108,15 @@ def notes_a_lier(niveau: str | None, matiere: str | None, doc_id: int):
 
 
 def lier_note(note_id: int, document_id: int | None, niveau: str | None = None, matiere: str | None = None) -> bool:
-    """Rattache sa note à un cours (ou la détache : None). Une note sans matière prend celle du cours."""
+    """Rattache sa note à un cours (ou la détache : None). Une note sans matière prend celle du cours : sa copie
+    kDrive (« kDrive seul ») change alors de dossier (Notes/Libres → Notes/<année>/<matière>), refaite au prochain
+    tour sans toucher à maj_le (la version de l'éditeur)."""
     with connect() as c:
         return c.execute(f"UPDATE notes SET document_id = %s, niveau = CASE WHEN matiere IS NULL THEN %s ELSE niveau END, "
+                         f"kdrive_copie_le = CASE WHEN matiere IS NULL AND %s::text IS NOT NULL THEN NULL "
+                         f"ELSE kdrive_copie_le END, "
                          f"matiere = coalesce(matiere, %s) WHERE id = %s AND {_A_L_AUTEUR}",
-                         (document_id, niveau, matiere, note_id)).rowcount == 1
+                         (document_id, niveau, matiere, matiere, note_id)).rowcount == 1
 
 
 def notes_pour_revision(doc_ids: list[int], matieres: list[tuple[str | None, str]], sujet: str | None = None,

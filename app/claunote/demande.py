@@ -132,11 +132,14 @@ def trouver_date(lu: _Lecture, aujourdhui: dt.date) -> tuple[dt.date | None, dt.
     m = lu.trouver(r"(?:le )?(\d{1,2}) (" + "|".join(MOIS) + r")(?: (20\d\d))?")
     if m:
         return _jour(int(m.group(1)), MOIS.index(m.group(2)) + 1, m.group(3), aujourdhui), None
-    m = re.search(r"\b(\d{1,2})[/.](\d{1,2})(?:[/.](20\d\d|\d\d))?\b", lu.texte)
+    # « 20/11 », « 20/11/2026 », « 20.11.2026 » ; pas « chapitre 3.2 » ni l'adresse « 192.168.1.10/24 »
+    m = re.search(r"(?<![\d./])(\d{1,2})(?:/(\d{1,2})(?:/(20\d\d|\d\d))?|\.(\d{1,2})\.(20\d\d|\d\d))(?![\d./]*\d)",
+                  lu.texte)
     if m:
-        lu.trouver(rf"(?:le )?0?{int(m.group(1)):d} 0?{int(m.group(2)):d}(?: (?:20)?\d\d)?")
-        annee = m.group(3) and (m.group(3) if len(m.group(3)) == 4 else "20" + m.group(3))
-        return _jour(int(m.group(1)), int(m.group(2)), annee, aujourdhui), None
+        jour, mois, annee = int(m.group(1)), int(m.group(2) or m.group(4)), m.group(3) or m.group(5)
+        lu.trouver(rf"(?:le )?0?{jour:d} 0?{mois:d}(?: (?:20)?\d\d)?")
+        annee = annee and (annee if len(annee) == 4 else "20" + annee)
+        return _jour(jour, mois, annee, aujourdhui), None
     m = lu.trouver(r"(?:ce |le )?(" + "|".join(JOURS) + r")(?: prochain)?")
     if m:
         ecart = (JOURS.index(m.group(1)) - aujourdhui.weekday()) % 7 or 7
