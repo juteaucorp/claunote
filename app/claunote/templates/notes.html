@@ -20,6 +20,9 @@
     {% if nb.libres %}<option value="libres" {{ 'selected' if m == 'libres' }}>Sans matière ({{ nb.libres }})</option>{% endif %}
   </select>
   {% else %}<input type="hidden" name="vue" value="archives">{% endif %}
+  <select name="tri" aria-label="Trier les notes" class="tri-notes">
+    {% for k, libelle in tris.items() %}<option value="{{ k }}" {{ 'selected' if tri == k }}>{{ libelle }}</option>{% endfor %}
+  </select>
 </form>
 <div id="resultats-notes">{% include "_notes_liste.html" %}</div>
 <style>
@@ -31,6 +34,7 @@
   .filtres-notes { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; }
   .filtres-notes input[type=search] { flex: 1 1 240px; min-width: 0; border-radius: 999px; padding-left: 16px; }
   .filtres-notes select { flex: 0 1 260px; min-width: 0; }
-  @media (max-width: 640px) { .filtres-notes select { flex: 1 1 100%; } }
+  .filtres-notes select.tri-notes { flex: 0 1 200px; }
+  @media (max-width: 640px) { .filtres-notes input[type=search] { flex-basis: 100%; } .filtres-notes select, .filtres-notes select.tri-notes { flex: 1 1 0; } }
 </style>
 {% endblock %}
