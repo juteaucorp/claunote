@@ -38,6 +38,7 @@
 <script src="{{ statique('vendor/anime.min.js') }}" defer></script>
 <script src="{{ statique('animations.js') }}" defer></script>
 <script src="{{ statique('gestes.js') }}" defer></script>
+<script src="{{ statique('finitions.js') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="{{ statique('geste.js') }}" defer></script>
 <script>
@@ -476,6 +477,46 @@
   .pop-alerte-temps.court { transform: scaleX(0); transition: transform linear var(--duree, 7s); }
   .pop-alerte.pause .pop-alerte-temps { transition: none; }
   @media (prefers-reduced-motion: reduce) { .pop-alerte-signe i { animation: none; } }
+  /* Finitions (static/finitions.js) : micro-détails. Les transitions de couleur restent même avec moins d'animations. */
+  button, a.bouton, .bouton-icone, .pastilles a, input, select, textarea { transition: border-color .2s, background-color .2s, color .2s, box-shadow .2s; }
+  header { transition: box-shadow .3s; }
+  header.defile { box-shadow: 0 8px 22px -14px rgba(31, 30, 29, .35); }
+  .barre-chargement { position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 2.5px; z-index: 31; pointer-events: none;
+    transform-origin: 0 50%; transform: scaleX(0); border-radius: 0 3px 3px 0;
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #f2c14e)); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .survol-onglet { position: absolute; z-index: 0; border-radius: 999px; background: var(--bord); opacity: 0; pointer-events: none; }
+  nav.haut.avec-survol a:hover { background: transparent; }
+  .badge:has(> .rouleau) { overflow: hidden; vertical-align: middle; }
+  .rouleau { display: inline-grid; } .rouleau > span { grid-area: 1 / 1; }
+  .anneau-coche { position: fixed; z-index: 60; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; }
+  .champ-oublie, .champ-oublie:focus { outline: 2px solid var(--alerte); outline-offset: 1px; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .bouton-reussi:not(.principal) { border-color: var(--ok); color: var(--ok); }
+  .voile-theme { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+  .eclat-ok { animation: eclat-ok 1.3s ease-out; }
+  @keyframes eclat-ok { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+  .toast-apercu { transition: opacity .2s, transform .38s cubic-bezier(.3, 1.4, .5, 1); }
+  @media (hover: hover) and (pointer: fine) {
+    /* Liens du texte : le soulignement s'affirme au survol */
+    main a:not(.bouton):not(.carte):not(.pop-alerte-lire) { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+      transition: text-decoration-color .2s, color .2s; }
+    main a:not(.bouton):not(.carte):not(.pop-alerte-lire):hover { text-decoration-color: currentColor; }
+    table.notes tbody tr { transition: background-color .2s; }
+    table.notes tbody tr:hover { background: var(--fond-doux); }
+    /* Bouton principal : un reflet passe dessus au survol */
+    button.principal, a.bouton.principal { position: relative; overflow: hidden; }
+    button.principal::after, a.bouton.principal::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60%; pointer-events: none;
+      background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .28), transparent); transform: translateX(-120%) skewX(-12deg); }
+    button.principal:hover::after, a.bouton.principal:hover::after { transform: translateX(260%) skewX(-12deg); transition: transform .7s ease; }
+    /* Cartes cliquables : une lueur suit la souris */
+    a.carte::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+      background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%); }
+    a.carte:hover::after { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .eclat-ok { animation: none; }
+    button.principal:hover::after, a.bouton.principal:hover::after { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -650,7 +691,9 @@
 <script>
   // Menus « Plus » : se ferment en touchant ailleurs
   document.addEventListener("click", (e) => {
-    document.querySelectorAll("details[data-menu][open]").forEach((m) => { if (!m.contains(e.target)) m.open = false; });
+    document.querySelectorAll("details[data-menu][open]").forEach((m) => {
+      if (!m.contains(e.target)) (window.fermerMenu || ((x) => { x.open = false; }))(m);   // fermerMenu : static/finitions.js
+    });
   });
   // Appli installable (PWA) : le navigateur n'accepte le service worker qu'en HTTPS ou sur localhost
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

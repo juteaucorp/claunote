@@ -1925,6 +1925,7 @@ def test_scripts_d_animation_versionnes(client):
     assert "/static/animations.js?v=" in page and "/static/vendor/anime.min.js?v=" in page
     assert main.statique("absent.js") == "/static/absent.js"
     assert "/static/htmx.min.js?v=" in page and "/static/geste.js?v=" in page
+    assert "/static/finitions.js?v=" in page
 
 
 def test_fichiers_fixes_gardes_en_cache(client):
