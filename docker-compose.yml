@@ -103,7 +103,7 @@ services:
     # Modèle local (« local d'abord ») : petit modèle de langue sur le processeur, pas de carte graphique.
     # Les modèles se téléchargent tout seuls au premier lancement (~2,3 Go). Pour s'en passer :
     # Analyses → « Éteindre les modèles locaux » sur le site (arrête ollama et lecture, tout passe par Claude).
-    image: ollama/ollama:0.40.18
+    image: ollama/ollama:0.40.19
     restart: unless-stopped
     logging: *journaux
     cpu_shares: 256    # priorité basse : il prend le processeur libre, pas celui du site
