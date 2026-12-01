@@ -535,6 +535,7 @@ templates.env.filters["quand"] = quand
 templates.env.globals["appareil_par_defaut"] = appareils.par_defaut
 templates.env.filters["depuis"] = connexions.depuis
 templates.env.globals["en_ligne"] = connexions.en_ligne
+templates.env.globals["derniere_fois"] = connexions.derniere_fois
 templates.env.filters["paris"] = lambda d: d.astimezone(pronote.PARIS).strftime("%d/%m/%Y %H:%M") if d else ""
 templates.env.filters["jour_iso"] = dt.date.fromisoformat
 templates.env.filters["instant_iso"] = dt.datetime.fromisoformat

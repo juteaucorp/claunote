@@ -1973,14 +1973,29 @@ def progression_donnees(jours: int = 30) -> dict:
 # --- Pronote ----------------------------------------------------------------
 
 ETAT_CACHE = 2.0   # secondes : une page lit 5 à 10 clés ; une seule requête pour toutes
-_etat: dict = {"le": float("-inf"), "valeurs": {}}
+_etat: dict = {"le": float("-inf"), "valeurs": {}, "version": 0}
+_etat_verrou = threading.Lock()
+
+
+def _etat_perime():
+    """Après une écriture de ce processus : le cache est jeté, et une relecture déjà partie ne sera pas gardée."""
+    with _etat_verrou:
+        _etat["version"] += 1
+        _etat["le"] = float("-inf")
 
 
 def etat_valeur(cle: str):
     if time.monotonic() - _etat["le"] > ETAT_CACHE:
+        version = _etat["version"]
         with connect() as c:
             valeurs = {r["cle"]: r["valeur"] for r in c.execute("SELECT cle, valeur FROM etat").fetchall()}
-        _etat["valeurs"], _etat["le"] = valeurs, time.monotonic()
+        # Une écriture a eu lieu pendant la lecture (autre requête en parallèle) : ces valeurs sont peut-être
+        # d'avant elle. Les garder 2 s faisait revenir l'ancien réglage (style Vigie enregistré, page en Claunote).
+        with _etat_verrou:
+            if _etat["version"] == version:
+                _etat["valeurs"], _etat["le"] = valeurs, time.monotonic()
+                return valeurs.get(cle)
+        return etat_frais(cle)
     return _etat["valeurs"].get(cle)
 
 
@@ -1993,9 +2008,12 @@ def etat_frais(cle: str):
 
 def etat_consommer(cle: str) -> bool:
     """Vrai si la clé était posée ; la retire (demande ponctuelle du site au worker)."""
-    _etat["le"] = float("-inf")
-    with connect() as c:
-        return c.execute("DELETE FROM etat WHERE cle = %s RETURNING cle", (cle,)).fetchone() is not None
+    _etat_perime()
+    try:
+        with connect() as c:
+            return c.execute("DELETE FROM etat WHERE cle = %s RETURNING cle", (cle,)).fetchone() is not None
+    finally:
+        _etat_perime()
 
 
 def cle_du_compte(nom: str, compte_id: int | None = None) -> str:
@@ -2006,13 +2024,18 @@ def cle_du_compte(nom: str, compte_id: int | None = None) -> str:
 
 
 def etat_ecrire(cle: str, valeur: str | None):
-    _etat["le"] = float("-inf")   # relue fraîche juste après une écriture de ce processus
-    with connect() as c:
-        if valeur is None:
-            c.execute("DELETE FROM etat WHERE cle = %s", (cle,))
-        else:
-            c.execute("INSERT INTO etat VALUES (%s, %s) ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur",
-                      (cle, valeur))
+    # Relue fraîche juste après une écriture de ce processus : cache jeté avant ET après (une relecture partie
+    # avant la validation lirait encore l'ancienne valeur)
+    _etat_perime()
+    try:
+        with connect() as c:
+            if valeur is None:
+                c.execute("DELETE FROM etat WHERE cle = %s", (cle,))
+            else:
+                c.execute("INSERT INTO etat VALUES (%s, %s) ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur",
+                          (cle, valeur))
+    finally:
+        _etat_perime()
 
 
 def enregistrer_pronote(evenements: list[dict], debut, sources: list[str], notes: list[dict] | None,

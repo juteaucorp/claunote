@@ -222,6 +222,7 @@
     };
     peindre();
     animate(v, { r: loin, duration: 700, delay: 60, ease: "inOutQuart", onUpdate: peindre, onComplete: () => voile.remove() });
+    setTimeout(() => voile.remove(), 1500);   // animation coupée (onglet caché, appli en arrière-plan) : le voile ne reste jamais
   }
 
   // ── 11. « Enregistré » : le message de confirmation s'allume une fois ──
@@ -240,7 +241,9 @@
     if (!m.open || m.dataset.fermeture) return;
     if (!f || getComputedStyle(f).display === "none") { m.open = false; return; }
     m.dataset.fermeture = "1";
-    const fin = () => { m.open = false; delete m.dataset.fermeture; nettoyer(f)(); };
+    let fini = false;
+    const fin = () => { if (fini) return; fini = true; m.open = false; delete m.dataset.fermeture; nettoyer(f)(); };
+    setTimeout(fin, 600);   // animation interrompue : sans ça le menu restait à moitié fermé et ne se refermait plus
     // Feuille en verre (téléphone) : sans opacité, sinon Safari coupe le flou pendant l'animation
     if (f.classList.contains("feuille")) animate(f, { scale: 0.9, translateY: 14, duration: 140, ease: "inQuad", onComplete: fin });
     else animate(f, { opacity: 0, scale: 0.96, translateY: -6, duration: 150, ease: "inQuad", onComplete: fin });

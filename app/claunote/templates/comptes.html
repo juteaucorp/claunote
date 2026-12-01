@@ -81,7 +81,9 @@
     {% if k.id == moi().id %}<span class="doux">(toi)</span>{% endif %}
     {% if en_ligne(k.vu_le) %}<span class="etiquette en-ligne">● en ligne</span>{% endif %}
     {% set ses_appareils = appareils_internet.get(k.id, []) %}
-    <br><span class="derniere-connexion">{% if k.connecte_le %}Dernière connexion : <strong>{{ k.connecte_le|paris }}</strong> <span class="doux">({{ k.connecte_le|depuis }})</span>{% else %}<strong>Jamais connecté</strong>{% endif %}</span>
+    {# Une connexion dure 30 jours : la date utile est la dernière fois que le site a été ouvert (activité), pas le dernier mot de passe tapé #}
+    {% set dernier = derniere_fois(k) %}
+    <br><span class="derniere-connexion">{% if dernier %}{{ 'Actif maintenant' if en_ligne(k.vu_le) else 'Vu' }} : <strong>{{ dernier.quand|paris }}</strong> <span class="doux">({{ dernier.quand|depuis }}){% if dernier.appareil %} · {{ dernier.appareil }}{% endif %}</span>{% else %}<strong>Jamais connecté</strong>{% endif %}</span>
     <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s)
       · {% if ses_appareils %}{{ ses_appareils|length }} appareil{{ 's' if ses_appareils|length > 1 }} par Internet{% else %}aucun appareil par Internet{% endif %}</span></summary>
   <div class="connexion-compte">
@@ -93,7 +95,7 @@
       <dt>Dernière activité</dt>
       <dd>{% if k.vu_le %}{{ k.vu_le|paris }} <span class="doux">({{ k.vu_le|depuis }})</span>{% if k.vu_appareil %}<br><span class="doux">{{ k.vu_appareil }}</span>{% endif %}{% else %}<span class="doux">pas encore enregistrée</span>{% endif %}</dd>
     </dl>
-    <p class="doux">Une connexion dure 30 jours : la dernière activité dit quand le site a vraiment été ouvert (à 5 min près, heure de Paris).</p>
+    <p class="doux">Une connexion dure 30 jours : la dernière connexion est le dernier mot de passe (ou lien) utilisé, la dernière activité dit quand le site a vraiment été ouvert (à la minute près, heure de Paris).</p>
     {% else %}<p class="doux">Ce compte ne s'est encore jamais connecté.</p>{% endif %}
   </div>
   <div class="appareils-compte" id="appareils-{{ k.id }}">

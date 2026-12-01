@@ -31,12 +31,13 @@ def _cle(compte_id: int) -> str:
     return f"apparence:{int(compte_id)}"
 
 
-def lire(compte: dict | None) -> dict:
-    """Jamais d'erreur (la page doit s'afficher) ; sans compte (pages publiques) : l'apparence par défaut."""
+def lire(compte: dict | None, frais: bool = False) -> dict:
+    """Jamais d'erreur (la page doit s'afficher) ; sans compte (pages publiques) : l'apparence par défaut.
+    `frais` : lu en base à l'instant (avant de modifier et réécrire), pas dans le cache de 2 s."""
     if not compte or not compte.get("id"):
         return {**DEFAUT, "onglets": list(ONGLETS_DEFAUT), "caches": [k for k in ORDRE if k not in ONGLETS_DEFAUT]}
     try:
-        enregistre = json.loads(db.etat_valeur(_cle(compte["id"])) or "{}")
+        enregistre = json.loads((db.etat_frais if frais else db.etat_valeur)(_cle(compte["id"])) or "{}")
         p = {**DEFAUT, **enregistre, "nav": enregistre.get("nav", 1) if enregistre.get("onglets") else NAV}
     except Exception:
         return {**DEFAUT, "onglets": list(ONGLETS_DEFAUT), "caches": [k for k in ORDRE if k not in ONGLETS_DEFAUT]}
@@ -70,7 +71,7 @@ def _ecrire(compte_id: int, p: dict):
 
 
 def enregistrer(compte: dict, mode: str, style: str) -> dict:
-    p = lire(compte)
+    p = lire(compte, frais=True)
     p["mode"] = mode if mode in MODES else "auto"
     p["style"] = style if style in STYLES and (style != "vigie" or p["vigie"]) else "claunote"
     _ecrire(compte["id"], p)
@@ -79,7 +80,7 @@ def enregistrer(compte: dict, mode: str, style: str) -> dict:
 
 def enregistrer_navigation(compte: dict, onglets: list[str], accueil: str) -> dict:
     """Onglets gardés (dans l'ordre) et page d'accueil du compte."""
-    p = lire(compte)
+    p = lire(compte, frais=True)
     p["onglets"], p["accueil"] = _onglets(onglets), accueil if accueil in RUBRIQUES else ""
     _ecrire(compte["id"], p)
     return lire(compte)
@@ -97,7 +98,7 @@ def debloquer_vigie(compte: dict | None) -> bool:
     """Easter egg trouvé : le style Vigie apparaît dans Réglages → Apparence. True la première fois."""
     if not compte or not compte.get("id"):
         return False
-    p = lire(compte)
+    p = lire(compte, frais=True)
     if p["vigie"]:
         return False
     p["vigie"] = True
