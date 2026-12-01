@@ -470,6 +470,9 @@ ALTER TABLE comptes ADD COLUMN IF NOT EXISTS conditions_le TIMESTAMPTZ;
 ALTER TABLE comptes ADD COLUMN IF NOT EXISTS connexion_appareil TEXT;   -- appareil de la dernière connexion
 ALTER TABLE comptes ADD COLUMN IF NOT EXISTS vu_le TIMESTAMPTZ;         -- dernière activité (toutes les 5 min)
 ALTER TABLE comptes ADD COLUMN IF NOT EXISTS vu_appareil TEXT;
+-- Compte supprimé : il ne peut plus se connecter, mais ses données restent (cours publics compris) ; elles ne
+-- partent qu'à la demande de la personne (admin : « Effacer ses données »)
+ALTER TABLE comptes ADD COLUMN IF NOT EXISTS supprime_le TIMESTAMPTZ;
 INSERT INTO comptes (id, identifiant, role) SELECT 1, 'admin', 'admin' WHERE NOT EXISTS (SELECT 1 FROM comptes);
 SELECT setval(pg_get_serial_sequence('comptes', 'id'), GREATEST((SELECT max(id) FROM comptes), 1));
 -- Jetons d'invitation et de nouveau mot de passe : seule leur empreinte est gardée, 15 min, un seul usage
@@ -3501,7 +3504,8 @@ def securite_ip_connue(ip: str) -> bool:
 # Toujours sans filtre par compte : ces tables servent à la connexion et à l'administration.
 
 COLONNES_COMPTE = {"nom", "hash", "mdp_defaut", "role", "droits", "actif", "generation", "tout_voir", "connecte_le",
-                   "expire_le", "conditions_version", "conditions_le", "connexion_appareil", "vu_le", "vu_appareil"}
+                   "expire_le", "conditions_version", "conditions_le", "connexion_appareil", "vu_le", "vu_appareil",
+                   "supprime_le"}
 
 
 def comptes():
@@ -3548,8 +3552,18 @@ def deconnecter_compte(compte_id: int):
         c.execute("UPDATE comptes SET generation = generation + 1 WHERE id = %s", (compte_id,))
 
 
+def fermer_compte(compte_id: int):
+    """Supprimer un compte : il ne se connecte plus (sessions coupées, plus de notifications), ses données restent.
+    Elles ne partent qu'à la demande de la personne, par effacer_compte."""
+    with sans_compte(), connect() as c:
+        c.execute("UPDATE comptes SET actif = false, tout_voir = false, generation = generation + 1, "
+                  "supprime_le = COALESCE(supprime_le, now()) WHERE id = %s", (compte_id,))
+        c.execute("DELETE FROM abonnements_push WHERE compte_id = %s", (compte_id,))
+        c.execute("DELETE FROM invitations WHERE compte_id = %s AND utilise_le IS NULL", (compte_id,))
+
+
 def supprimer_compte(compte_id: int):
-    """Le compte et toutes ses données (documents, révisions, cartes…) partent avec lui (ON DELETE CASCADE)."""
+    """Effacer : le compte et toutes ses données (documents, révisions, cartes…) partent avec lui (ON DELETE CASCADE)."""
     with sans_compte(), connect() as c:
         c.execute("DELETE FROM comptes WHERE id = %s", (compte_id,))
 

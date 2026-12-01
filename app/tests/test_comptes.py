@@ -121,7 +121,8 @@ def test_chacun_trie_ses_imports(client, monkeypatch):
     # « Tout voir » de l'admin : pas sur ses pages de rangement (tri, matières, dépôt), partout ailleurs oui
     admin = {"role": "admin", "tout_voir": True}
     assert comptes.tout_voir(admin, "/organiser") and comptes.tout_voir(admin, "/a-verifier")
-    assert not any(comptes.tout_voir(admin, p) for p in ("/import", "/import/choix", "/organiser/matieres", "/deposer"))
+    assert not any(comptes.tout_voir(admin, p) for p in ("/import", "/import/choix", "/organiser/matieres", "/deposer",
+                                                       "/agenda", "/agenda/preparer"))   # Agenda : ses évaluations à lui
     assert not comptes.tout_voir({"role": "admin", "tout_voir": False}, "/organiser")
     assert not comptes.tout_voir({"role": "invite", "tout_voir": True}, "/organiser")
 
@@ -213,7 +214,25 @@ def test_desactiver_supprimer_et_garde_fous(client, faux_comptes):
     assert client.post("/comptes/1/supprimer", data={"confirmation": "admin"}).status_code == 400
     assert client.post("/comptes/2/supprimer", data={"confirmation": "autre"}).status_code == 400
     assert client.post("/comptes/2/supprimer", data={"confirmation": "camille"}, follow_redirects=False).status_code == 303
-    assert 2 not in faux_comptes.comptes
+    # Supprimé : plus de connexion, mais ses données restent tant que la personne ne demande pas de les effacer
+    k = faux_comptes.comptes[2]
+    assert k["supprime_le"] and not k["actif"]
+    page = client.get("/comptes").text
+    assert "Comptes supprimés (1)" in page and "Effacer ses données" in page
+    # Plus aucune action dessus (ni réactivation, ni lien de mot de passe), sauf l'effacement
+    assert client.post("/comptes/2/modifier", data={"role": "invite", "actif": "1"}).status_code == 404
+    assert client.post("/comptes/2/mot-de-passe").status_code == 404
+    assert not faux_comptes.comptes[2]["actif"]
+    assert client.post("/comptes/2/effacer", data={"confirmation": "camille"}).status_code == 400
+    assert 2 in faux_comptes.comptes
+    r = client.post("/comptes/2/effacer", data={"confirmation": "effacer camille"}, follow_redirects=False)
+    assert r.status_code == 303 and 2 not in faux_comptes.comptes
+
+
+def test_effacer_seulement_un_compte_supprime(client, faux_comptes):
+    _creer(_inviter(client))
+    assert client.post("/comptes/2/effacer", data={"confirmation": "effacer camille"}).status_code == 404
+    assert 2 in faux_comptes.comptes
 
 
 def test_lien_de_nouveau_mot_de_passe(client, faux_comptes):
@@ -292,6 +311,9 @@ def test_chacun_relie_son_pronote(client, monkeypatch):
     assert not comptes.peut({"role": "invite", "droits": ["bibliotheque"], "actif": True}, "agenda")
     assert comptes.droit_requis("/agenda/connexion", "POST") == "agenda"
     assert pronote.Client is Faux and "agenda" in comptes.DROITS_INVITE
+    # Sans « Réviser » : pas de bouton Préparer, et la route refuse (la révision créée lui serait fermée)
+    assert 'action="/agenda/preparer"' not in invite.get("/agenda").text
+    assert invite.post("/agenda/preparer", data={"ev_id": "cours:x"}).status_code == 403
 
 
 def test_invite_voit_les_cours_publics_en_lecture_seule(client, monkeypatch):

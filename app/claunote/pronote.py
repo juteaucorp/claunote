@@ -324,6 +324,13 @@ def evenements(donnees: dict) -> list[dict]:
     return uniques
 
 
+def peut_reviser(compte_id: int | None = None) -> bool:
+    """Seul un compte qui a le droit « Réviser » reçoit des révisions préparées : sinon il ne pourrait pas les ouvrir,
+    et elles passeraient par le forfait ou les demandes de l'admin pour rien."""
+    from claunote import comptes
+    return comptes.peut(db.compte(int(compte_id or compte_courant())), "reviser")
+
+
 def preparer(ev: dict, aujourd_hui: dt.date | None = None) -> int | None:
     """Crée la révision d'une évaluation Pronote à partir des cours classés ; None si pas de cours."""
     aujourd_hui = aujourd_hui or dt.date.today()
@@ -385,7 +392,7 @@ def _synchroniser(client: Client) -> dict:
     _alertes(d)
     db.etat_ecrire(cle("pronote_synchro"), dt.datetime.now(PARIS).isoformat(timespec="minutes"))
     db.etat_ecrire(cle("pronote_erreurs"), " ; ".join(d.get("erreurs") or []) or None)
-    preparees = preparer_a_venir() if PREPARATION_AUTO else []
+    preparees = preparer_a_venir() if PREPARATION_AUTO and peut_reviser() else []
     return {"connecte": True, "evenements": len(evs), "preparees": preparees, "erreurs": d.get("erreurs") or []}
 
 

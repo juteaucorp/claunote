@@ -71,7 +71,8 @@ PAGES = [
 # Pages de rangement où l'admin ne travaille que sur ses propres dépôts, même avec « Tout voir » : chaque compte
 # trie ses imports, choisit sa formation et range ses matières (l'admin garde l'accès aux documents des autres
 # par « Tout voir » sur Tous les documents, Bibliothèque…).
-SES_DEPOTS = ("/import", "/organiser/matieres", "/deposer", "/actualites")   # « Actualités » : son fil à lui, pas un mélange
+SES_DEPOTS = ("/import", "/organiser/matieres", "/deposer", "/actualites", "/agenda")
+# « Actualités » : son fil à lui, pas un mélange ; « Agenda » : ses évaluations Pronote, pas celles de tous les comptes
 
 
 def tout_voir(compte: dict | None, chemin: str) -> bool:

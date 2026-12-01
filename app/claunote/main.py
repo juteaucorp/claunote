@@ -1229,8 +1229,10 @@ async def installation_enregistrer(request: Request, etape: str):
 # --- Comptes : invitations, droits, données de chacun (voir comptes.py) --------------------
 
 def _page_comptes(request: Request, statut: int = 200, **plus):
+    tous = db.comptes()
     return templates.TemplateResponse(request, "comptes.html", {
-        "comptes": db.comptes(), "invitations": db.invitations_recentes(15), "droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES},
+        "comptes": [k for k in tous if not k.get("supprime_le")],
+        "supprimes": [k for k in tous if k.get("supprime_le")], "invitations": db.invitations_recentes(15), "droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES},
         "droits_invite": comptes.DROITS_INVITE, "forfaits": comptes.FORFAIT, "forfait_invite": comptes.FORFAIT_INVITE,
         "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
         "maintenant": dt.datetime.now(dt.timezone.utc), "disque": disque.etat(),
@@ -1289,10 +1291,12 @@ def notification_test_comptes(request: Request, comptes_: list[int] = Form([], a
     return _retour_comptes("Notification de test : " + " ; ".join(resultats) + ".")
 
 
-def _cible(compte_id: int) -> dict:
+def _cible(compte_id: int, supprime: bool = False) -> dict:
+    """Le compte visé par une action de la page Comptes ; un compte supprimé n'accepte plus que l'effacement."""
     compte = db.compte(compte_id)
-    if not compte:
-        raise HTTPException(404, "compte inconnu")
+    if not compte or bool(compte.get("supprime_le")) != supprime:
+        raise HTTPException(404, "compte inconnu" if not compte else
+                            ("compte supprimé" if compte.get("supprime_le") else "compte pas supprimé"))
     return compte
 
 
@@ -1409,12 +1413,26 @@ def supprimer_compte(request: Request, compte_id: int, confirmation: str = Form(
         return _page_comptes(request, 400, erreur=f"Pour supprimer, tape exactement « {cible['identifiant']} ».")
     if cible["role"] == "admin" and db.nb_admins_actifs(sauf=compte_id) == 0:
         return _page_comptes(request, 400, erreur="Il faut toujours au moins un admin actif.")
-    db.supprimer_compte(compte_id)
+    db.fermer_compte(compte_id)
     comptes.oublier(compte_id)
     appareils.retirer_du_compte(compte_id)
-    securite.noter("compte_supprime", request, f"« {cible['identifiant']} » et ses données", alerte=(
-        f"Le compte « {cible['identifiant']} » et toutes ses données ont été supprimés."))
-    return _retour_comptes(f"Compte « {cible['identifiant']} » supprimé, avec ses données sur le site.")
+    securite.noter("compte_supprime", request, f"« {cible['identifiant']} » (ses données sont gardées)", alerte=(
+        f"Le compte « {cible['identifiant']} » a été supprimé. Ses données restent sur le site."))
+    return _retour_comptes(f"Compte « {cible['identifiant']} » supprimé : il ne peut plus se connecter. "
+                           "Ses données restent, jusqu'à ce que la personne demande de les effacer.")
+
+
+@app.post("/comptes/{compte_id}/effacer", response_class=HTMLResponse)
+def effacer_compte(request: Request, compte_id: int, confirmation: str = Form("")):
+    """À la demande de la personne seulement : les données d'un compte déjà supprimé partent pour de bon."""
+    cible = _cible(compte_id, supprime=True)
+    if confirmation.strip().lower() != f"effacer {cible['identifiant']}":
+        return _page_comptes(request, 400, erreur=f"Pour effacer ses données, tape exactement « effacer {cible['identifiant']} ».")
+    db.supprimer_compte(compte_id)
+    comptes.oublier(compte_id)
+    securite.noter("compte_efface", request, f"données de « {cible['identifiant']} » effacées à sa demande", alerte=(
+        f"Les données du compte supprimé « {cible['identifiant']} » ont été effacées."))
+    return _retour_comptes(f"Données de « {cible['identifiant']} » effacées du site.")
 
 
 @app.post("/comptes/invitations/{invitation_id}/annuler")
@@ -4348,6 +4366,8 @@ def agenda_deconnexion():
 @app.post("/agenda/preparer")
 def agenda_preparer(ev_id: str = Form(...)):
     """Évaluation Pronote → révision sur les cours de la matière (ou formulaire prérempli)."""
+    if not comptes.peut(moi(), "reviser"):   # sans « Réviser », il ne pourrait pas ouvrir la révision créée
+        raise HTTPException(403, "Ton compte n'a pas le droit « Réviser ».")
     ev = db.evenement(ev_id)
     if ev is None:
         raise HTTPException(404)
