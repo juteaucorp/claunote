@@ -74,6 +74,18 @@ def test_supprimer_un_compte_supprime_ses_donnees(base):
     assert _documents() == ["admin.pdf"]
 
 
+def test_fermer_un_compte_garde_ses_donnees(base):
+    invite = db.creer_compte("camille", "h", "invite", [])
+    with db.pour_compte(invite):
+        db.creer(200, "camille.pdf")
+    db.fermer_compte(invite)
+    k = db.compte(invite)
+    assert k["supprime_le"] and not k["actif"] and k["generation"] == 1
+    assert _documents() == ["camille.pdf"]                 # gardées jusqu'à ce que la personne demande l'effacement
+    db.supprimer_compte(invite)
+    assert _documents() == []
+
+
 def test_notifications_a_leur_compte(base):
     invite = db.creer_compte("camille", "h", "invite", [])
     db.enregistrer_abonnement("https://push/admin", "p", "a")              # sans compte : l'admin

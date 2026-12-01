@@ -12,7 +12,7 @@ class FauxComptes:
         self.comptes = {1: {"id": 1, "identifiant": "admin", "nom": None, "hash": None, "mdp_defaut": False,
                             "role": "admin", "droits": [], "actif": True, "generation": 0, "tout_voir": False,
                             "expire_le": None, "conditions_version": None, "conditions_le": None, "cree_par": None,
-                            "connecte_le": None, "connexion_appareil": None, "vu_le": None, "vu_appareil": None, "cree_le": dt.datetime.now(dt.timezone.utc),
+                            "connecte_le": None, "connexion_appareil": None, "vu_le": None, "vu_appareil": None, "supprime_le": None, "cree_le": dt.datetime.now(dt.timezone.utc),
                             "nb_documents": 0, "nb_revisions": 0}}
         self.invitations = {}
         self.depots = {}
@@ -32,6 +32,8 @@ class FauxComptes:
         m(db, "renommer_compte", lambda i, ident: self.comptes[i].update(identifiant=ident) or True)
         m(db, "deconnecter_compte", lambda i: self.comptes[i].update(generation=self.comptes[i]["generation"] + 1))
         m(db, "supprimer_compte", lambda i: self.comptes.pop(i, None))
+        m(db, "fermer_compte", lambda i: self.comptes[i].update(actif=False, tout_voir=False, supprime_le=dt.datetime.now(dt.timezone.utc),
+                                                              generation=self.comptes[i]["generation"] + 1))
         m(db, "nb_admins_actifs", lambda sauf=None: sum(1 for k in self.comptes.values()
                                                         if k["role"] == "admin" and k["actif"] and k["id"] != sauf))
         m(db, "creer_invitation", self.creer_invitation)

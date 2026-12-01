@@ -262,3 +262,12 @@ def test_verifier_emploi_du_temps_et_notes_seulement(fausse_base):
     assert evs == [] and sources == [] and notes[0]["id"] == "g1"   # contrôles et devoirs pas touchés
     assert "pronote_cours" in fausse_base["etat"] and "pronote_notes_suivies" in fausse_base["etat"]
     assert ("POST", "/verification", {"jours": 8}) in c.appels
+
+
+def test_preparation_auto_seulement_avec_le_droit_reviser(monkeypatch):
+    """Un compte sans « Réviser » ne reçoit pas de révisions préparées : il ne pourrait pas les ouvrir."""
+    sans = {"id": 2, "role": "invite", "droits": ["agenda"]}
+    avec = {"id": 3, "role": "invite", "droits": ["agenda", "reviser"]}
+    monkeypatch.setattr(pronote.db, "compte", lambda i: {2: sans, 3: avec}.get(i))
+    assert not pronote.peut_reviser(2)
+    assert pronote.peut_reviser(3)

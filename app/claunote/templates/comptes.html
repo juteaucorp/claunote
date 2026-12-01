@@ -152,14 +152,33 @@
   </div>
   {% if k.id != 1 and k.id != moi().id %}
   <form method="post" action="/comptes/{{ k.id }}/supprimer" class="supprimer">
-    <p class="doux">Supprimer le compte <strong>et toutes ses données sur le site</strong> (documents, fiches, cartes, questions).
-      Ses fichiers restent dans kDrive (Etudes/comptes/{{ k.identifiant }}) : à toi de les effacer si besoin.</p>
+    <p class="doux">Supprimer le compte : il ne peut plus se connecter. <strong>Ses données restent sur le site</strong>
+      (documents, fiches, notes, contenus publics) : elles ne s'effacent que si la personne le demande.</p>
     <input name="confirmation" placeholder="tape {{ k.identifiant }} pour confirmer" autocomplete="off" autocapitalize="none">
     <button class="lien-danger">Supprimer</button>
   </form>
   {% endif %}
 </details>
 {% endfor %}
+
+{% if supprimes %}
+<h2>Comptes supprimés ({{ supprimes|length }})</h2>
+<p class="doux">Ils ne peuvent plus se connecter. Leurs données restent ; ce qu'ils avaient rendu public reste partagé.
+  <strong>Efface-les seulement si la personne te le demande.</strong></p>
+{% for k in supprimes %}
+<details class="carte compte" id="compte-{{ k.id }}">
+  <summary><strong>{{ k.nom or k.identifiant }}</strong> <span class="doux">@{{ k.identifiant }}</span>
+    <span class="etiquette eteint">supprimé le {{ k.supprime_le|paris }}</span>
+    <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s) gardés</span></summary>
+  <form method="post" action="/comptes/{{ k.id }}/effacer" class="supprimer">
+    <p class="doux">À la demande de la personne : efface <strong>toutes ses données sur le site</strong> (documents, fiches,
+      cartes, notes, questions). Ses fichiers restent dans kDrive (Etudes/comptes/{{ k.identifiant }}) : à toi de les effacer si besoin.</p>
+    <input name="confirmation" placeholder="tape effacer {{ k.identifiant }}" autocomplete="off" autocapitalize="none">
+    <button class="lien-danger">Effacer ses données</button>
+  </form>
+</details>
+{% endfor %}
+{% endif %}
 
 <h2>Jetons récents</h2>
 <div class="carte">
