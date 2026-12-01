@@ -1482,6 +1482,18 @@ def revisions_en_attente(kd: KDrive):
                     traiter_revision(kd, rev)   # forfait du compte, ou accord de l'admin
             except agent.OpusEnPause as e:
                 opus_en_pause(e)
+            except (LimiteAtteinte, ClaudeIndisponible, KDriveIndisponible, Interrompu):
+                raise
+            except Exception as e:
+                # Plantage propre à CETTE révision (réponse inattendue, bogue) : les suivantes passent quand même,
+                # et elle ne repart pas sur Opus à chaque tour : en erreur au bout de ESSAIS_MAX essais
+                log(f"révision {rev['id']} : {e.__class__.__name__} : {e}")
+                if db.compter_essai("revisions", rev["id"]) >= ESSAIS_MAX:
+                    erreur = f"Erreur inattendue pendant la génération : {e.__class__.__name__} : {str(e)[:200]}"
+                    if rev.get("retouche") and rev.get("contenu"):
+                        db.finir_retouche(rev["id"], erreur=erreur)
+                    else:
+                        db.maj_revision(rev["id"], "erreur", erreur=erreur)
 
 
 def partages_du_compte(compte_id: int | None):

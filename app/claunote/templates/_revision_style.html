@@ -7,7 +7,7 @@
   .sommaire::-webkit-scrollbar { display: none; }
   .sommaire a { flex: none; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-size: .86rem; font-weight: 500; }
   .sommaire a:hover { border-color: var(--accent); color: var(--accent-fonce); }
-  .contenu-revision h2 { scroll-margin-top: 76px; }
+  .contenu-revision h2 { scroll-margin-top: calc(var(--haut-entete, 64px) + 12px); }
   .contenu-revision h2 { font-size: 1.15rem; margin: 22px 0 8px; color: var(--accent-fonce); }
   .contenu-revision h1 { font-size: 1.35rem; }
   .contenu-revision table { border-collapse: collapse; width: 100%; display: block; overflow-x: auto; }

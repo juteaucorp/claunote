@@ -4,9 +4,12 @@
          │               éditeur Markdown, enregistré tout seul pendant la frappe (POST /notes/<id>)
          │               ▦ Tableau : grille de cases (créer, ou modifier celui sous le curseur)
          │               collage Word / Google Docs et import .docx → Markdown (collage.py)
+         │               ↶ ↷ Annuler / Rétablir, titres, listes (puces, numéros, cases), citation, lien,
+         │               Tab dans une liste, Ctrl+B/I/K ; aperçu où les cases se cochent (cocher())
          ▼
     table notes (une par ligne, compte_id + row-level security, comme les cours)
-         ├──► /notes : épinglées, puis par matière ; recherche pendant la frappe ; archivées à part
+         ├──► /notes : épinglées, puis par matière (repliée au-delà de 6) ; tri gardé ; recherche ; archivées à part
+         ├──► note : dupliquer, PDF (pdf.note_pdf), texte .md
          ├──► page du cours : ses notes liées, les publiques des autres, ses notes de la matière à lier
          ├──► /notes : le cours lié de chaque note ; la note : « Ouvrir le cours »
          ├──► Recherche du site : « Dans tes notes »
@@ -53,13 +56,30 @@ def titre_affiche(note: dict) -> str:
 
 
 def extrait(texte: str | None, n: int = 160) -> str:
-    """Début du texte sur une ligne, sans la mise en forme Markdown."""
-    t = re.sub(r"```.*?```", " ", texte or "", flags=re.S)
+    """Début du texte sur une ligne, sans la mise en forme Markdown (tableaux, liens, code, formules gardées)."""
+    t = re.sub(r"```.*?(```|$)", " ", texte or "", flags=re.S)
+    t = re.sub(r"(?m)^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", " ", t)   # ligne | --- | --- | d'un tableau
+    t = re.sub(r"(?m)^\s*([-*_]\s*){3,}$", " ", t)                                   # séparateur ---
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", t)                                     # image
+    t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)                                  # [texte](lien) → texte
+    t = re.sub(r"<br\s*/?>", " ", t, flags=re.I)
     t = re.sub(r"(^|\n)\s*(#{1,6}|[-*+>]|\d+[.)])\s+", " ", t)
     t = re.sub(r"\[[ xX]\]\s*", "", t)
-    t = re.sub(r"[*_`]+", "", t)
-    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s*(?<!\\)\|\s*", " · ", t).replace("\\|", "|")                    # cases d'un tableau
+    t = re.sub(r"[*_`]+|~~", "", t)
+    t = re.sub(r"\s+", " ", t)
+    t = re.sub(r"(^|\s)·(\s·)+", r"\1·", t).strip(" ·")
     return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
+
+
+def extrait_carte(note: dict, n: int = 140) -> str:
+    """Extrait d'une carte de la liste : sans répéter le titre quand celui-ci vient de la première ligne."""
+    texte = note.get("debut") or note.get("contenu") or ""
+    if not (note.get("titre") or "").strip():
+        lignes = texte.lstrip().split("\n", 1)
+        texte = lignes[1] if len(lignes) > 1 else ""
+    e = extrait(texte, n)
+    return "" if e == titre_affiche(note) else e
 
 
 def _sans_accents(texte: str) -> str:
@@ -73,13 +93,35 @@ def requete_prefixe(q: str) -> str | None:
     return " & ".join(f"{m}:*" for m in mots) or None
 
 
-CASE = re.compile(r"<li>\s*\[([ xX])\]\s*")
+CASE = re.compile(r"<li>(\s*<p>)?\s*\[([ xX])\]\s*")
+CASE_SOURCE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]", re.M)
 
 
-def cases_a_cocher(rendu: str) -> str:
-    """« - [ ] » / « - [x] » du Markdown en vraies cases (affichage seulement)."""
-    return CASE.sub(lambda m: '<li class="tache"><input type="checkbox" disabled'
-                    + (' checked' if m.group(1) != " " else "") + "> ", rendu)
+def cases_a_cocher(rendu: str, cochables: bool = False) -> str:
+    """« - [ ] » / « - [x] » du Markdown en vraies cases. `cochables` (sa note, dans l'éditeur) : chaque case
+    porte son rang (data-case), et un appui la coche dans le texte (note.html, cocher())."""
+    rang = iter(range(1_000_000))
+
+    def case(m):
+        attributs = f' data-case="{next(rang)}"' if cochables else " disabled"
+        return (f'<li class="tache">{m.group(1) or ""}<input type="checkbox"{attributs}' + (' checked' if m.group(2) != " " else "")
+                + ' aria-label="Fait"> ')
+    return CASE.sub(case, rendu)
+
+
+def cocher(contenu: str, rang: int, fait: bool) -> str:
+    """Coche (ou décoche) la case n° `rang` du texte, hors blocs de code ; texte inchangé si elle n'existe pas."""
+    morceaux = re.split(r"(```.*?(?:```|$))", contenu, flags=re.S)
+    vus = 0
+    for i, m in enumerate(morceaux):
+        if i % 2:
+            continue
+        for c in CASE_SOURCE.finditer(m):
+            if vus == rang:
+                morceaux[i] = m[:c.start(1)] + ("x" if fait else " ") + m[c.end(1):]
+                return "".join(morceaux)
+            vus += 1
+    return contenu
 
 
 def nom_fichier(note: dict) -> str:

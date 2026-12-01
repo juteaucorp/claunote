@@ -104,7 +104,7 @@
   {% if essentiel.en_bref %}<p class="en-bref">{{ essentiel.en_bref }}</p>{% endif %}
   <ol>
     {% for p in essentiel.points %}
-    <li class="{{ 'alerte' if p.articles|selectattr('alerte')|list }} {{ 'lu' if p.lu }}">
+    <li class="{{ 'alerte' if (p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list) }} {{ 'lu' if p.lu }}">
       <p>{% if p.titre %}<strong>{{ p.titre }}</strong> : {% endif %}{{ p.texte }}</p>
       {% if p.action %}<p class="a-faire">{{ icone('check', 14) }}<span><strong>À faire</strong> : {{ p.action }}</span></p>{% endif %}
       <div class="sources doux">
@@ -258,7 +258,7 @@
   #retour-releve:empty { display: none; }
   .filtre { margin: 0 0 12px; }
   h2.jour { font-size: 1rem; color: var(--doux); font-family: inherit; font-weight: 600; margin: 18px 0 8px; }
-  .actus > li { scroll-margin-top: 90px; }
+  .actus > li { scroll-margin-top: calc(var(--haut-entete, 64px) + 26px); }
   .actus .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .82rem; margin-bottom: 2px; }
   .actus .point { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
   .actus .source { font-weight: 600; color: var(--texte); opacity: .8; }
@@ -287,7 +287,7 @@
   .essentiel .tete .doux { font-size: .8rem; }
   .essentiel ol { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: pt; display: grid; gap: 10px; }
   .essentiel li { counter-increment: pt; display: grid; grid-template-columns: 24px 1fr; column-gap: 8px; }
-  .essentiel li::before { content: counter(pt); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
+  .essentiel li::before { content: counter(pt); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--sur-accent, #fff);
     font-size: .78rem; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
   .essentiel li.alerte::before { background: var(--alerte); content: "!"; }
   .essentiel li p, .essentiel li.alerte p { margin: 0; line-height: 1.4; color: var(--texte); }
@@ -348,7 +348,7 @@
   .depuis svg { flex: none; color: var(--accent); }
   .depuis strong { color: var(--texte); }
   .depuis .rouge { color: var(--alerte); }
-  .neuf { padding: 0 7px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 700; font-size: .7rem;
+  .neuf { padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--sur-accent, #fff); font-weight: 700; font-size: .7rem;
     line-height: 18px; letter-spacing: .02em; text-transform: uppercase; }
   .suite { padding: 0 7px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent-fonce); font-weight: 600; font-size: .7rem; line-height: 16px; }
   .couverture { padding: 0 7px; border-radius: 999px; background: var(--bord); color: var(--texte); font-weight: 600; font-size: .72rem; line-height: 18px; }

@@ -191,7 +191,8 @@ def repondre_local(question: str, historique: list[dict], passages: list[dict], 
             "demande": str(d.get("question_pour_aide") or "").strip()[:500]}
 
 
-VERDICT = re.compile(r"\n*\s*BROUILLON\s*:\s*(juste|corrigé|corrige)\s*\.?\s*$", re.I)
+# Ligne du verdict, n'importe où (l'IA la met souvent avant la section « Sources web », qui doit aussi finir), en gras ou non
+VERDICT = re.compile(r"^[ \t]*[*_]*BROUILLON[*_]*\s*:\s*[*_]*(juste|corrigé|corrige)[*_]*\s*\.?[*_]*[ \t]*$\n?", re.I | re.M)
 
 
 def repondre_ia(question: str, historique: list[dict], passages: list[dict], portee: str = "", agenda: str = "",
@@ -207,12 +208,13 @@ def repondre_ia(question: str, historique: list[dict], passages: list[dict], por
     def lire(reponse: str):
         reponse = reponse.strip()
         verdict = None
-        m = VERDICT.search(reponse)
-        if m:
-            verdict, reponse = m.group(1).lower() == "juste", reponse[:m.start()].rstrip()
+        trouves = list(VERDICT.finditer(reponse))
+        if trouves:
+            verdict = trouves[-1].group(1).lower() == "juste"
+            reponse = re.sub(r"\n{3,}", "\n\n", VERDICT.sub("", reponse)).strip()
         if not reponse:
             raise ErreurAgent("réponse vide")
-        contenu, web = revision.separer_web(reponse)
+        contenu, web = revision.separer_web(revision.sans_cloture(reponse, markdown_seul=True))
         return contenu, web, verdict
 
     consigne = ""

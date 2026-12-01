@@ -30,6 +30,7 @@
   (sinon la sélection de départ), alertes activées sur chaque sujet. Il change une source ou un sujet : son fil
   devient le sien (« personnalisé ») ; un bouton le remet sur le fil par défaut.
 """
+import contextvars
 import datetime as dt
 import hashlib
 import html
@@ -37,6 +38,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -57,7 +59,8 @@ AGE_NOTIF = 2             # jours : un article plus vieux ne sonne jamais (flux 
 POINT_TOUTES = 3 * 3600   # « L'essentiel » refait au plus toutes les 3 h (ou tout de suite pour une alerte)
 POINT_FENETRE = 24        # heures d'actualité prises en compte pour le point du jour
 POINT_SEUIL = 0.6         # importance minimale d'un article pour entrer dans le point
-POINT_MAX = 14            # articles proposés à l'IA pour le point
+POINT_MAX = 40            # articles lus pour le point (regroupés par information)
+POINT_HISTOIRES = 16      # histoires distinctes proposées à l'IA
 UA = "Mozilla/5.0 (compatible; Claunote/1.0; lecteur RSS personnel)"
 DEFAUT = {"ia": True, "quotidien": "auto"}   # quotidien : "auto" (ton heure de lecture), "HH:MM" ou "non"
 QUOTIDIEN_DEFAUT = dt.time(7, 30)   # heure de la notification du jour tant qu'on ne sait pas quand tu lis
@@ -174,26 +177,45 @@ Pour chaque article :
 Réponds seulement en JSON, un objet par article, tous les articles :
 [{{"id": 12, "sujets": ["S1"], "score": 0.9, "titre": "...", "resume": "...", "alerte": true, "evenement": "...", "notion": "..."}}]"""
 
-PROMPT_POINT = """Tu fais « L'essentiel » de la veille d'un élève ou d'un étudiant : ce qu'il doit savoir de
-l'actualité des dernières 24 heures sur ses sujets, en 30 secondes, d'un seul coup d'œil.
-{formation}Sur l'entrée : les articles importants, un par ligne en JSON (id, source, titre, resume, alerte, notion,
-sources = nombre de sites qui en parlent).
-{precedent}Écris :
-- "en_bref" : UNE phrase de 20 mots au plus, ce qu'il faut retenir de la journée s'il ne lit que ça (le fait le
-  plus important d'abord) ; si rien de marquant : « Journée calme : … » ;
-- "points" : de 3 à 5 points, du plus important au moins important (une alerte ou une info reprise par beaucoup
-  de sources passe devant). Un point = UNE information (regroupe les articles qui parlent de la même chose) :
+PROMPT_POINT = """Tu fais « L'essentiel » de la veille d'un élève ou d'un étudiant : les 3 à 5 informations des
+dernières 24 heures qu'il doit vraiment connaître, en 30 secondes, d'un seul coup d'œil.
+{formation}Sur l'entrée : les histoires du jour, une par ligne en JSON (id, source, titre, resume, alerte, notion,
+sources = nombre de sites qui en parlent). Les articles qui racontent la même chose sont déjà regroupés.
+{precedent}Choisis comme un rédacteur en chef exigeant, pas comme un fil d'actualité :
+- PERTINENCE : ce qui compte pour LUI, d'après sa formation et son futur métier (les systèmes, réseaux et outils
+  qu'il apprend ou administre), avant ce qui fait du bruit. Un produit de niche qu'il n'utilise pas ne passe
+  que s'il est massivement exploité ou très repris ;
+- VARIÉTÉ : pas plus de 2 points du même genre (fuites de données, failles, pannes, IA, réglementation…).
+  Plusieurs failles ou fuites de moindre ampleur = UN seul point qui les regroupe (« Failles du jour : NFS
+  Linux, WP Rocket »), cite alors tous leurs ids. S'il y a mieux ailleurs (réseau, système, cloud, métier,
+  examens, droit du numérique), fais-lui de la place ;
+- FIABILITÉ : une rumeur, une affirmation non vérifiée, une annonce sans preuve n'est PAS un point
+  (« confirme » : false si tu en gardes une malgré tout, elle sera retirée) ;
+- MOINS MAIS MIEUX : 3 points forts valent mieux que 5 dont 2 faibles ; jamais deux points sur la même histoire.
+Écris :
+- "en_bref" : UNE phrase de 20 mots au plus, le fait le plus important de la journée et pourquoi il compte
+  (pas deux faits collés par un point-virgule) ; si rien de marquant : « Journée calme : … » ;
+- "points" : de 2 à 5 points, du plus important au moins important :
   - "titre" : 2 à 5 mots qui disent de quoi il s'agit (« Fuite France Travail », « Faille FortiOS ») ;
-  - "texte" : 25 mots au plus, en français, style dépêche : le fait, qui est touché, l'ampleur ; pas
-    d'introduction, pas de « cet article », pas de point sans fait concret ;
-  - "action" : ce qu'il doit faire, 10 mots au plus (« Mettre à jour FortiOS en 7.4.5 »), "" si rien ;
+  - "texte" : 25 mots au plus, en français, style dépêche : le fait, qui est touché, l'ampleur, et en quoi ça
+    le concerne ; pas d'introduction, pas de « cet article » ;
+  - "urgent" : true SEULEMENT si l'info doit être connue ou traitée aujourd'hui (faille critique activement
+    exploitée dans un produit très répandu, fuite massive qui touche peut-être ses comptes, panne majeure en
+    cours). 1 point urgent au plus, 2 les jours exceptionnels ; la plupart des jours : aucun ;
+  - "action" : un geste concret et vérifiable qu'un étudiant peut faire lui-même, 10 mots au plus, avec la
+    version, la commande ou le réglage (« Mettre à jour FortiOS en 7.4.5 », « Vérifier son e-mail sur
+    haveibeenpwned.com ») ; "" si rien de concret : jamais « rester vigilant », « surveiller », « appliquer les
+    correctifs dès leur publication », « se tenir informé » ;
   - "suite" : true si c'est la suite d'un point de l'essentiel précédent (du nouveau sur la même histoire) ;
-  - "ids" : les articles dont vient le point (au moins un, uniquement ceux de l'entrée) ;
-- "a_retenir" : si une de ces infos illustre bien une notion de cours de sa formation, {{"notion": "1 à 4 mots",
-  "texte": "20 mots au plus : le lien entre l'info et la notion, pour réviser"}} ; sinon null.
+    une suite sans fait nouveau n'a pas sa place ;
+  - "confirme" : false pour une information non vérifiée, sinon true ;
+  - "ids" : les histoires dont vient le point (au moins une, uniquement celles de l'entrée) ;
+- "a_retenir" : la meilleure occasion de réviser : une info qui illustre une notion de cours de sa formation
+  (de préférence une notion technique de son programme), {{"notion": "1 à 4 mots", "texte": "20 mots au plus :
+  le lien entre l'info et la notion, pour réviser"}} ; sinon null.
 Réponds seulement en JSON :
-{{"en_bref": "...", "points": [{{"titre": "...", "texte": "...", "action": "", "suite": false, "ids": [12, 15]}}],
-  "a_retenir": {{"notion": "...", "texte": "..."}}}}"""
+{{"en_bref": "...", "points": [{{"titre": "...", "texte": "...", "urgent": false, "action": "", "suite": false,
+  "confirme": true, "ids": [12, 15]}}], "a_retenir": {{"notion": "...", "texte": "..."}}}}"""
 
 
 def formation_texte() -> str:
@@ -1036,7 +1058,17 @@ def point() -> dict | None:
     return p if isinstance(p, dict) else None
 
 
-def lire_point(texte: str, ids: set[int]) -> dict:
+# « À faire » creux : mieux vaut rien qu'un conseil qui vaut pour toutes les failles
+ACTION_VAGUE = re.compile(r"vigilan|surveill|se tenir inform|rester (attentif|inform|prudent)|suivre l'actualit|"
+                          r"d[èe]s (leur|sa|la) (publication|disponibilit|sortie)|quand (ils|elles?) seront|"
+                          r"sensibilis|faire attention|être prudent", re.I)
+URGENTS_MAX = 2
+
+
+def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None = None,
+               alertes: set[int] | None = None) -> dict:
+    """Le JSON de l'IA en points sûrs : ids de l'entrée seulement (une histoire citée = tous ses articles),
+    rumeurs et doublons retirés, « ! » réservé à une alerte jugée urgente (2 au plus), « À faire » creux vidés."""
     debut, fin = texte.find("{"), texte.rfind("}")
     try:
         d = json.loads(texte[debut:fin + 1]) if debut >= 0 else None
@@ -1044,14 +1076,33 @@ def lire_point(texte: str, ids: set[int]) -> dict:
         d = None
     if not isinstance(d, dict) or not isinstance(d.get("points"), list):
         raise agent.ErreurAgent("point du jour illisible")
-    points = []
-    for p in d["points"][:5]:
+    groupes = groupes or {}
+    points, urgents = [], 0
+    for p in d["points"][:8]:
         if not isinstance(p, dict) or not str(p.get("texte") or "").strip():
             continue
-        cites = [int(i) for i in (p.get("ids") or []) if str(i).isdigit() and int(i) in ids]
-        if cites:
-            points.append({"texte": _ligne(p["texte"], 240), "ids": cites[:6], "titre": _ligne(p.get("titre"), 60),
-                           "action": _ligne(p.get("action"), 100), "suite": p.get("suite") is True})
+        cites = []
+        for i in p.get("ids") or []:
+            if str(i).isdigit() and int(i) in ids:
+                cites += [j for j in groupes.get(int(i), [int(i)]) if j not in cites]
+        if not cites or p.get("confirme") is False:   # une rumeur n'est pas « l'essentiel »
+            continue
+        titre = _ligne(p.get("titre"), 60)
+        double = next((x for x in points if (titre and titre.casefold() == x["titre"].casefold())
+                       or len(set(cites) & set(x["ids"])) * 2 >= min(len(cites), len(x["ids"]))), None)
+        if double:   # la même histoire racontée deux fois : un seul point, avec toutes ses sources
+            double["ids"] = list(dict.fromkeys(double["ids"] + cites))[:8]
+            continue
+        if len(points) >= 5:
+            continue
+        action = _ligne(p.get("action"), 100)
+        if ACTION_VAGUE.search(action):
+            action = ""
+        urgent = (p.get("urgent") is True and urgents < URGENTS_MAX
+                  and (alertes is None or bool(alertes & set(cites))))
+        urgents += urgent
+        points.append({"texte": _ligne(p["texte"], 240), "ids": cites[:8], "titre": titre, "action": action,
+                       "suite": p.get("suite") is True, "urgent": urgent})
     if not points:
         raise agent.ErreurAgent("point du jour sans aucun point relié aux articles")
     r = d.get("a_retenir")
@@ -1059,6 +1110,32 @@ def lire_point(texte: str, ids: set[int]) -> dict:
     if isinstance(r, dict) and _ligne(r.get("notion"), 60) and _ligne(r.get("texte"), 200):
         a_retenir = {"notion": _ligne(r.get("notion"), 60).strip(" .«»"), "texte": _ligne(r.get("texte"), 200)}
     return {"points": points, "en_bref": _ligne(d.get("en_bref"), 200), "a_retenir": a_retenir}
+
+
+def histoires(candidats: list[dict], limite: int) -> list[dict]:
+    """Les articles du point regroupés par information (même « evenement ») : l'IA voit des histoires distinctes,
+    pas cinq fois la même fuite, avec le nombre de sites qui en parlent."""
+    par_ev, liste = {}, []
+    for a in candidats:
+        ev = a.get("evenement")
+        h = par_ev.get(ev) if ev else None
+        if h:
+            h["ids"].append(a["id"])
+            h["alerte"] = h["alerte"] or bool(a["alerte"])
+            if a["source"] not in h["noms"]:
+                h["noms"].append(a["source"])
+            h["sources"] = max(h["sources"], a.get("sources") or 1, len(h["noms"]))
+            h["notion"] = h["notion"] or a.get("notion") or ""
+            continue
+        if len(liste) >= limite:
+            continue
+        h = {"id": a["id"], "ids": [a["id"]], "noms": [a["source"]], "titre": a.get("titre_ia") or a["titre"],
+             "resume": a["pourquoi"] or a["extrait"][:200], "alerte": bool(a["alerte"]),
+             "notion": a.get("notion") or "", "sources": a.get("sources") or 1}
+        liste.append(h)
+        if ev:
+            par_ev[ev] = h
+    return liste
 
 
 def _ligne(texte, longueur: int) -> str:
@@ -1140,17 +1217,19 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
         return False
     if not claude_ok():
         return False
-    entree = "\n".join(json.dumps({"id": a["id"], "source": a["source"], "titre": a.get("titre_ia") or a["titre"],
-                                   "resume": a["pourquoi"] or a["extrait"][:200], "alerte": bool(a["alerte"]),
-                                   "notion": a.get("notion") or "", "sources": a.get("sources") or 1},
-                                  ensure_ascii=False) for a in candidats)
+    lot = histoires(candidats, POINT_HISTOIRES)
+    entree = "\n".join(json.dumps({"id": h["id"], "source": " · ".join(h["noms"][:3]), "titre": h["titre"],
+                                   "resume": h["resume"], "alerte": h["alerte"], "notion": h["notion"],
+                                   "sources": h["sources"]}, ensure_ascii=False) for h in lot)
+    groupes = {h["id"]: h["ids"] for h in lot}
+    alertes = {a["id"] for a in candidats if a["alerte"]}
     avant = [x.get("titre") or x["texte"] for x in (ancien.get("points") or [])
              if maintenant - float(ancien.get("le") or 0) < POINT_AFFICHE]
     precedent = ("L'essentiel précédent disait : " + " ; ".join(avant) + ".\n") if avant else ""
     try:
         consigne = PROMPT_POINT.format(formation=formation_texte(), precedent=precedent)
         lu, modele = agent.demander("actualites_point", consigne, Path(tempfile.gettempdir()), entree=entree,
-                                    timeout=300, lire=lambda t: lire_point(t, set(ids)))
+                                    timeout=300, lire=lambda t: lire_point(t, set(groupes), groupes, alertes))
     except agent.ErreurAgent as e:
         log(f"point du jour impossible ({e}) : l'ancien reste affiché")
         # pas de nouvel essai à chaque tour : on attend la prochaine fenêtre de 3 h
@@ -1193,18 +1272,67 @@ def regrouper(liste: list[dict], depuis: dt.datetime | None = None) -> list[dict
     return cartes
 
 
+# « Revoir ton cours » : chaque recherche classe TOUS les cours qui contiennent la notion (ts_rank lit leur texte
+# entier) : ~30 à 300 ms par notion avec quelques milliers de cours, jusqu'à 12 par page, à chaque affichage et à
+# chaque rafraîchissement invisible (20 s). Gardé en mémoire par compte : frais 10 min ; plus vieux (jusqu'à 1 jour),
+# montré tout de suite et refait en arrière-plan. Les cours changent rarement, le lien suit au plus tard 10 min après.
+COURS_FRAIS = 600
+COURS_GARDE = 86400
+_COURS: dict[tuple, tuple[float, dict | None]] = {}
+_cours_en_cours: set[tuple] = set()
+_cours_verrou = threading.Lock()
+
+
+def _chercher_cours(cle: tuple, notion: str) -> dict | None:
+    try:
+        r = db.recherche(notion, 1)
+    except Exception as e:   # recherche impossible : la page s'affiche sans le lien
+        log(f"cours lié à « {notion} » introuvable : {e}")
+        raise
+    finally:
+        with _cours_verrou:
+            _cours_en_cours.discard(cle)
+    trouve = r[0] if r else None
+    with _cours_verrou:
+        if len(_COURS) > 5000:
+            _COURS.clear()
+        _COURS[cle] = (time.monotonic(), trouve)
+    return trouve
+
+
 def cours_lies(notions: list[str], limite: int = 12) -> dict[str, dict]:
     """Notion de cours → ton cours le plus proche (recherche plein texte), pour « Revoir ton cours »."""
     trouves = {}
+    # Le compte (et ses partages) : chacun ne voit que ses cours
+    contexte = (db._compte.get(), db._partages.get())
     for n in list(dict.fromkeys(n for n in notions if n))[:limite]:
-        try:
-            r = db.recherche(n, 1)
-        except Exception as e:   # recherche impossible : la page s'affiche sans le lien
-            log(f"cours lié à « {n} » introuvable : {e}")
-            continue
+        cle = (contexte, n)
+        garde = _COURS.get(cle)
+        age = time.monotonic() - garde[0] if garde else None
+        if garde and age < COURS_GARDE:
+            if age >= COURS_FRAIS:
+                with _cours_verrou:
+                    relancer = cle not in _cours_en_cours
+                    _cours_en_cours.add(cle)
+                if relancer:   # dans le même contexte de compte que la page, sans la faire attendre
+                    tache = contextvars.copy_context()
+                    threading.Thread(target=lambda: tache.run(_cours_silencieux, cle, n), daemon=True).start()
+            r = garde[1]
+        else:
+            try:
+                r = _chercher_cours(cle, n)
+            except Exception:
+                continue
         if r:
-            trouves[n] = r[0]
+            trouves[n] = r
     return trouves
+
+
+def _cours_silencieux(cle: tuple, notion: str):
+    try:
+        _chercher_cours(cle, notion)
+    except Exception:
+        pass
 
 
 # --- Vignettes : l'image de l'article, passée par le site ---------------------------------

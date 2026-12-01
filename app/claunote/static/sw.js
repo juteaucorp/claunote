@@ -36,7 +36,11 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(caches.match(req).then((r) => r || fetch(req).then((rep) => {
       if (rep.ok && url.searchParams.has("v")) {
         const copie = rep.clone();
-        caches.open(VERSION).then((c) => c.put(req, copie));
+        // Les versions d'avant du même fichier partent : sans ça, chaque mise à jour ajoutait ses scripts au cache
+        // de l'iPhone (jamais vidé, VERSION ne change pas à chaque mise à jour)
+        caches.open(VERSION).then((c) => c.put(req, copie).then(() => c.keys()).then((cles) => Promise.all(cles
+          .filter((k) => { const u = new URL(k.url); return u.pathname === url.pathname && u.search !== url.search; })
+          .map((k) => c.delete(k)))));
       }
       return rep;
     })));

@@ -86,6 +86,9 @@
     --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(217, 119, 87, .16), transparent 60%),
       radial-gradient(90% 50% at 0% 100%, rgba(240, 190, 140, .18), transparent 60%);
   }
+  /* Hauteur de l'en-tête collant (encoche comprise) : barres collantes et ancres se placent dessous, jamais derrière */
+  :root { --haut-entete: calc(65px + env(safe-area-inset-top, 0px)); }
+  @media (max-width: 1000px) { :root { --haut-entete: calc(59px + env(safe-area-inset-top, 0px)); } }
   /* Sombre : celui de l'appareil (Auto) sauf si « Clair » est choisi dans Réglages → Apparence, ou « Sombre » choisi */
   {% set sombre %}
       --fond: #1c1b1a; --fond-doux: #232220; --carte: #262523; --texte: #eeebe4; --doux: #a7a299;
@@ -99,6 +102,8 @@
   {% endset %}
   @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { {{ sombre }} } }
   :root[data-theme="sombre"] { {{ sombre }} }
+  /* Auto : cases, listes, dates et barres de défilement natives suivent aussi l'appareil (blanches sur fond sombre sinon) */
+  :root { color-scheme: light dark; }
   :root[data-theme="clair"] { color-scheme: light; } :root[data-theme="sombre"] { color-scheme: dark; }
 {% if ap.style == 'vigie' %}{% include "_style_vigie.html" %}{% endif %}
   * { box-sizing: border-box; }
@@ -151,7 +156,7 @@
     border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
   .papillon-vol img { width: 100%; height: 100%; display: block; }
   .bulle-papillon { position: fixed; z-index: 82; padding: 6px 12px; border-radius: 999px; pointer-events: none;
-    background: var(--accent); color: #fff; font-weight: 700; font-size: .85rem; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+    background: var(--accent); color: var(--sur-accent, #fff); font-weight: 700; font-size: .85rem; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
   .marque .logo .visuellement-cache { clip-path: inset(50%); white-space: nowrap; }
   @keyframes roue { to { transform: rotate(360deg); } }
   @keyframes coche { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
@@ -229,6 +234,8 @@
   }
 
   main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+  /* Un lien ou un mot très long (résumé, titre collé) passe à la ligne au lieu d'élargir la page sur téléphone */
+  main { overflow-wrap: break-word; }
   /* Sélection de texte : Safari remplit les blancs d'une sélection jusqu'au bord du bloc « racine » le plus proche
      (sans rien de positionné, c'était body : bande sur toute la largeur de la fenêtre, et décalée en hauteur car
      peinte dans un autre calque que le texte). main et les cartes positionnés = la sélection reste dans la carte. */
@@ -260,6 +267,8 @@
 
   input, select, button { font: inherit; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); }
   input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Cases et boutons radio natifs aux couleurs du thème (bleu système sinon, détonnant en sombre) */
+  input[type=checkbox], input[type=radio], progress { accent-color: var(--accent); }
   button { cursor: pointer; font-weight: 500; }
   a.bouton, .fin button, .actions button { white-space: nowrap; }
   button:hover { border-color: var(--accent); }
@@ -278,6 +287,9 @@
   summary { cursor: pointer; color: var(--accent-fonce); font-weight: 500; }
   ol.quiz > li { margin-bottom: 16px; }
   .transcription { overflow-wrap: anywhere; }
+  /* Tableaux d'un cours ou d'une fiche : ils défilent de côté, sans couper les mots lettre par lettre (« Proto/cole ») */
+  .transcription table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-collapse: collapse; }
+  .transcription th, .transcription td { overflow-wrap: normal; word-break: normal; }
   .transcription pre { overflow-x: auto; background: var(--fond-doux); padding: 10px; border-radius: 8px; }
   /* Schémas dessinés par l'IA (schemas.py) : toujours sur fond clair, comme sur une feuille, même en mode sombre */
   figure.schema { margin: 16px 0; padding: 12px; border-radius: 14px; background: #fff; border: 1px solid var(--bord); text-align: center; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -334,7 +346,7 @@
     width: max-content; max-width: calc(100vw - 32px); padding: 12px 16px; border-radius: 14px; background: var(--carte); color: var(--texte);
     border: 2px solid var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.25); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
   .toast-apercu.visible { opacity: 1; transform: translate(-50%, 0); }
-  @media (max-width: 720px) { .toast-apercu { bottom: calc(92px + env(safe-area-inset-bottom)); } }
+  @media (max-width: 1000px) { .toast-apercu { bottom: calc(92px + env(safe-area-inset-bottom)); } }  /* au-dessus des onglets du bas (≤ 1000 px) */
   .apercu-compte { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 14px 0; }
   .apercu-compte button { margin: 0; }
   .connexion input { width: 100%; }
@@ -368,6 +380,8 @@
     .grille .carte { padding: 12px 14px; }
     button, a.bouton, select, input:not([type=checkbox]):not([type=radio]) { min-height: 44px; }
     button, a.bouton { border-radius: 999px; padding-left: 18px; padding-right: 18px; }
+    /* Libellé plus long que l'écran (« Mettre mon fil par défaut pour tout le monde ») : il passe à la ligne au lieu de déborder */
+    .actions button, .actions a.bouton { white-space: normal; max-width: 100%; }
     .carte { border-radius: 22px; }
     table.notes .large { display: none; } table.notes td, table.notes th { padding: 6px 4px; }
     iframe.scan { display: none; }
@@ -447,7 +461,7 @@
   .quai-matieres > .doux { width: 100%; font-size: .8rem; }
   .matiere-cible { padding: 8px 14px; border-radius: 999px; background: var(--carte); border: 1.5px solid var(--bord); font-weight: 600; transition: transform .15s, background .15s; }
   .matiere-cible.proposee { border-color: var(--accent); }
-  .matiere-cible.survol { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(1.12); }
+  .matiere-cible.survol { background: var(--accent); border-color: var(--accent); color: var(--sur-accent, #fff); transform: scale(1.12); }
   .tirer { position: absolute; left: 0; right: 0; height: 56px; margin-top: -56px; display: flex; align-items: center; justify-content: center; gap: 10px;
     color: var(--doux); font-size: .85rem; opacity: 0; pointer-events: none; }
   .tirer img { width: 28px; height: 28px; }
@@ -729,9 +743,16 @@
       if (actif && zone.contains(actif) && actif.matches("input, textarea, select, [contenteditable]")) return true;
       const sel = window.getSelection && window.getSelection();
       if (sel && !sel.isCollapsed && zone.contains(sel.anchorNode)) return true;
+      // Liste déroulante : sans option « selected » écrite, la première est choisie d'office (defaultSelected faux) ;
+      // la comparer option par option la croyait changée, et Actualités (ses filtres) ne se mettait jamais à jour
+      const choixParDefaut = (c) => {
+        const o = [...c.options], d = o.filter((x) => x.defaultSelected);
+        return d.length ? o.indexOf(d[d.length - 1]) : o.findIndex((x) => !x.disabled);
+      };
       return [...zone.querySelectorAll("input, textarea, select")].some((c) =>
         c.type === "checkbox" || c.type === "radio" ? c.checked !== c.defaultChecked
-        : c.tagName === "SELECT" ? [...c.options].some((o) => o.selected !== o.defaultSelected)
+        : c.tagName === "SELECT" ? (c.multiple ? [...c.options].some((o) => o.selected !== o.defaultSelected)
+                                               : c.selectedIndex !== choixParDefaut(c))
         : c.type !== "hidden" && c.type !== "file" ? c.value !== c.defaultValue : c.files && c.files.length > 0);
     };
     const planifier = (ms) => { clearTimeout(minuteur); minuteur = setTimeout(rafraichir, ms); };
@@ -771,6 +792,8 @@
           if (details.length === ouverts.length) details.forEach((d, i) => { d.open = ouverts[i]; });
           if (window.htmx) htmx.process(zone);
           window.scrollTo(0, y);
+          // Contenu neuf : les gestes (article glissé, poignées d'À vérifier) se reposent dessus (static/gestes.js)
+          document.dispatchEvent(new CustomEvent("claunote:contenu", { detail: zone }));
         }
         attente = rythme();
       } catch (_) {

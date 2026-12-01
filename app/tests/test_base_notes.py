@@ -172,3 +172,16 @@ def test_notes_lues_par_une_revision(base):
         assert db.changer_visibilite("notes", privee, True)
     with db.pour_compte(1):
         assert [n["id"] for n in db.notes_publiques_du_document(cours)] == [privee]
+
+
+def test_tri_des_notes(base):
+    with db.pour_compte(1):
+        b = db.creer_note("", "## Bravo\nsuite")["id"]
+        a = db.creer_note("alpha", "x")["id"]
+        c = db.creer_note("Charlie", "y")["id"]
+        db.maj_note(b, None, contenu="## Bravo\nmodifiée en dernier")
+        assert [n["id"] for n in db.notes(tri="titre")] == [a, b, c]       # titre, sinon début du texte sans « ## »
+        assert [n["id"] for n in db.notes(tri="creee")] == [c, a, b]
+        assert [n["id"] for n in db.notes()][0] == b                       # modifiées récemment (par défaut)
+        db.changer_note(c, epinglee=True)
+        assert [n["id"] for n in db.notes(tri="titre")] == [c, a, b]       # épinglées toujours en tête

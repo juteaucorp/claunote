@@ -450,26 +450,48 @@ def _web_propre(sources) -> list[dict]:
 
 def separer_web(texte: str) -> tuple[str, list[dict]]:
     """Retire la section « Sources web » d'un support Markdown et la renvoie en liste."""
-    i = texte.rfind(SOURCES_WEB)
-    if i < 0:
+    titres = list(RE_SOURCES_WEB.finditer(texte))
+    if not titres:
         return texte, []
-    sources = [{"repere": m.group(1), "titre": m.group(2).strip(" -—–:"), "url": m.group(3)}
-               for m in re.finditer(r"\[(W\d+)\]\s*(.*?)\s*(https?://\S+?)[)>.,]*$", texte[i:], re.M)]
+    i = titres[-1].start()   # « ### Sources web » aussi : sinon un « # » orphelin restait à la fin du support
+    sources = [{"repere": m.group(1), "titre": _titre_web(m.group(2)), "url": _url_web(m.group(3), m.group(4))}
+               for m in re.finditer(r"\[(W\d+)\]\s*(.*?)\s*<?(https?://[^\s<>]+?)([)>.,]*)$", texte[i:], re.M)]
     return texte[:i].rstrip(), _web_propre(sources)
 
 
+RE_SOURCES_WEB = re.compile(r"^[ \t]*#{1,4}[ \t]+(?:\*\*)?sources? web(?!\w)", re.I | re.M)
+
+
+def _url_web(url: str, fin: str) -> str:
+    """Rend les « ) » de l'adresse elle-même (« …/wiki/Python_(langage) ») retirés avec la ponctuation de fin."""
+    while fin.startswith(")") and url.count("(") > url.count(")"):
+        url, fin = url + ")", fin[1:]
+    return url
+
+
+def _titre_web(brut: str) -> str:
+    """« [Titre](https://…) », « **Titre** : <https://…> » ou « Titre — https://… » → « Titre »."""
+    titre = brut.strip().rstrip("(<[").strip()
+    titre = re.sub(r"^\[(.+?)\]$", r"\1", titre)   # lien Markdown dont l'adresse est le groupe url
+    return titre.replace("**", "").strip(" -—–:*_")
+
+
 def web_json(texte: str) -> list[dict]:
-    debut, fin = texte.find("{"), texte.rfind("}")
     try:
-        return _web_propre(json.loads(texte[debut:fin + 1]).get("web"))
+        return _web_propre(objet_json(texte).get("web"))
     except (ValueError, AttributeError):
         return []
 
 
 def separer_corrige(texte: str) -> tuple[str, str]:
     """Sujet et corrigé d'une épreuve blanche (corrigé vide si l'IA a oublié la section)."""
-    i = texte.find(CORRIGE)
-    return (texte, "") if i < 0 else (texte[:i].rstrip(), texte[i:])
+    m = RE_CORRIGE.search(texte)
+    return (texte, "") if m is None else (texte[:m.start()].rstrip(), texte[m.start():])
+
+
+# « ## Corrigé » demandé ; l'IA écrit aussi « # CORRIGÉ », « ## Corrigé détaillé », « ## 3. Corrigé » : le corrigé
+# ne doit jamais rester dans le sujet (ni dans le PDF « sujet seul »)
+RE_CORRIGE = re.compile(r"^[ \t]*#{1,3}[ \t]+(?:\*\*)?(?:\d+[.)][ \t]*)?corrig(?:é|e)s?(?!\w)", re.I | re.M)
 
 
 def _latex_dans_json(texte: str) -> str:
@@ -477,10 +499,49 @@ def _latex_dans_json(texte: str) -> str:
     return re.sub(r"\$[^$\n]*\$", lambda m: re.sub(r"(?<!\\)\\(?=[A-Za-z])", r"\\\\", m.group(0)), texte)
 
 
-def _liste_json(texte: str, cle: str, quoi: str) -> list:
+ECHAPPEMENT = re.compile(r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])|\\')
+
+
+def _antislashs(morceau: str) -> str:
+    """Double les antislashs qui ne forment pas un échappement JSON valide (« $20\\%$ », « $\\{1, 2\\}$ »,
+    une regex « \\d+ » écrits tels quels par l'IA rendaient toute la réponse illisible)."""
+    return ECHAPPEMENT.sub(lambda m: m.group(0) if m.group(1) else "\\\\", morceau)
+
+
+def objet_json(texte: str):
+    """L'objet (ou la liste) JSON de la réponse de l'IA, même entouré de texte qui contient des accolades
+    (« Voici les cartes sur {x} : ```json {…} ``` ») ; ValueError s'il n'y en a pas."""
+    texte = _latex_dans_json(texte or "")
     debut, fin = texte.find("{"), texte.rfind("}")
+    liste = re.search(r"\[\s*\{", texte)
+    if liste and (debut < 0 or liste.start() < debut):   # « [{…}] » : une liste seule, pas son premier objet
+        debut, fin = liste.start(), texte.rfind("]")
+    if 0 <= debut < fin:
+        morceau = texte[debut:fin + 1]
+        for version in (morceau, _antislashs(morceau)):
+            try:
+                return json.loads(version)
+            except ValueError:
+                pass
+    decodeur = json.JSONDecoder()   # texte autour avec des accolades : le premier objet JSON complet
+    for m in re.finditer(r'\{\s*"|\[\s*\{', texte):
+        morceau = texte[m.start():]
+        for version in (morceau, _antislashs(morceau)):
+            try:
+                return decodeur.raw_decode(version)[0]
+            except ValueError:
+                pass
+    raise ValueError("pas d'objet JSON dans la réponse")
+
+
+def _liste_json(texte: str, cle: str, quoi: str) -> list:
     try:
-        return list(json.loads(_latex_dans_json(texte[debut:fin + 1]))[cle])
+        donnees = objet_json(texte)
+        # Une liste seule (« [{…}, {…}] » sans la clé) est acceptée telle quelle
+        liste = donnees if isinstance(donnees, list) else donnees[cle]
+        if not isinstance(liste, list):
+            raise TypeError(f"« {cle} » n'est pas une liste")
+        return liste
     except (ValueError, KeyError, TypeError) as e:
         raise ErreurAgent(f"{quoi} illisible : {texte[:200]!r}") from e
 
@@ -493,20 +554,22 @@ def parse_quiz(texte: str, melanger: bool = False) -> list[dict]:
     questions = _liste_json(texte, "questions", "quiz")
     propres = []
     for q in questions:
-        choix = [str(c) for c in q.get("choix") or []]
+        if not isinstance(q, dict) or not isinstance(q.get("choix"), list):
+            continue   # question mal formée (texte seul, choix en une chaîne) : sautée, pas tout le quiz
+        choix = [str(c) for c in q["choix"]]
         try:
             rep = int(q.get("reponse"))
         except (TypeError, ValueError):
             continue
-        if q.get("question") and len(choix) >= 2 and 0 <= rep < len(choix):
+        if q.get("question") and 2 <= len(choix) <= 8 and 0 <= rep < len(choix):   # 8 : lettres A à H du PDF
             if melanger and not any(FIGE.search(c) for c in choix):
                 # L'IA met trop souvent la bonne réponse en premier : l'ordre des choix est tiré au sort
                 ordre = random.sample(range(len(choix)), len(choix))
                 choix, rep = [choix[i] for i in ordre], ordre.index(rep)
             propre = {"question": str(q["question"]), "choix": choix, "reponse": rep,
-                      "explication": str(q.get("explication") or ""), "source": str(q.get("source") or "")}
+                      "explication": _texte_ia(q.get("explication")), "source": str(q.get("source") or "")}
             schema = str(q.get("schema") or "").strip()
-            if schema and schemas.nettoyer(schema if "```" in schema or schema.startswith("<svg")
+            if schema and schemas.nettoyer(schema if "```" in schema or schema.startswith(("<svg", "<?xml"))
                                            else f"```dot\n{schema}\n```")[1]:
                 propre["schema"] = schema
             propres.append(propre)
@@ -515,11 +578,18 @@ def parse_quiz(texte: str, melanger: bool = False) -> list[dict]:
     return propres
 
 
+def _texte_ia(valeur) -> str:
+    """Champ texte de l'IA : une liste de lignes (« "verso": ["1. …", "2. …"] ») est jointe, pas affichée « ['…'] »."""
+    if isinstance(valeur, list):
+        return "\n".join(str(v).strip() for v in valeur if str(v).strip())
+    return str(valeur or "").strip()
+
+
 def parse_cartes(texte: str) -> list[dict]:
     propres = []
     for k in _liste_json(texte, "cartes", "flashcards"):
-        if isinstance(k, dict) and str(k.get("recto") or "").strip() and str(k.get("verso") or "").strip():
-            propres.append({"recto": str(k["recto"]).strip(), "verso": str(k["verso"]).strip(),
+        if isinstance(k, dict) and _texte_ia(k.get("recto")) and _texte_ia(k.get("verso")):
+            propres.append({"recto": _texte_ia(k["recto"]), "verso": _texte_ia(k["verso"]),
                             "source": str(k.get("source") or "")})
     if not propres:
         raise ErreurAgent("aucune flashcard valide")
@@ -575,9 +645,24 @@ def _lecteur(genre: str):
             return json.dumps(parse_cartes(texte), ensure_ascii=False), web_json(texte)
         if len(texte.strip()) < 80:
             raise ErreurAgent(f"réponse trop courte : {texte[:200]!r}")
-        texte, web = separer_web(texte.strip())
+        texte, web = separer_web(sans_cloture(texte))
+        texte = sans_cloture(texte)   # « ```markdown … ``` » puis « ## Sources web » après la clôture
         return schemas.nettoyer(aerer_listes(texte))[0], web  # un schéma au code faux est retiré plutôt qu'affiché en brut
     return lire
+
+
+RE_CLOTURE = re.compile(r"```[ \t]*(markdown|md)?[ \t]*\n(.*?)\n?[ \t]*```", re.S | re.I)
+
+
+def sans_cloture(texte: str, markdown_seul: bool = False) -> str:
+    """Retire le bloc « ```markdown … ``` » qu'un modèle met parfois autour de TOUT le support : sinon la fiche
+    entière s'affichait comme un bloc de code. Un support qui commence et finit par de vrais blocs (```dot …) est gardé ;
+    `markdown_seul` (réponse du chat, qui peut n'être qu'une commande) : seulement un bloc ```markdown ou ```md."""
+    texte = texte.strip()
+    m = RE_CLOTURE.fullmatch(texte)
+    if m and (m.group(1) or not markdown_seul and not re.search(r"^[ \t]*```", m.group(2), re.M)):
+        return m.group(2).strip()
+    return texte
 
 
 def generer(genre: str, sujet: str, docs: list[dict], date_eval: dt.date | None = None,
@@ -680,15 +765,36 @@ def titre_du_support(contenu: str, ancien: str, matiere: str | None = None) -> s
     m = re.search(r"^#\s+(.+)$", contenu or "", re.M)
     if not m:
         return None
-    titre = re.split(r"\s+[—–-]\s+", m.group(1).strip(), maxsplit=1)[0]
-    titre = re.sub(r"[*_`]|\[(?:D|W)\d+\]|\[IA\]", "", titre).strip(" :.")
+    ligne = re.sub(r"[*_`]|\[(?:D|W)\d+\]|\[IA\]", "", m.group(1))
+    # « FICHE SYNTHÈSE — Le contrat », « BTS SIO — Épreuve E5 : … » : la partie qui nomme le sujet, pas le genre
+    morceaux = [re.sub(r"\s*\([^()]*\)\s*$", "", x).strip(" :.") for x in re.split(r"\s+[—–-]\s+", ligne.strip())]
+    titre = next((x for x in morceaux if x and not RE_TITRE_VIDE.fullmatch(x)), "")
     if not titre or len(titre) > TITRE_MAX:
         return None
     if titre.isupper():
-        titre = titre[0] + titre[1:].lower()
-    if matiere and titre.lower() != matiere.lower() and matiere.lower() not in titre.lower():
+        titre = _sans_capitales(titre)
+    if matiere and titre.lower() == matiere.lower():
+        titre = matiere   # « CEJM » reste « CEJM », pas « Cejm »
+    elif matiere and matiere.lower() not in titre.lower():
         titre = f"{matiere} : {titre}"
     return titre if titre != ancien else None
+
+
+RE_TITRE_VIDE = re.compile(r"(?:fiches?(?: de)? (?:synth[eè]se|r[ée]vision)|fiche|synth[eè]se|[ée]preuve blanche|"
+                           r"sujet(?: d'examen| blanc)?|plan de r[ée]vision|corrig[ée]|bts(?: sio)?(?: [12]| slam| sisr)?|"
+                           r"bac(?: pro)?|brevet|examen blanc)", re.I)
+MOTS_LIAISON = {"le", "la", "les", "l", "de", "des", "du", "d", "et", "en", "au", "aux", "un", "une", "sur", "à",
+                "ou", "par", "pour", "dans", "avec"}
+
+
+def _sans_capitales(titre: str) -> str:
+    """« LES VLAN ET LE ROUTAGE INTER-VLAN » → « Les VLAN et le routage inter-VLAN » : les mots courts qui ne sont
+    pas des mots de liaison sont des sigles (VLAN, SQL, RGPD), gardés en capitales."""
+    def mot(m):
+        x = m.group(0)
+        return x if len(x) <= 4 and x.lower() not in MOTS_LIAISON else x.lower()
+    titre = re.sub(r"[^\W\d_]+", mot, titre)
+    return titre[0].upper() + titre[1:]
 
 
 def nom_fichier(genre: str, sujet: str, quand: dt.date, extension: str = "md") -> str:
@@ -754,9 +860,8 @@ def entree_programme(consigne: str, matieres: list[dict], evenements: list[dict]
 
 def parse_programme(texte: str, debut: dt.date, fin: dt.date) -> dict:
     """Garde les jours de la période, dans l'ordre, et les tâches complètes."""
-    debut_json, fin_json = texte.find("{"), texte.rfind("}")
     try:
-        donnees = json.loads(texte[debut_json:fin_json + 1])
+        donnees = objet_json(texte)
         jours_bruts = list(donnees["jours"])
     except (ValueError, KeyError, TypeError) as e:
         raise ErreurAgent(f"programme illisible : {texte[:200]!r}") from e

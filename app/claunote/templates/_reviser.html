@@ -33,7 +33,11 @@
   .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
   @media (max-width: 760px) {
     .barre-actions .bouton, .barre-actions button, .menu-actions > summary { min-height: 44px; border-radius: 999px; padding-left: 16px; padding-right: 16px; }
-    .menu-actions .feuille-menu { right: auto; left: 0; }
+    /* Menu « ••• » calé sur la barre d'actions (et non sur le bouton, souvent à droite de la ligne) : il ne déborde
+       plus de l'écran, qui défilait de côté à 390 px */
+    .barre-actions { position: relative; }
+    .barre-actions .menu-actions { position: static; }
+    .menu-actions .feuille-menu { right: auto; left: 0; top: 100%; max-width: 100%; }
   }
 </style>
 <script>

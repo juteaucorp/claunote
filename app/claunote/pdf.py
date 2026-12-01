@@ -32,7 +32,7 @@ def md(texte: str | None, dense: bool = False) -> Markup:
     texte = texte.replace("&", "&amp;").replace("<", "&lt;")
     rendu = formules.restaurer(markdown.markdown(texte, extensions=["tables", "fenced_code"]), maths,
                                texte=True)
-    rendu = re.sub(r"&lt;br\s*/?&gt;", "<br>", rendu, flags=re.I)   # retour à la ligne dans une case de tableau
+    rendu = schemas.code_lisible(re.sub(r"&lt;br\s*/?&gt;", "<br>", rendu, flags=re.I))   # retour à la ligne dans une case de tableau
     if dense:
         rendu = re.sub(r"\s*\[IA\]", ' <span class="ia">✚</span>', rendu)
         rendu = RE_REPERE.sub(r'<span class="ref">\1</span>', rendu)
@@ -126,6 +126,19 @@ def campagne_pdf(campagne: dict, revisions: list[dict], sources: dict[int, str],
         sections=[section(r, sources, None, corrige) for r in revisions if r["statut"] == "pret"],
         programme=campagne.get("programme") if programme else None, consigne=campagne.get("consigne"), logo=LOGO,
         le=dt.date.today(), jours=revision.jours_programme(campagne.get("programme"), []) if programme else [])
+    return rendre(html)
+
+
+def note_pdf(note: dict) -> bytes:
+    """Une note de l'élève : son texte mis en page comme une révision (sans repères ni corrigé)."""
+    from claunote import notes
+    infos = ["Note", note.get("matiere"), note.get("niveau")]
+    s = section({"sujet": notes.titre_affiche(note), "genre": "note", "statut": "pret",
+                 "contenu": note.get("contenu") or ""}, {})
+    s["genre"] = "Note"
+    html = _env.get_template("pdf.html").render(
+        titre=notes.titre_affiche(note), sous_titre=" · ".join(x for x in infos if x), sections=[s], programme=None,
+        logo=LOGO, le=dt.date.today())
     return rendre(html)
 
 

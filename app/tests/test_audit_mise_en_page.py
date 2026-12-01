@@ -1,0 +1,49 @@
+"""Audit de mise en page (déc. 2026) : pages principales rendues sans erreur sur un compte vide, et garde-fous CSS
+des défauts corrigés (débordement à 390 px, barres cachées sous l'en-tête ou les onglets, contraste en sombre/Vigie)."""
+from pathlib import Path
+
+import pytest
+
+from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+
+GABARITS = Path(__file__).resolve().parents[1] / "claunote" / "templates"
+
+
+@pytest.mark.parametrize("chemin", ["/bibliotheque", "/reviser", "/reglages", "/a-verifier", "/compte", "/doc/1"])
+def test_pages_principales_sur_etat_vide(client, chemin):
+    r = client.get(chemin)
+    assert r.status_code == 200, chemin
+    assert 'nav class="onglets verre"' in r.text   # barre d'onglets du téléphone toujours là
+    assert "vigie" not in r.text.lower().replace("logo.svg", "")   # l'easter egg reste caché (commentaires CSS compris)
+
+
+def _lire(nom):
+    return (GABARITS / nom).read_text(encoding="utf-8")
+
+
+def test_hauteur_entete_definie_pour_les_barres_collantes():
+    """note.html (barre d'outils) se calait sur --haut-entete, jamais défini : elle passait sous l'en-tête."""
+    base = _lire("base.html")
+    assert "--haut-entete: calc(65px + env(safe-area-inset-top" in base
+    assert "--haut-entete: calc(59px + env(safe-area-inset-top" in base
+    for nom in ("analyses.html", "organiser.html", "_revision_style.html"):
+        assert "var(--haut-entete" in _lire(nom), nom
+
+
+def test_pas_de_debordement_horizontal_connu():
+    base = _lire("base.html")
+    assert "main { overflow-wrap: break-word; }" in base                     # lien très long d'un résumé
+    assert ".transcription table { display: block; max-width: 100%; overflow-x: auto;" in base
+    assert "grid-template-columns: minmax(0, 1fr)" in _lire("demander.html")   # champ de question à 445 px
+    assert ".barre-actions .menu-actions { position: static; }" in _lire("_reviser.html")  # menu « ••• » d'une révision
+
+
+def test_toasts_au_dessus_des_onglets_jusqu_a_1000px():
+    assert "@media (max-width: 1000px) { .toast-apercu" in _lire("base.html")
+    assert "@media (max-width: 1000px) { .toast-collage" in _lire("note.html")
+
+
+def test_texte_sur_accent_lisible_en_vigie():
+    """Vigie : accent turquoise clair, le texte posé dessus prend --sur-accent (sombre) et non du blanc."""
+    assert "color: #fff" not in _lire("reviser.html").split(".compte-a-rebours.proche", 1)[1].split("}", 1)[0]
+    assert "button.danger { color: var(--alerte); }" in _lire("note.html")
