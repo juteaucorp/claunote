@@ -4439,6 +4439,7 @@ def inbox():
 
 templates.env.filters["titre_note"] = notes.titre_affiche
 templates.env.filters["extrait_note"] = notes.extrait
+templates.env.filters["extrait_carte"] = notes.extrait_carte
 templates.env.globals["nb_notes_archivees"] = lambda: (db.nb_notes() or {}).get("archivees", 0)
 
 
@@ -4458,8 +4459,8 @@ def date_note(d: dt.datetime | None) -> str:
 templates.env.filters["date_note"] = date_note
 
 
-def rendu_note(texte: str | None) -> Markup:
-    return Markup(notes.cases_a_cocher(rendu_markdown(texte)))
+def rendu_note(texte: str | None, cochables: bool = False) -> Markup:
+    return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))
 
 
 def _matieres_note() -> list[dict]:
@@ -4520,21 +4521,33 @@ def _groupes_notes(liste: list[dict]) -> list[dict]:
     return groupes
 
 
+TRIS_NOTES = {"modifiee": "Tri : modifiées", "creee": "Tri : créées", "titre": "Tri : A → Z"}
+NOTES_PAR_GROUPE = 6   # au-delà, la section d'une matière se replie (« Voir les N autres »)
+
+
 @app.get("/notes", response_class=HTMLResponse)
-def page_notes(request: Request, q: str = "", m: str = "", vue: str = ""):
+def page_notes(request: Request, q: str = "", m: str = "", vue: str = "", tri: str = ""):
     archivees = vue == "archives"
     libres = m == "libres"
     niveau, matiere = (None, None) if libres else notes.matiere_choisie(m)
-    liste = db.notes(q[:200], niveau, matiere, libres, archivees)
+    # Le tri choisi est gardé sur l'appareil (cookie) : l'onglet Notes le reprend
+    tri_choisi = tri if tri in TRIS_NOTES else request.cookies.get("notes_tri", "")
+    tri_choisi = tri_choisi if tri_choisi in TRIS_NOTES else "modifiee"
+    liste = db.notes(q[:200], niveau, matiere, libres, archivees, tri=tri_choisi)
     # Les notes publiques des autres comptes, ici aussi (lecture seule) ; « Tout voir » les a déjà dans la liste
     publiques = ([] if archivees or (moi() or {}).get("tout_voir")
-                 else db.notes(q[:200], niveau, matiere, libres, publiques_des_autres=True))
+                 else db.notes(q[:200], niveau, matiere, libres, publiques_des_autres=True, tri=tri_choisi))
     contexte = {"liste": liste, "publiques": publiques, "groupes": [] if q.strip() or archivees else _groupes_notes(liste),
-                "q": q, "m": m, "vue": "archives" if archivees else "", "nb": db.nb_notes(),
+                "q": q, "m": m, "vue": "archives" if archivees else "", "nb": db.nb_notes(), "tri": tri_choisi,
+                "tris": TRIS_NOTES, "par_groupe": NOTES_PAR_GROUPE,
                 "matieres": db.matieres_notes(), "moi_id": (moi() or {}).get("id")}
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == "resultats-notes":
-        return templates.TemplateResponse(request, "_notes_liste.html", contexte)
-    return templates.TemplateResponse(request, "notes.html", contexte)
+        reponse = templates.TemplateResponse(request, "_notes_liste.html", contexte)
+    else:
+        reponse = templates.TemplateResponse(request, "notes.html", contexte)
+    if tri in TRIS_NOTES:
+        reponse.set_cookie("notes_tri", tri, max_age=400 * 86400, samesite="lax", httponly=True)
+    return reponse
 
 
 def _page_note(request: Request, n: dict | None, pre: dict | None = None, statut: int = 200) -> HTMLResponse:
@@ -4596,7 +4609,7 @@ async def creer_note(request: Request):
 @app.post("/notes/apercu", response_class=HTMLResponse)
 def apercu_note(contenu: str = Form("")):
     """Aperçu dans l'éditeur : le même rendu que la note enregistrée (formules, schémas, cases à cocher)."""
-    rendu = rendu_note(contenu[:notes.CONTENU_MAX]) if contenu.strip() else Markup('<p class="doux">Rien à afficher pour l’instant.</p>')
+    rendu = rendu_note(contenu[:notes.CONTENU_MAX], cochables=True) if contenu.strip() else Markup('<p class="doux">Rien à afficher pour l’instant.</p>')
     return HTMLResponse(str(rendu))
 
 
@@ -4713,7 +4726,11 @@ def lier_note(note_id: int, document_id: str = Form(""), suite: str = Form("")):
 
 @app.post("/notes/{note_id}/{action}")
 def action_note(note_id: int, action: str, suite: str = Form("")):
-    _note_a_moi(note_id)
+    n = _note_a_moi(note_id)
+    if action == "dupliquer":   # même texte, même matière et même cours ; privée, pas épinglée
+        titre = f"{notes.titre_affiche(n)} (copie)"[:notes.TITRE_MAX]
+        copie = db.creer_note(titre, n["contenu"], n["niveau"], n["matiere"], n["document_id"])
+        return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
     if action == "supprimer":
         db.supprimer_note(note_id)
         return RedirectResponse(_suite_sure(suite) if suite else "/notes", status_code=303)
@@ -4733,6 +4750,18 @@ def telecharger_note(note_id: int):
         raise HTTPException(404)
     return Response(notes.markdown_complet(n), media_type="text/markdown; charset=utf-8", headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(notes.nom_fichier(n))}"})
+
+
+@app.get("/notes/{note_id}/pdf")
+async def note_en_pdf(note_id: int):
+    """La note mise en page (titres, tableaux, formules, schémas), à imprimer ou envoyer."""
+    n = db.note(note_id) or db.note_partagee(note_id)
+    if n is None:
+        raise HTTPException(404)
+    contenu = await run_in_threadpool(pdf.note_pdf, n)
+    nom = notes.nom_fichier(n).removesuffix(".md") + ".pdf"
+    return Response(contenu, media_type="application/pdf", headers={
+        "Content-Disposition": f"inline; filename*=UTF-8''{quote(nom)}"})
 
 
 @app.get("/partages/note/{note_id}", response_class=HTMLResponse)

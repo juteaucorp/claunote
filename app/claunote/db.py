@@ -4030,8 +4030,12 @@ def supprimer_note(note_id: int) -> bool:
         return c.execute(f"DELETE FROM notes WHERE id = %s AND {_A_L_AUTEUR}", (note_id,)).rowcount == 1
 
 
+TRIS_NOTES = {"modifiee": "n.maj_le DESC, n.id DESC", "creee": "n.cree_le DESC, n.id DESC",
+              "titre": "lower(coalesce(nullif(n.titre, ''), ltrim(n.contenu, E'# \\t\\n-*>'))), n.id"}
+
+
 def notes(q: str = "", niveau: str | None = None, matiere: str | None = None, libres: bool = False,
-          archivees: bool = False, publiques_des_autres: bool = False):
+          archivees: bool = False, publiques_des_autres: bool = False, tri: str = "modifiee"):
     """Les notes (sans leur texte entier), épinglées puis les plus récentes. `q` : recherche pendant la frappe
     (début des mots, titre, matière et texte) ; `libres` : celles sans matière. `publiques_des_autres` : les notes
     que les autres comptes ont rendues publiques (lecture seule), avec les mêmes filtres."""
@@ -4051,7 +4055,8 @@ def notes(q: str = "", niveau: str | None = None, matiere: str | None = None, li
                           if requete else "(n.titre ILIKE %s OR n.contenu ILIKE %s)")
         motif = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         params += ([requete] if requete else []) + [motif, motif]
-    ordre = "n.maj_le DESC, n.id DESC" if publiques_des_autres else "n.epinglee DESC, n.maj_le DESC, n.id DESC"
+    ordre = TRIS_NOTES.get(tri, TRIS_NOTES["modifiee"])
+    ordre = ordre if publiques_des_autres else f"n.epinglee DESC, {ordre}"
     if requete:
         ordre = f"ts_rank(n.recherche, to_tsquery('french', %s)) DESC, {ordre}"
         params.append(requete)

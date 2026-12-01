@@ -34,12 +34,26 @@
     {% if cours %}<a class="ouvrir-cours" href="/{{ 'doc' if cours.compte_id == moi_id else 'partages/doc' }}/{{ cours.id }}">Ouvrir le cours ›</a>{% endif %}
   </div>
 
+  <div class="zone-ecriture">{# la barre reste collée en haut seulement le long du texte #}
   <div class="barre-outils" role="toolbar" aria-label="Mise en forme">
-    <button type="button" data-md="titre" title="Titre" aria-label="Titre"><span class="g">H</span></button>
-    <button type="button" data-md="gras" title="Gras" aria-label="Gras"><span class="g">G</span></button>
-    <button type="button" data-md="italique" title="Italique" aria-label="Italique"><i>I</i></button>
-    <button type="button" data-md="liste" title="Liste" aria-label="Liste">•</button>
-    <button type="button" data-md="case" title="Case à cocher" aria-label="Case à cocher">☐</button>
+    <button type="button" data-histo="undo" title="Annuler (Ctrl+Z)" aria-label="Annuler">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+    <button type="button" data-histo="redo" title="Rétablir (Ctrl+Maj+Z)" aria-label="Rétablir">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+    <span class="sep" aria-hidden="true"></span>
+    <button type="button" data-md="titre" title="Titre (appuie encore : plus petit, puis texte normal)" aria-label="Titre"><span class="g">H</span></button>
+    <button type="button" data-md="gras" title="Gras (Ctrl+B)" aria-label="Gras"><span class="g">G</span></button>
+    <button type="button" data-md="italique" title="Italique (Ctrl+I)" aria-label="Italique"><i>I</i></button>
+    <button type="button" data-md="liste" title="Liste à puces" aria-label="Liste à puces">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg></button>
+    <button type="button" data-md="numero" title="Liste numérotée" aria-label="Liste numérotée">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4.5h1.5V9M4 9h3" stroke-width="1.6"/><path d="M4 14.5c.4-.6 2.6-.9 2.6.6 0 1-2.6 2-2.6 3.4h2.8" stroke-width="1.6"/></svg></button>
+    <button type="button" data-md="case" title="Case à cocher (à faire)" aria-label="Case à cocher">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8 12 3 3 5-6"/></svg></button>
+    <button type="button" data-md="citation" title="Citation ou remarque" aria-label="Citation">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 18c-.8 0-1.5-.7-1.5-1.5V13c0-3.6 1.6-6 4.6-7l.7 1.4C7 8.3 6.3 9.7 6.3 11.5H9V18zm9.5 0c-.8 0-1.5-.7-1.5-1.5V13c0-3.6 1.6-6 4.6-7l.7 1.4c-1.8.9-2.5 2.3-2.5 4.1h2.7V18z"/></svg></button>
+    <button type="button" data-md="lien" title="Lien (Ctrl+K)" aria-label="Lien">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
     <button type="button" data-md="code" title="Code ou commande" aria-label="Code">{}</button>
     <button type="button" data-md="formule" title="Formule (LaTeX)" aria-label="Formule">∑</button>
     <button type="button" id="bouton-tableau" data-outil title="Tableau : en créer un, ou modifier celui où se trouve le curseur" aria-label="Tableau">
@@ -52,8 +66,10 @@
   <textarea name="contenu" id="texte-note" class="texte-note" placeholder="Écris ici…&#10;&#10;# Titre   - liste   - [ ] à faire   **gras**   `commande`   $formule$"
             aria-label="Texte de la note" spellcheck="true" {{ 'autofocus' if not n and src.titre }}>{{ src.contenu or '' }}</textarea>
   <div id="apercu-note" class="carte transcription rendu-note" hidden></div>
+  </div>
   <div class="pied-editeur">
-    <span id="etat-note" class="doux" role="status" aria-live="polite">{% if n %}Enregistrée · {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m à %H:%M') }}{% else %}Enregistrée dès que tu écris{% endif %}</span>
+    <span class="pied-infos"><span id="etat-note" class="doux" role="status" aria-live="polite">{% if n %}Enregistrée · {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m à %H:%M') }}{% else %}Enregistrée dès que tu écris{% endif %}</span>
+      <span id="compte-mots" class="doux"></span></span>
     <button class="principal" id="enregistrer">Enregistrer</button>
   </div>
 </form>
@@ -93,16 +109,19 @@
 </div>
 {% endif %}
 
+{% if not n and not lecture %}<div id="options-note"></div>{# remplacé par les actions dès que la note existe #}{% endif %}
 {% if n %}
-<section class="options-note">
+<section class="options-note" id="options-note">
   {% if not lecture %}
   <div class="actions">
     {% if not n.archive_le %}
     <form method="post" action="/notes/{{ n.id }}/{{ 'detacher' if n.epinglee else 'epingler' }}"><button>📌 {{ 'Désépingler' if n.epinglee else 'Épingler' }}</button></form>
     {% endif %}
+    <form method="post" action="/notes/{{ n.id }}/dupliquer"><button title="Une copie de cette note, à modifier sans toucher à l'originale">{{ icone('nouveau', 18) }} Dupliquer</button></form>
     {% if peut('reviser') and n.matiere %}<a class="bouton" href="/reviser/nouvelle?{{ {'note': n.id, 'matiere': n.matiere}|urlencode }}">{{ icone('fiche', 18) }} Fiche ou quiz avec cette note</a>{% endif %}
     {% if peut('reviser') %}<a class="bouton" href="/demander?{{ {'niveau': n.niveau or '', 'matiere': n.matiere or ''}|urlencode }}">Poser une question</a>{% endif %}
-    <a class="bouton" href="/notes/{{ n.id }}/telecharger">{{ icone('pdf', 18) }} Télécharger (.md)</a>
+    <a class="bouton" href="/notes/{{ n.id }}/pdf" target="_blank" rel="noopener">{{ icone('pdf', 18) }} PDF</a>
+    <a class="bouton" href="/notes/{{ n.id }}/telecharger" title="Le texte de la note, à ouvrir dans un autre éditeur (Obsidian, Notion…)">Texte (.md)</a>
   </div>
   {% if partage_possible() and a_moi_note and not n.archive_le %}{% from "_visibilite.html" import visibilite with context %}
   {{ visibilite('/notes/' ~ n.id ~ '/visibilite', n.public, none, 'cette note') }}{% endif %}
@@ -115,7 +134,8 @@
     <form method="post" action="/notes/{{ n.id }}/supprimer" onsubmit="return confirm('Supprimer cette note pour de bon ?')"><button class="danger">Supprimer</button></form>
   </div>
   {% else %}
-  <div class="actions"><a class="bouton" href="/notes/{{ n.id }}/telecharger">{{ icone('pdf', 18) }} Télécharger (.md)</a></div>
+  <div class="actions"><a class="bouton" href="/notes/{{ n.id }}/pdf" target="_blank" rel="noopener">{{ icone('pdf', 18) }} PDF</a>
+    <a class="bouton" href="/notes/{{ n.id }}/telecharger">Texte (.md)</a></div>
   {% endif %}
 </section>
 {% endif %}
@@ -163,7 +183,17 @@
   .options-note form { margin: 0; }
   .actions-fin { padding-top: 10px; border-top: 1px solid var(--bord); }
   button.danger { color: var(--alerte); }  /* comme les autres pages : lisible aussi en sombre */
-  .barre-outils .apercu-bouton { position: sticky; right: 0; background: var(--carte); box-shadow: -10px 0 10px -4px var(--carte); }
+  .barre-outils.en-lecture > :not(.apercu-bouton) { display: none !important; }   /* aperçu : seul « Écrire » reste */
+  .barre-outils.en-lecture { justify-content: flex-end; border-color: transparent; background: transparent; padding: 0; position: static; }
+  .zone-ecriture { display: flex; flex-direction: column; gap: 10px; }
+  .barre-outils.en-lecture .apercu-bouton { flex: 0 0 auto !important; }
+  .barre-outils .sep { flex: 0 0 1px; align-self: stretch; margin: 6px 2px; background: var(--bord); }
+  .barre-outils button svg { display: block; }
+  .barre-outils button:disabled { opacity: .35; }
+  .pied-infos { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; min-width: 0; }
+  #compte-mots { font-size: .85rem; }
+  .rendu-note li.tache input:not([disabled]) { cursor: pointer; width: 18px; height: 18px; vertical-align: -3px; accent-color: var(--accent); }
+  .rendu-note li.tache:has(input:checked) { color: var(--doux); text-decoration: line-through; text-decoration-color: var(--bord); }
   .barre-outils [data-outil] { display: inline-flex; align-items: center; gap: 6px; }
   .barre-outils [data-outil] svg { flex: none; }
   .barre-outils #bouton-tableau.dans-tableau { background: var(--accent-pale); color: var(--accent-fonce); }
@@ -206,9 +236,11 @@
     .tb-bas button { flex: 1 1 auto; }
     .tb-bas #retirer-tableau { flex-basis: 100%; order: 3; }
     .boite-titre { font-size: 1.45rem; }
-    .barre-outils { gap: 2px; }
-    .barre-outils button { min-width: 36px; padding: 4px 6px; }
-    .barre-outils .apercu-bouton { padding: 4px 12px; }
+    /* Téléphone : tous les outils visibles sur deux rangées (rien de caché derrière « Aperçu ») */
+    .barre-outils { gap: 2px; flex-wrap: wrap; overflow: visible; justify-content: space-between; }
+    .barre-outils button { min-width: 0; flex: 1 0 34px; padding: 4px 2px; display: inline-grid; place-items: center; }
+    .barre-outils .sep { display: none; }
+    .barre-outils .apercu-bouton { flex: 1 0 70px; padding: 4px 10px; margin-left: 0; }
     .rattache .puce { flex: 1 1 100%; }
     .texte-note { min-height: 50vh; font-size: 1.02rem; padding: 12px; }
     .options-note .actions > * { flex: 1 1 auto; }
@@ -230,7 +262,21 @@
   const brouillon = () => `claunote-note-${id || "nouvelle"}`;
 
   // Hauteur du texte selon son contenu (téléphone : pas de double barre de défilement)
-  const ajuster = () => { texte.style.height = "auto"; texte.style.height = Math.max(texte.scrollHeight + 4, window.innerHeight * .5) + "px"; };
+  // La page garde sa position (sinon, sur iPhone, elle saute vers le haut à chaque lettre dans une longue note)
+  const ajuster = () => {
+    const y = window.scrollY, avant = texte.offsetHeight;
+    texte.style.height = "auto";
+    const voulue = Math.max(texte.scrollHeight + 4, window.innerHeight * .5);
+    texte.style.height = (Math.abs(voulue - avant) < 2 ? avant : voulue) + "px";
+    if (window.scrollY !== y) window.scrollTo(0, y);
+  };
+  // Nombre de mots et temps de lecture, sous la note
+  const compteMots = document.getElementById("compte-mots");
+  const compter = () => {
+    const n = (texte.value.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+    compteMots.textContent = n ? `${n.toLocaleString("fr-FR")} mot${n > 1 ? "s" : ""}${n >= 400 ? ` · ${Math.round(n / 230)} min de lecture` : ""}` : "";
+  };
+  compter();
   ajuster();
 
   const dire = (t, attention = false) => { etat.textContent = t; etat.classList.toggle("attention", attention); };
@@ -262,6 +308,7 @@
           id = String(j.id); form.action = `/notes/${id}`; form.dataset.id = id;
           history.replaceState(null, "", j.url);
           try { localStorage.removeItem("claunote-note-nouvelle"); } catch (e) {}
+          actionsDeLaNote();
         }
         base.value = j.maj_le; essais = 0; bloque = false; conflit.hidden = true;
         try { localStorage.removeItem(brouillon()); } catch (e) {}
@@ -280,7 +327,18 @@
 
   function plusTard(delai = 900) { sale = true; clearTimeout(minuteur); minuteur = setTimeout(() => { minuteur = null; enregistrer(); }, delai); dire("Modifications…"); }
 
-  form.addEventListener("input", (e) => { if (e.target === texte) ajuster(); if (e.target.name !== "matiere_autre" || matiere.value === "__autre__") plusTard(); });
+  // Les actions (épingler, dupliquer, PDF, archiver, supprimer…) apparaissent dès que la nouvelle note existe
+  async function actionsDeLaNote() {
+    try {
+      const r = await fetch(`/notes/${id}`, { headers: { "X-Claunote-Auto": "1" } });
+      const page = new DOMParser().parseFromString(await r.text(), "text/html");
+      const nouvelles = page.getElementById("options-note"), ici = document.getElementById("options-note");
+      if (r.ok && nouvelles && ici) { ici.replaceWith(document.importNode(nouvelles, true)); if (window.htmx) htmx.process(document.getElementById("options-note")); }
+    } catch (e) {}
+  }
+  titre.addEventListener("input", () => { document.title = `${titre.value.trim() || "Nouvelle note"} · Claunote`; });
+
+  form.addEventListener("input", (e) => { if (e.target === texte) { ajuster(); compter(); } if (e.target.name !== "matiere_autre" || matiere.value === "__autre__") plusTard(); });
   form.addEventListener("change", (e) => {
     if (e.target === matiere) autre.hidden = matiere.value !== "__autre__";
     if (e.target !== matiere || matiere.value !== "__autre__") plusTard(300);
@@ -290,7 +348,14 @@
   document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); enregistrer(); } });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && (sale || minuteur)) enregistrer(); });
   window.addEventListener("pagehide", () => { if (sale || minuteur) enregistrer(); });
-  window.addEventListener("beforeunload", (e) => { if ((sale || minuteur || envoi) && !(!id && vide())) { enregistrer(); e.preventDefault(); } });
+  // En quittant la page : envoi immédiat (keepalive) et copie sur l'appareil, sans fenêtre « Quitter le site ? »
+  // (sauf si l'envoi échoue déjà : connexion perdue, la copie locale est alors la seule)
+  window.addEventListener("beforeunload", (e) => {
+    if (!(sale || minuteur || envoi) || (!id && vide())) return;
+    try { localStorage.setItem(brouillon(), JSON.stringify({ titre: titre.value, contenu: texte.value, base: base.value, le: Date.now() })); } catch (err) {}
+    enregistrer();
+    if (essais > 0) e.preventDefault();
+  });
 
   // Conflit : garder la sienne (écrase l'autre) ou prendre l'autre (remplace le texte à l'écran)
   document.getElementById("garder-mienne").addEventListener("click", () => { bloque = false; enregistrer(true); });
@@ -314,51 +379,157 @@
     if (!montrer) { e.stopImmediatePropagation(); e.preventDefault(); }
     bascule.setAttribute("aria-pressed", String(montrer));
     apercu.hidden = !montrer; texte.hidden = montrer;
-    form.querySelectorAll("[data-md], [data-outil]").forEach((b) => { b.disabled = montrer; });
+    form.querySelectorAll("[data-md], [data-outil], [data-histo]").forEach((b) => { b.disabled = montrer; });
+    bascule.parentElement.classList.toggle("en-lecture", montrer);
     bascule.textContent = montrer ? "Écrire" : "Aperçu";
-    if (!montrer) texte.focus();
+    try { localStorage.setItem("claunote-notes-mode", montrer ? "apercu" : "ecrire"); } catch (err) {}
+    if (!montrer && e.isTrusted) texte.focus();
   }, true);
-
-  // Barre de mise en forme : entoure la sélection, ou ajoute en début de ligne
-  const autour = { gras: ["**", "**", "gras"], italique: ["_", "_", "italique"], code: ["`", "`", "commande"], formule: ["$", "$", "x^2"] };
-  const ligne = { titre: "## ", liste: "- ", case: "- [ ] " };
-  form.querySelectorAll("[data-md]").forEach((b) => b.addEventListener("click", () => {
-    const quoi = b.dataset.md, debut = texte.selectionStart, fin = texte.selectionEnd, v = texte.value;
-    if (autour[quoi]) {
-      const [a, z, exemple] = autour[quoi], choisi = v.slice(debut, fin) || exemple;
-      texte.setRangeText(a + choisi + z, debut, fin, "end");
-      if (debut === fin) texte.setSelectionRange(debut + a.length, debut + a.length + choisi.length);
-    } else {
-      const d = v.lastIndexOf("\n", debut - 1) + 1, prefixe = ligne[quoi];
-      if (v.startsWith(prefixe, d)) texte.setRangeText("", d, d + prefixe.length, "end");
-      else texte.setRangeText(prefixe, d, d, "end");
+  // Une note déjà écrite s'ouvre comme la dernière fois sur cet appareil (lue en aperçu, ou en écriture)
+  try {
+    if (id && texte.value.trim() && localStorage.getItem("claunote-notes-mode") === "apercu") {
+      bascule.setAttribute("aria-pressed", "true"); apercu.hidden = false; texte.hidden = true; bascule.textContent = "Écrire";
+      form.querySelectorAll("[data-md], [data-outil], [data-histo]").forEach((b) => { b.disabled = true; });
+      bascule.parentElement.classList.add("en-lecture");
+      const d = new FormData(); d.set("contenu", texte.value);
+      fetch("/notes/apercu", { method: "POST", body: d }).then((r) => r.text()).then((h) => { apercu.innerHTML = h; if (window.Anim && Anim.contenu) Anim.contenu(apercu); });
     }
-    texte.focus(); ajuster(); plusTard();
-  }));
+  } catch (e) {}
+  // Cases à cocher de l'aperçu : un appui coche dans le texte, enregistré tout seul
+  apercu.addEventListener("change", (e) => {
+    const c = e.target.closest("input[data-case]");
+    if (!c) return;
+    const nouveau = cocherTexte(texte.value, +c.dataset.case, c.checked);
+    if (nouveau !== texte.value) { texte.value = nouveau; compter(); plusTard(400); }
+  });
+  function cocherTexte(v, rang, fait) {   // comme notes.cocher côté serveur : hors blocs de code
+    const morceaux = v.split(/(```[\s\S]*?(?:```|$))/);
+    let vus = 0;
+    for (let i = 0; i < morceaux.length; i += 2) {
+      const re = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/gm;
+      let m;
+      while ((m = re.exec(morceaux[i]))) {
+        if (vus++ === rang) {
+          const at = m.index + m[1].length;
+          morceaux[i] = morceaux[i].slice(0, at) + (fait ? "x" : " ") + morceaux[i].slice(at + 1);
+          return morceaux.join("");
+        }
+      }
+    }
+    return v;
+  }
 
-  // Entrée dans une liste : la puce (ou la case) continue à la ligne suivante ; ligne vide = fin de la liste
+  // Barre de mise en forme. Tout passe par inserer() : Annuler / Rétablir (et Ctrl+Z) marchent après chaque bouton.
+  const autour = { gras: ["**", "**", "gras"], italique: ["_", "_", "italique"], code: ["`", "`", "commande"], formule: ["$", "$", "x^2"] };
+  const PREFIXES = { liste: /^(\s*)[-*+] (?!\[[ xX]\] )/, case: /^(\s*)[-*+] \[[ xX]\] /, numero: /^(\s*)\d+[.)] /, citation: /^(\s*)> ?/ };
+  const RIEN = /^(\s*)(?:[-*+] \[[ xX]\] |[-*+] |\d+[.)] |> ?)?/;
+  // Les lignes touchées par la sélection : [début, fin, lignes]
+  function lignesChoisies() {
+    const v = texte.value, d = v.lastIndexOf("\n", texte.selectionStart - 1) + 1;
+    let f = v.indexOf("\n", Math.max(texte.selectionEnd - (texte.selectionEnd > texte.selectionStart && v[texte.selectionEnd - 1] === "\n" ? 1 : 0), d));
+    if (f < 0) f = v.length;
+    return [d, f, v.slice(d, f).split("\n")];
+  }
+  function formeLignes(quoi) {
+    const [d, f, lignes] = lignesChoisies();
+    let nouvelles;
+    if (quoi === "titre") {   // ## → ### → texte normal → ##
+      nouvelles = lignes.map((l) => { const m = l.match(/^(#{1,6}) /); const n = m ? m[1].length : 0;
+        const reste = m ? l.slice(m[0].length) : l.replace(RIEN, "$1").trimStart();
+        return n === 0 ? "## " + reste : n === 1 ? "## " + reste : n === 2 ? "### " + reste : reste; });
+    } else {
+      const pleines = lignes.filter((l) => l.trim());
+      const toutes = pleines.length > 0 && pleines.every((l) => PREFIXES[quoi].test(l));
+      let rang = 0;
+      nouvelles = lignes.map((l) => {
+        if (!l.trim() && lignes.length > 1) return l;
+        if (toutes) return l.replace(PREFIXES[quoi], "$1");
+        const [, retrait] = l.match(RIEN), reste = l.replace(RIEN, "");
+        rang += 1;
+        return retrait + { liste: "- ", case: "- [ ] ", numero: `${rang}. `, citation: "> " }[quoi] + reste;
+      });
+    }
+    const bloc = nouvelles.join("\n");
+    inserer(bloc, d, f);
+    if (lignes.length === 1) texte.setSelectionRange(d + bloc.length, d + bloc.length);
+    else texte.setSelectionRange(d, d + bloc.length);
+  }
+  function entourer(quoi) {
+    const debut = texte.selectionStart, fin = texte.selectionEnd, v = texte.value;
+    if (quoi === "lien") {
+      const choisi = v.slice(debut, fin), url = /^(https?:\/\/|www\.)\S+$/.test(choisi.trim());
+      const libelle = url ? "lien" : (choisi || "texte du lien"), adresse = url ? choisi.trim().replace(/^www\./, "https://www.") : "https://";
+      inserer(`[${libelle}](${adresse})`, debut, fin);
+      const a = url ? debut + 1 : debut + libelle.length + 3, z = url ? a + libelle.length : a + adresse.length;
+      texte.setSelectionRange(a, z);
+      return;
+    }
+    const [a, z, exemple] = autour[quoi];
+    const choisi = v.slice(debut, fin);
+    // Déjà entouré : le bouton retire la mise en forme
+    if (choisi && v.slice(debut - a.length, debut) === a && v.slice(fin, fin + z.length) === z) {
+      inserer(choisi, debut - a.length, fin + z.length);
+      texte.setSelectionRange(debut - a.length, fin - a.length);
+      return;
+    }
+    const mot = choisi || exemple;
+    inserer(a + mot + z, debut, fin);
+    texte.setSelectionRange(debut + a.length, debut + a.length + mot.length);
+  }
+  const appliquer = (quoi) => { (autour[quoi] || quoi === "lien") ? entourer(quoi) : formeLignes(quoi); texte.focus(); };
+  form.querySelectorAll("[data-md]").forEach((b) => b.addEventListener("click", () => appliquer(b.dataset.md)));
+  // Annuler / Rétablir : l'historique du navigateur (il garde aussi la frappe au clavier)
+  form.querySelectorAll("[data-histo]").forEach((b) => b.addEventListener("click", () => {
+    texte.focus();
+    let ok = false;
+    try { ok = document.execCommand(b.dataset.histo); } catch (e) {}
+    if (ok) { ajuster(); compter(); plusTard(); }
+  }));
+  // Raccourcis : Ctrl/⌘ + B (gras), I (italique), K (lien)
   texte.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    const quoi = { b: "gras", i: "italique", k: "lien" }[e.key.toLowerCase()];
+    if (quoi) { e.preventDefault(); appliquer(quoi); }
+  });
+
+  // Entrée dans une liste : la puce (ou la case, ou le numéro) continue ; ligne vide = fin de la liste.
+  // Tab / Maj+Tab dans une liste : décale l'élément (sous-liste) ; ailleurs, Tab garde son rôle habituel.
+  texte.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
     const v = texte.value, p = texte.selectionStart, d = v.lastIndexOf("\n", p - 1) + 1, courante = v.slice(d, p);
-    const m = courante.match(/^(\s*)(- \[[ xX]\] |[-*+] |(\d+)[.)] )/);
+    if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const [ld, lf, lignes] = lignesChoisies();
+      if (!lignes.some((l) => /^\s*([-*+] |\d+[.)] )/.test(l))) return;
+      e.preventDefault();
+      const bloc = lignes.map((l) => e.shiftKey ? l.replace(/^( {1,4}|\t)/, "") : (l.trim() ? "    " + l : l)).join("\n");
+      const decale = bloc.length - (lf - ld), garde = [texte.selectionStart, texte.selectionEnd];
+      inserer(bloc, ld, lf);
+      if (lignes.length === 1) { const n = Math.max(ld, garde[0] + decale); texte.setSelectionRange(n, n); }
+      else texte.setSelectionRange(ld, ld + bloc.length);
+      return;
+    }
+    if (e.key !== "Enter" || e.shiftKey || texte.selectionStart !== texte.selectionEnd) return;
+    const m = courante.match(/^(\s*)(> |- \[[ xX]\] |[-*+] |(\d+)[.)] )/);
     if (!m) return;
     e.preventDefault();
-    if (courante.trim() === m[2].trim()) { texte.setRangeText("", d, p, "end"); }
+    if (courante.trim() === m[2].trim()) { inserer("", d, p); }   // puce seule : fin de la liste
     else {
       const suite = m[3] ? `${Number(m[3]) + 1}${m[2].trim().slice(-1)} ` : m[2].replace(/\[[xX]\]/, "[ ]");
-      texte.setRangeText("\n" + m[1] + suite, p, texte.selectionEnd, "end");
+      inserer("\n" + m[1] + suite, p, p);
     }
-    ajuster(); plusTard();
   });
 
   // Insère du texte à la place de la sélection en gardant l'annulation (Ctrl+Z) du navigateur
   function inserer(contenu, debut, fin) {
     texte.focus();
     texte.setSelectionRange(debut, fin);
-    let ok = false;
-    try { ok = document.execCommand("insertText", false, contenu); } catch (e) {}
-    if (!ok || texte.value.slice(debut, debut + contenu.length) !== contenu) texte.setRangeText(contenu, debut, fin, "end");
-    ajuster(); plusTard();
+    const attendu = texte.value.slice(0, debut) + contenu + texte.value.slice(fin);
+    try {
+      if (contenu) document.execCommand("insertText", false, contenu);
+      else if (debut !== fin) document.execCommand("delete");
+    } catch (e) {}
+    if (texte.value !== attendu) { texte.value = attendu; texte.setSelectionRange(debut + contenu.length, debut + contenu.length); }
+    ajuster(); compter(); plusTard();
   }
   // Un bloc (tableau, document importé) seul sur ses lignes : lignes vides autour si besoin
   function enBloc(bloc, debut, fin) {

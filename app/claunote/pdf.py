@@ -129,6 +129,19 @@ def campagne_pdf(campagne: dict, revisions: list[dict], sources: dict[int, str],
     return rendre(html)
 
 
+def note_pdf(note: dict) -> bytes:
+    """Une note de l'élève : son texte mis en page comme une révision (sans repères ni corrigé)."""
+    from claunote import notes
+    infos = ["Note", note.get("matiere"), note.get("niveau")]
+    s = section({"sujet": notes.titre_affiche(note), "genre": "note", "statut": "pret",
+                 "contenu": note.get("contenu") or ""}, {})
+    s["genre"] = "Note"
+    html = _env.get_template("pdf.html").render(
+        titre=notes.titre_affiche(note), sous_titre=" · ".join(x for x in infos if x), sections=[s], programme=None,
+        logo=LOGO, le=dt.date.today())
+    return rendre(html)
+
+
 def nom(texte: str, extension: str = "pdf") -> str:
     base = re.sub(r"[^\w\- ]+", "", texte, flags=re.UNICODE).strip().replace(" ", "-")[:60] or "revision"
     return f"{base}.{extension}"

@@ -96,7 +96,9 @@ class FaussesNotes:
         self.notes[i].update(champs)
         return True
 
-    def liste(self, q="", niveau=None, matiere=None, libres=False, archivees=False, publiques_des_autres=False):
+    def liste(self, q="", niveau=None, matiere=None, libres=False, archivees=False, publiques_des_autres=False,
+              tri="modifiee"):
+        self.tri = tri
         if publiques_des_autres:
             return [dict(n) for n in self.notes.values() if n["public"] and not n["archive_le"]
                     and n["compte_id"] != self.compte and (not q or q in n["titre"] + n["contenu"])]
@@ -190,7 +192,7 @@ def test_recherche_pendant_la_frappe(client, carnet):
 
 def test_apercu_markdown_cases_et_html_neutralise(client, carnet):
     r = client.post("/notes/apercu", data={"contenu": "- [ ] STP\n- [x] VLAN\n\n<script>alert(1)</script>"})
-    assert 'type="checkbox" disabled>' in r.text and 'disabled checked>' in r.text
+    assert 'type="checkbox" data-case="0" aria-label' in r.text and 'data-case="1" checked' in r.text   # cochables
     assert "<script>" not in r.text
     assert "Rien à afficher" in client.post("/notes/apercu", data={"contenu": " "}).text
 
@@ -460,3 +462,81 @@ def test_worker_lit_les_notes_de_la_revision(monkeypatch):
     assert worker.notes_de_revision({**rev, "compte_id": 2}, docs) == []   # sans le droit « notes »
     monkeypatch.setattr(db, "notes_pour_revision", lambda *a, **k: 1 / 0)
     assert worker.notes_de_revision(rev, docs) == []                 # une erreur ne bloque jamais la fiche
+
+
+# --- Audit de l'onglet Notes (2026-12-01) : bugs corrigés et fonctions de base ajoutées --------------------------
+
+def test_extrait_sans_tableau_lien_ni_titre_repete():
+    texte = "## Rappels\n\n| Port | VLAN |\n| --- | --- |\n| Gi0/1 | 10 |\n\nVoir [la doc](https://x.fr) ![img](a.png)"
+    e = notes.extrait(texte)
+    assert "---" not in e and "|" not in e and "https" not in e and "img" not in e
+    assert e == "Rappels · Port · VLAN · Gi0/1 · 10 · Voir la doc"
+    # Titre tiré de la première ligne : la carte ne le répète pas dans l'extrait
+    assert notes.extrait_carte({"titre": "", "debut": "Questions OSPF\n\nPourquoi l'aire 0 ?"}) == "Pourquoi l'aire 0 ?"
+    assert notes.extrait_carte({"titre": "VLAN", "debut": "trunk 802.1Q"}) == "trunk 802.1Q"
+    assert notes.extrait_carte({"titre": "", "debut": "Une seule ligne"}) == ""
+
+
+def test_cases_cochables_dans_l_apercu_et_cochees_dans_le_texte():
+    rendu = notes.cases_a_cocher("<ul>\n<li>[ ] a</li>\n<li>[x] b</li>\n</ul>", cochables=True)
+    assert 'data-case="0"' in rendu and 'data-case="1" checked' in rendu and "disabled" not in rendu
+    assert "disabled" in notes.cases_a_cocher("<li>[ ] a</li>")              # lecture seule : pas cochable
+    assert '<p><input type="checkbox" disabled' in notes.cases_a_cocher("<li>\n<p>[ ] liste aérée</p></li>")
+    texte = "- [ ] a\n```\n- [ ] dans le code\n```\n1. [x] b"
+    assert notes.cocher(texte, 1, False) == "- [ ] a\n```\n- [ ] dans le code\n```\n1. [ ] b"
+    assert notes.cocher(texte, 0, True).startswith("- [x] a")
+    assert notes.cocher(texte, 9, True) == texte
+
+
+def test_apercu_rend_les_cases_cochables(client, carnet):
+    r = client.post("/notes/apercu", data={"contenu": "- [ ] revoir STP"})
+    assert 'data-case="0"' in r.text
+
+
+def test_dupliquer_une_note(client, carnet):
+    i = carnet.creer("VLAN", "trunk", "BTS2", "Réseaux", 1)["id"]
+    r = client.post(f"/notes/{i}/dupliquer", follow_redirects=False)
+    copie = max(carnet.notes)
+    assert r.headers["location"] == f"/notes/{copie}" and copie != i
+    n = carnet.notes[copie]
+    assert (n["titre"], n["contenu"], n["matiere"], n["document_id"], n["public"]) == ("VLAN (copie)", "trunk", "Réseaux", 1, False)
+
+
+def test_note_en_pdf(client, carnet, monkeypatch):
+    i = carnet.creer("VLAN natif", "## Rappels\n- trunk")["id"]
+    vues = []
+    monkeypatch.setattr(main.pdf, "note_pdf", lambda n: vues.append(n["contenu"]) or b"%PDF-1.7")
+    r = client.get(f"/notes/{i}/pdf")
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and vues == ["## Rappels\n- trunk"]
+    assert "VLAN%20natif.pdf" in r.headers["content-disposition"]
+
+
+def test_pdf_d_une_note_vraiment_fabrique():
+    pytest.importorskip("weasyprint")
+    try:
+        contenu = main.pdf.note_pdf({"titre": "VLAN", "contenu": "## Rappels\n\n| a | b |\n| - | - |\n| 1 | 2 |",
+                                     "matiere": "Réseaux", "niveau": "BTS2"})
+    except OSError:
+        pytest.skip("bibliothèques de WeasyPrint absentes")
+    assert contenu.startswith(b"%PDF")
+
+
+def test_tri_choisi_garde_sur_l_appareil(client, carnet):
+    carnet.creer("B", "x")
+    r = client.get("/notes?tri=titre")
+    assert carnet.tri == "titre" and 'value="titre" selected' in r.text
+    client.get("/notes")                                   # l'onglet Notes reprend le tri choisi
+    assert carnet.tri == "titre"
+    client.get("/notes?tri=nimporte")
+    assert carnet.tri == "titre"
+
+
+def test_grosse_matiere_repliee_et_actions_d_une_nouvelle_note(client, carnet):
+    for k in range(main.NOTES_PAR_GROUPE + 2):
+        carnet.creer(f"Note {k}", "texte", "BTS2", "CEJM")
+    r = client.get("/notes")
+    assert "Voir les 2 autres" in r.text
+    r = client.get("/notes/nouvelle")
+    assert 'id="options-note"' in r.text                    # remplacé par les actions dès la première frappe
+    r = client.get("/notes/1")
+    assert "Dupliquer" in r.text and "/notes/1/pdf" in r.text and 'data-histo="undo"' in r.text
