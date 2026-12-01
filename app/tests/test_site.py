@@ -1925,6 +1925,7 @@ def test_scripts_d_animation_versionnes(client):
     assert "/static/animations.js?v=" in page and "/static/vendor/anime.min.js?v=" in page
     assert main.statique("absent.js") == "/static/absent.js"
     assert "/static/htmx.min.js?v=" in page and "/static/geste.js?v=" in page
+    assert "/static/finitions.js?v=" in page
 
 
 def test_fichiers_fixes_gardes_en_cache(client):
@@ -1944,3 +1945,11 @@ def test_recherche_sans_limite_par_pages(client, monkeypatch):
     assert "45 résultats · 1–30" in r and "VLAN 30" in r and "VLAN 31<" not in r and "page=2" in r
     r = client.get("/recherche", params={"q": "vlan", "page": 2}).text
     assert "31–45" in r and "VLAN 45" in r and "Résultats suivants" not in r and "Précédents" in r
+
+
+def test_menu_plus_de_l_entete_reserve_a_base():
+    """Le style « .menu-plus » d'une page (menu ••• d'une révision) écrasait le bouton ••• de l'en-tête (points écrasés)."""
+    from pathlib import Path
+    dossier = Path(main.__file__).parent / "templates"
+    fautifs = [f.name for f in dossier.glob("*.html") if f.name != "base.html" and "menu-plus" in f.read_text()]
+    assert fautifs == []

@@ -53,7 +53,7 @@
   <form method="post" action="/revision/{{ rev.id }}/fait"><input type="hidden" name="fait" value="{{ '0' if rev.fait_le else '1' }}">
     <button class="{{ 'deja-fait' if rev.fait_le }}">{{ icone('check', 18) }}<span>{{ 'Fait' if rev.fait_le else 'Marquer comme fait' }}</span></button></form>
   {% endif %}
-  <details class="menu-plus">
+  <details class="menu-actions">
     <summary aria-label="Plus d'actions">{{ icone('plus', 20) }}</summary>
     <div class="feuille-menu">
       {% if rev.genre in ('quiz', 'examen') %}

@@ -35,7 +35,7 @@ def test_pas_de_debordement_horizontal_connu():
     assert "main { overflow-wrap: break-word; }" in base                     # lien très long d'un résumé
     assert ".transcription table { display: block; max-width: 100%; overflow-x: auto;" in base
     assert "grid-template-columns: minmax(0, 1fr)" in _lire("demander.html")   # champ de question à 445 px
-    assert ".barre-actions .menu-plus { position: static; }" in _lire("_reviser.html")  # menu « ••• » d'une révision
+    assert ".barre-actions .menu-actions { position: static; }" in _lire("_reviser.html")  # menu « ••• » d'une révision
 
 
 def test_toasts_au_dessus_des_onglets_jusqu_a_1000px():

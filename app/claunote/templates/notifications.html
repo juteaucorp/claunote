@@ -97,7 +97,10 @@
   .reglages input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; width: 51px; height: 31px; border-radius: 999px; background: var(--bord);
     position: relative; cursor: pointer; transition: background .2s; border: 0; padding: 0; min-height: 0; }
   .reglages input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, .2); transition: transform .2s; }
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .2); transition: transform .32s cubic-bezier(.3, 1.45, .5, 1), width .18s ease; }
+  /* Comme sur iPhone : la pastille s'étire sous le doigt */
+  .reglages input[type=checkbox]:active::after { width: 33px; }
+  .reglages input[type=checkbox]:checked:active::after { transform: translateX(14px); }
   .reglages input[type=checkbox]:checked { background: #34c759; }
   .reglages input[type=checkbox]:checked::after { transform: translateX(20px); }
   button.petit { padding: 6px 12px; min-height: 36px; }

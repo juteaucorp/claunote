@@ -29,7 +29,11 @@
     return d && d.get ? d.get.call(el) : null;
   };
   const nettoyer = (els, props = ["opacity", "transform"]) => () =>
+<<<<<<< HEAD
+    [].concat(els).forEach((el) => el.style instanceof CSSStyleDeclaration && props.forEach((p) => el.style.removeProperty(p)));
+=======
     [].concat(els).forEach((el) => { const s = styleDe(el); if (s) props.forEach((p) => s.removeProperty(p)); });
+>>>>>>> origin/main
   const visible = (el, marge = 0) => {
     const r = el.getBoundingClientRect();
     return r.height > 0 && r.bottom > -marge && r.top < innerHeight + marge;
@@ -37,7 +41,8 @@
 
   // ── 1. Arrivée sur une page : le contenu monte en cascade (seulement ce qui est à l'écran) ──
   const SELECTEUR_BLOCS = ":scope > *, :scope > .grille > *, :scope > ul.lignes > li, :scope > section > *";
-  const ignorer = (el) => el.matches("script, style, template, [hidden], .grille, ul.lignes, section, .toast-collage, .toast-apercu");
+  // Un formulaire avec un champ nommé « style » (Réglages → Apparence) masque el.style : Anime.js ne peut pas l'animer
+  const ignorer = (el) => !(el.style instanceof CSSStyleDeclaration) || el.matches("script, style, template, [hidden], .grille, ul.lignes, section, .toast-collage, .toast-apercu");
   function entree() {
     const zone = document.getElementById("contenu");
     if (!zone || !html.classList.contains("entree")) { montrer(); return; }
@@ -335,12 +340,26 @@
     const els = [...racine.querySelectorAll(".maj[id]")].concat(racine.matches && racine.matches(".maj[id]") ? [racine] : []);
     const nouvelles = [];
     els.forEach((el) => {
-      const b = el.querySelector(".badge"), n = b ? b.textContent.trim() : "";
-      if (n && vues[el.id] !== n && visible(b)) nouvelles.push(b);
+      const b = el.querySelector(".badge"), n = b ? b.textContent.trim() : "", ancien = vues[el.id];
+      // Le nombre change (3 → 4) : l'ancien chiffre monte et le nouveau arrive par-dessous, comme un compteur
+      if (n && ancien && ancien !== n && visible(b)) defiler(b, ancien, n);
+      else if (n && ancien !== n && visible(b)) nouvelles.push(b);
       vues[el.id] = n;
     });
     try { sessionStorage.setItem("claunote-pastilles", JSON.stringify(vues)); } catch (_) {}
     if (nouvelles.length) animate(nouvelles, { scale: [0, 1], delay: stagger(60, { start: 250 }), ease: rebond(0.6, 500), onComplete: nettoyer(nouvelles) });
+  }
+  function defiler(b, ancien, n) {
+    const monte = (parseInt(n, 10) || 0) >= (parseInt(ancien, 10) || 0);
+    const rouleau = document.createElement("span"), a = document.createElement("span"), z = document.createElement("span");
+    rouleau.className = "rouleau";
+    a.textContent = ancien; z.textContent = n;
+    rouleau.append(a, z);
+    b.replaceChildren(rouleau);
+    animate(a, { translateY: ["0%", monte ? "-110%" : "110%"], opacity: [1, 0], duration: 360, delay: 200, ease: "inOutQuad" });
+    animate(z, { translateY: [monte ? "110%" : "-110%", "0%"], opacity: [0, 1], delay: 200, ease: rebond(0.5, 480),
+                 onComplete: () => { if (b.firstChild === rouleau) b.textContent = n; } });
+    animate(b, { scale: [1, 1.18, 1], duration: 520, delay: 200, ease: "outQuad", onComplete: nettoyer(b) });
   }
   document.addEventListener("claunote:maj", (e) => e.detail && pastilles(e.detail));
 

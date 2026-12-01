@@ -20,10 +20,10 @@
   .barre-actions form { margin: 0; }
   .barre-actions .bouton, .barre-actions button { display: inline-flex; align-items: center; gap: 6px; }
   button.deja-fait { color: var(--ok); border-color: var(--ok); }
-  .menu-plus { position: relative; margin: 0; }
-  .menu-plus > summary { list-style: none; display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid var(--bord); border-radius: 10px; color: var(--texte); background: var(--carte); }
-  .menu-plus > summary::-webkit-details-marker { display: none; }
-  .menu-plus .feuille-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; min-width: 230px; padding: 6px; border-radius: 16px; background: var(--carte); border: 1px solid var(--bord); box-shadow: var(--verre-ombre); }
+  .menu-actions { position: relative; margin: 0; }
+  .menu-actions > summary { list-style: none; display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid var(--bord); border-radius: 10px; color: var(--texte); background: var(--carte); }
+  .menu-actions > summary::-webkit-details-marker { display: none; }
+  .menu-actions .feuille-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; min-width: 230px; padding: 6px; border-radius: 16px; background: var(--carte); border: 1px solid var(--bord); box-shadow: var(--verre-ombre); }
   .feuille-menu a, .feuille-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--texte); text-decoration: none; text-align: left; font-weight: 500; min-height: 0; }
   .feuille-menu a:hover, .feuille-menu button:hover { background: var(--fond-doux); }
   .feuille-menu form { margin: 0; }
@@ -32,12 +32,12 @@
   .lignes .pastille-genre svg { color: inherit; margin: 0; }
   .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
   @media (max-width: 760px) {
-    .barre-actions .bouton, .barre-actions button, .menu-plus > summary { min-height: 44px; border-radius: 999px; padding-left: 16px; padding-right: 16px; }
+    .barre-actions .bouton, .barre-actions button, .menu-actions > summary { min-height: 44px; border-radius: 999px; padding-left: 16px; padding-right: 16px; }
     /* Menu « ••• » calé sur la barre d'actions (et non sur le bouton, souvent à droite de la ligne) : il ne déborde
        plus de l'écran, qui défilait de côté à 390 px */
     .barre-actions { position: relative; }
-    .barre-actions .menu-plus { position: static; }
-    .menu-plus .feuille-menu { right: auto; left: 0; top: 100%; max-width: 100%; }
+    .barre-actions .menu-actions { position: static; }
+    .menu-actions .feuille-menu { right: auto; left: 0; top: 100%; max-width: 100%; }
   }
 </style>
 <script>

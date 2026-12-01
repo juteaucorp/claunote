@@ -9,3 +9,10 @@ def test_titre_vigie_reecrit_en_texte_pas_en_html():
     js = (STATIC / "animations.js").read_text()
     assert "innerHTML: scrambleText" not in js
     assert "textContent: scrambleText" in js
+
+
+def test_finitions_sans_html_et_coupees_si_moins_d_animations():
+    """Micro-animations (static/finitions.js) : jamais de innerHTML, et rien si l'appareil demande moins d'animations."""
+    js = (STATIC / "finitions.js").read_text()
+    assert "innerHTML" not in js
+    assert "prefers-reduced-motion: reduce" in js
