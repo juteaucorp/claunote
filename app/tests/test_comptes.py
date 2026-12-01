@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from claunote import comptes, db, disque, main
+from claunote import comptes, connexions, db, disque, main
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
 
 MDP = "un-mot-de-passe-solide"
@@ -428,18 +428,47 @@ def test_admin_voit_la_derniere_connexion_et_activite(client, faux_comptes):
     k = faux_comptes.comptes[2]
     assert k["connecte_le"] and k["vu_le"] and k["connexion_appareil"] == "iPhone · Safari · VPN"
     page = client.get("/comptes").text
-    assert "Dernière connexion : <strong>" in page and "Dernière activité" in page
+    assert "Actif maintenant : <strong>" in page and "Dernière connexion" in page and "Dernière activité" in page
     assert "iPhone · Safari · VPN" in page and "● en ligne" in page
-    # l'activité est notée au plus toutes les 5 min, sans repasser par le mot de passe
+    # l'activité est notée au plus une fois par minute, sans repasser par le mot de passe
     avant = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
     k.update(vu_le=avant, connecte_le=avant)
     invite.get("/")
-    assert k["vu_le"] == avant   # moins de 5 min depuis la connexion : rien d'écrit
+    assert k["vu_le"] == avant   # moins d'une minute depuis la connexion : rien d'écrit
     main.connexions._dernier_ecrit.clear()
     invite.get("/")
     assert k["vu_le"] > avant and k["connecte_le"] == avant   # activité, pas une nouvelle connexion
     page = client.get("/comptes").text
     assert "01/01/2026 01:00" in page   # heure de Paris
+
+
+def test_resume_montre_la_derniere_activite_pas_le_vieux_mot_de_passe(client, faux_comptes):
+    """Bug vu par Anto : une session dure 30 jours, la page disait « Dernière connexion : il y a 8 jours »
+    pour des comptes qui avaient ouvert le site le jour même."""
+    _creer(_inviter(client))
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    faux_comptes.comptes[2].update(connecte_le=maintenant - dt.timedelta(days=8), connexion_appareil="Mac · Safari · VPN",
+                                   vu_le=maintenant - dt.timedelta(hours=3), vu_appareil="iPhone · appli · par Internet (iPhone de Camille)")
+    page = client.get("/comptes").text
+    resume = page.split('id="compte-2"')[1].split("</summary>")[0]
+    assert "Vu : <strong>" in resume and "il y a 3 h" in resume and "iPhone de Camille" in resume
+    assert "il y a 8 jours" not in resume and "● en ligne" not in resume
+    assert "il y a 8 jours" in page   # la vraie dernière connexion reste dans le détail
+
+
+def test_derniere_fois_prend_le_plus_recent():
+    t1 = dt.datetime(2026, 11, 20, tzinfo=dt.timezone.utc)
+    t2 = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+    assert connexions.derniere_fois({"connecte_le": t1, "connexion_appareil": "A", "vu_le": t2, "vu_appareil": "B"}) == \
+        {"quand": t2, "appareil": "B"}
+    # compte d'avant la dernière activité : la connexion seule
+    assert connexions.derniere_fois({"connecte_le": t2, "connexion_appareil": "A", "vu_le": None}) == {"quand": t2, "appareil": "A"}
+    assert connexions.derniere_fois({"connecte_le": None, "vu_le": None}) is None
+
+
+def test_activite_notee_chaque_minute():
+    """Avec 5 min entre deux écritures et « en ligne » = moins de 5 min, un compte actif clignotait hors ligne."""
+    assert connexions.ACTIVITE_S <= 60 < connexions.EN_LIGNE_S
 
 
 def test_compte_jamais_connecte(client, faux_comptes):

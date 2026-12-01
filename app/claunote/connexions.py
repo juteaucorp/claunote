@@ -1,7 +1,7 @@
 """Dernière connexion et dernière activité de chaque compte, pour la page Comptes de l'admin.
 
     connexion (mot de passe, invitation) ──► comptes.connecte_le + connexion_appareil
-    chaque requête connectée ─(au plus toutes les ACTIVITE_S)──► comptes.vu_le + vu_appareil
+    chaque requête connectée ─(au plus une fois par ACTIVITE_S)──► comptes.vu_le + vu_appareil
 
 L'appareil est décrit simplement : « iPhone · Safari · par Internet (iPhone d'Anto) » ou « Windows · Chrome · VPN ».
 Le « Voir en tant que » de l'admin ne compte pas comme une activité du compte regardé.
@@ -13,7 +13,7 @@ import time
 
 from claunote import appareils, db
 
-ACTIVITE_S = 300          # vu_le écrit au plus toutes les 5 min par compte
+ACTIVITE_S = 60           # vu_le écrit au plus une fois par minute et par compte (5 min laissait « en ligne » clignoter)
 EN_LIGNE_S = 5 * 60       # « en ligne » : une activité il y a moins de 5 min
 
 _dernier_ecrit: dict[int, float] = {}
@@ -88,3 +88,14 @@ def depuis(d: dt.datetime | None, maintenant: dt.datetime | None = None) -> str:
 def en_ligne(d: dt.datetime | None, maintenant: dt.datetime | None = None) -> bool:
     maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
     return bool(d) and (maintenant - d).total_seconds() < EN_LIGNE_S
+
+
+def derniere_fois(compte: dict) -> dict | None:
+    """La dernière fois que le compte a été vu (activité ou connexion, la plus récente) et sur quel appareil.
+    La connexion seule mentait : une session dure 30 jours, « il y a 12 jours » alors que le compte est en ligne."""
+    vus = [(compte.get("vu_le"), compte.get("vu_appareil")), (compte.get("connecte_le"), compte.get("connexion_appareil"))]
+    vus = [(q, a) for q, a in vus if q]
+    if not vus:
+        return None
+    quand, appareil = max(vus, key=lambda v: v[0])
+    return {"quand": quand, "appareil": appareil}
