@@ -104,7 +104,7 @@
   {% if essentiel.en_bref %}<p class="en-bref">{{ essentiel.en_bref }}</p>{% endif %}
   <ol>
     {% for p in essentiel.points %}
-    <li class="{{ 'alerte' if p.articles|selectattr('alerte')|list }} {{ 'lu' if p.lu }}">
+    <li class="{{ 'alerte' if (p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list) }} {{ 'lu' if p.lu }}">
       <p>{% if p.titre %}<strong>{{ p.titre }}</strong> : {% endif %}{{ p.texte }}</p>
       {% if p.action %}<p class="a-faire">{{ icone('check', 14) }}<span><strong>À faire</strong> : {{ p.action }}</span></p>{% endif %}
       <div class="sources doux">

@@ -370,7 +370,7 @@ def test_point_du_jour(monkeypatch):
     assert p.appels == [("actualites_point", [1, 3])]
     point = ac.point()
     assert point["points"] == [{"texte": "Fuite chez X : 2 M de comptes.", "ids": [1, 3], "titre": "", "action": "",
-                                "suite": False}]   # ids inventés retirés
+                                "suite": False, "urgent": False}]   # ids inventés retirés
     assert point["a_retenir"] is None and point["en_bref"] == ""           # ancienne forme : ignorée
     assert point["ids"] == [1, 3] and point["modele"] == "opus"
     assert not ac.faire_point(lambda: True, 10_060)      # rien de neuf : pas de nouvel appel
@@ -380,6 +380,33 @@ def test_point_du_jour(monkeypatch):
     c.append(carte(6, alerte=True))
     assert ac.faire_point(lambda: True, 10_000 + ac.POINT_TOUTES + 60)   # une alerte : tout de suite
     assert len(p.appels) == 3
+
+
+def test_essentiel_selectif():
+    """Rumeur retirée, même histoire = un point, « ! » seulement pour une alerte urgente (2 au plus),
+    « À faire » creux vidés, une histoire citée = tous ses articles."""
+    groupes = {1: [1, 2], 3: [3], 4: [4], 5: [5], 6: [6]}
+    texte = json.dumps({"points": [
+        {"titre": "Faille A", "texte": "Exploitée.", "urgent": True, "action": "Mettre à jour A en 3.2", "ids": [1]},
+        {"titre": "Faille A bis", "texte": "Même chose.", "urgent": True, "ids": [2, 1]},
+        {"titre": "Fuite B", "texte": "4 M.", "urgent": True, "action": "Rester vigilant", "ids": [3]},
+        {"titre": "Faille C", "texte": "Pas encore exploitée.", "urgent": True,
+         "action": "Appliquer les correctifs dès leur publication", "ids": [4]},
+        {"titre": "RSA cassé", "texte": "Rumeur.", "confirme": False, "ids": [5]},
+        {"titre": "Faille D", "texte": "Alerte de trop.", "urgent": True, "ids": [6]}]})
+    p = ac.lire_point(texte, set(groupes), groupes, alertes={1, 3, 6})
+    assert [x["titre"] for x in p["points"]] == ["Faille A", "Fuite B", "Faille C", "Faille D"]
+    assert p["points"][0]["ids"] == [1, 2] and p["points"][0]["action"] == "Mettre à jour A en 3.2"
+    assert [x["urgent"] for x in p["points"]] == [True, True, False, False]   # C sans alerte, D : déjà 2
+    assert p["points"][1]["action"] == "" and p["points"][2]["action"] == ""
+
+
+def test_histoires_regroupe_la_meme_information():
+    c = [carte(1, evenement="fuite-x", alerte=True, sources=2), carte(2, evenement="fuite-x", notion="RGPD"),
+         carte(3), carte(4, evenement="fuite-x")]
+    h = ac.histoires([{**a, "pourquoi": "", "extrait": "…"} for a in c], 1)
+    assert len(h) == 1 and h[0]["ids"] == [1, 2, 4] and h[0]["alerte"] and h[0]["notion"] == "RGPD"
+    assert h[0]["sources"] == 3 and h[0]["noms"] == ["Site1", "Site2", "Site4"]
 
 
 def test_point_du_jour_sans_claude_ni_assez_d_articles(monkeypatch):
@@ -836,7 +863,7 @@ def test_essentiel_renforce(monkeypatch):
     point = ac.point()
     assert point["en_bref"] == "Fuite massive chez X : change ton mot de passe."
     assert point["points"] == [{"titre": "Fuite X", "texte": "2 M de comptes.", "action": "Changer son mot de passe",
-                                "suite": True, "ids": [1, 3]}]
+                                "suite": True, "ids": [1, 3], "urgent": False}]
     assert point["a_retenir"] == {"notion": "RGPD", "texte": "Une fuite se déclare à la CNIL sous 72 h."}
     assert p.appels == []   # demander remplacé
 
