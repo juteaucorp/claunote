@@ -1,10 +1,11 @@
+{% from "_icones.html" import icone %}
 {# Page d'un cours (le sien ou partagé) : ses notes liées à ce cours, les notes publiques des autres sur ce cours,
    et ses notes de la matière pas encore liées, à lier en un appui. Toutes sont lues par l'IA quand il révise ce cours. #}
 {% if peut('notes') %}
 {% set publiques = notes_publiques_cours | default([]) %}
 {% set a_lier = notes_a_lier | default([]) %}
 <div class="carte notes-du-cours" id="notes-du-cours">
-  <div class="tete-ndc"><strong>📝 Notes sur ce cours{% if notes_cours or publiques %} <span class="doux">· {{ notes_cours|length + publiques|length }}</span>{% endif %}</strong>
+  <div class="tete-ndc"><strong class="ligne-icone">{{ icone('notes', 18) }} Notes sur ce cours{% if notes_cours or publiques %} <span class="doux">· {{ notes_cours|length + publiques|length }}</span>{% endif %}</strong>
     <a class="bouton" href="/notes/nouvelle?doc={{ doc.id }}">Prendre une note</a></div>
   {% if notes_cours %}
   <ul class="liste-ndc">

@@ -1,3 +1,4 @@
+{% from "_icones.html" import icone %}
 {# Liste des notes : en sections (épinglées, puis par matière) sans recherche ni filtre, sinon à plat #}
 {% macro carte_note(n, avec_matiere=true, partagee=false) %}
 <a class="note-carte carte{{ ' carte-partagee' if partagee }}" href="{{ '/partages/note/' if partagee else '/notes/' }}{{ n.id }}">
@@ -11,7 +12,7 @@
 </a>
 {% endmacro %}
 {% if not liste %}
-<div class="carte vide-notes">
+<div class="carte vide vide-notes"><span class="vide-icone">{{ icone('recherche' if q else 'archive' if vue == 'archives' else 'notes', 24) }}</span>
   {% if q %}<p>Rien trouvé pour « <strong>{{ q }}</strong> » dans tes notes{{ ' archivées' if vue == 'archives' }}.</p>
   {% elif vue == 'archives' %}<p>Aucune note archivée. Une note archivée sort de la liste, de la recherche et des révisions, sans être supprimée.</p>
   {% else %}

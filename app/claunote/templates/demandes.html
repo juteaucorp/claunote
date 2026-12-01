@@ -10,7 +10,7 @@
   ou une modification. <strong>Oui</strong> : Claude la prépare sur <strong>ton forfait</strong> et le résultat arrive sur
   leur compte. <strong>Non</strong> : la demande s'arrête et la personne est prévenue.</p>
 {% if not demandes %}
-<div class="carte">Aucune demande en attente.</div>
+<div class="carte vide"><span class="vide-icone">{{ icone('check', 24) }}</span><p class="doux">Aucune demande en attente.</p></div>
 {% endif %}
 {% for d in demandes %}
 <div class="carte demande">

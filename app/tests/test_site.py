@@ -1926,6 +1926,23 @@ def test_scripts_d_animation_versionnes(client):
     assert main.statique("absent.js") == "/static/absent.js"
     assert "/static/htmx.min.js?v=" in page and "/static/geste.js?v=" in page
     assert "/static/finitions.js?v=" in page
+    assert "/static/haptique.js?v=" in page
+
+
+def test_finitions_premium(client):
+    """Échelle commune et profondeur en sombre ; icônes au trait à la place des émojis ; états vides illustrés."""
+    page = client.get("/bibliotheque").text
+    assert "--elev-1:" in page and "--anneau:" in page and page.count("--elev-1:") >= 3   # clair + sombre (auto et forcé)
+    assert "⚠️ Mot de passe" not in page and "Mot de passe par défaut" in page
+    assert "📁" not in page and 'class="doux ligne-icone"' in page
+    assert "Échelle d" not in page and "Brouillon" not in page   # commentaires en Jinja, jamais envoyés
+
+
+def test_etat_vide_illustre(client, monkeypatch):
+    monkeypatch.setattr(main.db, "bibliotheque", lambda: [])
+    monkeypatch.setattr(main.db, "nb_hors_cours", lambda: 0)
+    page = client.get("/bibliotheque").text
+    assert 'class="carte vide"' in page and 'class="vide-icone"' in page and "Déposer des documents" in page
 
 
 def test_fichiers_fixes_gardes_en_cache(client):

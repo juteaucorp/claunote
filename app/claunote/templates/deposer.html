@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}Déposer{% endblock %}
 {% block contenu %}
 {% from "_onglets.html" import onglets %}
@@ -26,7 +27,7 @@
   </label>
   <p class="boutons">
     {# Sans « capture » : iOS ouvre son propre menu (Photothèque, Prendre une photo, Choisir un fichier) #}
-    <button type="button" class="principal photo" onclick="document.getElementById('photo').click()">📷 Photo ou scan</button>
+    <button type="button" class="principal photo" onclick="document.getElementById('photo').click()">{{ icone('deposer', 20) }} Photo ou scan</button>
     <input type="file" id="photo" accept="image/*,application/pdf" multiple hidden>
     <button type="button" onclick="document.getElementById('fichiers').click()">Choisir des fichiers</button>
     <button type="button" class="dossier-seul" onclick="document.getElementById('dossier').click()">Choisir un dossier</button>

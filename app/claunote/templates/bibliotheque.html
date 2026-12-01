@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}Bibliothèque{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
@@ -12,11 +13,13 @@
 <a class="carte accent ligne-alerte" href="/organiser/matieres"><strong>{{ doublons }} groupe{{ 's' if doublons > 1 }} de matières en double</strong> à fusionner ›</a>
 {% endif %}
 {% if not niveaux and not niveaux_autres %}
-<div class="carte">Aucun document classé pour l'instant. <a href="/deposer">Dépose des scans</a> ici,
-  ou dans <code>Etudes/inbox</code> sur kDrive.</div>
+<div class="carte vide"><span class="vide-icone">{{ icone('cours', 26) }}</span>
+  <p><strong>Ta bibliothèque est vide.</strong></p>
+  <p class="doux">Dépose des scans ici, ou dans <code>Etudes/inbox</code> sur kDrive : je les lis et je les range.</p>
+  <a class="bouton principal" href="/deposer">Déposer des documents</a></div>
 {% endif %}
 {% if nb_hors_cours %}
-<p class="doux">📁 <a href="/hors-cours">Hors cours</a> · {{ nb_hors_cours }} document{{ 's' if nb_hors_cours > 1 }} rangé{{ 's' if nb_hors_cours > 1 }} à part</p>
+<p class="doux ligne-icone">{{ icone('dossier', 18) }} <a href="/hors-cours">Hors cours</a> · {{ nb_hors_cours }} document{{ 's' if nb_hors_cours > 1 }} rangé{{ 's' if nb_hors_cours > 1 }} à part</p>
 {% endif %}
 {% for niveau in niveaux %}
 <h2>{{ niveau }}</h2>
