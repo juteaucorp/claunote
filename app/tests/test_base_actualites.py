@@ -30,6 +30,20 @@ def test_alerte_deja_decidee_reste_candidate_jusqu_a_sa_notification(base):
     assert db.alerte_deja_envoyee(["actu-alerte:cisco-expressway"], [])
 
 
+def test_histoire_tres_reprise_passe_en_alerte_et_sonne(base):
+    """L'essentiel juge urgente une fuite reprise par 3+ sites : ses articles deviennent des alertes, déjà
+    décidés ou non, et repassent dans articles_a_annoncer."""
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.connect() as c:
+        bred = _article(c, flux_id, "b1", "BRED confirme une fuite", True, False, 3)
+        autre = _article(c, flux_id, "b2", "Autre", True, False, 3)
+    assert db.articles_a_annoncer() == []
+    db.articles_alerter([bred])
+    assert [a["id"] for a in db.articles_a_annoncer()] == [bred]
+    with db.connect() as c:
+        assert not c.execute("SELECT alerte FROM articles WHERE id = %s", (autre,)).fetchone()["alerte"]
+
+
 # --- À chaque compte son fil d'actualités, ses alertes sur ses appareils ----------------------------------
 
 FAILLE = "Faille critique FortiOS CVE-2026-11111 exploitée"

@@ -165,10 +165,14 @@ Pour chaque article :
   s'il y a quelque chose à faire (« Mettre à jour FortiOS en 7.4.5 »). Chiffres concrets, pas de « cet article »
   ni de formule creuse. Vide si hors sujet ;
 - "alerte" : true SEULEMENT pour un événement rare et grave, dans ses sujets, qu'il doit connaître le jour même :
-  par exemple piratage ou fuite massive d'une grande organisation (des millions de personnes), faille critique
-  activement exploitée dans un produit très répandu, panne mondiale majeure, décision officielle qui change ses
-  examens. Quelques-unes par semaine au plus ; dans le doute, false. Un tutoriel, une mise à jour courante, une
-  faille non exploitée : false ;
+  par exemple piratage ou fuite massive d'une grande organisation (des millions de personnes), fuite ou
+  cyberattaque CONFIRMÉE (par l'organisme, la CNIL, l'ANSSI ou des médias reconnus) chez une banque, un assureur,
+  un opérateur télécom, un grand service public ou organisme français (CAF, France Travail, Assurance maladie,
+  impôts, OPCO, Éducation nationale…) ou une grande enseigne française, MÊME SANS CHIFFRE (ses comptes, ceux de
+  sa famille ou de son entreprise peuvent être touchés, risque d'hameçonnage ciblé), faille critique activement
+  exploitée dans un produit très répandu, panne mondiale majeure, décision officielle qui change ses examens.
+  Quelques-unes par semaine au plus. Un tutoriel, une mise à jour courante, une faille non exploitée, une
+  revendication de pirates non confirmée, une petite structure locale : false ;
 - "evenement" : une étiquette courte de l'information en minuscules avec tirets (« fuite-france-travail »,
   « fortios-cve-2026-24858 », « windows-server-2025-maj-novembre »), LA MÊME pour tous les articles qui
   racontent la même information (même sur des sites différents) ; "" si hors sujet ;
@@ -187,7 +191,9 @@ sources = nombre de sites qui en parlent). Les articles qui racontent la même c
   que s'il est massivement exploité ou très repris ;
 - VARIÉTÉ : pas plus de 2 points du même genre (fuites de données, failles, pannes, IA, réglementation…).
   Plusieurs failles ou fuites de moindre ampleur = UN seul point qui les regroupe (« Failles du jour : NFS
-  Linux, WP Rocket »), cite alors tous leurs ids. S'il y a mieux ailleurs (réseau, système, cloud, métier,
+  Linux, WP Rocket »), cite alors tous leurs ids. Mais une fuite CONFIRMÉE chez une banque, un assureur, un
+  opérateur ou un grand organisme français n'est jamais noyée dans un point groupé : elle a son propre point,
+  en tête (« Fuite à la BRED »). S'il y a mieux ailleurs (réseau, système, cloud, métier,
   examens, droit du numérique), fais-lui de la place ;
 - FIABILITÉ : une rumeur, une affirmation non vérifiée, une annonce sans preuve n'est PAS un point
   (« confirme » : false si tu en gardes une malgré tout, elle sera retirée) ;
@@ -200,8 +206,10 @@ sources = nombre de sites qui en parlent). Les articles qui racontent la même c
   - "texte" : 25 mots au plus, en français, style dépêche : le fait, qui est touché, l'ampleur, et en quoi ça
     le concerne ; pas d'introduction, pas de « cet article » ;
   - "urgent" : true SEULEMENT si l'info doit être connue ou traitée aujourd'hui (faille critique activement
-    exploitée dans un produit très répandu, fuite massive qui touche peut-être ses comptes, panne majeure en
-    cours). 1 point urgent au plus, 2 les jours exceptionnels ; la plupart des jours : aucun ;
+    exploitée dans un produit très répandu, fuite massive ou fuite confirmée chez une banque, un assureur, un
+    opérateur ou un grand organisme français qui touche peut-être ses comptes, surtout si plusieurs sites en
+    parlent, panne majeure en cours). 1 point urgent au plus, 2 les jours exceptionnels ; la plupart des jours :
+    aucun ;
   - "action" : un geste concret et vérifiable qu'un étudiant peut faire lui-même, 10 mots au plus, avec la
     version, la commande ou le réglage (« Mettre à jour FortiOS en 7.4.5 », « Vérifier son e-mail sur
     haveibeenpwned.com ») ; "" si rien de concret : jamais « rester vigilant », « surveiller », « appliquer les
@@ -1063,12 +1071,17 @@ ACTION_VAGUE = re.compile(r"vigilan|surveill|se tenir inform|rester (attentif|in
                           r"d[èe]s (leur|sa|la) (publication|disponibilit|sortie)|quand (ils|elles?) seront|"
                           r"sensibilis|faire attention|être prudent", re.I)
 URGENTS_MAX = 2
+# Une histoire reprise par autant de sites, que l'IA du point juge urgente, devient une alerte même si le tri
+# article par article ne l'avait pas vue (fuite à la BRED : chaque article seul n'avait pas l'air « massif »)
+SOURCES_URGENT = 3
 
 
 def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None = None,
-               alertes: set[int] | None = None) -> dict:
+               alertes: set[int] | None = None, sources: dict[int, int] | None = None) -> dict:
     """Le JSON de l'IA en points sûrs : ids de l'entrée seulement (une histoire citée = tous ses articles),
-    rumeurs et doublons retirés, « ! » réservé à une alerte jugée urgente (2 au plus), « À faire » creux vidés."""
+    rumeurs et doublons retirés, « ! » réservé à une alerte jugée urgente ou à une histoire reprise par
+    SOURCES_URGENT sites (2 au plus), « À faire » creux vidés. "escalade" : les articles de l'histoire la plus
+    reprise d'un point urgent sans alerte, à passer en alerte (notification, pop-up)."""
     debut, fin = texte.find("{"), texte.rfind("}")
     try:
         d = json.loads(texte[debut:fin + 1]) if debut >= 0 else None
@@ -1076,14 +1089,15 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
         d = None
     if not isinstance(d, dict) or not isinstance(d.get("points"), list):
         raise agent.ErreurAgent("point du jour illisible")
-    groupes = groupes or {}
-    points, urgents = [], 0
+    groupes, sources = groupes or {}, sources or {}
+    points, urgents, escalade = [], 0, []
     for p in d["points"][:8]:
         if not isinstance(p, dict) or not str(p.get("texte") or "").strip():
             continue
-        cites = []
+        cites, tetes = [], []
         for i in p.get("ids") or []:
             if str(i).isdigit() and int(i) in ids:
+                tetes.append(int(i))
                 cites += [j for j in groupes.get(int(i), [int(i)]) if j not in cites]
         if not cites or p.get("confirme") is False:   # une rumeur n'est pas « l'essentiel »
             continue
@@ -1098,9 +1112,13 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
         action = _ligne(p.get("action"), 100)
         if ACTION_VAGUE.search(action):
             action = ""
-        urgent = (p.get("urgent") is True and urgents < URGENTS_MAX
-                  and (alertes is None or bool(alertes & set(cites))))
+        alerte = alertes is None or bool(alertes & set(cites))
+        reprise = max(tetes, key=lambda t: sources.get(t, 1), default=None)
+        tres_reprise = reprise is not None and sources.get(reprise, 1) >= SOURCES_URGENT
+        urgent = p.get("urgent") is True and urgents < URGENTS_MAX and (alerte or tres_reprise)
         urgents += urgent
+        if urgent and not alerte:
+            escalade += [j for j in groupes.get(reprise, [reprise]) if j not in escalade]
         points.append({"texte": _ligne(p["texte"], 240), "ids": cites[:8], "titre": titre, "action": action,
                        "suite": p.get("suite") is True, "urgent": urgent})
     if not points:
@@ -1109,7 +1127,8 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
     a_retenir = None
     if isinstance(r, dict) and _ligne(r.get("notion"), 60) and _ligne(r.get("texte"), 200):
         a_retenir = {"notion": _ligne(r.get("notion"), 60).strip(" .«»"), "texte": _ligne(r.get("texte"), 200)}
-    return {"points": points, "en_bref": _ligne(d.get("en_bref"), 200), "a_retenir": a_retenir}
+    return {"points": points, "en_bref": _ligne(d.get("en_bref"), 200), "a_retenir": a_retenir,
+            "escalade": escalade}
 
 
 def histoires(candidats: list[dict], limite: int) -> list[dict]:
@@ -1213,7 +1232,8 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
     if not nouveaux:
         return False
     alerte_neuve = any(a["alerte"] for a in candidats if a["id"] in nouveaux)
-    if not alerte_neuve and maintenant - float(ancien.get("le") or 0) < POINT_TOUTES:
+    age = maintenant - float(ancien.get("le") or 0)
+    if not alerte_neuve and age < POINT_TOUTES and not (age > MATIN_FRAIS and quotidien_proche(maintenant)):
         return False
     if not claude_ok():
         return False
@@ -1222,6 +1242,7 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
                                    "resume": h["resume"], "alerte": h["alerte"], "notion": h["notion"],
                                    "sources": h["sources"]}, ensure_ascii=False) for h in lot)
     groupes = {h["id"]: h["ids"] for h in lot}
+    nb_sources = {h["id"]: h["sources"] for h in lot}
     alertes = {a["id"] for a in candidats if a["alerte"]}
     avant = [x.get("titre") or x["texte"] for x in (ancien.get("points") or [])
              if maintenant - float(ancien.get("le") or 0) < POINT_AFFICHE]
@@ -1229,12 +1250,16 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
     try:
         consigne = PROMPT_POINT.format(formation=formation_texte(), precedent=precedent)
         lu, modele = agent.demander("actualites_point", consigne, Path(tempfile.gettempdir()), entree=entree,
-                                    timeout=300, lire=lambda t: lire_point(t, set(groupes), groupes, alertes))
+                                    timeout=300, lire=lambda t: lire_point(t, set(groupes), groupes, alertes, nb_sources))
     except agent.ErreurAgent as e:
         log(f"point du jour impossible ({e}) : l'ancien reste affiché")
         # pas de nouvel essai à chaque tour : on attend la prochaine fenêtre de 3 h
         db.etat_ecrire(cle("actualites_point"), json.dumps({**ancien, "le": maintenant}, ensure_ascii=False))
         return False
+    escalade = lu.pop("escalade", [])
+    if escalade:   # avant d'écrire le point : le « ! » et la notification arrivent ensemble
+        db.articles_alerter(escalade)
+        log(f"alerte : histoire urgente reprise par {SOURCES_URGENT}+ sites ({len(escalade)} articles)")
     db.etat_ecrire(cle("actualites_point"), json.dumps({**lu, "le": maintenant, "ids": ids, "modele": modele},
                                                   ensure_ascii=False))
     log(f"point du jour refait ({len(lu['points'])} points, {modele})")
@@ -1514,6 +1539,20 @@ def heure_quotidienne() -> tuple[dt.time | None, str]:
     return dt.time(meilleure, 0), f"tu lis tes actualités vers {meilleure} h ({compte[meilleure]} jours sur {len(h)})"
 
 
+MATIN_AVANCE = 30 * 60   # « L'essentiel » refait dans la demi-heure avant la notification du jour…
+MATIN_FRAIS = 3600       # … s'il a plus d'une heure : le matin, il ne racontait parfois que la veille au soir
+
+
+def quotidien_proche(maintenant: float) -> bool:
+    """La notification du jour part bientôt (ou est due) et n'est pas encore partie aujourd'hui."""
+    heure, _ = heure_quotidienne()
+    m = _paris(dt.datetime.fromtimestamp(maintenant, dt.timezone.utc))
+    if heure is None or db.etat_valeur(cle("actualites_quotidien")) == f"actu-jour:{m.date().isoformat()}":
+        return False
+    prevue = m.replace(hour=heure.hour, minute=heure.minute, second=0, microsecond=0)
+    return -MATIN_AVANCE <= (m - prevue).total_seconds() <= 3 * 3600
+
+
 def quotidien(maintenant: dt.datetime | None = None) -> bool:
     """Une fois par jour, à l'heure choisie : « L'essentiel » (ou les articles pour toi pas encore lus).
     Rien à dire : rien n'est envoyé. S'ajoute aux alertes, qui partent toujours tout de suite."""
@@ -1670,10 +1709,23 @@ def _tour_compte(claude_ok):
         suivre_le_fil_admin()
     elif suit_l_admin():
         miroir()   # articles, tri et alertes de l'admin : ni relevé ni IA pour ce compte
-    trier(claude_ok)
+    # Une limite ou une panne de Claude ne fait plus sauter les alertes ni la notification du jour de ce tour :
+    # elle remonte au worker (pause de Claude) une fois qu'elles sont passées
+    erreur = None
+    try:
+        trier(claude_ok)
+    except (agent.LimiteAtteinte, agent.ClaudeIndisponible) as e:
+        erreur = e
     annoncer()
-    faire_point(claude_ok)
+    if erreur is None:
+        try:
+            if faire_point(claude_ok):
+                annoncer()   # une histoire très reprise jugée urgente vient peut-être de passer en alerte
+        except (agent.LimiteAtteinte, agent.ClaudeIndisponible) as e:
+            erreur = e
     quotidien()
+    if erreur is not None:
+        raise erreur
 
 
 def prechauffer_vignettes(limite: int = PRECHAUFFE, fils: int = 4) -> int:

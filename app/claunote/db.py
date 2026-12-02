@@ -3048,6 +3048,16 @@ def articles_trier(resultats: list[dict]):
                       {"alerte": False, "evenement": None, "notion": None, "titre_ia": None, **r})
 
 
+def articles_alerter(ids: list[int]):
+    """Passe ces articles en alerte (histoire urgente très reprise, vue par « L'essentiel ») : ils sonnent au tour
+    suivant (articles_a_annoncer reprend les alertes récentes même déjà décidées), une fois par événement."""
+    if not ids:
+        return
+    with connect() as c:
+        c.execute(f"UPDATE articles a SET alerte = true WHERE a.id = ANY(%s) AND NOT a.alerte AND {_du_compte()}",
+                  (list(ids),))
+
+
 def articles_a_annoncer(jours_alertes: int = 2):
     """Articles triés pas encore décidés, plus les alertes récentes même déjà décidées : une alerte apparue
     après coup (articles relus quand un sujet change, premier relevé d'un nouveau flux) sonne quand même.

@@ -192,3 +192,15 @@ def test_chaque_compte_suit_son_emploi_du_temps(monkeypatch):
     with db.pour_compte(2):
         assert edt._charger() == DONNEES and db.cle_du_compte("x") == "x:2"
     assert edt._charger() == {}
+
+
+def test_essentiel_jamais_fondu_dans_le_resume(monkeypatch):
+    """7 h 30 : la file de la nuit part d'un bloc ; « L'essentiel » et le rappel du jour partent seuls."""
+    partis = []
+    monkeypatch.setattr(nt, "envoyer_a_tous", lambda titre, *a, **k: partis.append(titre) or (1, []))
+    monkeypatch.setattr(db, "maj_notification", lambda *a: None)
+    file = [{"id": i, "cle": f"nouvelle:{i}", "titre": f"Contrôle {i}", "corps": "", "url": "/"} for i in range(4)]
+    file += [{"id": 9, "cle": "actu-jour:2026-12-02", "titre": "📰 L'essentiel", "corps": "", "url": "/actualites"},
+             {"id": 10, "cle": "rappel:2026-12-02", "titre": "Rappel", "corps": "", "url": "/"}]
+    nt._vider(file, None)
+    assert partis[:2] == ["📰 L'essentiel", "Rappel"] and partis[2] == "4 nouveautés sur Claunote"
