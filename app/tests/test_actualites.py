@@ -1058,3 +1058,61 @@ def test_essentiel_un_lien_par_site_et_total_plafonne():
     assert [x["id"] for x in main._un_par_source(a)] == [1, 2]
     assert main._total_actu(42, 1) == "42"
     assert main._total_actu(main.PAR_PAGE_ACTU + db.PLAFOND_TOTAL, 1) == "plus de 1 000"
+
+
+def test_fuite_tres_reprise_devient_urgente():
+    """Fuite à la BRED (2026-12-02) : aucun article seul marqué alerte par le tri, mais 7 sites en parlent et
+    l'IA du point la juge urgente → « ! » et ses articles passent en alerte. Reprise par 2 sites : pas assez."""
+    groupes = {1: [1, 2, 3], 4: [4], 5: [5, 6]}
+    texte = json.dumps({"points": [
+        {"titre": "Fuite à la BRED", "texte": "Confirmée, appli suspendue.", "urgent": True, "ids": [1, 4]},
+        {"titre": "Fuite Y", "texte": "Petite.", "urgent": True, "ids": [5]}]})
+    p = ac.lire_point(texte, set(groupes), groupes, alertes=set(), sources={1: 7, 4: 1, 5: 2})
+    assert [x["urgent"] for x in p["points"]] == [True, False]
+    assert p["escalade"] == [1, 2, 3]                     # l'histoire la plus reprise seulement, pas la 4
+    p = ac.lire_point(texte, set(groupes), groupes, alertes={4}, sources={1: 7})
+    assert p["points"][0]["urgent"] and p["escalade"] == []   # déjà une alerte : rien à changer
+
+
+def test_point_urgent_tres_repris_passe_en_alerte(monkeypatch):
+    c = [carte(i, evenement="fuite-bred", sources=4) for i in (1, 2, 3)] + [carte(4)]
+    p = Point(monkeypatch, c)
+    alertes = []
+    monkeypatch.setattr(db, "articles_alerter", alertes.extend)
+    monkeypatch.setattr(agent, "demander", lambda *a, **k: (k["lire"](json.dumps({"points": [
+        {"titre": "Fuite BRED", "texte": "Confirmée.", "urgent": True, "ids": [1]},
+        {"titre": "Autre", "texte": "Rien.", "ids": [4]}]})), "opus"))
+    assert ac.faire_point(lambda: True, 50_000)
+    assert alertes == [1, 2, 3] and ac.point()["points"][0]["urgent"]
+    assert "escalade" not in ac.point()
+
+
+def test_essentiel_refait_avant_la_notification_du_matin(monkeypatch):
+    """Le point a 2 h (pas encore 3 h) : refait quand même juste avant 7 h 30, pour ne pas raconter la veille."""
+    c = [carte(1), carte(2)]
+    p = Point(monkeypatch, c)
+    veille = paris(20, 5, 20).timestamp()
+    assert ac.faire_point(lambda: True, veille)
+    c.append(carte(3))
+    assert not ac.faire_point(lambda: True, paris(20, 6, 40).timestamp())   # 6 h 40 : trop tôt
+    assert ac.faire_point(lambda: True, paris(20, 7, 25).timestamp())       # 7 h 25 : refait
+    assert len(p.appels) == 2
+    p.etat["actualites_quotidien"] = "actu-jour:2026-11-20"
+    c.append(carte(4))
+    assert not ac.faire_point(lambda: True, paris(20, 8, 40).timestamp())   # notification partie : rythme normal
+
+
+def test_limite_de_claude_ne_saute_pas_la_notification_du_jour(monkeypatch):
+    fait = []
+    monkeypatch.setattr(ac, "_origine", lambda: True)
+    monkeypatch.setattr(ac, "suivre_le_fil_admin", lambda: None)
+
+    def trier(_):
+        raise agent.LimiteAtteinte("limite")
+    monkeypatch.setattr(ac, "trier", trier)
+    monkeypatch.setattr(ac, "annoncer", lambda: fait.append("annoncer"))
+    monkeypatch.setattr(ac, "faire_point", lambda _: fait.append("point"))
+    monkeypatch.setattr(ac, "quotidien", lambda: fait.append("quotidien"))
+    with pytest.raises(agent.LimiteAtteinte):
+        ac._tour_compte(lambda: True)
+    assert fait == ["annoncer", "quotidien"]              # pas de nouvel appel à Claude pour le point

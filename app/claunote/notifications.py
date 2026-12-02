@@ -51,6 +51,9 @@ DEFAUT = {"heure": "18:00", "silence_debut": "22:00", "silence_fin": "07:30",
 # Partent même en cours ou au travail : elles n'ont plus de sens plus tard
 URGENTES = ("jour:", "edt:", "actu-alerte:", "disque:", "test-verrouille:")
 # Passent même pendant le silence de nuit (réglage « alertes_nuit », activé par défaut) : les alertes 🚨 Actualités
+# Jamais fondues dans le résumé « N nouveautés » : à 7 h 30, la file de la nuit (Pronote, imports…) partait d'un
+# bloc et noyait « L'essentiel » ou le rappel du jour dans un titre sans contenu
+SEULES = ("actu-jour:", "rappel:")
 NUIT = ("actu-alerte:", "test-verrouille:")   # le test « écran verrouillé » : demandé exprès, il part   # edt: un cours de la semaine modifié (alertes.py)
 PRETE = {"fiche": "Fiche prête", "quiz": "Quiz prêt", "cartes": "Flashcards prêtes", "plan": "Plan de révision prêt",
          "examen": "Épreuve blanche prête"}
@@ -216,10 +219,15 @@ def urgente(cle: str) -> bool:
     return any(cle.startswith(p) for p in URGENTES)
 
 
+def seule(cle: str) -> bool:
+    return urgente(cle) or any(cle.startswith(p) for p in SEULES)
+
+
 def _vider(file: list[dict], compte_id: int | None):
-    # Une urgente (alerte d'actualité, cours modifié…) part toujours seule, jamais noyée dans un résumé
-    urgentes = [n for n in file if urgente(n["cle"])]
-    file = [n for n in file if not urgente(n["cle"])]
+    # Une urgente (alerte d'actualité, cours modifié…), « L'essentiel » ou le rappel du jour part toujours seul,
+    # jamais noyé dans un résumé
+    urgentes = [n for n in file if seule(n["cle"])]
+    file = [n for n in file if not seule(n["cle"])]
     _envoyer(urgentes, compte_id)
     if len(file) > MAX_PAR_TOUR:  # une rafale (synchro, import…) = une seule notification résumée
         envoyes, erreurs = envoyer_a_tous(
