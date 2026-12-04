@@ -170,7 +170,10 @@ Pour chaque article :
   un opérateur télécom, un grand service public ou organisme français (CAF, France Travail, Assurance maladie,
   impôts, OPCO, Éducation nationale…) ou une grande enseigne française, MÊME SANS CHIFFRE (ses comptes, ceux de
   sa famille ou de son entreprise peuvent être touchés, risque d'hameçonnage ciblé), faille critique activement
-  exploitée dans un produit très répandu, panne mondiale majeure, décision officielle qui change ses examens.
+  exploitée dans un produit très répandu, panne mondiale majeure, avis officiel d'une grande agence de sécurité
+  (ANSSI, CERT-FR, NSA, CISA, NCSC…) qui demande d'agir tout de suite sur une technologie que tout le monde
+  utilise (chiffrement, TLS, VPN, Wi-Fi, Windows…) ou qui remet en cause leur sécurité (« passer au chiffrement
+  post-quantique immédiatement »), décision officielle qui change ses examens.
   Quelques-unes par semaine au plus. Un tutoriel, une mise à jour courante, une faille non exploitée, une
   revendication de pirates non confirmée, une petite structure locale : false ;
 - "evenement" : une étiquette courte de l'information en minuscules avec tirets (« fuite-france-travail »,
@@ -208,7 +211,9 @@ sources = nombre de sites qui en parlent). Les articles qui racontent la même c
   - "urgent" : true SEULEMENT si l'info doit être connue ou traitée aujourd'hui (faille critique activement
     exploitée dans un produit très répandu, fuite massive ou fuite confirmée chez une banque, un assureur, un
     opérateur ou un grand organisme français qui touche peut-être ses comptes, surtout si plusieurs sites en
-    parlent, panne majeure en cours). 1 point urgent au plus, 2 les jours exceptionnels ; la plupart des jours :
+    parlent, panne majeure en cours, avis officiel d'une grande agence de sécurité (ANSSI, NSA, CISA…) qui
+    demande d'agir tout de suite sur le chiffrement, TLS, les VPN ou un produit que tout le monde utilise ; une
+    « suite » reste urgente si l'histoire l'est). 1 point urgent au plus, 2 les jours exceptionnels ; la plupart des jours :
     aucun ;
   - "action" : un geste concret et vérifiable qu'un étudiant peut faire lui-même, 10 mots au plus, avec la
     version, la commande ou le réglage (« Mettre à jour FortiOS en 7.4.5 », « Vérifier son e-mail sur

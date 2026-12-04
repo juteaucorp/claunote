@@ -1116,3 +1116,15 @@ def test_limite_de_claude_ne_saute_pas_la_notification_du_jour(monkeypatch):
     with pytest.raises(agent.LimiteAtteinte):
         ac._tour_compte(lambda: True)
     assert fait == ["annoncer", "quotidien"]              # pas de nouvel appel à Claude pour le point
+
+
+def test_avis_officiel_d_agence_urgent():
+    """Alerte de la NSA sur le post-quantique (2026-12-04) : un avis officiel qui demande d'agir tout de suite sur
+    le chiffrement est une alerte, et une « suite » très reprise jugée urgente prend le « ! »."""
+    for consigne in (ac.PROMPT, ac.PROMPT_POINT):
+        assert "NSA" in consigne and "ANSSI" in consigne and "chiffrement" in consigne
+    groupes = {1: [1, 2, 3, 4]}
+    texte = json.dumps({"points": [{"titre": "Post-quantique", "texte": "Cloudflare avance sa migration.",
+                                    "urgent": True, "suite": True, "ids": [1]}]})
+    p = ac.lire_point(texte, set(groupes), groupes, alertes=set(), sources={1: 4})
+    assert p["points"][0]["urgent"] and p["points"][0]["suite"] and p["escalade"] == [1, 2, 3, 4]
