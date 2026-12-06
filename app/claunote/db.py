@@ -260,6 +260,7 @@ EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'pgvector indisponible : recherche par les mots seulement (%)', SQLERRM;
 END $$;
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS essais INT NOT NULL DEFAULT 0;
+ALTER TABLE campagnes ADD COLUMN IF NOT EXISTS essais INT NOT NULL DEFAULT 0;   -- plantages du programme
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS pdf_essais INT NOT NULL DEFAULT 0; -- copie du PDF dans kDrive
 -- contrôle hors sujet (coherence.py) : {"ok", "ecarts", "anciens", "recentre", "ecarts_avant"}
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS controle JSONB;
@@ -1679,7 +1680,7 @@ def revisions_campagne(campagne_id: int):
 
 def campagnes_en_attente():
     with connect() as c:
-        return c.execute("SELECT * FROM campagnes WHERE statut = 'en_attente' ORDER BY cree_le").fetchall()
+        return c.execute("SELECT * FROM campagnes WHERE statut = 'en_attente' ORDER BY essais, cree_le").fetchall()
 
 
 def maj_campagne(campagne_id: int, statut: str, programme=None, erreur=None):
@@ -1691,7 +1692,7 @@ def maj_campagne(campagne_id: int, statut: str, programme=None, erreur=None):
 def relancer_campagne(campagne_id: int):
     with connect() as c:
         c.execute("UPDATE campagnes SET statut = 'en_attente', erreur = NULL, "
-                  "validation = NULL WHERE id = %s", (campagne_id,))
+                  "validation = NULL, essais = 0 WHERE id = %s", (campagne_id,))
         c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, validation = NULL "
                   "WHERE campagne_id = %s AND statut = 'erreur'", (campagne_id,))
 
@@ -2475,7 +2476,7 @@ def documents_orphelins(dans_inbox: list[int], limite: int = 10):
 
 def compter_essai(table: str, ligne_id: int) -> int:
     """Une panne de Claude de plus sur ce document ou cette révision ; renvoie le total."""
-    if table not in ("documents", "revisions"):
+    if table not in ("documents", "revisions", "campagnes"):
         raise ValueError(table)
     with connect() as c:
         return c.execute(f"UPDATE {table} SET essais = essais + 1 WHERE id = %s RETURNING essais",
