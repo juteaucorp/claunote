@@ -666,6 +666,25 @@ DO $$ BEGIN
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'pg_trgm indisponible : recherche mot à mot sans index (%)', SQLERRM;
 END $$;
+-- Page Actualités sur la VM : la table d'articles (~2 Ko la ligne, recopiée pour chaque compte en miroir) ne tient
+-- pas dans le cache disque, chaque page de table lue peut coûter une lecture disque. Ces index évitent d'en lire :
+-- « Depuis ta visite » (articles arrivés depuis, au lieu de croiser tous les articles du compte avec la date),
+CREATE INDEX IF NOT EXISTS articles_compte_cree ON articles (compte_id, cree_le DESC);
+-- le nombre de sources d'une histoire (COUVERTURE, une fois par article classé : sans relire les lignes, ni celles
+-- des comptes en miroir qui portent la même étiquette),
+CREATE INDEX IF NOT EXISTS articles_compte_evenement ON articles (compte_id, evenement, publie_le) INCLUDE (flux_id)
+    WHERE evenement IS NOT NULL;
+-- « Ça monte » (les seuls articles qui citent une notion, pas tous ceux des 5 derniers jours),
+CREATE INDEX IF NOT EXISTS articles_compte_notion ON articles (compte_id, publie_le DESC) WHERE notion IS NOT NULL;
+-- les alertes récentes du compte que le worker revoit à chaque tour (articles_a_annoncer),
+CREATE INDEX IF NOT EXISTS articles_compte_alerte ON articles (compte_id, publie_le DESC) WHERE alerte;
+-- et la pastille Sécurité du menu de l'admin (les alertes, pas tout le journal de la semaine).
+CREATE INDEX IF NOT EXISTS securite_alertes ON securite (le DESC) WHERE gravite = 'alerte';
+-- Nettoyage et statistiques plus fréquents sur les articles (par défaut : après 20 % de lignes changées, ~80 000 avec
+-- les fils en miroir) : statistiques des derniers jours à jour (plans de la page), pages « toutes visibles » pour les
+-- index seuls (COUVERTURE), lignes mortes des « lu » et des tris rendues plus tôt.
+ALTER TABLE articles SET (autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.01,
+                          autovacuum_vacuum_insert_scale_factor = 0.02);
 -- Pronote : chaque compte relie le sien. Deux élèves de la même classe ont les mêmes contrôles (mêmes ids tirés du
 -- contenu) : la clé devient (compte, id). Ce qui existait reste à l'admin d'origine.
 DO $$
@@ -748,6 +767,10 @@ GRANT SELECT (id, identifiant, nom, role, actif) ON comptes TO claunote_compte; 
 -- Notifications et appareils abonnés : à un compte (NULL : les admins, comme les alertes de sécurité)
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS compte_id INT REFERENCES comptes(id) ON DELETE CASCADE;
 ALTER TABLE notifications ALTER COLUMN compte_id SET DEFAULT claunote_compte();
+-- La file (gardée pour toujours : elle retient aussi les notes Pronote déjà annoncées) relue toutes les 30 s par le
+-- worker, et le garde-fou anti-doublon des 20 dernières heures à chaque notification : sans parcourir tout l'historique
+CREATE INDEX IF NOT EXISTS notifications_attente ON notifications (cree_le) WHERE statut = 'attente';
+CREATE INDEX IF NOT EXISTS notifications_cree ON notifications (cree_le);
 ALTER TABLE abonnements_push ADD COLUMN IF NOT EXISTS compte_id INT REFERENCES comptes(id) ON DELETE CASCADE;
 ALTER TABLE abonnements_push ALTER COLUMN compte_id SET DEFAULT claunote_compte();
 -- Demandes IA des comptes sans forfait Claude (demandes_ia) : l'admin dit oui ou non avant le lancement.
@@ -942,8 +965,11 @@ def connect():
     if _pool is None:
         with _verrou:
             if _pool is None:
+                # jit=off : la compilation LLVM de PostgreSQL (activée par défaut dans l'image pgvector) se déclenche sur
+                # les requêtes estimées chères (comptes des sources, recherches) et coûte 50 à 300 ms à chacune pour
+                # des requêtes qui en durent quelques-unes : jamais rentable pour un site, encore moins sur 4 vCPU
                 _pool = ConnectionPool(os.environ["DATABASE_URL"], min_size=1, max_size=12, open=True,
-                                       kwargs={"row_factory": dict_row, "autocommit": True},
+                                       kwargs={"row_factory": dict_row, "autocommit": True, "options": "-c jit=off"},
                                        check=_verifier, reset=_rendue)
     with _pool.connection() as c:
         _appliquer_compte(c)
@@ -1002,22 +1028,42 @@ def liste(niveau: str, matiere: str, type_: str):
             "ORDER BY date_doc DESC NULLS LAST, cree_le DESC", (niveau, matiere, type_)).fetchall()
 
 
+def _documents_trouves(c, q: str) -> list[int] | None:
+    """Documents dont le texte contient la recherche, tous comptes confondus, trouvés par l'index (sans la règle) ;
+    None pour le travail interne (déjà sans règle). La requête qui suit, sous la règle du compte, ne garde que ce
+    qu'il peut lire (ses cours et les partages) : sous la règle, la base relisait le texte de chaque cours."""
+    if _compte.get() is None:
+        return None
+    with _ids_sans_rls(c):
+        ids = [r["id"] for r in c.execute("SELECT id FROM documents WHERE recherche @@ websearch_to_tsquery('french', %s) "
+                                          "LIMIT %s", (q, DOCUMENTS_TROUVES_MAX + 1)).fetchall()]
+    # Mot présent presque partout : lire la table sous la règle reste le plus court (rien n'est limité, tout est montré)
+    return None if len(ids) > DOCUMENTS_TROUVES_MAX else ids
+
+
+DOCUMENTS_TROUVES_MAX = 500   # au-delà, la recherche passe par la lecture de la table (index inutile)
+
+
 def recherche(q: str, limite: int = 30, decalage: int = 0):
     with connect() as c:
+        ids = _documents_trouves(c, q)
         return c.execute(
-            """SELECT id, titre, nom, niveau, matiere, type, statut,
+            f"""SELECT id, titre, nom, niveau, matiere, type, statut,
                       ts_headline('french', coalesce(transcription, ''), requete,
                                   'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait
                FROM documents, websearch_to_tsquery('french', %s) AS requete
-               WHERE recherche @@ requete
-               ORDER BY ts_rank(recherche, requete) DESC, id DESC LIMIT %s OFFSET %s""", (q, limite, decalage)).fetchall()
+               WHERE recherche @@ requete{' AND id = ANY(%s)' if ids is not None else ''}
+               ORDER BY ts_rank(recherche, requete) DESC, id DESC LIMIT %s OFFSET %s""",
+            (q, *([ids] if ids is not None else []), limite, decalage)).fetchall()
 
 
 def recherche_total(q: str) -> int:
     """Combien de documents contiennent tous les mots (la page n'en montre qu'une partie à la fois)."""
     with connect() as c:
-        return c.execute("SELECT count(*) AS n FROM documents WHERE recherche @@ websearch_to_tsquery('french', %s)",
-                         (q,)).fetchone()["n"]
+        ids = _documents_trouves(c, q)
+        return c.execute("SELECT count(*) AS n FROM documents WHERE recherche @@ websearch_to_tsquery('french', %s)"
+                         + (" AND id = ANY(%s)" if ids is not None else ""),
+                         (q, *([ids] if ids is not None else []))).fetchone()["n"]
 
 
 # Ce qui attend le compte connecté lui-même : même avec « Tout voir », l'admin ne range pas les dépôts des autres
@@ -2928,8 +2974,27 @@ def _du_compte(alias: str = "a") -> str:
     return f"{alias}.compte_id = {int(ctx[0])}" if ctx and not ctx[1] else "true"
 
 
+@contextmanager
+def _ids_sans_rls(c):
+    """Le temps du bloc, la connexion lit en propriétaire des tables, sans la row-level security, pour choisir des
+    identifiants : d'articles avec un filtre explicite sur le compte (_du_compte, exactement la règle par_compte des
+    articles), ou de documents qui contiennent une recherche. Sous la règle, la base ne peut pas se servir des index
+    du texte (recherche @@, LIKE des trigrammes : fonctions non « leakproof », évaluées seulement après la règle) :
+    une recherche lisait toute la table, articles des autres comptes compris (~650 Mo avec trois fils en miroir).
+    Les lignes montrées sont toujours relues ensuite sous la règle, par leurs identifiants : rien d'un autre compte
+    ne peut s'afficher, même par erreur. SET LOCAL : la règle revient à la fin de la transaction, erreur comprise."""
+    if _compte.get() is None:   # travail interne : déjà sans règle
+        yield
+        return
+    with c.transaction():
+        c.execute("SET LOCAL ROLE NONE")
+        yield
+
+
 def sujets(comptes: bool = True):
-    """Sujets suivis ; comptes=False : sans le nombre d'articles de chacun (la page Actualités n'en montre pas)."""
+    """Sujets suivis ; comptes=False : sans le nombre d'articles de chacun (la page Actualités n'en montre pas, le
+    worker non plus : il les relisait une quinzaine de fois par tour de 30 s, toute la table des articles de chaque
+    compte à chaque fois)."""
     if not comptes:
         with connect() as c:
             return c.execute("""SELECT s.*, f.id AS recherche_id, f.erreur AS recherche_erreur, NULL::bigint AS n
@@ -2966,7 +3031,8 @@ def sujet_supprimer(sujet_id: int):
 
 
 def flux_liste(comptes: bool = True):
-    """Sources ; comptes=False : sans leurs nombres d'articles ni leur dernier article (inutiles sur la page Actualités)."""
+    """Sources ; comptes=False : sans leurs nombres d'articles ni leur dernier article (inutiles sur la page Actualités
+    et pour le worker ; seule la page Sources les montre)."""
     if not comptes:
         with connect() as c:
             return c.execute(
@@ -3065,9 +3131,11 @@ def articles_a_annoncer(jours_alertes: int = 2):
     Le doublon est évité par la clé de la notification (`actu-alerte:…`), pas par `annonce`."""
     with connect() as c:
         return c.execute(
-            """SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier
+            # Filtre explicite sur le compte (index articles_compte_alerte) : avant, chaque compte relisait les articles
+            # de 2 jours de tous les comptes, à chaque tour de 30 s du worker
+            f"""SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier
                FROM articles a JOIN flux f ON f.id = a.flux_id
-               WHERE a.tri <> 'attente'
+               WHERE {_du_compte()} AND a.tri <> 'attente'
                  AND (NOT a.annonce OR (a.alerte AND a.publie_le > now() - make_interval(days => %s)))
                ORDER BY a.publie_le""", (jours_alertes,)).fetchall()
 
@@ -3142,27 +3210,50 @@ def articles_miroir(compte_id: int, depuis, jours: int = 14) -> int:
     """Fil identique à celui de l'admin : ses articles triés sont recopiés dans le fil de ce compte (mêmes adresses
     de flux, sujets retrouvés par leur nom), avec le verdict de l'IA. Ni relevé ni IA pour lui. Lu, favori et
     « déjà annoncé » restent à lui ; les articles arrivés chez l'admin avant `depuis` (None : tous) sont rangés
-    sans notification, les autres passent par ses alertes comme chez l'admin."""
+    sans notification, les autres passent par ses alertes comme chez l'admin.
+
+    Seuls les articles nouveaux sont insérés et seuls ceux dont le verdict a changé sont réécrits. Avant : chaque
+    article des 14 derniers jours repassait par « INSERT … ON CONFLICT DO UPDATE », qui verrouille (donc réécrit sur
+    le disque) chaque ligne déjà là même sans rien changer, et par le trigger de propriétaire : ~5 s de base et
+    ~35 Mo de journal (WAL) par compte en miroir, toutes les 30 s, pour recopier le plus souvent 0 article."""
     with sans_compte(), connect() as c:
         return c.execute(
-            """INSERT INTO articles (flux_id, cle, lien, titre, extrait, publie_le, tri, sujets, score, pourquoi,
-                                     annonce, alerte, evenement, image, notion, media, media_url, duree, titre_ia)
-               SELECT fm.id, a.cle, a.lien, a.titre, a.extrait, a.publie_le, a.tri,
-                      ARRAY(SELECT sm.id FROM sujets s JOIN sujets sm ON sm.nom = s.nom AND sm.compte_id = %(moi)s
-                            WHERE s.id = ANY(a.sujets) ORDER BY sm.id),
-                      a.score, a.pourquoi, %(depuis)s::timestamptz IS NULL OR a.cree_le < %(depuis)s,
-                      a.alerte, a.evenement, a.image, a.notion, a.media, a.media_url, a.duree, a.titre_ia
-               FROM articles a JOIN flux f ON f.id = a.flux_id AND f.compte_id = 1
-               JOIN flux fm ON fm.compte_id = %(moi)s AND fm.url = f.url
-               WHERE a.compte_id = 1 AND a.tri <> 'attente' AND a.publie_le > now() - make_interval(days => %(jours)s)
-               ON CONFLICT (compte_id, cle) DO UPDATE SET tri = EXCLUDED.tri, sujets = EXCLUDED.sujets,
-                   score = EXCLUDED.score, pourquoi = EXCLUDED.pourquoi, alerte = EXCLUDED.alerte,
-                   evenement = EXCLUDED.evenement, notion = EXCLUDED.notion, titre_ia = EXCLUDED.titre_ia
-               WHERE (articles.tri, articles.sujets, articles.score, articles.pourquoi, articles.alerte, articles.evenement,
-                      articles.titre_ia)
-                     IS DISTINCT FROM (EXCLUDED.tri, EXCLUDED.sujets, EXCLUDED.score, EXCLUDED.pourquoi,
-                                       EXCLUDED.alerte, EXCLUDED.evenement, EXCLUDED.titre_ia)
-               RETURNING id""", {"moi": compte_id, "depuis": depuis, "jours": jours}).rowcount
+            """WITH admin AS MATERIALIZED (
+                   SELECT a.id AS aid, fm.id AS flux_id, a.cle, a.tri,
+                          CASE WHEN cardinality(a.sujets) = 0 THEN '{}'::int[] ELSE
+                          ARRAY(SELECT sm.id FROM sujets s JOIN sujets sm ON sm.nom = s.nom AND sm.compte_id = %(moi)s
+                                WHERE s.id = ANY(a.sujets) ORDER BY sm.id) END AS sujets,
+                          a.score, a.pourquoi, %(depuis)s::timestamptz IS NULL OR a.cree_le < %(depuis)s AS annonce,
+                          a.alerte, a.evenement, a.notion, a.titre_ia
+                   FROM articles a JOIN flux f ON f.id = a.flux_id AND f.compte_id = 1
+                   JOIN flux fm ON fm.compte_id = %(moi)s AND fm.url = f.url
+                   WHERE a.compte_id = 1 AND a.tri <> 'attente' AND a.publie_le > now() - make_interval(days => %(jours)s)),
+               -- Chaque article de l'admin face à sa copie (une seule recherche par article) ; le texte des articles
+               -- n'est relu que pour les nouveaux
+               source AS MATERIALIZED (
+                   SELECT x.*, m.id AS mid,
+                          (x.tri, x.sujets, x.score, x.pourquoi, x.alerte, x.evenement, x.titre_ia)
+                          IS DISTINCT FROM (m.tri, m.sujets, m.score, m.pourquoi, m.alerte, m.evenement, m.titre_ia) AS change
+                   FROM admin x LEFT JOIN LATERAL (SELECT m.id, m.tri, m.sujets, m.score, m.pourquoi, m.alerte, m.evenement,
+                                                          m.titre_ia FROM articles m
+                                                   WHERE m.compte_id = %(moi)s AND m.cle = x.cle) m ON true),
+               changes AS (
+                   UPDATE articles m SET tri = s.tri, sujets = s.sujets, score = s.score, pourquoi = s.pourquoi,
+                          alerte = s.alerte, evenement = s.evenement, notion = s.notion, titre_ia = s.titre_ia
+                   FROM source s
+                   WHERE s.mid IS NOT NULL AND s.change AND m.id = s.mid
+                   RETURNING m.id),
+               nouveaux AS (
+                   INSERT INTO articles (flux_id, cle, lien, titre, extrait, publie_le, tri, sujets, score, pourquoi,
+                                         annonce, alerte, evenement, image, notion, media, media_url, duree, titre_ia)
+                   SELECT s.flux_id, s.cle, a.lien, a.titre, a.extrait, a.publie_le, s.tri, s.sujets, s.score, s.pourquoi,
+                          s.annonce, s.alerte, s.evenement, a.image, s.notion, a.media, a.media_url, a.duree, s.titre_ia
+                   FROM source s JOIN articles a ON a.id = s.aid
+                   WHERE s.mid IS NULL
+                   ON CONFLICT (compte_id, cle) DO NOTHING
+                   RETURNING id)
+               SELECT (SELECT count(*) FROM changes) + (SELECT count(*) FROM nouveaux) AS n""",
+            {"moi": compte_id, "depuis": depuis, "jours": jours}).fetchone()["n"]
 
 
 def cles_articles(ids: list[int]) -> dict[int, str]:
@@ -3316,17 +3407,23 @@ def articles(vue: str = "pour_toi", sujet_id: int | None = None, flux_id: int | 
     p["plafond"] = decalage + limite + PLAFOND_TOTAL
     filtre = f"FROM articles a JOIN flux f ON f.id = a.flux_id WHERE {' AND '.join(where)}"
     with connect() as c:
-        # La page seule (la base s'arrête aux premiers articles dans l'ordre de l'index), puis le total à part,
-        # plafonné. Avant : « count(*) OVER () » lisait et classait chaque article correspondant à chaque page.
-        page = c.execute(f"SELECT a.id {filtre} ORDER BY {ordre}a.publie_le DESC, a.id DESC "
-                         "LIMIT %(limite)s OFFSET %(decalage)s", p).fetchall()
-        if not page:
-            return [], 0
-        if len(page) < limite:
-            total = decalage + len(page)
-        else:
-            total = c.execute(f"SELECT count(*) AS n FROM (SELECT 1 {filtre} LIMIT %(plafond)s) t", p).fetchone()["n"]
-        par_id = {l["id"]: l for l in c.execute(
+        with _ids_sans_rls(c):
+            # La page seule (la base s'arrête aux premiers articles dans l'ordre de l'index), puis le total à part,
+            # plafonné. Avant : « count(*) OVER () » lisait et classait chaque article correspondant à chaque page.
+            page = c.execute(f"SELECT a.id {filtre} ORDER BY {ordre}a.publie_le DESC, a.id DESC "
+                             "LIMIT %(limite)s OFFSET %(decalage)s", p).fetchall()
+            if not page:
+                return [], 0
+            if len(page) < limite:
+                total = decalage + len(page)
+            else:
+                # Sans ordre, la base comptait en lisant la table depuis son début (les articles les plus anciens, jamais
+                # en cache : ~30 Mo lus sur le disque à chaque page) ; par date, elle relit les pages que la liste vient
+                # d'ouvrir. Recherche : sans ordre, l'index du texte trouve mieux les articles que la date.
+                ordre_total = "" if q else " ORDER BY a.publie_le DESC"
+                total = c.execute(f"SELECT count(*) AS n FROM (SELECT 1 {filtre}{ordre_total} LIMIT %(plafond)s) t",
+                                  p).fetchone()["n"]
+        par_id = {l["id"]: l for l in c.execute(   # sous la règle du compte
             """SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier, f.categorie,
                       ARRAY(SELECT s.nom FROM sujets s WHERE s.id = ANY(a.sujets) ORDER BY s.nom) AS noms_sujets
                FROM articles a JOIN flux f ON f.id = a.flux_id WHERE a.id = ANY(%s)""",
@@ -3357,14 +3454,18 @@ def actualites_depuis(depuis, limite: int = 5) -> dict:
                        count(*) FILTER (WHERE NOT a.lu) AS non_lus
                 FROM articles a JOIN flux f ON f.id = a.flux_id
                 WHERE {_du_compte()} AND a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}""", p).fetchone()
+        # Le nombre de sources (COUVERTURE) une fois par histoire, après le choix de son article : avant, il était
+        # compté pour chaque article arrivé depuis ta visite (des centaines après une nuit), puis jeté
         tops = c.execute(
-            f"""SELECT * FROM (SELECT DISTINCT ON (coalesce(a.evenement, a.id::text)) a.id, a.evenement, a.titre, a.titre_ia, a.lien,
-                       a.pourquoi, a.alerte, a.score, a.lu, a.publie_le, coalesce(nullif(f.titre, ''), f.site) AS source,
-                       {COUVERTURE} AS sources
-                FROM articles a JOIN flux f ON f.id = a.flux_id
-                WHERE {_du_compte()} AND a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}
-                ORDER BY coalesce(a.evenement, a.id::text), a.alerte DESC, a.score DESC NULLS LAST, a.publie_le DESC) t
-                ORDER BY alerte DESC, coalesce(score, 0.55) + 0.05 * least(sources - 1, 4) DESC, publie_le DESC
+            f"""SELECT a.id, a.evenement, a.titre, a.titre_ia, a.lien, a.pourquoi, a.alerte, a.score, a.lu, a.publie_le,
+                       a.source, {COUVERTURE} AS sources
+                FROM (SELECT DISTINCT ON (coalesce(a.evenement, a.id::text)) a.id, a.compte_id, a.evenement, a.titre,
+                             a.titre_ia, a.lien, a.pourquoi, a.alerte, a.score, a.lu, a.publie_le,
+                             coalesce(nullif(f.titre, ''), f.site) AS source
+                      FROM articles a JOIN flux f ON f.id = a.flux_id
+                      WHERE {_du_compte()} AND a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}
+                      ORDER BY coalesce(a.evenement, a.id::text), a.alerte DESC, a.score DESC NULLS LAST, a.publie_le DESC) a
+                ORDER BY a.alerte DESC, coalesce(a.score, 0.55) + 0.05 * least({COUVERTURE} - 1, 4) DESC, a.publie_le DESC
                 LIMIT %(limite)s""", p).fetchall()
     return {**r, "a_la_une": [_editeur(t) for t in tops]}
 

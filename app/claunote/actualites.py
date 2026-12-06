@@ -292,7 +292,7 @@ def descriptions_neutres():
         return
     db.etat_ecrire("actualites_neutre", "1")
     nouvelles = {nom: d for nom, d, _ in SUJETS_DEFAUT}
-    for s in db.sujets():
+    for s in db.sujets(comptes=False):
         if DESCRIPTIONS_BTS.get(s["nom"]) == s["description"]:
             db.sujet_maj(s["id"], description=nouvelles[s["nom"]])
 
@@ -302,7 +302,7 @@ def passer_en_sisr():
     if db.etat_valeur("actualites_sisr"):
         return
     db.etat_ecrire("actualites_sisr", "1")
-    remplaces = [s for s in db.sujets() if ANCIENS_DEFAUT.get(s["nom"]) == s["description"]]
+    remplaces = [s for s in db.sujets(comptes=False) if ANCIENS_DEFAUT.get(s["nom"]) == s["description"]]
     if not remplaces:
         return
     for s in remplaces:
@@ -325,7 +325,8 @@ def ajouter_nouveaux_flux():
         if db.etat_valeur(cle):
             continue
         db.etat_ecrire(cle, "1")
-        deja = {_hote(f["url"]) for f in db.flux_liste()} | {_hote(f["site"] or "") for f in db.flux_liste()}
+        flux = db.flux_liste(comptes=False)
+        deja = {_hote(f["url"]) for f in flux} | {_hote(f["site"] or "") for f in flux}
         ajoutes = []
         for t in titres:
             u, c, site = par_titre[t]
@@ -352,7 +353,7 @@ def ranger_par_categories():
     if db.etat_valeur(cle("actualites_categories")):
         return
     db.etat_ecrire(cle("actualites_categories"), "1")
-    for f in db.flux_liste():
+    for f in db.flux_liste(comptes=False):
         if not f["sujet_id"] and not f["categorie"] and (c := categorie_connue(f["url"], f["site"] or "")):
             db.flux_maj(f["id"], categorie=c)
 
@@ -391,11 +392,11 @@ def profil_defaut() -> dict:
 
 def profil_du_fil() -> dict:
     """Le fil du compte en cours, tel qu'on le copierait (les recherches Google sont une case du sujet)."""
-    sujets = db.sujets()
+    sujets, flux = db.sujets(comptes=False), db.flux_liste(comptes=False)
     return {"sujets": [{"nom": s["nom"], "description": s["description"], "mots_cles": list(s["mots_cles"]),
                         "notifier": bool(s["notifier"]), "recherche": bool(s["recherche_id"])} for s in sujets],
             "flux": [{"url": f["url"], "titre": f["titre"], "site": f["site"], "notifier": bool(f["notifier"]),
-                      "categorie": f.get("categorie") or ""} for f in db.flux_liste() if not f["sujet_id"]]}
+                      "categorie": f.get("categorie") or ""} for f in flux if not f["sujet_id"]]}
 
 
 def definir_defaut(depuis_mon_fil: bool = True) -> dict:
@@ -432,7 +433,7 @@ def appliquer_defaut() -> bool:
     """Met le fil du compte en cours sur le fil par défaut (sujets, flux, alertes). Ses articles des sources
     gardées restent (lus, favoris) ; ceux des sources retirées partent avec elles. Vrai si quelque chose a changé."""
     p = profil_defaut()
-    sujets = {s["nom"]: s for s in db.sujets()}
+    sujets = {s["nom"]: s for s in db.sujets(comptes=False)}
     change = False
     for nom, s in sujets.items():
         if nom not in {x["nom"] for x in p["sujets"]}:
@@ -448,13 +449,13 @@ def appliquer_defaut() -> bool:
             if (s["description"], list(s["mots_cles"]), bool(s["notifier"])) != (x["description"], x["mots_cles"], x["notifier"]):
                 db.sujet_maj(sujet_id, description=x["description"], mots_cles=x["mots_cles"], notifier=x["notifier"])
                 change = True
-        s = next((y for y in db.sujets() if y["id"] == sujet_id), None)
+        s = next((y for y in db.sujets(comptes=False) if y["id"] == sujet_id), None)
         if s and x.get("recherche") and not s["recherche_id"]:
             db.flux_ajouter(recherche_google(s), f"Google Actualités : {s['nom']}", "news.google.com", sujet_id=sujet_id)
         elif s and not x.get("recherche") and s["recherche_id"]:
             db.flux_supprimer(s["recherche_id"])
     voulus = {x["url"]: x for x in p["flux"]}
-    for f in db.flux_liste():
+    for f in db.flux_liste(comptes=False):
         if f["sujet_id"]:
             continue
         if f["url"] not in voulus:
@@ -499,7 +500,8 @@ def initialiser():
         if personnalise():
             return
         vu = db.etat_valeur(cle("actualites_defaut_vu"))
-        if not vu and (db.sujets() or db.flux_liste()) and _cle_fil(profil_du_fil()) != _cle_fil(_depart()):
+        if (not vu and (db.sujets(comptes=False) or db.flux_liste(comptes=False))
+                and _cle_fil(profil_du_fil()) != _cle_fil(_depart())):
             marquer_personnalise()   # fil d'avant le fil par défaut, déjà changé par lui : on n'y touche pas
             return
         if vu != profil_defaut()["version"]:
@@ -855,7 +857,7 @@ def relever_un(flux: dict, sujets: list[dict], client: httpx.Client) -> int:
 
 def _changer_adresse(flux_id: int, adresse: str) -> bool:
     """Nouvelle adresse d'un flux (retrouvée ou réparée) ; faux si tu suis déjà cette adresse dans un autre flux."""
-    if any(f["url"] == adresse and f["id"] != flux_id for f in db.flux_liste()):
+    if any(f["url"] == adresse and f["id"] != flux_id for f in db.flux_liste(comptes=False)):
         return False
     db.flux_maj(flux_id, url=adresse, etag=None, modifie=None)
     return True
@@ -884,7 +886,7 @@ def _reparer(flux: dict, erreur: Exception, client: httpx.Client):
 
 def synchroniser_recherches(sujets: list[dict]):
     """Un flux Google Actualités par sujet qui le demande (mots-clés changés = nouvelle adresse)."""
-    par_sujet = {f["sujet_id"]: f for f in db.flux_liste() if f["sujet_id"]}
+    par_sujet = {f["sujet_id"]: f for f in db.flux_liste(comptes=False) if f["sujet_id"]}
     for s in sujets:
         f = par_sujet.get(s["id"])
         if f and f["url"] != recherche_google(s):
@@ -892,9 +894,9 @@ def synchroniser_recherches(sujets: list[dict]):
 
 
 def relever() -> int:
-    sujets = db.sujets()
+    sujets = db.sujets(comptes=False)
     synchroniser_recherches(sujets)
-    flux = db.flux_liste()
+    flux = db.flux_liste(comptes=False)
     if not flux:
         return 0
     with _client() as client, ThreadPoolExecutor(4, thread_name_prefix="rss") as ex:
@@ -986,7 +988,7 @@ def trier(claude_ok) -> int:
     attente = db.articles_a_trier(LOT * 5)
     if not attente:
         return 0
-    sujets = db.sujets()
+    sujets = db.sujets(comptes=False)
     limite_fraicheur = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=FRAIS)
     vieux_attente = time.time() - SANS_IA_APRES
     ia_possible = bool(sujets) and reglages()["ia"] and local.reglages()["mode"] != "toujours"
@@ -1617,7 +1619,7 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
     pref = notifications.preferences().get("actualites", True)   # les réglages du compte du fil
     appareils = bool(db.abonnements_de(destinataire()))
     actif = pref and appareils
-    sujets = {s["id"]: s for s in db.sujets()}
+    sujets = {s["id"]: s for s in db.sujets(comptes=False)}
     notifiants = {i for i, s in sujets.items() if s["notifier"]}
     n, vus = 0, set()
     for a in sorted(articles, key=lambda a: -(a["score"] or 0)):
