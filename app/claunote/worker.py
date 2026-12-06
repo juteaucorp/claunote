@@ -1461,6 +1461,15 @@ def revisions_en_attente(kd: KDrive):
                     traiter_campagne(campagne)   # forfait du compte, ou accord de l'admin
             except agent.OpusEnPause as e:
                 opus_en_pause(e)
+            except (LimiteAtteinte, ClaudeIndisponible, KDriveIndisponible, Interrompu):
+                raise
+            except Exception as e:
+                # Plantage propre à CETTE campagne : sans ça, elle repartait en tête à chaque tour et bloquait
+                # toutes les révisions ; en erreur au bout de ESSAIS_MAX essais, comme une révision
+                log(f"campagne {campagne['id']} : {e.__class__.__name__} : {e}")
+                if db.compter_essai("campagnes", campagne["id"]) >= ESSAIS_MAX:
+                    db.maj_campagne(campagne["id"], "erreur", erreur=(
+                        f"Erreur inattendue pendant le programme : {e.__class__.__name__} : {str(e)[:200]}"))
     for rev in db.revisions_en_attente():
         if ARRET.is_set() or not CLAUDE.disponible():
             return

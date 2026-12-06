@@ -123,11 +123,13 @@ def env_claude(environ=None) -> dict[str, str]:
 ENV_FORFAIT = env_claude()
 
 # Claude ne lit que les fichiers qu'on lui donne (dossier de travail) : jamais les secrets de la VM, les fichiers des
-# autres comptes (ni /cache/kdrive, leurs fichiers kDrive déjà ouverts) ni l'environnement des processus
-# (/proc/1/environ = tout .env). Aucun outil qui écrit ou exécute.
+# autres comptes (ni /cache/kdrive, leurs fichiers kDrive déjà ouverts, ni /cache/morceaux, les transcriptions des
+# longs scans de tous les comptes gardées 30 jours : seul le worker les relit, jamais Claude) ni l'environnement des
+# processus (/proc/1/environ = tout .env). Aucun outil qui écrit ou exécute.
 LECTURES_INTERDITES = ("//proc/**", "//sys/**", "//secrets/**", "//fichiers/**", "//tunnel/**", "//caddy/**",
                        "//maj/**", "//etc/**", "//root/**", "//home/**", "//srv/**", "//var/**", "//run/**",
-                       "//dev/**", "//opt/**", "//mnt/**", "//data/**", "//cache/kdrive/**", "~/**")
+                       "//dev/**", "//opt/**", "//mnt/**", "//data/**", "//cache/kdrive/**", "//cache/morceaux/**",
+                       "~/**")
 OUTILS_INTERDITS = ("Bash", "Edit", "Write", "NotebookEdit")
 REGLAGES_CLAUDE = json.dumps({"permissions": {
     "deny": [*OUTILS_INTERDITS, *(f"{outil}({chemin})" for outil in ("Read", "Grep", "Glob")

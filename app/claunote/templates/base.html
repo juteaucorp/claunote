@@ -729,7 +729,9 @@
   const precharger = (e) => {
     const a = e.target.closest && e.target.closest("nav a[href^='/'], .feuille a[href^='/'], header a[href^='/']");
     const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
-    if (!a || !sw || a.pathname === location.pathname) return;
+    // Actualités : jamais demandée d'avance. L'ouvrir marque les alertes comme vues (et note ta visite) : un doigt
+    // posé sur l'onglet sans l'ouvrir faisait disparaître le pop-up d'une alerte urgente jamais lue
+    if (!a || !sw || a.pathname === location.pathname || a.pathname === "/actualites") return;
     sw.postMessage({ precharger: a.href });
   };
   document.addEventListener("touchstart", precharger, { passive: true });

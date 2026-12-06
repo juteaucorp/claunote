@@ -327,7 +327,8 @@ export function extraireNotes(apercu, periode) {
  * Compte Pronote unique de Claunote, persisté dans `fichier`.
  * `pawnote` est injecté pour pouvoir tester sans serveur Pronote.
  */
-export function creerCompte({ pawnote, fichier, fetch = globalThis.fetch, journal = console.log }) {
+export function creerCompte({ pawnote, fichier, fetch = globalThis.fetch, journal = console.log,
+  verifierHote = fetch === globalThis.fetch ? verifierHotePublic : null }) {
   let file = Promise.resolve(); // une seule opération à la fois : le jeton change à chaque connexion
   const enFile = (f) => (file = file.then(f, f));
   const nouvelleSession = () => {
@@ -505,7 +506,7 @@ export function creerCompte({ pawnote, fichier, fetch = globalThis.fetch, journa
           continue;
         }
         try {
-          const r = await fetch(piece.url, { headers: { "User-Agent": UA_APPLI } });
+          const r = await telechargerPiece(piece.url, { fetch, verifierHote });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
           const contenu = Buffer.from(await r.arrayBuffer());
           if (contenu.length > MAX_OCTETS_FICHIER) {
@@ -521,6 +522,27 @@ export function creerCompte({ pawnote, fichier, fetch = globalThis.fetch, journa
       return { documents, restant, erreurs };
     }),
   };
+}
+
+/**
+ * Télécharge une pièce jointe. Son adresse vient des réponses du serveur Pronote (saisi par le compte) : comme pour
+ * la connexion, chaque saut est vérifié, sinon une redirection vers http://site:8000/… ou un autre service Docker
+ * ferait lire le réseau interne par ce service, et la réponse finirait dans les documents du compte.
+ */
+export async function telechargerPiece(adresse, { fetch: f = globalThis.fetch, verifierHote = verifierHotePublic } = {}) {
+  let url = new URL(adresse);
+  for (let saut = 0; ; saut++) {
+    if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("adresse refusée");
+    if (verifierHote) await verifierHote(url);
+    const r = await f(url.href, { headers: { "User-Agent": UA_APPLI }, redirect: "manual" });
+    const lieu = r.headers.get("location");
+    if (r.status >= 300 && r.status < 400 && lieu) {
+      if (saut >= MAX_REDIRECTIONS) throw new Error("trop de redirections");
+      url = new URL(lieu, url);
+      continue;
+    }
+    return r;
+  }
 }
 
 const MAX_OCTETS_LOT = 40e6;

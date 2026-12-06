@@ -3,7 +3,7 @@ import { mkdtemp, readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { adresseLocale, creerCompte, creerFetcher, lireQr, listerPieces, pageLisible, traduire, verifierHotePublic } from "../pronote.mjs";
+import { adresseLocale, creerCompte, creerFetcher, lireQr, listerPieces, pageLisible, telechargerPiece, traduire, verifierHotePublic } from "../pronote.mjs";
 
 const maths = { id: "s1", name: "MATHEMATIQUES", inGroups: false };
 const reseau = { id: "s2", name: "SISR - RESEAUX", inGroups: false };
@@ -464,4 +464,24 @@ test("adresse du réseau local refusée (SSRF vers les services Docker)", async 
   await assert.rejects(fetcher({ url: new URL("https://lycee.index-education.net/pronote/mobile.eleve.html"), method: "GET", headers: {} }),
     /réseau local/u);
   assert.equal(vus.length, 1);
+});
+
+test("pièce jointe : une redirection du serveur Pronote vers le réseau interne est refusée (SSRF)", async () => {
+  const resoudre = (u) => async () => [{ address: u.hostname === "site" ? "172.18.0.5" : "185.35.31.10" }];
+  const verifierHote = (u) => verifierHotePublic(u, resoudre(u));
+  const vus = [];
+  const fetch = async (u, opts) => {
+    vus.push(u);
+    assert.equal(opts.redirect, "manual");   // jamais suivie en douce par fetch
+    return new Response("", { status: 302, headers: { location: "http://site:8000/comptes" } });
+  };
+  await assert.rejects(telechargerPiece("https://lycee.index-education.net/pronote/FichiersExternes/x.pdf", { fetch, verifierHote }),
+    /réseau local/u);
+  assert.deepEqual(vus, ["https://lycee.index-education.net/pronote/FichiersExternes/x.pdf"]);
+  await assert.rejects(telechargerPiece("file:///etc/passwd", { fetch, verifierHote }), /refusée/u);
+  // Une redirection vers Internet reste suivie
+  const ok = await telechargerPiece("https://a.fr/x.pdf", {
+    fetch: async (u) => (u.startsWith("https://a.fr") ? new Response("", { status: 302, headers: { location: "https://b.fr/y.pdf" } })
+      : new Response("%PDF", { status: 200 })), verifierHote });
+  assert.equal(await ok.text(), "%PDF");
 });

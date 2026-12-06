@@ -1,5 +1,5 @@
 """Cache de 2 s des réglages (table etat) : une relecture partie pendant une écriture ne doit pas garder l'ancienne
-valeur. Bug vu par Anto : choisir le style Vigie et enregistrer remettait la page en Claunote (requêtes en parallèle
+valeur. Bug signalé : choisir le style Vigie et enregistrer remettait la page en Claunote (requêtes en parallèle
 du site : rafraîchissement, logo, alertes)."""
 import contextlib
 
