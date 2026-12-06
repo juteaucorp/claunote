@@ -569,3 +569,102 @@ def test_google_actualites_montre_le_vrai_site(base):
     page = db.articles("tout")[0]
     assert [a["source"] for a in page] == ["Le Monde", "Google Actualités : Cybersécurité"]
     assert {a["source"] for a in db.articles_par_ids([a["id"] for a in page])} == {"Le Monde", "Google Actualités : Cybersécurité"}
+
+
+# --- Audit performances : miroir sans réécrire ce qui n'a pas changé, mêmes résultats avec les nouveaux index -------
+
+def _version(compte_id, cle):
+    """Transaction qui a écrit la ligne et celle qui l'a verrouillée en dernier (un verrou réécrit aussi la page)."""
+    with db.sans_compte(), db.connect() as c:
+        return tuple(c.execute("SELECT xmin::text, xmax::text FROM articles WHERE compte_id = %s AND cle = %s",
+                               (compte_id, cle)).fetchone().values())
+
+
+def test_miroir_ne_recopie_que_le_nouveau_et_le_change(base):
+    suit = db.creer_compte("camille", "h", "invite", ["actualites"])
+    for compte_id in (1, suit):
+        with db.pour_compte(compte_id):
+            db.sujet_ajouter("Cybersécurité", "Failles", ["faille"])
+            db.sujet_ajouter("Réseaux", "VLAN", ["vlan"])
+            db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.pour_compte(1):
+        flux_admin = db.flux_liste()[0]["id"]
+        cyber = next(s["id"] for s in db.sujets() if s["nom"] == "Cybersécurité")
+    with db.pour_compte(suit):
+        cyber_suit = next(s["id"] for s in db.sujets() if s["nom"] == "Cybersécurité")
+    with db.connect() as c:
+        _actu(c, flux_admin, "a1", "Faille FortiOS", 2, score=0.9, sujets=[cyber], evenement="fortios")
+        _actu(c, flux_admin, "a2", "Sans sujet", 3, score=0.4, sujets=[])
+        c.execute("UPDATE articles SET tri = 'attente' WHERE cle = 'a2'")   # pas encore trié : pas recopié
+        c.execute("UPDATE articles SET image = 'https://img.fr/1.jpg', media = 'audio', duree = 60 WHERE cle = 'a1'")
+    assert db.articles_miroir(suit, None) == 1
+    with db.pour_compte(suit):
+        (a,), _ = db.articles("tout")
+    assert (a["cle"], a["titre"], a["sujets"], a["score"], a["evenement"], a["annonce"]) == \
+        ("a1", "Faille FortiOS", [cyber_suit], 0.9, "fortios", True)
+    assert (a["image"], a["media"], a["duree"]) == ("https://img.fr/1.jpg", "audio", 60)
+    # Rien de neuf chez l'admin : rien d'écrit (avant, chaque ligne était verrouillée donc réécrite)
+    avant = _version(suit, "a1")
+    assert db.articles_miroir(suit, None) == 0 and _version(suit, "a1") == avant
+    # Le verdict change chez l'admin, la copie suit ; « lu » reste au compte qui suit
+    with db.pour_compte(suit):
+        db.article_maj(a["id"], lu=True)
+    with db.connect() as c:
+        c.execute("UPDATE articles SET alerte = true, titre_ia = 'FortiOS : faille', notion = 'VPN', "
+                  "tri = 'ia' WHERE compte_id = 1")
+        c.execute("UPDATE articles SET cree_le = now() WHERE cle = 'a2'")   # arrivé chez l'admin à l'instant
+    depuis = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)
+    assert db.articles_miroir(suit, depuis) == 2   # a1 mis à jour, a2 (trié maintenant) ajouté
+    with db.pour_compte(suit):
+        lignes = {x["cle"]: x for x in db.articles("tout")[0]}
+    assert lignes["a1"]["alerte"] and lignes["a1"]["titre_ia"] == "FortiOS : faille" and lignes["a1"]["notion"] == "VPN"
+    assert lignes["a1"]["lu"] and lignes["a1"]["annonce"]
+    assert lignes["a2"]["sujets"] == [] and lignes["a2"]["annonce"] is False   # arrivé après « depuis » : à annoncer
+    # La notion seule ne suffit pas à réécrire (comme avant : elle suit le reste du verdict)
+    with db.connect() as c:
+        c.execute("UPDATE articles SET notion = 'DNS' WHERE compte_id = 1 AND cle = 'a1'")
+    assert db.articles_miroir(suit, depuis) == 0
+
+
+def test_depuis_et_total_memes_resultats_que_le_calcul_direct(base):
+    """« Depuis ta visite » compte les sources une fois par histoire, et le total lit les articles par date : les
+    résultats sont ceux du calcul article par article."""
+    db.sujet_ajouter("Cybersécurité", "Failles", ["faille"], True)
+    f = [db.flux_ajouter(f"https://s{i}.fr/feed", f"S{i}", f"s{i}.fr") for i in range(4)]
+    with db.connect() as c:
+        for i in range(4):   # la même histoire chez 4 sources, dont 2 avant la visite
+            _actu(c, f[i], f"h{i}", f"Histoire {i}", 1 + i * 4, score=0.7, evenement="h", cree_heures=1 + i * 4)
+        for i in range(6):
+            _actu(c, f[i % 4], f"p{i}", f"Petite {i}", 2 + i, score=0.75)
+        _actu(c, f[0], "al", "Alerte", 5, score=0.6, alerte=True)
+    d = db.actualites_depuis(dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=10))
+    assert (d["nouveaux"], d["histoires"], d["alertes"]) == (10, 8, 1)
+    une = d["a_la_une"]
+    assert une[0]["titre"] == "Alerte" and une[1]["titre"] == "Histoire 0" and une[1]["sources"] == 4
+    assert all(x["sources"] == 1 for x in une[2:]) and len(une) == 5
+    assert db.articles("pour_toi")[1] == 11 and db.articles("pour_toi", limite=3)[1] == 11
+
+
+def test_recherche_choisie_sans_la_regle_mais_jamais_chez_un_autre(base):
+    """Les identifiants d'une page d'articles sont choisis sans la row-level security (index du texte utilisables),
+    avec le filtre explicite du compte : la page ne montre que les articles du compte, et la connexion revient
+    sous la règle juste après."""
+    invite = db.creer_compte("lou", "h", "invite", ["actualites"])
+    for compte_id in (1, invite):
+        with db.pour_compte(compte_id):
+            flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+            db.articles_ajouter(flux_id, [{"cle": f"k{i}", "lien": f"https://ex.fr/{compte_id}/{i}",
+                                           "titre": f"Sécurité réseau {compte_id}-{i}", "extrait": "",
+                                           "publie_le": dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=i)}
+                                          for i in range(3)], annonce=True)
+    with db.pour_compte(invite):
+        for q in ("securite reseau", "sécurité", f"{invite}-1"):
+            page, total = db.articles("tout", q=q)
+            assert page and {a["compte_id"] for a in page} == {invite} and total == len(page)
+        assert {a["compte_id"] for a in db.articles("tout")[0]} == {invite}
+        with db.connect() as c:
+            assert c.execute("SELECT current_user AS u").fetchone()["u"] == "claunote_compte"
+    with db.pour_compte(invite), db.lecture_seule():   # « Voir en tant que » : base en lecture seule, même chose
+        assert {a["compte_id"] for a in db.articles("tout", q="réseau")[0]} == {invite}
+    with db.pour_compte(1, tout_voir=True):   # « Tout voir » : les deux, comme la règle
+        assert {a["compte_id"] for a in db.articles("tout", q="réseau", limite=50)[0]} == {1, invite}

@@ -413,3 +413,33 @@ def test_voir_en_tant_que_ne_peut_rien_ecrire(base):
         assert db.document(d)["nom"] == "renommé.pdf"
     with db.connect() as c:
         assert c.execute("SELECT count(*) AS n FROM securite WHERE type = 'apercu'").fetchone()["n"] == 1
+
+
+def test_recherche_de_cours_par_l_index_sans_rien_d_un_autre(base, monkeypatch):
+    """Audit performances : les cours qui contiennent la recherche sont trouvés par l'index (sans la règle), puis
+    relus sous la règle : mêmes résultats qu'avant, ses cours et les cours publics sur les pages « Partagés »."""
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque"])
+    dominique = db.creer_compte("dominique", "h", "invite", ["bibliotheque"])
+    with db.pour_compte(camille):
+        public, prive = db.creer(300, "public.pdf"), db.creer(301, "prive.pdf")
+    with db.pour_compte(dominique):
+        sien = db.creer(302, "sien.pdf")
+        db.creer(303, "autre.pdf")
+    with db.sans_compte(), db.connect() as c:
+        c.execute("UPDATE documents SET statut = 'classe', niveau = 'BTS1', matiere = 'Réseau', type = 'cours', "
+                  "transcription = 'Kerberos et les tickets' WHERE kdrive_id <> 303")
+        c.execute("UPDATE documents SET public = true WHERE id = %s", (public,))
+
+    def chercher():
+        with db.pour_compte(dominique):
+            seul = ({d["id"] for d in db.recherche("kerberos")}, db.recherche_total("kerberos"))
+            with db.partages():
+                avec = ({d["id"] for d in db.recherche("kerberos")}, db.recherche_total("kerberos"))
+        return seul, avec
+    attendu = (({sien}, 1), ({sien, public}, 2))
+    assert chercher() == attendu
+    monkeypatch.setattr(db, "DOCUMENTS_TROUVES_MAX", 0)   # mot présent partout : lecture sous la règle, même chose
+    assert chercher() == attendu
+    with db.pour_compte(dominique):
+        assert db.recherche("motabsent") == [] and db.recherche_total("motabsent") == 0
+    assert {d["id"] for d in db.recherche("kerberos")} == {public, prive, sien}   # travail interne : tout

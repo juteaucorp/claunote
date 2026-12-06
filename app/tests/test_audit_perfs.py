@@ -106,3 +106,104 @@ def test_squelette_pas_montre_si_le_clic_est_annule():
 
 def test_service_worker_oublie_les_anciennes_versions_des_scripts():
     assert "u.pathname === url.pathname && u.search !== url.search" in SW
+
+
+# --- Audit performances (VM) : le worker et les requêtes de la page sans relire toute la table -------------------
+
+class _FausseConnexion:
+    """Note chaque requête ; renvoie des lignes prévues par motif (sans base)."""
+    def __init__(self, reponses=None):
+        self.sql, self.reponses, self.transactions = [], reponses or {}, 0
+
+    def execute(self, sql, params=None):
+        self.sql.append(str(sql))
+        lignes = next((v for k, v in self.reponses.items() if k in str(sql)), [])
+
+        class R:
+            rowcount = len(lignes)
+
+            def fetchall(self_):
+                return list(lignes)
+
+            def fetchone(self_):
+                return lignes[0] if lignes else None
+        return R()
+
+    def transaction(self):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def t():
+            self.transactions += 1
+            yield
+        return t()
+
+
+def _fausse_base(monkeypatch, reponses=None):
+    from contextlib import contextmanager
+    c = _FausseConnexion(reponses)
+
+    @contextmanager
+    def connect():
+        yield c
+    monkeypatch.setattr(db, "connect", connect)
+    return c
+
+
+def test_le_worker_ne_compte_pas_les_articles_de_chaque_source():
+    """profil_du_fil, relever, trier… n'ont besoin que des noms : les nombres d'articles de chaque sujet et de chaque
+    source relisaient toute la table des articles du compte, une quinzaine de fois par tour de 30 s (~9 s de base)."""
+    source = (APP / "actualites.py").read_text()
+    assert "db.sujets()" not in source and "db.flux_liste()" not in source
+    assert source.count("comptes=False") >= 10
+
+
+def test_miroir_ne_verrouille_plus_chaque_article_deja_copie(monkeypatch):
+    c = _fausse_base(monkeypatch, {"WITH admin": [{"n": 3}]})
+    assert db.articles_miroir(2, None) == 3
+    (sql,) = c.sql[-1:]
+    assert "DO UPDATE" not in sql and "ON CONFLICT (compte_id, cle) DO NOTHING" in sql
+    assert "IS DISTINCT FROM" in sql and "WHERE s.mid IS NULL" in sql   # seulement le nouveau et le changé
+
+
+def test_articles_a_annoncer_filtre_le_compte(monkeypatch):
+    c = _fausse_base(monkeypatch)
+    with db.pour_compte(2):
+        db.articles_a_annoncer()
+    assert "a.compte_id = 2" in c.sql[-1]
+
+
+def test_page_d_articles_ids_sans_regle_puis_relus_sous_la_regle(monkeypatch):
+    """Les identifiants (et le total) sont choisis en propriétaire avec le filtre du compte ; les lignes montrées
+    sont relues sous la règle. Total sans recherche : par date (pages déjà ouvertes), jamais depuis le début de la table."""
+    ids = [{"id": i} for i in range(30)]
+    c = _fausse_base(monkeypatch, {"SELECT a.id ": ids, "count(*)": [{"n": 500}], "SELECT a.*": []})
+    with db.pour_compte(3):
+        db.articles("tout")
+    assert c.transactions == 1 and c.sql[0] == "SET LOCAL ROLE NONE"
+    assert "a.compte_id = 3" in c.sql[1] and "ORDER BY a.publie_le DESC LIMIT" in c.sql[2]
+    assert c.sql[-1].lstrip().startswith("SELECT a.*")   # relu hors de la transaction (règle du compte revenue)
+    c.sql.clear()
+    with db.pour_compte(3):
+        db.articles("tout", q="faille")
+    total = next(q for q in c.sql if "count(*)" in q)
+    assert "ORDER BY" not in total   # recherche : l'index du texte, sans ordre
+    c.sql.clear()
+    with db.sans_compte():
+        db.articles("tout")
+    assert "SET LOCAL ROLE NONE" not in c.sql   # travail interne : déjà sans règle
+
+
+def test_index_de_la_vm_crees_au_demarrage_sans_erreur_au_second():
+    for nom in ("articles_compte_cree", "articles_compte_evenement", "articles_compte_notion", "articles_compte_alerte",
+                "securite_alertes", "notifications_attente", "notifications_cree"):
+        assert f"CREATE INDEX IF NOT EXISTS {nom} " in db.SCHEMA
+
+
+def test_depuis_ta_visite_compte_les_sources_une_fois_par_histoire(monkeypatch):
+    c = _fausse_base(monkeypatch, {"count(*) AS nouveaux": [{"nouveaux": 0, "alertes": 0, "histoires": 0, "non_lus": 0}]})
+    with db.pour_compte(1):
+        db.actualites_depuis(None)
+    tops = c.sql[-1]
+    # COUVERTURE (sous-requête par article) hors du DISTINCT ON : après le choix de l'article de chaque histoire
+    assert tops.index("SELECT DISTINCT ON") > tops.index("count(DISTINCT a2.flux_id)")
