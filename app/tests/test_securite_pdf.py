@@ -73,3 +73,22 @@ def test_graphviz_sans_fichiers_ni_secrets(monkeypatch):
     schemas.dot_en_svg("digraph { a -> b }")
     schemas.dot_en_svg.cache_clear()
     assert len(vus) == 1 and "DATABASE_URL" not in vus[0] and "KDRIVE_TOKEN" not in vus[0] and "PATH" in vus[0]
+
+
+def test_graphviz_attribut_deguise_refuse(monkeypatch):
+    """Le nom d'un attribut qui lit un fichier, écrit autrement (guillemets, morceaux collés, commentaire, ligne
+    coupée) : toujours refusé sans lancer Graphviz. Un schéma qui parle d'image dans une étiquette passe."""
+    vus = []
+    monkeypatch.setattr(schemas, "graphviz_present", lambda: True)
+    monkeypatch.setattr(schemas.subprocess, "run", lambda cmd, **kw: vus.append(kw) or subprocess.CompletedProcess(cmd, 1, b"", b""))
+    schemas.dot_en_svg.cache_clear()
+    for piege in ('digraph { a ["image"="/etc/secret.png"] }', 'digraph { a [<image>="/x"] }',
+                  'digraph { a ["ima" + "ge"="/x"] }', 'digraph { a [image/* c */="/x"] }',
+                  'digraph { a ["ima\\\nge"="/x"] }', 'digraph { node ["shapefile" = "/x"] }',
+                  'digraph { a ["ima"/**/+/**/"ge"="/x"] }', 'digraph { graph ["imagepath"="/"] }',
+                  'digraph { a [label="/*" image="/x" b="*/"] }'):
+        assert schemas.dot_en_svg(piege) is None, piege
+    assert vus == []
+    schemas.dot_en_svg('digraph { a [label="Traitement d\'image : filtre"] ; a -> b }')
+    schemas.dot_en_svg.cache_clear()
+    assert len(vus) == 1

@@ -443,7 +443,7 @@ def test_admin_voit_la_derniere_connexion_et_activite(client, faux_comptes):
 
 
 def test_resume_montre_la_derniere_activite_pas_le_vieux_mot_de_passe(client, faux_comptes):
-    """Bug vu par Anto : une session dure 30 jours, la page disait « Dernière connexion : il y a 8 jours »
+    """Bug signalé : une session dure 30 jours, la page disait « Dernière connexion : il y a 8 jours »
     pour des comptes qui avaient ouvert le site le jour même."""
     _creer(_inviter(client))
     maintenant = dt.datetime.now(dt.timezone.utc)

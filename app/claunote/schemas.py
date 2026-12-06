@@ -58,7 +58,23 @@ DOT = ["dot", "-Tsvg", "-Gbgcolor=transparent", "-Gfontname=DejaVu Sans", "-Gfon
 # Le code d'un schéma vient d'une note ou de l'IA : Graphviz n'y lit aucun fichier du disque. Les attributs qui en
 # ouvrent un (image, shapefile, imagepath, fontpath, <IMG SRC> d'une étiquette HTML) font refuser le schéma. (Le mode
 # « serveur web » de Graphviz, SERVER_NAME, empêche les versions récentes de dessiner quoi que ce soit.)
-LIT_UN_FICHIER = re.compile(r"\b(image|shapefile|imagepath|fontpath)\s*=|<\s*img\b", re.I)
+# Le nom d'un attribut peut être écrit entre guillemets (« "image"="…" »), entre chevrons (« <image>=… »), en morceaux
+# collés (« "ima" + "ge" »), coupé par « \ » en fin de ligne ou suivi d'un commentaire : le texte est aussi vérifié
+# sous ces formes recollées (refus au moindre doute, jamais d'acceptation de plus).
+LIT_UN_FICHIER = re.compile(r"\b(image|shapefile|imagepath|fontpath)[\"'>]?\s*=|<\s*img\b", re.I)
+
+
+def lit_un_fichier(code: str) -> bool:
+    sans_coupures = re.sub(r"\\\r?\n", "", code)
+    sans_commentaires = re.sub(r"/\*.*?(\*/|$)|//[^\n]*|^\s*#[^\n]*", " ", sans_coupures, flags=re.S | re.M)
+    formes = set()
+    for t in (code, sans_coupures, sans_commentaires):
+        formes |= {t, re.sub(r"[\"']\s*\+\s*[\"']", "", t)}
+    for t in list(formes):
+        formes.add(re.sub(r"\s*(/\*.*?\*/|//[^\n]*\n)\s*", "", t, flags=re.S))
+    return any(LIT_UN_FICHIER.search(t) for t in formes)
+
+
 # Les secrets de .env (base, jetons, mots de passe) ne lui sont pas transmis.
 SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|MOT_DE_PASSE|KEY|CLE|DATABASE|^CLAUNOTE|^KDRIVE|^CLOUDFLARE|^TURNSTILE|^VAPID|"
                     r"^PRONOTE|^POSTGRES|^PG", re.I)
@@ -170,7 +186,7 @@ def nettoyer_svg(code: str) -> str | None:
 @functools.lru_cache(maxsize=256)
 def dot_en_svg(code: str) -> str | None:
     """Graphviz → SVG nettoyé ; None si le code est faux ou si Graphviz n'est pas installé."""
-    if len(code) > TAILLE_MAX or LIT_UN_FICHIER.search(code) or not graphviz_present():
+    if len(code) > TAILLE_MAX or lit_un_fichier(code) or not graphviz_present():
         return None
     try:
         r = subprocess.run(DOT, input=code.encode(), capture_output=True, timeout=20, cwd="/", env=env_dot())

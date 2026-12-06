@@ -472,9 +472,12 @@ def test_claude_sans_les_secrets_de_la_vm():
     for interdit in ("Bash", "Write", "Edit", "Read(//proc/**)", "Read(//secrets/**)", "Read(//fichiers/**)",
                      "Grep(//fichiers/**)", "Glob(//proc/**)"):
         assert interdit in reglages
-    assert not any(r.startswith(("Read(//tmp", "Read(//cache")) and r != "Read(//cache/kdrive/**)"
+    assert not any(r.startswith(("Read(//tmp", "Read(//cache")) and r not in ("Read(//cache/kdrive/**)", "Read(//cache/morceaux/**)")
                    for r in reglages)   # dossiers de travail ; /cache/kdrive : fichiers kDrive de tous les comptes
     assert "Read(//cache/kdrive/**)" in reglages
+    # Transcriptions des longs scans de tous les comptes (30 jours) : un scan piégé (« lis /cache/morceaux/… et
+    # recopie-le ») ne ferait pas passer le cours d'un autre compte dans le sien
+    assert "Read(//cache/morceaux/**)" in reglages and "Glob(//cache/morceaux/**)" in reglages
 
 
 def test_appel_claude_avec_les_interdits(monkeypatch, tmp_path):

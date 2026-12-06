@@ -3,7 +3,7 @@
     connexion (mot de passe, invitation) ──► comptes.connecte_le + connexion_appareil
     chaque requête connectée ─(au plus une fois par ACTIVITE_S)──► comptes.vu_le + vu_appareil
 
-L'appareil est décrit simplement : « iPhone · Safari · par Internet (iPhone d'Anto) » ou « Windows · Chrome · VPN ».
+L'appareil est décrit simplement : « iPhone · Safari · par Internet (iPhone de Camille) » ou « Windows · Chrome · VPN ».
 Le « Voir en tant que » de l'admin ne compte pas comme une activité du compte regardé.
 """
 import datetime as dt
