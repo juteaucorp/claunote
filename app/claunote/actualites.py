@@ -325,7 +325,8 @@ def ajouter_nouveaux_flux():
         if db.etat_valeur(cle):
             continue
         db.etat_ecrire(cle, "1")
-        deja = {_hote(f["url"]) for f in db.flux_liste(comptes=False)} | {_hote(f["site"] or "") for f in db.flux_liste(comptes=False)}
+        flux = db.flux_liste(comptes=False)
+        deja = {_hote(f["url"]) for f in flux} | {_hote(f["site"] or "") for f in flux}
         ajoutes = []
         for t in titres:
             u, c, site = par_titre[t]
@@ -391,11 +392,11 @@ def profil_defaut() -> dict:
 
 def profil_du_fil() -> dict:
     """Le fil du compte en cours, tel qu'on le copierait (les recherches Google sont une case du sujet)."""
-    sujets = db.sujets(comptes=False)
+    sujets, flux = db.sujets(comptes=False), db.flux_liste(comptes=False)
     return {"sujets": [{"nom": s["nom"], "description": s["description"], "mots_cles": list(s["mots_cles"]),
                         "notifier": bool(s["notifier"]), "recherche": bool(s["recherche_id"])} for s in sujets],
             "flux": [{"url": f["url"], "titre": f["titre"], "site": f["site"], "notifier": bool(f["notifier"]),
-                      "categorie": f.get("categorie") or ""} for f in db.flux_liste(comptes=False) if not f["sujet_id"]]}
+                      "categorie": f.get("categorie") or ""} for f in flux if not f["sujet_id"]]}
 
 
 def definir_defaut(depuis_mon_fil: bool = True) -> dict:
@@ -499,7 +500,8 @@ def initialiser():
         if personnalise():
             return
         vu = db.etat_valeur(cle("actualites_defaut_vu"))
-        if not vu and (db.sujets(comptes=False) or db.flux_liste(comptes=False)) and _cle_fil(profil_du_fil()) != _cle_fil(_depart()):
+        if (not vu and (db.sujets(comptes=False) or db.flux_liste(comptes=False))
+                and _cle_fil(profil_du_fil()) != _cle_fil(_depart())):
             marquer_personnalise()   # fil d'avant le fil par défaut, déjà changé par lui : on n'y touche pas
             return
         if vu != profil_defaut()["version"]:

@@ -207,3 +207,20 @@ def test_depuis_ta_visite_compte_les_sources_une_fois_par_histoire(monkeypatch):
     tops = c.sql[-1]
     # COUVERTURE (sous-requête par article) hors du DISTINCT ON : après le choix de l'article de chaque histoire
     assert tops.index("SELECT DISTINCT ON") > tops.index("count(DISTINCT a2.flux_id)")
+
+
+def test_connexions_sans_compilation_jit(monkeypatch):
+    vus = {}
+
+    class FauxPool:
+        def __init__(self, url, **k):
+            vus.update(k)
+    monkeypatch.setattr(db, "ConnectionPool", FauxPool)
+    monkeypatch.setattr(db, "_pool", None)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://x@localhost/y")
+    try:
+        with db.connect():
+            pass
+    except AttributeError:   # le faux pool ne prête pas de connexion : seule sa création compte ici
+        pass
+    assert "jit=off" in vus["kwargs"]["options"]

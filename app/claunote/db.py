@@ -964,8 +964,11 @@ def connect():
     if _pool is None:
         with _verrou:
             if _pool is None:
+                # jit=off : la compilation LLVM de PostgreSQL (activée par défaut dans l'image pgvector) se déclenche sur
+                # les requêtes estimées chères (comptes des sources, recherches) et coûte 50 à 300 ms à chacune pour
+                # des requêtes qui en durent quelques-unes : jamais rentable pour un site, encore moins sur 4 vCPU
                 _pool = ConnectionPool(os.environ["DATABASE_URL"], min_size=1, max_size=12, open=True,
-                                       kwargs={"row_factory": dict_row, "autocommit": True},
+                                       kwargs={"row_factory": dict_row, "autocommit": True, "options": "-c jit=off"},
                                        check=_verifier, reset=_rendue)
     with _pool.connection() as c:
         _appliquer_compte(c)
