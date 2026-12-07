@@ -1724,6 +1724,25 @@ def revisions_campagne(campagne_id: int):
                          "FROM revisions WHERE campagne_id = %s ORDER BY matiere, id", (campagne_id,)).fetchall()
 
 
+COMPTE_INACTIF = "Compte supprimé, désactivé ou expiré : création arrêtée (relance-la si le compte revient)."
+
+
+def arreter_travaux_comptes_inactifs() -> int:
+    """Fiches, quiz, programmes de campagne, référentiels et reclassements encore en file d'un compte supprimé,
+    désactivé ou expiré : en erreur, au lieu de partir sur le forfait Claude de l'admin. Relancer remet en file
+    (le worker les arrête de nouveau tant que le compte n'est pas réactivé)."""
+    inactifs = "SELECT id FROM comptes WHERE NOT actif OR (expire_le IS NOT NULL AND expire_le <= now())"
+    with sans_compte(), connect() as c:
+        n = 0
+        for table, statuts in (("revisions", "('en_attente')"), ("campagnes", "('en_attente')"),
+                               ("formations", "('a_chercher', 'en_cours')")):
+            n += c.execute(f"UPDATE {table} SET statut = 'erreur', erreur = %s "
+                           f"WHERE statut IN {statuts} AND compte_id IN ({inactifs})", (COMPTE_INACTIF,)).rowcount
+        n += c.execute(f"UPDATE documents SET statut = 'erreur', erreur = %s "
+                       f"WHERE statut = 'reclasser' AND compte_id IN ({inactifs})", (COMPTE_INACTIF,)).rowcount
+        return n
+
+
 def campagnes_en_attente():
     with connect() as c:
         return c.execute("SELECT * FROM campagnes WHERE statut = 'en_attente' ORDER BY essais, cree_le").fetchall()

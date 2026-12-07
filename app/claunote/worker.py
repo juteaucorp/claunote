@@ -1696,6 +1696,8 @@ def tour(kd: KDrive, dernier_nettoyage: float) -> float:
     """Un passage du worker. Renvoie l'heure du dernier nettoyage de l'inbox."""
     etape("disque", surveiller_disque)
     # Ce que tu attends sur le site passe d'abord : révisions, puis reclassements, puis les scans.
+    # Comptes supprimés, désactivés ou expirés : leurs créations en file ne partent plus sur le forfait de l'admin
+    etape("comptes inactifs", db.arreter_travaux_comptes_inactifs)
     if CLAUDE.disponible():
         etape("révisions", revisions_en_attente, kd)
         etape("référentiels", referentiels_en_attente)

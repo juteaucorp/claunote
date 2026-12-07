@@ -83,3 +83,46 @@ def test_base_essais_d_une_campagne(monkeypatch):
     finally:
         db.fermer()
         db._pool = None
+
+
+@pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
+def test_base_travaux_des_comptes_inactifs_arretes(monkeypatch):
+    """Compte supprimé (désactivé) ou expiré : ses créations en file passent en erreur au lieu de partir sur le
+    forfait de l'admin ; celles d'un compte actif restent en file."""
+    monkeypatch.undo()
+    monkeypatch.setenv("DATABASE_URL", URL)
+    db.fermer()
+    db._pool = None
+    db._etat_connexion.clear()
+    with db.connect() as c:
+        c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+    db._etat["le"] = 0
+    db.init()
+    try:
+        with db.connect() as c:
+            ids = {}
+            for nom, actif, expire in (("actif", True, None), ("ferme", False, None),
+                                       ("expire", True, "now() - interval '1 hour'")):
+                ids[nom] = c.execute(f"INSERT INTO comptes (identifiant, actif, expire_le) "
+                                     f"VALUES (%s, %s, {expire or 'NULL'}) RETURNING id", (nom, actif)).fetchone()["id"]
+            revs = {nom: c.execute("INSERT INTO revisions (genre, sujet, doc_ids, compte_id) "
+                                   "VALUES ('fiche', 's', '{}', %s) RETURNING id", (i,)).fetchone()["id"]
+                    for nom, i in ids.items()}
+            c.execute("INSERT INTO formations (compte_id, niveau, nom) VALUES (%s, 'BTS1', 'BTS SIO')", (ids["ferme"],))
+        assert db.arreter_travaux_comptes_inactifs() == 3
+        with db.connect() as c:
+            statut = {r["id"]: (r["statut"], r["erreur"]) for r in c.execute("SELECT id, statut, erreur FROM revisions")}
+            assert c.execute("SELECT statut FROM formations").fetchone()["statut"] == "erreur"
+        assert statut[revs["actif"]] == ("en_attente", None)
+        assert statut[revs["ferme"]] == ("erreur", db.COMPTE_INACTIF)
+        assert statut[revs["expire"]] == ("erreur", db.COMPTE_INACTIF)
+        assert db.arreter_travaux_comptes_inactifs() == 0   # rien à refaire au tour suivant
+    finally:
+        db.fermer()
+        db._pool = None
+
+
+def test_worker_arrete_les_travaux_des_comptes_inactifs_avant_les_revisions():
+    src = (Path(__file__).parent.parent / "claunote" / "worker.py").read_text()
+    tour = src[src.index("def tour("):]
+    assert tour.index("arreter_travaux_comptes_inactifs") < tour.index('etape("révisions"')
