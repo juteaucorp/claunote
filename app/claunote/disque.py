@@ -69,3 +69,97 @@ def etat(chemin: str = CHEMIN, stockage_local_go: float = 0.0) -> dict | None:
 
 def a_signaler(e: dict | None) -> bool:
     return bool(e) and e["niveau"] in ("attention", "critique")
+
+
+# --- Répartition : qui prend la place ? ---------------------------------------------------------------
+#
+#   service maj (au plus 1 fois/heure, et après « Libérer de la place ») ── docker system df ──► /maj/disque.json
+#   site ── repartition() ──► Images · Cache de construction · Base · Modèles · Cache · Système et autres
+#
+# « Système et autres » = utilisé sur le disque − tout ce que Docker déclare : Ubuntu, journaux système (journald),
+# paquets, snap… hors de portée du site (commandes à lancer sur la VM : docs/installation.md, « Disque plein »).
+
+import datetime as dt
+import json
+import re
+from pathlib import Path
+
+REPARTITION_FICHIER = Path(os.environ.get("MAJ_DIR", "/maj")) / "disque.json"
+_UNITES = {"": 1, "b": 1, "kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12,
+           "kib": 1024, "mib": 1024 ** 2, "gib": 1024 ** 3, "tib": 1024 ** 4}
+# Volumes de docker-compose.yml (préfixés du nom du projet Compose) : libellé et si « Libérer de la place » y touche
+VOLUMES = {
+    "pgdata": "Base de données",
+    "ollama": "Modèles Ollama",
+    "lecture": "Modèles du service lecture",
+    "cache": "Cache (scans en cours, fichiers kDrive ouverts)",
+    "fichiers": "Fichiers sur la VM",
+}
+
+
+def octets(texte) -> float:
+    """« 12.3GB », « 512MB », « 1.2GB (40%) », « 0B » (format de docker system df) → octets ; 0 si illisible."""
+    m = re.match(r"\s*([\d.]+)\s*([kKmMgGtT]?i?[bB]?)", str(texte or ""))
+    if not m:
+        return 0.0
+    try:
+        return float(m.group(1)) * _UNITES.get(m.group(2).lower(), 1)
+    except ValueError:
+        return 0.0
+
+
+def repartition(fichier: Path | None = None, utilise_go: float | None = None) -> dict | None:
+    """{le, parts: [{nom, go, liberable_go, detail}], liberable_go} triées par taille ; None sans mesure du service maj."""
+    try:
+        brut = json.loads((fichier or REPARTITION_FICHIER).read_text())
+    except (OSError, ValueError):
+        return None
+    totaux = {str(t.get("Type", "")).lower(): t for t in brut.get("totaux") or [] if isinstance(t, dict)}
+    detail = brut.get("detail") or {}
+    g = lambda o: round(o / GO, 1)   # même unité que la jauge (Go de 1024³ octets)
+    parts = []
+    images = totaux.get("images") or {}
+    noms_images = sorted(((octets(i.get("Size")), f"{i.get('Repository')}:{i.get('Tag')}", i.get("Containers"))
+                          for i in detail.get("Images") or [] if isinstance(i, dict)), reverse=True)
+    inutilisees = [n for _, n, c in noms_images if str(c) in ("0", "")]
+    parts.append({"nom": "Images Docker", "octets": octets(images.get("Size")), "liberable": octets(images.get("Reclaimable")),
+                  "detail": ", ".join(f"{n.split('/')[-1]} {g(o)} Go" for o, n, _ in noms_images[:4])
+                            + (f" · {len(inutilisees)} inutilisée(s)" if inutilisees else "")})
+    cache = totaux.get("build cache") or {}
+    parts.append({"nom": "Cache de construction", "octets": octets(cache.get("Size")),
+                  "liberable": octets(cache.get("Reclaimable")),
+                  "detail": "couches gardées pour reconstruire vite (PyTorch, Docling, pip, apt)"})
+    conteneurs = totaux.get("containers") or {}
+    parts.append({"nom": "Conteneurs (fichiers écrits dedans)", "octets": octets(conteneurs.get("Size")),
+                  "liberable": 0.0, "detail": ""})
+    autres_volumes = 0.0
+    for v in detail.get("Volumes") or []:
+        nom, taille = str(v.get("Name", "")), octets(v.get("Size"))
+        cle = next((c for c in VOLUMES if nom == c or nom.endswith("_" + c)), None)
+        if cle:
+            parts.append({"nom": VOLUMES[cle], "octets": taille, "liberable": 0.0, "detail": ""})
+        else:
+            autres_volumes += taille
+    vol_total = octets((totaux.get("local volumes") or {}).get("Size"))
+    if not detail.get("Volumes"):
+        autres_volumes = vol_total
+    if autres_volumes:
+        parts.append({"nom": "Autres volumes (secrets, Caddy, Pronote…)" if detail.get("Volumes")
+                      else "Volumes (base, modèles, cache…)", "octets": autres_volumes, "liberable": 0.0,
+                      "detail": ""})
+    docker = sum(p["octets"] for p in parts)
+    if utilise_go is not None:
+        reste = utilise_go * GO - docker
+        if reste > 0:
+            parts.append({"nom": "Système et autres (Ubuntu, journaux, paquets)", "octets": reste, "liberable": 0.0,
+                          "detail": "hors Docker : voir les commandes de la doc"})
+    parts = [p for p in parts if p["octets"] >= 5e7]   # < 50 Mo : bruit
+    parts.sort(key=lambda p: p["octets"], reverse=True)
+    total = sum(p["octets"] for p in parts) or 1
+    try:
+        le = dt.datetime.fromisoformat(str(brut.get("le")))
+    except ValueError:
+        le = None
+    return {"le": le, "liberable_go": g(sum(p["liberable"] for p in parts)),
+            "parts": [{"nom": p["nom"], "go": g(p["octets"]), "liberable_go": g(p["liberable"]),
+                       "part": p["octets"] / total, "detail": p["detail"]} for p in parts]}

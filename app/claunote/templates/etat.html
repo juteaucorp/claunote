@@ -61,10 +61,21 @@
   <p class="{{ 'alerte' if disque.niveau in ('attention', 'critique') }}"><strong>{{ disque.phrase }}</strong></p>
   <div class="jauge-disque" role="img" aria-label="{{ '%.0f'|format(disque.libre_go) }} Go libres sur {{ '%.0f'|format(disque.total_go) }} Go">
     <span style="width: {{ (100 - disque.part_libre * 100)|round|int }}%"></span></div>
-  <p class="doux">{{ '%.1f'|format(disque.libre_go) }} Go libres sur {{ '%.1f'|format(disque.total_go) }} Go. Chaque compte y ajoute ses scans et transcriptions.</p>
+  <p class="doux">{{ '%.1f'|format(disque.libre_go) }} Go libres sur {{ '%.1f'|format(disque.total_go) }} Go ({{ '%.1f'|format(disque.utilise_go) }} Go utilisés).</p>
   {% else %}<p class="doux">Espace disque inconnu (mesure impossible dans ce conteneur).</p>{% endif %}
+  {% if repartition and repartition.parts %}
+  <div class="jauge-repartition" role="img" aria-label="Répartition de l'espace utilisé">
+    {% for p in repartition.parts %}<span class="r{{ loop.index0 % 6 }}" style="width: {{ (p.part * 100)|round(1) }}%" title="{{ p.nom }} : {{ p.go }} Go"></span>{% endfor %}</div>
+  <ul class="repartition">
+    {% for p in repartition.parts %}<li><span class="pastille r{{ loop.index0 % 6 }}"></span><strong>{{ p.nom }}</strong>
+      <span class="chiffre">{{ '%.1f'|format(p.go) }} Go</span>{% if p.liberable_go >= 0.1 %} <span class="liberable">dont {{ '%.1f'|format(p.liberable_go) }} Go libérables</span>{% endif %}
+      {% if p.detail %}<br><span class="doux">{{ p.detail }}</span>{% endif %}</li>{% endfor %}
+  </ul>
+  <p class="doux">Mesuré{% if repartition.le %} ({{ heure(repartition.le.astimezone(paris)) }}){% endif %} par le service de mise à jour (toutes les heures).
+    {% if repartition.liberable_go >= 0.1 %}<strong>{{ '%.1f'|format(repartition.liberable_go) }} Go</strong> peuvent partir avec le bouton ci-dessous.{% endif %}</p>
+  {% elif disque %}<p class="doux">Répartition pas encore mesurée : elle arrive dans l'heure si le service de mise à jour tourne (sinon : <code>docker compose up -d --build maj</code> sur la VM).</p>{% endif %}
   <form hx-post="/etat/nettoyer" hx-target="#retour-nettoyage" hx-swap="innerHTML" class="actions" style="margin: 0">
-    <button title="Supprime les anciennes images Docker et le cache de construction de plus de 30 jours">Libérer de la place</button>
+    <button title="Supprime les images Docker qu'aucun conteneur n'utilise, le cache de construction (1 Go gardé) et les anciens modèles Ollama. Jamais la base, les secrets ni tes fichiers.">Libérer de la place</button>
     <span id="retour-nettoyage" class="doux"></span>
   </form>
 </div>
@@ -242,5 +253,14 @@
   .echelle { display: flex; justify-content: space-between; font-size: .75rem; }
   table.conteneurs td:first-child { font-weight: 600; }
   .jauge-disque span { display: block; height: 100%; background: var(--accent); }
+  .jauge-repartition { display: flex; height: 14px; border-radius: 999px; overflow: hidden; margin: 14px 0 8px; background: var(--fond-doux); }
+  .jauge-repartition span { display: block; height: 100%; }
+  .r0 { background: var(--accent); } .r1 { background: #4f7cac; } .r2 { background: #6a9f6a; }
+  .r3 { background: #c9a227; } .r4 { background: #8a6bb0; } .r5 { background: #9a948c; }
+  ul.repartition { list-style: none; margin: 0 0 8px; padding: 0; }
+  ul.repartition li { margin: 6px 0; overflow-wrap: anywhere; }
+  .pastille { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: 0; }
+  ul.repartition .chiffre { font-variant-numeric: tabular-nums; margin-left: 6px; }
+  ul.repartition .liberable { color: var(--accent); font-size: .9em; }
 </style>
 {% endblock %}
