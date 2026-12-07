@@ -4206,6 +4206,7 @@ def actualite_lire_ici(request: Request, article_id: int):
     lu = article_complet.lire(a["lien"])
     return templates.TemplateResponse(request, "lire_article.html", {
         "a": a, "lu": lu, "texte": Markup(rendu_markdown(lu["texte"])) if lu else None,
+        "minutes": article_complet.minutes_de_lecture(lu["texte"]) if lu else 0,
         "site": (lu or {}).get("site") or (urlsplit(a["lien"]).hostname or "").removeprefix("www.")})
 
 
@@ -4887,6 +4888,27 @@ def apercu_note(contenu: str = Form("")):
     """Aperçu dans l'éditeur : le même rendu que la note enregistrée (formules, schémas, cases à cocher)."""
     rendu = rendu_note(contenu[:notes.CONTENU_MAX], cochables=True) if contenu.strip() else Markup('<p class="doux">Rien à afficher pour l’instant.</p>')
     return HTMLResponse(str(rendu))
+
+
+NOTE_EXTRAITS = "Extraits d'articles"
+EXTRAIT_MAX = 5000
+
+
+@app.post("/notes/extrait")
+def extrait_vers_note(article: int = Form(...), texte: str = Form("")):
+    """Passage surligné dans le mode lecture d'Actualités → ajouté à sa note « Extraits d'articles », avec la source."""
+    a = db.article(article)   # sous RLS : un article de son propre fil
+    passage = " ".join(texte.split())[:EXTRAIT_MAX]
+    if not a or not passage:
+        raise HTTPException(404 if not a else 400)
+    titre = (a.get("titre_ia") or a.get("titre") or "Article").replace("[", "(").replace("]", ")")
+    site = (urlsplit(a.get("lien") or "").hostname or "").removeprefix("www.")
+    quand = dt.datetime.now(pronote.PARIS)
+    lien = (a.get("lien") or "").replace(")", "%29").replace(" ", "%20")
+    source = f"[{titre}]({lien})" if lien.startswith(("http://", "https://")) else titre
+    morceau = f"> {passage}\n\n— {source}{' · ' + site if site else ''} · {quand:%d/%m/%Y}"
+    note_id = db.ajouter_a_note_titree(NOTE_EXTRAITS, morceau)
+    return JSONResponse({"id": note_id, "url": f"/notes/{note_id}"})
 
 
 @app.post("/notes/coller")

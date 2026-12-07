@@ -76,6 +76,14 @@ def extraire(page: str, url: str = "") -> dict | None:
             "date": getattr(meta, "date", None), "site": getattr(meta, "sitename", None)}
 
 
+MOTS_PAR_MINUTE = 230   # lecture à l'écran, en français
+
+
+def minutes_de_lecture(texte: str) -> int:
+    """Temps de lecture affiché en haut de l'article (au moins 1 min)."""
+    return max(1, round(len((texte or "").split()) / MOTS_PAR_MINUTE))
+
+
 def lire(url: str, client: httpx.Client | None = None) -> dict | None:
     fichier = _fichier(url)
     try:

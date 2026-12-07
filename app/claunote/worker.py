@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
-from claunote import (actualites, agent, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, restauration, sante, local, modeles,
+from claunote import (actualites, agent, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
@@ -65,7 +65,7 @@ EN_COURS_VERROU = threading.Lock()
 
 
 def log(msg: str):
-    print(msg, flush=True)
+    journal.ecrire("worker", msg)
 
 
 def _iso(t: float | None) -> str | None:
@@ -332,7 +332,7 @@ def matieres_admin() -> list[str]:
 def traiter(kd: KDrive, item: dict, matieres: list[str] | None = None, cache_dossiers: dict | None = None):
     """Pour le compte du fichier : ses données seulement, et le forfait Claude selon son droit."""
     compte_id = proprietaire(item)
-    with comptes.pour(compte_id):
+    with comptes.pour(compte_id), journal.contexte(tache="analyse", fichier=item.get("name")):
         if compte_id != 1:   # les matières de ce compte, pas celles des autres (lot : celles de l'admin)
             matieres = db.matieres()
         return _traiter(kd, {**item, "compte_id": compte_id}, matieres, cache_dossiers)
@@ -686,7 +686,7 @@ def statut_et_note(a, note: str | None) -> tuple[str, str | None]:
 def reclasser(doc: dict, matieres: list[str]):
     """Reclassement demandé depuis la page Organiser : relit la transcription, pas le scan."""
     regles, refs, texte_formations = reglages_matieres()
-    with formations.contexte_pour(texte_formations):
+    with formations.contexte_pour(texte_formations), journal.contexte(tache="reclasser", doc=doc.get("id")):
         _reclasser(doc, matieres, regles, refs)
 
 
@@ -738,6 +738,11 @@ def ranger_en_attente(kd: KDrive):
 
 
 def traiter_revision(kd: KDrive, rev: dict):
+    with journal.contexte(tache=rev.get("genre"), revision=rev.get("id")):
+        return _traiter_revision(kd, rev)
+
+
+def _traiter_revision(kd: KDrive, rev: dict):
     """Génère une fiche, un quiz, des flashcards, une épreuve ou un plan, puis en dépose le PDF dans Etudes/fiches/.
 
     Rejouable : la révision reste « en attente » jusqu'au bout (limite, panne, redémarrage).
@@ -899,6 +904,11 @@ def copier_pdf(kd: KDrive, rev: dict) -> int | None:
 
 
 def traiter_campagne(campagne: dict):
+    with journal.contexte(tache="campagne", campagne=campagne.get("id")):
+        return _traiter_campagne(campagne)
+
+
+def _traiter_campagne(campagne: dict):
     """Programme jour par jour d'une campagne, à partir des matières et des supports demandés."""
     revs = db.revisions_campagne(campagne["id"])
     matieres = {}

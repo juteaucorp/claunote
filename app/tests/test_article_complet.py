@@ -15,6 +15,8 @@ PAGE = ("<html><head><title>Fuite chez Free</title><meta name='author' content='
 @pytest.fixture(autouse=True)
 def dossier(tmp_path, monkeypatch):
     monkeypatch.setattr(article_complet, "DOSSIER", tmp_path / "articles")
+    from trafilatura import deduplication   # sa mémoire des passages déjà vus écarterait la même page au 3e test
+    deduplication.LRU_TEST.clear()
 
 
 def test_extraire_garde_le_texte_principal():
@@ -55,3 +57,21 @@ def test_page_lire_ici(client, monkeypatch):
     a["lien"] = "https://exemple.fr/autre"
     r = client.get("/actualites/7/lire")
     assert r.status_code == 200 and "pas pu être récupéré" in r.text and 'href="https://exemple.fr/autre"' in r.text
+
+
+def test_temps_de_lecture_progression_et_extrait(client, monkeypatch):
+    assert article_complet.minutes_de_lecture("") == 1 and article_complet.minutes_de_lecture("mot " * 1150) == 5
+    a = {"id": 7, "lien": "https://exemple.fr/fuite", "titre": "Fuite [maj]", "titre_ia": None, "flux_id": 1}
+    monkeypatch.setattr(db, "article", lambda i: a if i == 7 else None)
+    monkeypatch.setattr(article_complet, "telecharger", lambda url, client=None: PAGE)
+    r = client.get("/actualites/7/lire")
+    assert "min de lecture" in r.text and 'class="progression-lecture"' in r.text and 'id="extrait-note"' in r.text
+    ajouts = []
+    monkeypatch.setattr(db, "ajouter_a_note_titree", lambda titre, m: ajouts.append((titre, m)) or 42)
+    r = client.post("/notes/extrait", data={"article": "7", "texte": "  19 millions\n de clients  "})
+    assert r.status_code == 200 and r.json() == {"id": 42, "url": "/notes/42"}
+    titre, morceau = ajouts[0]
+    assert titre == "Extraits d'articles"
+    assert morceau.startswith("> 19 millions de clients\n\n— [Fuite (maj)](https://exemple.fr/fuite) · exemple.fr · ")
+    assert client.post("/notes/extrait", data={"article": "8", "texte": "x"}).status_code == 404
+    assert client.post("/notes/extrait", data={"article": "7", "texte": "   "}).status_code == 400

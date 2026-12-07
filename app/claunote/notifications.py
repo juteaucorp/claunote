@@ -34,7 +34,7 @@ from py_vapid.utils import b64urlencode
 from cryptography.hazmat.primitives import serialization
 from pywebpush import WebPushException, webpush
 
-from claunote import archivage, db, emploi_du_temps, profil, pronote, revision
+from claunote import archivage, db, journal, emploi_du_temps, profil, pronote, revision
 
 PARIS = pronote.PARIS
 CONTACT = os.environ.get("CLAUNOTE_PUSH_CONTACT") or "mailto:claunote@example.com"
@@ -62,7 +62,7 @@ JOURS_LONGS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dim
 
 
 def log(msg: str):
-    print(f"notifications : {msg}", flush=True)
+    journal.ecrire("notifications", msg)
 
 
 # --- Clé VAPID et réglages ----------------------------------------------------

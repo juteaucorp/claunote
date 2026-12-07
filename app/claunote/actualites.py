@@ -49,7 +49,7 @@ import feedparser
 import httpx
 from rapidfuzz import fuzz, process
 
-from claunote import agent, db, local, notifications
+from claunote import agent, db, journal, local, notifications
 
 RELEVE = 30 * 60          # secondes entre deux relevés des flux
 LOT = 40                  # articles par appel à l'IA
@@ -245,8 +245,7 @@ def formation_texte() -> str:
 
 
 def log(msg: str):
-    c = db.compte_actuel()
-    print(f"actualités{f' (compte {c})' if c not in (None, 1) else ''} : {msg}", flush=True)
+    journal.ecrire("actualites", msg)   # le compte est ajouté tout seul (journal.py)
 
 
 def _origine() -> bool:
