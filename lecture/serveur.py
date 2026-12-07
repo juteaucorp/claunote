@@ -1,7 +1,7 @@
 """Service lecture : les petits modèles d'IA locaux qui ont besoin de PyTorch, à part du site et du worker.
 
     POST /markdown  PDF numérique ──► Docling (mise en page, tableaux ; pas d'OCR) ──► Markdown
-    POST /formule   photo d'une formule ──► pix2tex ──► LaTeX
+    POST /formule   photo d'une formule ──► CodeFormulaV2 (Docling) ──► LaTeX
     POST /classer   question + passages ──► FlashRank (multilingue) ──► un score par passage
     GET  /sante     ce qui est installé et chargé
 
@@ -100,14 +100,52 @@ def _charger(nom: str):
             _modeles[nom] = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
         elif nom == "formules":
             _torch()
-            from pix2tex.cli import LatexOCR
-            _modeles[nom] = LatexOCR()
+            _modeles[nom] = LecteurFormules()
         elif nom == "classement":
             from flashrank import Ranker
             classeur = Ranker(model_name=MODELE_CLASSEMENT, cache_dir=str(MODELES / "flashrank"), max_length=512)
             _limiter_onnx(classeur)
             _modeles[nom] = classeur
     return _modeles[nom]
+
+
+MODELE_FORMULES = "docling-project/CodeFormulaV2"   # 0,3 G paramètres, licence CDLA permissive 2.0
+
+
+class LecteurFormules:
+    """Photo recadrée d'une formule → LaTeX, avec le modèle formules de Docling (CodeFormulaV2), comme Docling
+    l'appelle pour les formules d'un PDF (même consigne « <formula> », même nettoyage). Remplace pix2tex (2022),
+    qui figeait PyTorch, transformers et numpy sur des versions anciennes avec des failles connues."""
+
+    def __init__(self):
+        from docling.models.utils.hf_model_download import download_hf_model
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+        dossier = download_hf_model(repo_id=MODELE_FORMULES, revision="main")
+        self.processeur = AutoProcessor.from_pretrained(dossier)
+        self.modele = AutoModelForImageTextToText.from_pretrained(dossier, device_map="cpu")
+        self.modele.eval()
+
+    def __call__(self, image) -> str:
+        import torch
+        consigne = self.processeur.apply_chat_template(
+            [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": "<formula>"}]}],
+            add_generation_prompt=True)
+        entrees = self.processeur(text=[consigne], images=[image], return_tensors="pt")
+        longueur = entrees.input_ids.shape[1]
+        with torch.inference_mode():
+            ids = self.modele.generate(**entrees, max_new_tokens=max(64, min(1024, self.processeur.tokenizer.model_max_length - longueur)),
+                                       use_cache=True, do_sample=False)
+        return nettoyer_formule(self.processeur.batch_decode(ids[:, longueur:], skip_special_tokens=False)[0])
+
+
+def nettoyer_formule(texte: str) -> str:
+    """Sortie brute du modèle → LaTeX seul (fin de réponse coupée, balises retirées), comme Docling."""
+    fin = texte.find("<end_of_utterance>")
+    if fin != -1:
+        texte = texte[:fin]
+    for balise in ("</code>", "</formula>", "<formula>", "<loc_0><loc_0><loc_500><loc_500>"):
+        texte = texte.replace(balise, "")
+    return texte.strip()
 
 
 def _limiter_onnx(classeur):
@@ -127,7 +165,7 @@ def _limiter_onnx(classeur):
 
 @app.get("/sante")
 def sante():
-    installes = {"docling": find_spec("docling") is not None, "formules": find_spec("pix2tex") is not None,
+    installes = {"docling": find_spec("docling") is not None, "formules": find_spec("transformers") is not None,
                  "classement": find_spec("flashrank") is not None}
     return {**installes, "charges": sorted(_modeles)}
 
@@ -160,9 +198,12 @@ def formule(image: UploadFile = File(...)):
         photo = Image.open(io.BytesIO(image.file.read())).convert("RGB")
     except (UnidentifiedImageError, OSError) as e:
         raise HTTPException(422, "image illisible") from e
-    photo.thumbnail((1200, 1200))   # pix2tex attend une formule recadrée, pas une page entière
-    with _verrous["formules"]:
-        latex = _charger("formules")(photo)
+    photo.thumbnail((1200, 1200))   # le modèle attend une formule recadrée, pas une page entière
+    try:
+        with _verrous["formules"]:
+            latex = _charger("formules")(photo)
+    except Exception as e:   # modèle pas téléchargé (VM hors ligne), mémoire… : le site dit que c'est indisponible
+        raise HTTPException(503, f"lecture des formules impossible : {e}") from e
     return {"latex": latex}
 
 

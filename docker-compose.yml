@@ -12,6 +12,20 @@ services:
     env_file: .env
     volumes:
       - pgdata:/var/lib/postgresql/data   # disque local de la VM, jamais sur kDrive
+    # Mémoire de la base : 128 Mo par défaut, moins que la table des articles d'Actualités, relue alors sur le disque
+    # à chaque page. 512 Mo gardent les articles récents et les index en mémoire (VM de 8 Go) ; DB_MEMOIRE=256MB
+    # pour une petite VM. Disque SSD : lectures au hasard presque aussi rapides que d'affilée (random_page_cost).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DB_MEMOIRE:-512MB}
+      - -c
+      - effective_cache_size=${DB_CACHE:-2GB}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - work_mem=16MB
+    shm_size: 256mb   # requêtes parallèles de PostgreSQL (64 Mo par défaut dans Docker)
     healthcheck:   # web et worker attendent que la base accepte les connexions (démarrage de la VM)
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -36,6 +50,7 @@ services:
       - caddy:/caddy:ro   # certificat racine à installer sur l'iPhone (page /installer)
       - maj:/maj          # demandes de mise à jour, lues par le service maj
       - secrets:/secrets  # clé qui chiffre les secrets réglés sur le site (jamais dans la base)
+      - pronote-jeton:/jeton   # secret pour appeler le service Pronote (créé au 1er appel)
       - tunnel:/tunnel    # jeton du tunnel Cloudflare réglé sur le site, lu par cloudflared
       - ${FICHIERS_HOTE:-fichiers}:/fichiers   # fichiers sur la VM (STOCKAGE local ou les_deux) : Inbox, Etudes
     depends_on:
@@ -92,6 +107,7 @@ services:
     volumes:
       - cache:/cache   # copies locales des scans en cours de traitement (+ cache borné des fichiers kDrive)
       - secrets:/secrets   # clé qui déchiffre les secrets réglés sur le site
+      - pronote-jeton:/jeton   # secret pour appeler le service Pronote (créé au 1er appel)
       - ${FICHIERS_HOTE:-fichiers}:/fichiers
     # À une mise à jour, le worker finit le document en cours avant de s'arrêter (sinon, il est refait)
     stop_grace_period: 2m
@@ -121,7 +137,7 @@ services:
 
   lecture:
     # Petits modèles sur le processeur : PDF lus avec leurs tableaux (Docling), photo d'une formule → LaTeX
-    # (pix2tex), meilleurs passages en tête pour le chat (FlashRank). Facultatif : sans lui, tout marche
+    # (CodeFormulaV2 de Docling), meilleurs passages en tête pour le chat (FlashRank). Facultatif : sans lui, tout marche
     # comme avant. ~1,5 Go de mémoire quand tout est chargé, rendue après 10 min sans usage.
     # Pour s'en passer : Analyses → « Éteindre les modèles locaux » sur le site.
     build: ./lecture
@@ -144,8 +160,10 @@ services:
       NODE_OPTIONS: --max-old-space-size=256   # Node garde sinon jusqu'à 2 Go avant de faire le ménage
       # 1 seulement si ton Pronote est hébergé sur ton réseau local (sinon : jamais d'adresse locale appelée)
       PRONOTE_RESEAU_LOCAL: ${PRONOTE_RESEAU_LOCAL:-0}
+      PRONOTE_JETON_FICHIER: /jeton/pronote   # appels refusés sans ce secret (créé par web/worker)
     volumes:
       - pronote:/data   # jeton de reconnexion Pronote (jamais le mot de passe)
+      - pronote-jeton:/jeton:ro   # secret que web et worker présentent à chaque appel (créé par eux)
     # pas de port publié : seuls web et worker lui parlent, sur le réseau Docker
 
   maj:
@@ -165,6 +183,7 @@ services:
       - maj:/maj
 
 volumes:
+  pronote-jeton:   # secret partagé site/worker ↔ service Pronote (recréé tout seul s'il est perdu)
   secrets:   # clé de chiffrement des réglages : à sauvegarder avec la base (sans elle, les secrets sont à refaire)
   tunnel:
   fichiers:  # fichiers sur la VM ; FICHIERS_HOTE=/chemin/sur/la/vm pour les mettre sur un autre disque

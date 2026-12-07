@@ -95,6 +95,75 @@ def dechiffrer(texte: str) -> str | None:
 
 # --- Lecture, écriture ----------------------------------------------------------------
 
+# --- Fichiers chiffrés (sauvegarde nocturne de la base sur kDrive) -------------------------------------------
+# Même clé que les jetons (volume secrets, jamais sur kDrive), lue par morceaux : une base de plusieurs centaines
+# de Mo ne passe jamais entière en mémoire. Format : ENTETE_CHIFFRE, sel (16 octets), puis des blocs
+# [longueur 4 octets][nonce 12 octets][données AES-256-GCM + étiquette 16 octets] ; la clé AES vient de la clé du
+# site et du sel (HKDF-SHA256). Le numéro de bloc et « dernier bloc » sont authentifiés : un bloc retiré, déplacé
+# ou un fichier tronqué est refusé.
+ENTETE_CHIFFRE = b"CLAUNOTE-CHIFFRE-1\n"
+_BLOC = 4 * 1024 * 1024
+
+
+def _cle_fichier(sel: bytes, cle_site: bytes | None = None) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    if cle_site is None:
+        _fernet()   # crée la clé si besoin, message clair si le volume manque
+        cle_site = CLE.read_bytes().strip()
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=sel, info=b"claunote sauvegarde").derive(cle_site)
+
+
+def _associe(n: int, dernier: bool) -> bytes:
+    return n.to_bytes(8, "big") + (b"\x01" if dernier else b"\x00")
+
+
+def chiffrer_fichier(source: Path, dest: Path, cle_site: bytes | None = None) -> None:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    sel = os.urandom(16)
+    aes = AESGCM(_cle_fichier(sel, cle_site))
+    with open(source, "rb") as e, open(dest, "wb") as s:
+        s.write(ENTETE_CHIFFRE + sel)
+        bloc, n = e.read(_BLOC), 0
+        while True:
+            suivant = e.read(_BLOC) if bloc else b""
+            nonce = os.urandom(12)
+            donnees = aes.encrypt(nonce, bloc, _associe(n, not suivant))
+            s.write(len(donnees).to_bytes(4, "big") + nonce + donnees)
+            if not suivant:
+                return
+            bloc, n = suivant, n + 1
+
+
+def dechiffrer_fichier(source: Path, dest: Path, cle_site: bytes | None = None) -> None:
+    """ValueError si le fichier n'est pas une sauvegarde chiffrée de ce site ou s'il a été modifié."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    with open(source, "rb") as e, open(dest, "wb") as s:
+        if e.read(len(ENTETE_CHIFFRE)) != ENTETE_CHIFFRE:
+            raise ValueError("pas une sauvegarde chiffrée par Claunote")
+        aes = AESGCM(_cle_fichier(e.read(16), cle_site))
+        n = 0
+        while True:
+            longueur = e.read(4)
+            if len(longueur) < 4:
+                raise ValueError("sauvegarde tronquée (dernier morceau manquant)")
+            nonce, donnees = e.read(12), e.read(int.from_bytes(longueur, "big"))
+            for dernier in (False, True):
+                try:
+                    s.write(aes.decrypt(nonce, donnees, _associe(n, dernier)))
+                    break
+                except InvalidTag:
+                    continue
+            else:
+                raise ValueError("mauvaise clé (volume secrets d'une autre installation ?) ou fichier modifié")
+            if dernier:
+                if e.read(1):
+                    raise ValueError("données en trop après la fin de la sauvegarde")
+                return
+            n += 1
+
+
 def _db():
     from claunote import db   # import tardif : claunote/__init__ charge les réglages avant tout le reste
     return db
@@ -229,3 +298,13 @@ def tester_claude(jeton: str) -> tuple[bool, str]:
 
 def maintenant() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
+
+
+if __name__ == "__main__":
+    # Restaurer une sauvegarde kDrive : python -m claunote.reglages dechiffrer claunote-AAAA-MM-JJ.dump.chiffre b.dump
+    import sys
+    if len(sys.argv) == 4 and sys.argv[1] == "dechiffrer":
+        dechiffrer_fichier(Path(sys.argv[2]), Path(sys.argv[3]))
+        print(f"déchiffré : {sys.argv[3]}")
+    else:
+        sys.exit("usage : python -m claunote.reglages dechiffrer <sauvegarde.dump.chiffre> <sortie.dump>")

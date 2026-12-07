@@ -1970,3 +1970,11 @@ def test_menu_plus_de_l_entete_reserve_a_base():
     dossier = Path(main.__file__).parent / "templates"
     fautifs = [f.name for f in dossier.glob("*.html") if f.name != "base.html" and "menu-plus" in f.read_text()]
     assert fautifs == []
+
+
+def test_reponses_compressees_pour_le_tunnel(client):
+    """Par le tunnel Cloudflare, rien ne compressait les pages avant la sortie de la VM : gzip dans l'appli."""
+    r = client.get("/bibliotheque", headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"
+    r = client.get("/bibliotheque", headers={"Accept-Encoding": "identity"})
+    assert r.status_code == 200 and "content-encoding" not in r.headers

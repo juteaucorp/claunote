@@ -224,3 +224,4 @@ def test_connexions_sans_compilation_jit(monkeypatch):
     except AttributeError:   # le faux pool ne prête pas de connexion : seule sa création compte ici
         pass
     assert "jit=off" in vus["kwargs"]["options"]
+

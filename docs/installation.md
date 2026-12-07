@@ -60,8 +60,9 @@ fichiers deviendraient introuvables). Sur la VM, un document supprimé va dans `
 
 - **Pièces jointes** des révisions et campagnes : envoyées sur kDrive, la base n'en garde plus que le nom.
 - **Notes** : une copie `.md` par note, refaite quand elle change (une note supprimée part à la corbeille kDrive).
-- **Sauvegarde de la base** chaque nuit vers 3 h (`pg_dump`), les 14 dernières gardées (`SAUVEGARDES_GARDEES`) ;
-  aucune copie ne reste sur la VM. État affiché dans *Réglages → Configuration du site → Stockage*.
+- **Sauvegarde de la base** chaque nuit vers 3 h (`pg_dump`), **chiffrée** avec la clé du site (AES-256-GCM),
+  les 14 dernières gardées (`SAUVEGARDES_GARDEES`) ; aucune copie ne reste sur la VM. État affiché dans
+  *Réglages → Configuration du site → Stockage*.
 - Une installation existante migre **toute seule** (par lots de 20 pièces et 30 notes par minute), puis la place
   des pièces dans la base est rendue au disque.
 - Les autres comptes ont leur dossier `Etudes/comptes/<identifiant>/Claunote/`.
@@ -70,12 +71,17 @@ fichiers deviendraient introuvables). Sur la VM, un document supprimé va dans `
 Restaurer une sauvegarde (base vide ou à écraser), depuis le dossier Claunote sur la VM :
 
 ```bash
-docker compose cp claunote-2026-11-26.dump worker:/tmp/b.dump
+docker compose cp claunote-2026-12-07.dump.chiffre worker:/tmp/b.chiffre
+docker compose exec worker python -m claunote.reglages dechiffrer /tmp/b.chiffre /tmp/b.dump
 docker compose exec worker sh -c 'pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" /tmp/b.dump'
 ```
 
-> Sauvegarde le volume `secrets` avec la base : sans la clé, les jetons enregistrés sur le site sont à recoller.
-> La sauvegarde sur kDrive ne contient **pas** cette clé (exprès : les jetons y restent chiffrés).
+(Les sauvegardes d'avant décembre 2026, en `.dump`, ne sont pas chiffrées : sauter la 2e ligne.)
+
+> ⚠️ **Sauvegarde le volume `secrets`** (fichier `claunote.key`) **ailleurs que sur kDrive** : sans cette clé,
+> les sauvegardes kDrive sont **illisibles** (exprès : kDrive ne voit jamais la base, ni les empreintes des mots
+> de passe, ni les cours et notes de chaque compte).
+> `docker compose cp worker:/secrets/claunote.key ./claunote.key` puis range-la dans ton gestionnaire de mots de passe.
 
 À la main, sans l'assistant :
 
@@ -227,7 +233,9 @@ et les réglages du quotidien se font aussi sur le site (*Activité*, *Réglages
 | `DECOUPAGE_PAGES` | Au-delà, un PDF est d'abord découpé en documents | `40` |
 | `CPU_MOYENNE_MAX`, `CPU_FENETRE_MIN`, `OLLAMA_THREADS` | Budget du processeur sur la durée (pics permis, pas de VM à fond en permanence), cœurs d'Ollama | `0.6`, `15`, tous sauf un |
 | `OLLAMA_GARDER`, `LECTURE_GARDER_MIN` | Mémoire : modèles déchargés après ce temps sans usage (et tout de suite si la mémoire de la VM est basse) | `5m`, `10` |
-| `LECTURE_THREADS` | Cœurs du service lecture (Docling, pix2tex, FlashRank) par calcul | `2` |
+| `LECTURE_THREADS` | Cœurs du service lecture (Docling, formules, FlashRank) par calcul | `2` |
+| `DB_MEMOIRE` | Mémoire réservée par PostgreSQL (`shared_buffers`) : `256MB` sur une petite VM | `512MB` |
+| `DB_CACHE` | Mémoire du système que PostgreSQL peut compter comme cache disque (`effective_cache_size`) | `2GB` |
 | `FSRS_RETENTION` | Part des flashcards qu'on veut encore savoir le jour où elles reviennent (plus haut = plus de révisions) | `0.9` |
 
 ## Dépannage rapide

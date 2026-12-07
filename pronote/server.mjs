@@ -4,9 +4,12 @@ import { createServer } from "node:http";
 import * as pawnote from "@blockshub/pawnote-lts";
 import { creerComptes } from "./comptes.mjs";
 import { ErreurPronote, traduire } from "./pronote.mjs";
+import { autorise } from "./jeton.mjs";
 
 // Un Pronote par compte Claunote (?compte=<id> ; absent : l'admin d'origine)
 const comptes = creerComptes({ pawnote, fichier: process.env.ETAT_FICHIER ?? "./compte.json" });
+
+const JETON_FICHIER = process.env.PRONOTE_JETON_FICHIER;
 
 const ROUTES = {
   "GET /etat": (compte) => compte.etat(),
@@ -35,6 +38,7 @@ export const serveur = createServer(async (req, res) => {
     res.writeHead(statut, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(donnees));
   };
+  if (!autorise(JETON_FICHIER, req.headers)) return repondre(401, { erreur: "Jeton du service Pronote manquant ou faux." });
   if (!route) return repondre(404, { erreur: "route inconnue" });
   try {
     const compte = comptes.pour(adresse.searchParams.get("compte"));

@@ -128,7 +128,7 @@ ENV_FORFAIT = env_claude()
 # processus (/proc/1/environ = tout .env). Aucun outil qui écrit ou exécute.
 LECTURES_INTERDITES = ("//proc/**", "//sys/**", "//secrets/**", "//fichiers/**", "//tunnel/**", "//caddy/**",
                        "//maj/**", "//etc/**", "//root/**", "//home/**", "//srv/**", "//var/**", "//run/**",
-                       "//dev/**", "//opt/**", "//mnt/**", "//data/**", "//cache/kdrive/**", "//cache/morceaux/**",
+                       "//dev/**", "//opt/**", "//mnt/**", "//data/**", "//jeton/**", "//cache/kdrive/**", "//cache/morceaux/**",
                        "~/**")
 OUTILS_INTERDITS = ("Bash", "Edit", "Write", "NotebookEdit")
 REGLAGES_CLAUDE = json.dumps({"permissions": {

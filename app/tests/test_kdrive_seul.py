@@ -192,7 +192,9 @@ def test_sauvegarde_due_une_fois_par_jour_apres_3h():
     assert kdrive_seul.sauvegarde_due(paris(5), raté)
 
 
-def test_sauvegarde_envoyee_sur_kdrive_14_gardees_rien_sur_la_vm(cache, monkeypatch):
+def test_sauvegarde_envoyee_sur_kdrive_14_gardees_rien_sur_la_vm(cache, monkeypatch, tmp_path):
+    from claunote import reglages
+    monkeypatch.setattr(reglages, "CLE", tmp_path / "secrets" / "claunote.key")
     kd = FauxKDrive()
     dossier = kd.ensure_path(1, ["Claunote", "Sauvegardes"])
     for j in range(1, 21):
@@ -211,14 +213,46 @@ def test_sauvegarde_envoyee_sur_kdrive_14_gardees_rien_sur_la_vm(cache, monkeypa
 
     quand = dt.datetime(2026, 11, 26, 2, 30, tzinfo=dt.timezone.utc)
     etat = kdrive_seul.sauvegarder_base(kd, 1, quand, executer=faux_pg_dump)
-    assert etat["jour"] == "2026-11-26" and etat["taille"] == 10 and etat["erreur"] is None
+    assert etat["jour"] == "2026-11-26" and etat["erreur"] is None
     cmd, env = appels[0]
     assert "mot de passe" not in " ".join(cmd)          # jamais dans la ligne de commande
     assert env["PGPASSWORD"] == "mot de passe" and env["PGHOST"] == "db" and env["PGDATABASE"] == "claunote"
     noms = sorted(f["name"] for f in kd.fichiers.values() if f["dossier"] == dossier)
-    assert len([n for n in noms if n.endswith(".dump")]) == 14 and "a-garder.txt" in noms
-    assert "claunote-2026-11-26.dump" in noms and "claunote-2026-11-07.dump" not in noms
+    # Les anciennes sauvegardes en clair comptent dans les 14 gardées (et partent les premières)
+    assert len([n for n in noms if kdrive_seul.NOM_SAUVEGARDE.fullmatch(n)]) == 14 and "a-garder.txt" in noms
+    assert "claunote-2026-11-26.dump.chiffre" in noms and "claunote-2026-11-07.dump" not in noms
     assert not list(cache.parent.glob("sauvegarde-*"))  # la VM ne garde rien
+    # Chiffrée : kDrive ne voit pas la base ; la clé du site (volume secrets) la rend telle quelle
+    envoye = next(f["contenu"] for f in kd.fichiers.values() if f["name"] == "claunote-2026-11-26.dump.chiffre")
+    assert b"PGDMP" not in envoye and envoye.startswith(reglages.ENTETE_CHIFFRE)
+    assert etat["taille"] == len(envoye)
+    (tmp_path / "s.chiffre").write_bytes(envoye)
+    reglages.dechiffrer_fichier(tmp_path / "s.chiffre", tmp_path / "s.dump")
+    assert (tmp_path / "s.dump").read_bytes() == b"PGDMP base"
+
+
+def test_fichier_chiffre_refuse_s_il_est_modifie_tronque_ou_d_une_autre_cle(tmp_path, monkeypatch):
+    from claunote import reglages
+    monkeypatch.setattr(reglages, "_BLOC", 1000)   # plusieurs morceaux
+    source, chiffre, sortie = tmp_path / "a", tmp_path / "a.chiffre", tmp_path / "b"
+    donnees = os.urandom(3500)
+    source.write_bytes(donnees)
+    cle = b"cle-du-site"
+    reglages.chiffrer_fichier(source, chiffre, cle)
+    reglages.dechiffrer_fichier(chiffre, sortie, cle)
+    assert sortie.read_bytes() == donnees
+    brut = chiffre.read_bytes()
+    with pytest.raises(ValueError, match="mauvaise clé"):
+        reglages.dechiffrer_fichier(chiffre, sortie, b"autre-cle")
+    for abime in (brut[:-1050], brut[:-1] + bytes([brut[-1] ^ 1]), brut + b"x", b"PGDMP" + brut[5:]):
+        chiffre.write_bytes(abime)
+        with pytest.raises(ValueError):
+            reglages.dechiffrer_fichier(chiffre, sortie, cle)
+    vide = tmp_path / "vide"
+    vide.write_bytes(b"")
+    reglages.chiffrer_fichier(vide, chiffre, cle)
+    reglages.dechiffrer_fichier(chiffre, sortie, cle)
+    assert sortie.read_bytes() == b""
 
 
 def test_sauvegarde_ratee_garde_la_derniere_reussie(cache, monkeypatch):

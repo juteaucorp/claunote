@@ -7,7 +7,7 @@
         ├── ajouté ici, dans Etudes/Claunote/ (Etudes/comptes/<identifiant>/Claunote/ pour un autre compte) :
         │     Pièces jointes/   les fichiers joints aux révisions et campagnes : la base n'en garde plus les octets
         │     Notes/<année>/<matière>/<titre> (n).md   copie de chaque note, refaite quand elle change
-        │     Sauvegardes/      la base entière chaque nuit (pg_dump), les 14 dernières gardées (admin seulement)
+        │     Sauvegardes/      la base entière chaque nuit (pg_dump chiffré), les 14 dernières gardées (admin seulement)
         │
         └── reste sur la VM (rien d'autre) :
               la base PostgreSQL vivante (recherche, chat, comptes), les secrets, les modèles locaux,
@@ -37,7 +37,7 @@ SAUVEGARDES_GARDEES = int(os.environ.get("SAUVEGARDES_GARDEES") or 14)
 HEURE_SAUVEGARDE = 3                     # heure de Paris : la nuit, quand personne n'écrit
 REESSAI_SAUVEGARDE = dt.timedelta(hours=1)
 COMPACTER_APRES = 8 * 1024 * 1024        # place encore prise par la table des pièces : au-delà, rendue au disque
-NOM_SAUVEGARDE = re.compile(r"claunote-\d{4}-\d{2}-\d{2}\.dump")
+NOM_SAUVEGARDE = re.compile(r"claunote-\d{4}-\d{2}-\d{2}\.dump(\.chiffre)?")   # avant décembre 2026 : en clair
 _verrou = threading.Lock()
 
 
@@ -252,21 +252,26 @@ def _env_pg(url: str) -> dict:
 
 
 def sauvegarder_base(kd, etudes_id: int, maintenant: dt.datetime | None = None, executer=subprocess.run) -> dict:
-    """pg_dump de toute la base → Etudes/Claunote/Sauvegardes/claunote-AAAA-MM-JJ.dump, puis la copie locale est
-    effacée ; seules les SAUVEGARDES_GARDEES dernières restent sur kDrive. La clé des secrets (volume secrets)
-    n'y est jamais : sans elle, les jetons de la sauvegarde restent illisibles."""
+    """pg_dump de toute la base, chiffré → Etudes/Claunote/Sauvegardes/claunote-AAAA-MM-JJ.dump.chiffre, puis les
+    copies locales sont effacées ; seules les SAUVEGARDES_GARDEES dernières restent sur kDrive. La clé (volume
+    secrets) n'y est jamais : sans elle, la sauvegarde est illisible (python -m claunote.reglages dechiffrer)."""
     ici = _paris(maintenant)
     jour = ici.date().isoformat()
     fichier = cache_dir().parent / f"sauvegarde-{jour}.dump"
+    chiffre = fichier.with_name(fichier.name + ".chiffre")
     etat = {"essai": ici.isoformat(timespec="seconds")}
     try:
         fichier.parent.mkdir(parents=True, exist_ok=True)
         executer(["pg_dump", "--format=custom", "--no-owner", "--file", str(fichier)],
                  env=_env_pg(os.environ["DATABASE_URL"]), check=True, capture_output=True, timeout=1800)
-        taille = fichier.stat().st_size
+        # Chiffrée avec la clé du site (volume secrets, jamais envoyée) : la base contient les empreintes des mots
+        # de passe, les cours et les notes de chaque compte ; kDrive ne voit qu'un fichier illisible
+        reglages.chiffrer_fichier(fichier, chiffre)
+        fichier.unlink(missing_ok=True)
+        taille = chiffre.stat().st_size
         dossier = kd.ensure_path(etudes_id, [DOSSIER, "Sauvegardes"])
-        with open(fichier, "rb") as f:
-            kd.upload_flux(dossier, f"claunote-{jour}.dump", f, taille, conflict="version")
+        with open(chiffre, "rb") as f:
+            kd.upload_flux(dossier, f"claunote-{jour}.dump.chiffre", f, taille, conflict="version")
         anciennes = sorted((i for i in kd.list_dir(dossier)
                             if i.get("type") == "file" and NOM_SAUVEGARDE.fullmatch(i.get("name") or "")),
                            key=lambda i: i["name"], reverse=True)[SAUVEGARDES_GARDEES:]
@@ -280,10 +285,12 @@ def sauvegarder_base(kd, etudes_id: int, maintenant: dt.datetime | None = None, 
     except subprocess.CalledProcessError as e:
         detail = (e.stderr or b"").decode(errors="replace").strip().splitlines()
         etat.update(_garder_reussite(), erreur=f"pg_dump : {detail[-1] if detail else e.returncode}"[:200])
-    except (FileNotFoundError, subprocess.TimeoutExpired, httpx.HTTPError, OSError, KeyError) as e:
+    except (FileNotFoundError, subprocess.TimeoutExpired, httpx.HTTPError, OSError, KeyError,
+            reglages.CleIndisponible) as e:
         etat.update(_garder_reussite(), erreur=f"{e.__class__.__name__} : {e}"[:200])
     finally:
         fichier.unlink(missing_ok=True)   # la VM ne garde jamais la sauvegarde
+        chiffre.unlink(missing_ok=True)
     db.etat_ecrire("sauvegarde_kdrive", json.dumps(etat))
     return etat
 
