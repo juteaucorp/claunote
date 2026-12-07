@@ -15,7 +15,9 @@ import hashlib
 import html
 import os
 import re
+import secrets
 import unicodedata
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -24,6 +26,36 @@ from claunote import db, emploi_du_temps
 from claunote.agent import NIVEAUX
 
 URL = os.environ.get("PRONOTE_URL", "http://pronote:3000")
+# Secret présenté au service Pronote à chaque appel (volume pronote-jeton) : créé ici au premier appel, le service
+# refuse tout appel sans lui. Fichier absent du conteneur (développement, tests) : pas d'en-tête.
+JETON_FICHIER = Path(os.environ.get("PRONOTE_JETON_FICHIER") or "/jeton/pronote")
+ENTETE_JETON = "X-Claunote-Jeton"
+
+
+def jeton_service() -> str | None:
+    """Le jeton partagé avec le service Pronote, créé s'il manque (dossier du volume présent) ; None sans volume."""
+    try:
+        jeton = JETON_FICHIER.read_text().strip()
+        if len(jeton) >= 32:
+            return jeton
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    if not JETON_FICHIER.parent.is_dir():
+        return None
+    try:
+        fd = os.open(JETON_FICHIER, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32) + "\n")
+    except FileExistsError:   # créé au même moment par l'autre service (web ou worker)
+        pass
+    except OSError:
+        return None
+    try:
+        return JETON_FICHIER.read_text().strip() or None
+    except OSError:
+        return None
 JOURS_SYNCHRO = 28
 PREPARATION_AUTO = os.environ.get("PRONOTE_PREPARATION_AUTO", "0") == "1"
 JOURS_AUTO = 10       # préparation auto des évaluations de moins de 10 jours
@@ -89,7 +121,8 @@ class Client:
 
     def _appel(self, methode: str, chemin: str, corps=None, timeout=None) -> dict:
         try:
-            r = self.http.request(methode, chemin, json=corps,
+            jeton = jeton_service()
+            r = self.http.request(methode, chemin, json=corps, headers={ENTETE_JETON: jeton} if jeton else None,
                                   **({"timeout": timeout} if timeout else {}))
         except httpx.HTTPError as e:
             raise ErreurPronote(f"Le service Pronote ne répond pas ({e.__class__.__name__}).") from e

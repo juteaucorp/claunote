@@ -485,3 +485,21 @@ test("pièce jointe : une redirection du serveur Pronote vers le réseau interne
       : new Response("%PDF", { status: 200 })), verifierHote });
   assert.equal(await ok.text(), "%PDF");
 });
+
+test("service : sans le jeton partagé, aucun appel ne passe", async () => {
+  const { autorise, ENTETE } = await import("../jeton.mjs");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const fichier = join(mkdtempSync(join(tmpdir(), "jeton-")), "pronote");
+  assert.equal(autorise(undefined, {}), true);              // développement : pas de fichier configuré
+  assert.equal(autorise(fichier, { [ENTETE]: "x" }), false); // fichier pas encore créé : tout est refusé
+  const jeton = "a".repeat(64);
+  writeFileSync(fichier, jeton + "\n");
+  assert.equal(autorise(fichier, {}), false);
+  assert.equal(autorise(fichier, { [ENTETE]: "a".repeat(63) }), false);
+  assert.equal(autorise(fichier, { [ENTETE]: "b".repeat(64) }), false);
+  assert.equal(autorise(fichier, { [ENTETE]: jeton }), true);
+  writeFileSync(fichier, "court\n");                         // jeton abîmé : refus, jamais d'ouverture
+  assert.equal(autorise(fichier, { [ENTETE]: "court" }), false);
+});

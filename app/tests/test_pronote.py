@@ -271,3 +271,27 @@ def test_preparation_auto_seulement_avec_le_droit_reviser(monkeypatch):
     monkeypatch.setattr(pronote.db, "compte", lambda i: {2: sans, 3: avec}.get(i))
     assert not pronote.peut_reviser(2)
     assert pronote.peut_reviser(3)
+
+
+def test_client_presente_le_jeton_du_service_cree_au_premier_appel(tmp_path, monkeypatch):
+    """Le service Pronote refuse tout appel sans le secret partagé : le site le crée dans le volume au premier
+    appel (fichier lisible par le service) et l'envoie à chaque requête ; sans volume, pas d'en-tête."""
+    monkeypatch.setattr(pronote, "JETON_FICHIER", tmp_path / "absent" / "pronote")
+    assert pronote.jeton_service() is None
+    monkeypatch.setattr(pronote, "JETON_FICHIER", tmp_path / "pronote")
+    recus = []
+
+    def gerer(req: httpx.Request):
+        recus.append(req.headers.get(pronote.ENTETE_JETON))
+        return httpx.Response(200, json={"connecte": False})
+    c = pronote.Client("http://pronote", transport=httpx.MockTransport(gerer))
+    c.etat()
+    c.etat()
+    jeton = (tmp_path / "pronote").read_text().strip()
+    assert len(jeton) == 64 and recus == [jeton, jeton]   # créé une fois, gardé
+    assert (tmp_path / "pronote").stat().st_mode & 0o777 == 0o644
+
+
+def test_claude_ne_lit_pas_le_jeton_pronote():
+    from claunote import agent
+    assert "//jeton/**" in agent.LECTURES_INTERDITES
