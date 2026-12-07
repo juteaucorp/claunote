@@ -38,26 +38,57 @@
 <h2>Onglets et page d'accueil</h2>
 <form method="post" action="/reglages/navigation" class="carte apparence navigation">
   <table>
-    <thead><tr><th>Rubrique</th><th>Onglet (téléphone)</th><th>Position</th><th>Accueil</th></tr></thead>
-    <tbody>
+    <thead><tr><th aria-label="Déplacer"></th><th>Rubrique</th><th>Onglet (téléphone)</th><th>Position</th><th>Accueil</th></tr></thead>
+    <tbody id="ordre-rubriques">
     {% set liste = (ap.onglets + ap.caches)|select('in', permises)|list %}
     {% for cle in liste %}{% set r = rubriques[cle] %}{% set position = loop.index %}
-      <tr><td>{{ r[0] }}</td>
+      <tr data-cle="{{ cle }}"><td class="glisser-rubrique" title="Glisser pour changer la position" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></td>
+        <td>{{ r[0] }}</td>
         <td><input type="checkbox" name="onglet_{{ cle }}" value="1" {{ 'checked' if cle in ap.onglets }} aria-label="{{ r[0] }} en onglet"></td>
         <td><select name="ordre_{{ cle }}" aria-label="Position de {{ r[0] }}">{% for n in range(1, liste|length + 1) %}<option value="{{ n }}" {{ 'selected' if n == position }}>{{ n }}</option>{% endfor %}</select></td>
         <td><input type="radio" name="accueil" value="{{ cle }}" {{ 'checked' if ap.accueil == cle }} aria-label="{{ r[0] }} en page d'accueil"></td></tr>
     {% endfor %}
-      <tr><td colspan="3" class="doux">Accueil automatique (Actualités, sinon la première permise)</td>
+      <tr class="fixe"><td></td><td colspan="3" class="doux">Accueil automatique (Actualités, sinon la première permise)</td>
         <td><input type="radio" name="accueil" value="" {{ 'checked' if not ap.accueil }} aria-label="Accueil automatique"></td></tr>
     </tbody>
   </table>
-  <p class="doux">Sur téléphone, <strong>les 4 premières</strong> rubriques cochées sont en bas ; les suivantes et celles décochées passent dans <strong>Plus</strong>. Sur PC, toutes les rubriques sont dans la barre du haut.</p>
+  <p class="doux">Glisse une rubrique par sa poignée pour changer sa position. Sur téléphone, <strong>les 4 premières</strong> rubriques cochées sont en bas ; les suivantes et celles décochées passent dans <strong>Plus</strong>. Sur PC, toutes les rubriques sont dans la barre du haut.</p>
   <button class="principal">Enregistrer</button>
 </form>
 
 
+<script src="{{ statique('vendor/sortable.min.js') }}"></script>
+<script>
+  // Rubriques à glisser (SortableJS) : l'ordre affiché remplit les menus « Position », envoyés comme avant.
+  // Choisir une position dans le menu déplace aussi la ligne : les deux restent d'accord.
+  (() => {
+    const corps = document.getElementById("ordre-rubriques");
+    if (!corps) return;
+    const lignes = () => [...corps.querySelectorAll("tr[data-cle]")];
+    const numeroter = () => lignes().forEach((tr, i) => { tr.querySelector("select").value = String(i + 1); });
+    if (window.Sortable) {
+      Sortable.create(corps, {
+        handle: ".glisser-rubrique", draggable: "tr[data-cle]", animation: 180, delay: 120, delayOnTouchOnly: true,
+        ghostClass: "rubrique-fantome", chosenClass: "rubrique-prise",
+        onEnd: numeroter,
+      });
+    }
+    corps.addEventListener("change", (e) => {
+      if (e.target.tagName !== "SELECT") return;
+      const tr = e.target.closest("tr"), voulu = Number(e.target.value) - 1, autres = lignes().filter((x) => x !== tr);
+      (autres[voulu] ? autres[voulu].before(tr) : autres[autres.length - 1].after(tr));
+      numeroter();
+    });
+  })();
+</script>
+
 <style>
   .retour { margin: 0 0 6px; }
+  .navigation .glisser-rubrique { width: 28px; color: var(--doux); cursor: grab; touch-action: none; }
+  .navigation .glisser-rubrique svg { display: block; }
+  .navigation tr.rubrique-fantome { opacity: .35; background: var(--accent-pale); }
+  .navigation tr.rubrique-prise { background: var(--carte); }
   .apparence { max-width: 640px; }
   .apparence fieldset { border: 0; padding: 0; margin: 0 0 18px; }
   .apparence legend { font-weight: 600; margin-bottom: 8px; }

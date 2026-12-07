@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>{{ titre }}</title>
 <style>
+{{ code_css }}
   @page { size: A4; margin: 18mm 16mm 18mm 16mm;
     @bottom-left { content: "Claunote · {{ titre|replace('"', '')|truncate(60) }}"; font: 8pt sans-serif; color: #8a857c; }
     @bottom-right { content: counter(page) " / " counter(pages); font: 8pt sans-serif; color: #8a857c; } }
