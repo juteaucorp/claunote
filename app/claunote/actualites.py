@@ -49,7 +49,7 @@ import feedparser
 import httpx
 from rapidfuzz import fuzz, process
 
-from claunote import agent, db, journal, local, notifications
+from claunote import agent, db, journal, local, notifications, reseau
 
 RELEVE = 30 * 60          # secondes entre deux relevés des flux
 LOT = 40                  # articles par appel à l'IA
@@ -594,6 +594,7 @@ def _seulement_internet(request: httpx.Request):
 
 def _client() -> httpx.Client:
     return httpx.Client(timeout=20, follow_redirects=True, event_hooks={"request": [_seulement_internet]},
+                        transport=reseau.transport(),
                         headers={"User-Agent": UA, "Accept":
                         "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.8, */*;q=0.5"})
 
@@ -1449,7 +1450,8 @@ def telecharger_image(url: str, client: httpx.Client | None = None, verifier_hot
     from io import BytesIO
 
     from PIL import Image
-    c = client or httpx.Client(timeout=10, follow_redirects=False, headers={"User-Agent": UA, "Accept": "image/*"})
+    c = client or httpx.Client(timeout=10, follow_redirects=False, transport=reseau.transport(),
+                               headers={"User-Agent": UA, "Accept": "image/*"})
     try:
         for _ in range(4):
             if not lien_sur(url) or not verifier_hote(url):

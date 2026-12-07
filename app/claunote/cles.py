@@ -10,6 +10,7 @@ CLAUNOTE_HOTE=claunote.10.8.0.5.sslip.io (sslip.io renvoie l'IP écrite dans le 
 import ipaddress
 import json
 import secrets
+import threading
 import time
 
 import webauthn
@@ -52,12 +53,21 @@ def nom_sslip(host: str) -> str | None:
     return f"claunote.{ip}.sslip.io"
 
 
+DEFIS_MAX = 2000   # défis en attente au plus (les plus vieux tombent d'abord)
+
+
+_verrou_defis = threading.Lock()   # les pages tournent dans plusieurs fils : jamais deux qui parcourent et retirent
+
+
 def _nouveau_defi() -> tuple[str, bytes]:
     maintenant = time.time()
-    for jeton in [j for j, (_, fin) in _defis.items() if fin < maintenant]:
-        _defis.pop(jeton, None)
     jeton, defi = secrets.token_urlsafe(24), secrets.token_bytes(32)
-    _defis[jeton] = (defi, maintenant + DUREE_DEFI)
+    with _verrou_defis:
+        for perime in [j for j, (_, fin) in _defis.items() if fin < maintenant]:
+            _defis.pop(perime, None)
+        while len(_defis) >= DEFIS_MAX:   # page ouverte sans connexion : pas de mémoire qui grossit sans fin
+            _defis.pop(next(iter(_defis)), None)
+        _defis[jeton] = (defi, maintenant + DUREE_DEFI)
     return jeton, defi
 
 

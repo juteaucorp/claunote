@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from claunote import db, emploi_du_temps
+from claunote import db, emploi_du_temps, reseau
 
 PARIS = emploi_du_temps.PARIS
 JOURS = 28                # comme la synchro Pronote
@@ -86,6 +86,7 @@ def _seulement_internet(request: httpx.Request):
 
 def telecharger(url: str, client: httpx.Client | None = None) -> str:
     c = client or httpx.Client(timeout=20, follow_redirects=True, event_hooks={"request": [_seulement_internet]},
+                               transport=reseau.transport(),
                                headers={"User-Agent": UA, "Accept": "text/calendar, */*;q=0.5"})
     try:
         with c.stream("GET", url) as r:
