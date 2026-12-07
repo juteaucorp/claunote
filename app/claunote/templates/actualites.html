@@ -221,7 +221,8 @@
       {% else %}<span class="titre">{{ titre|marquer(recherche.q) }}</span>{% endif %}
       {% if a.pourquoi %}<p class="pourquoi">{{ a.pourquoi|marquer(recherche.q) }}</p>
       {% elif a.extrait and a.extrait != a.titre %}<p class="extrait doux">{{ a.extrait|marquer(recherche.q) }}</p>{% endif %}
-      {% if a.media == 'audio' and a.media_url %}<button type="button" class="petit ecouter" data-audio="{{ a.media_url }}" data-lu-id="{{ a.id }}">▶ Écouter</button>{% endif %}
+      {% if a.media == 'audio' and a.media_url %}<button type="button" class="petit ecouter" data-audio="{{ a.media_url }}" data-lu-id="{{ a.id }}">▶ Écouter</button>
+      {% elif a.lien and not a.media %}<a class="lire-ici" href="/actualites/{{ a.id }}/lire" data-lu="{{ a.id }}">Lire ici, sans pub</a>{% endif %}
       {# Un site par nom : deux articles du même site sur la même info ne donnent plus « Aussi chez X, X » #}
       {% set autres = a.aussi|unique(attribute='source')|rejectattr('source', 'equalto', a.source)|list %}
       {% if autres %}<p class="aussi doux">Aussi chez {% for x in autres[:4] %}{% if x.lien %}<a href="{{ x.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ x.id }}" title="{{ x.titre }}">{{ x.source }}</a>{% else %}{{ x.source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if autres|length > 4 %} et {{ autres|length - 4 }} autre{{ 's' if autres|length > 5 }}{% endif %}</p>
@@ -255,6 +256,7 @@
   .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   .onglets-page .badge { margin: 0; }
   @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
+  .lire-ici { display: inline-block; margin-top: 4px; font-size: .88rem; font-weight: 600; color: var(--accent-plein, var(--accent)); text-decoration: none; min-height: 24px; }
   .entete-actu { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .entete-actu h1 { margin-bottom: 0; }
   .entete-actu .actions .petit { display: inline-flex; align-items: center; gap: 6px; }

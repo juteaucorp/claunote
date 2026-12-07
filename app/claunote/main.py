@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx
 import markdown
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -30,12 +30,13 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (nombres, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
+from claunote import (nombres, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
 from claunote.kdrive import KDrive, KDriveIndisponible
+from claunote.jsonrapide import ReponseJSON as JSONResponse   # orjson (voir jsonrapide.py)
 
 INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID", "0"))
 ETUDES_ID = int(os.environ.get("KDRIVE_ETUDES_ID", "0"))
@@ -4193,6 +4194,18 @@ def actualite_image(article_id: int):
     if not image:
         return Response(status_code=404, headers={"Cache-Control": "private, max-age=86400"})
     return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=604800"})
+
+
+@app.get("/actualites/{article_id}/lire", response_class=HTMLResponse)
+def actualite_lire_ici(request: Request, article_id: int):
+    """« Lire ici » : le texte complet de l'article, sans pub ni menus (Trafilatura, voir article_complet.py)."""
+    a = db.article(article_id)   # sous RLS : seulement un article de son propre fil
+    if not a or not a.get("lien"):
+        raise HTTPException(404)
+    lu = article_complet.lire(a["lien"])
+    return templates.TemplateResponse(request, "lire_article.html", {
+        "a": a, "lu": lu, "texte": Markup(rendu_markdown(lu["texte"])) if lu else None,
+        "site": (lu or {}).get("site") or (urlsplit(a["lien"]).hostname or "").removeprefix("www.")})
 
 
 @app.post("/actualites/{article_id}/favori", response_class=HTMLResponse)

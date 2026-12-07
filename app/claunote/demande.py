@@ -10,8 +10,9 @@ Tout se passe sans appel à Claude : la réponse est immédiate et ne consomme r
 entière part ensuite comme consigne à l'IA qui rédige, pour que rien de ce qui est demandé ne se perde.
 """
 import datetime as dt
-import difflib
 import re
+
+from rapidfuzz import fuzz, process
 
 from claunote import matieres as noms_matieres
 from claunote import pronote, revision
@@ -181,8 +182,9 @@ def trouver_matieres(lu: _Lecture, noms: list[str]) -> list[str]:
             continue
         nom = par_concept.get(noms_matieres.concept(suite)) or alias.get(suite) or sigles.get(suite)
         if nom is None and " " not in suite and len(suite) >= 6:
-            proches = difflib.get_close_matches(noms_matieres.concept(suite), list(par_concept), n=1, cutoff=0.86)
-            nom = par_concept[proches[0]] if proches else None
+            proche = process.extractOne(noms_matieres.concept(suite), list(par_concept), scorer=fuzz.ratio,
+                                        score_cutoff=86)
+            nom = par_concept[proche[0]] if proche else None
         if nom:
             lu.prendre(debut, fin)
             if nom not in trouvees:

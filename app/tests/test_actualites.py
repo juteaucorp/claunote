@@ -1128,3 +1128,23 @@ def test_avis_officiel_d_agence_urgent():
                                     "urgent": True, "suite": True, "ids": [1]}]})
     p = ac.lire_point(texte, set(groupes), groupes, alertes=set(), sources={1: 4})
     assert p["points"][0]["urgent"] and p["points"][0]["suite"] and p["escalade"] == [1, 2, 3, 4]
+
+
+def test_regrouper_etiquettes_proches_et_titres_quasi_identiques():
+    """RapidFuzz : même histoire étiquetée autrement d'un lot d'IA à l'autre, ou sans étiquette mais même titre."""
+    cartes = ac.regrouper([
+        carte(1, evenement="fuite-free-mobile-clients", titre="Free Mobile : fuite de données de 19 millions de clients"),
+        carte(2, evenement="clients-free-mobile-fuite", titre="Autre titre"),
+        carte(3, titre="Free Mobile : fuite de données de 19 millions de clients !"),
+        carte(4, evenement="faille-chrome", titre="Chrome corrige une faille exploitée"),
+        carte(5, titre="Free Mobile : fuite de données de 19 millions de clients", source="Site1"),  # même site
+    ])
+    assert [c["id"] for c in cartes] == [1, 4, 5]
+    assert cartes[0]["ids"] == [1, 2, 3] and cartes[0]["sources"] == 3
+
+
+def test_regrouper_ne_melange_pas_deux_informations():
+    cartes = ac.regrouper([carte(1, evenement="faille-chrome-zero-day"), carte(2, evenement="faille-firefox-zero-day"),
+                           carte(3, titre="Patch Tuesday de décembre : 60 failles corrigées"),
+                           carte(4, titre="Patch Tuesday de novembre : 90 failles corrigées")])
+    assert len(cartes) == 4

@@ -13,12 +13,13 @@ Un groupe « sûr » (alias, pluriel, accents) est une évidence ; les autres so
 Un passage IA (bouton sur la page) peut en trouver d'autres, à partir de quelques titres de cours.
 La fusion elle-même (db.fusionner_matieres) change la matière des documents ; le worker les déplace dans kDrive.
 """
-import difflib
 import json
 import re
 import tempfile
 import unicodedata
 from pathlib import Path
+
+from rapidfuzz import fuzz
 
 MOTS_VIDES = {"et", "de", "la", "le", "les", "des", "du", "en", "l", "d", "a", "au", "aux", "pour"}
 
@@ -88,8 +89,10 @@ def lien(a: str, b: str) -> tuple[bool, str] | None:
     courte, longue = sorted((fa, fb), key=len)
     if " " not in courte and len(courte) >= 2 and courte == _sigle(longue):
         return False, f"« {a if fa == courte else b} » est le sigle de l'autre"
-    if difflib.SequenceMatcher(None, fa, fb).ratio() >= PROCHE:
+    if fuzz.ratio(fa, fb) >= PROCHE * 100:
         return False, "noms presque identiques"
+    if " " in fa and " " in fb and fuzz.token_sort_ratio(fa, fb) >= PROCHE * 100:
+        return False, "mêmes mots dans un autre ordre"   # « réseau informatique » / « informatique réseau »
     if len(courte) >= 4 and set(courte.split()) < set(longue.split()):
         return False, "un nom contient l'autre"
     return None

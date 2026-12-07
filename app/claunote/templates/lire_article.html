@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block titre %}{{ a.titre_ia or a.titre }}{% endblock %}
+{% block contenu %}
+<p class="retour"><a href="/actualites#a{{ a.id }}">‹ Actualités</a></p>
+<article class="lecture-article">
+  <p class="doux meta">{{ site }}{% if lu and lu.auteur %} · {{ lu.auteur }}{% endif %}{% if lu and lu.date %} · {{ lu.date }}{% endif %}</p>
+  <h1>{{ (lu.titre if lu and lu.titre) or a.titre }}</h1>
+  {% if texte %}
+  <div class="texte-lecture">{{ texte }}</div>
+  <p class="doux pied">Texte récupéré sans pub ni menus. <a href="{{ a.lien }}" target="_blank" rel="noopener noreferrer">Voir l'article sur {{ site }}</a></p>
+  {% else %}
+  <div class="carte vide">
+    <p><strong>Le texte de cet article n'a pas pu être récupéré.</strong> Le site est peut-être fermé, payant, ou c'est une vidéo.</p>
+    <p><a class="bouton" href="{{ a.lien }}" target="_blank" rel="noopener noreferrer">Ouvrir sur {{ site }}</a></p>
+  </div>
+  {% endif %}
+</article>
+<style>
+  .lecture-article { max-width: 680px; margin: 0 auto; }
+  .lecture-article h1 { font-size: 1.6rem; line-height: 1.25; margin: 4px 0 18px; }
+  .lecture-article .meta { margin: 0; font-size: .9rem; }
+  .texte-lecture { font-size: 1.08rem; line-height: 1.7; overflow-wrap: anywhere; }
+  .texte-lecture p { margin: 0 0 1em; }
+  .texte-lecture h2, .texte-lecture h3 { margin: 1.4em 0 .5em; line-height: 1.3; }
+  .texte-lecture table { display: block; overflow-x: auto; max-width: 100%; }
+  .texte-lecture blockquote { margin: 1em 0; padding-left: 14px; border-left: 3px solid var(--accent); color: var(--texte-doux, inherit); }
+  .lecture-article .pied { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--bord); font-size: .9rem; }
+  .retour { margin: 4px 0 10px; }
+</style>
+{% endblock %}

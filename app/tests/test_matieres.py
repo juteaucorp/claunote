@@ -103,3 +103,8 @@ def test_laisser_tel_quel():
     # les prochains scans ne renomment plus « Maths » en « Mathématiques »
     assert matieres.harmoniser("Maths", ["Mathématiques"], {frozenset(("Maths", "Mathématiques"))}) == "Maths"
     assert matieres.paires(["b", "a", "c"]) == {frozenset("ab"), frozenset("ac"), frozenset("bc")}
+
+
+def test_memes_mots_dans_un_autre_ordre():
+    assert matieres.lien("Réseaux informatiques", "Informatique réseau") == (False, "mêmes mots dans un autre ordre")
+    assert matieres.lien("Mathématiques", "Mathematiques appliquees") != (False, "mêmes mots dans un autre ordre")
