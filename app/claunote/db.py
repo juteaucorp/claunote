@@ -758,6 +758,12 @@ CREATE TABLE IF NOT EXISTS reglages (
     maj_par  INT
 );
 REVOKE ALL ON reglages FROM claunote_compte;   -- jamais lisible au nom d'un compte, même chiffré
+-- État interne (secret des cookies, lien iCal Pronote secret, empreinte du jeton du raccourci…) : lu et écrit
+-- seulement par db.etat_* en propriétaire (_proprietaire), jamais directement au nom d'un compte
+REVOKE ALL ON etat FROM claunote_compte;
+-- Notifications et appareils abonnés : pareil (db.notifier, db.abonnements… en propriétaire, avec leur filtre du
+-- compte) ; une requête au nom d'un compte ne peut ni les lire ni les modifier directement
+REVOKE ALL ON notifications, abonnements_push FROM claunote_compte;
 -- Comptes (empreintes des mots de passe, rôles), invitations (jetons) et journal de sécurité : écrits seulement par le
 -- travail interne (sans_compte). Au nom d'un compte, la base refuse : une requête détournée ne pourrait ni lire une
 -- empreinte ou un jeton, ni se donner le rôle admin, ni effacer une trace du journal. Seuls le nom et le rôle d'un
@@ -1412,7 +1418,7 @@ def maj_formation(compte_id: int, niveau: str, **champs):
 
 def secret_session() -> str:
     """Clé de signature des cookies, créée une fois et gardée en base (survit aux redémarrages)."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         c.execute("INSERT INTO etat VALUES ('secret_session', %s) ON CONFLICT (cle) DO NOTHING",
                   (secrets.token_hex(32),))
         return c.execute("SELECT valeur FROM etat WHERE cle = 'secret_session'").fetchone()["valeur"]
@@ -1420,19 +1426,19 @@ def secret_session() -> str:
 
 def etat_initialiser(cle: str, valeur: str) -> str:
     """Pose la valeur si la clé est libre et renvoie celle gardée (le site et le worker démarrent ensemble)."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         c.execute("INSERT INTO etat VALUES (%s, %s) ON CONFLICT (cle) DO NOTHING", (cle, valeur))
         return c.execute("SELECT valeur FROM etat WHERE cle = %s", (cle,)).fetchone()["valeur"]
 
 
 def demander_scan():
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         c.execute("INSERT INTO etat VALUES ('scan', 'oui') ON CONFLICT (cle) DO UPDATE SET valeur = 'oui'")
 
 
 def scan_demande() -> bool:
     """Vrai si le site a demandé un scan ; consomme la demande."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         return c.execute("DELETE FROM etat WHERE cle = 'scan' RETURNING cle").fetchone() is not None
 
 
@@ -2062,7 +2068,7 @@ def _etat_perime():
 def etat_valeur(cle: str):
     if time.monotonic() - _etat["le"] > ETAT_CACHE:
         version = _etat["version"]
-        with connect() as c:
+        with connect() as c, _proprietaire(c):
             valeurs = {r["cle"]: r["valeur"] for r in c.execute("SELECT cle, valeur FROM etat").fetchall()}
         # Une écriture a eu lieu pendant la lecture (autre requête en parallèle) : ces valeurs sont peut-être
         # d'avant elle. Les garder 2 s faisait revenir l'ancien réglage (style Vigie enregistré, page en Claunote).
@@ -2076,7 +2082,7 @@ def etat_valeur(cle: str):
 
 def etat_frais(cle: str):
     """Valeur lue en base à l'instant (pas le cache de 2 s) : avant de la modifier et de la réécrire."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         r = c.execute("SELECT valeur FROM etat WHERE cle = %s", (cle,)).fetchone()
     return r["valeur"] if r else None
 
@@ -2085,7 +2091,7 @@ def etat_consommer(cle: str) -> bool:
     """Vrai si la clé était posée ; la retire (demande ponctuelle du site au worker)."""
     _etat_perime()
     try:
-        with connect() as c:
+        with connect() as c, _proprietaire(c):
             return c.execute("DELETE FROM etat WHERE cle = %s RETURNING cle", (cle,)).fetchone() is not None
     finally:
         _etat_perime()
@@ -2103,7 +2109,7 @@ def etat_ecrire(cle: str, valeur: str | None):
     # avant la validation lirait encore l'ancienne valeur)
     _etat_perime()
     try:
-        with connect() as c:
+        with connect() as c, _proprietaire(c):
             if valeur is None:
                 c.execute("DELETE FROM etat WHERE cle = %s", (cle,))
             else:
@@ -2225,7 +2231,7 @@ def documents_pronote(limite: int = 30):
 # --- Notifications push -----------------------------------------------------
 
 def enregistrer_abonnement(endpoint: str, p256dh: str, auth: str, appareil: str = ""):
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         c.execute("""INSERT INTO abonnements_push (endpoint, p256dh, auth, appareil) VALUES (%s, %s, %s, %s)
                      ON CONFLICT (endpoint) DO UPDATE SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
                        appareil = EXCLUDED.appareil, vu_le = now(), compte_id = EXCLUDED.compte_id""",
@@ -2233,7 +2239,7 @@ def enregistrer_abonnement(endpoint: str, p256dh: str, auth: str, appareil: str 
 
 
 def retirer_abonnement(endpoint: str):
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         # Au nom d'un compte : seulement ses propres appareils (le worker, lui, oublie ceux qui ont expiré)
         c.execute("DELETE FROM abonnements_push WHERE endpoint = %s "
                   "AND (claunote_compte() IS NULL OR compte_id IS NOT DISTINCT FROM claunote_compte())", (endpoint,))
@@ -2242,7 +2248,7 @@ def retirer_abonnement(endpoint: str):
 def abonnements():
     """Appareils abonnés du compte de la requête (tous pour le worker et le travail interne)."""
     compte = compte_actuel()
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         if compte is None:
             return c.execute("SELECT * FROM abonnements_push ORDER BY cree_le").fetchall()
         return c.execute("SELECT * FROM abonnements_push WHERE compte_id = %s ORDER BY cree_le", (compte,)).fetchall()
@@ -2271,7 +2277,7 @@ def notifier(cle: str, titre: str, corps: str = "", url: str = "/", statut: str 
     Garde-fou anti-doublon : le même titre avec le même texte déjà parti (ou en file) depuis moins
     de 20 h est noté « ignore » au lieu d'être renvoyé, quelle que soit sa clé.
     """
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         return c.execute(
             """INSERT INTO notifications (cle, titre, corps, url, cree_le, statut)
                SELECT %(cle)s, %(titre)s, %(corps)s, %(url)s, now() + make_interval(secs => %(dans)s),
@@ -2287,7 +2293,7 @@ def notifier(cle: str, titre: str, corps: str = "", url: str = "/", statut: str 
 
 def notification_directe(cle: str, titre: str, corps: str, url: str) -> int | None:
     """Notification envoyée tout de suite par le site (alerte de sécurité), sans passer par la file du worker."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         r = c.execute("INSERT INTO notifications (cle, titre, corps, url, statut, compte_id) "
                       "VALUES (%s, %s, %s, %s, 'envoi', NULL) "   # NULL : pour les admins
                       "ON CONFLICT (cle) DO NOTHING RETURNING id", (cle, titre, corps, url)).fetchone()
@@ -2295,7 +2301,7 @@ def notification_directe(cle: str, titre: str, corps: str, url: str) -> int | No
 
 
 def notification_connue(cle: str) -> bool:
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         return c.execute("SELECT 1 FROM notifications WHERE cle = %s", (cle,)).fetchone() is not None
 
 
@@ -2304,7 +2310,7 @@ def reserver_notifications(seulement: tuple[str, ...] | None = None):
     pas renvoyer les mêmes. Un arrêt en plein envoi en perd au pire une, jamais de doublon.
 
     `seulement` : préfixes de clé à prendre (en cours ou au travail, seules les urgentes partent)."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         # 20 h : une notification de la veille au soir peut attendre le silence puis une journée de travail
         c.execute("UPDATE notifications SET statut = 'ignore', erreur = 'trop ancienne' "
                   "WHERE statut = 'attente' AND cree_le <= now() - interval '20 hours'")
@@ -2320,7 +2326,7 @@ def reserver_notifications(seulement: tuple[str, ...] | None = None):
 
 def oublier_notifications(prefixe: str, raison: str) -> int:
     """Retire de la file (« ignore ») les notifications pas encore parties dont la clé commence par `prefixe`."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         return c.execute("UPDATE notifications SET statut = 'ignore', erreur = %s "
                          "WHERE statut = 'attente' AND starts_with(cle, %s)", (raison, prefixe)).rowcount
 
@@ -2328,18 +2334,18 @@ def oublier_notifications(prefixe: str, raison: str) -> int:
 def remettre_en_attente(ids: list[int]):
     """Notifications réservées mais pas envoyées (heures de silence de leur compte) : de nouveau dans la file."""
     if ids:
-        with connect() as c:
+        with connect() as c, _proprietaire(c):
             c.execute("UPDATE notifications SET statut = 'attente' WHERE id = ANY(%s) AND statut = 'envoi'", (ids,))
 
 
 def maj_notification(notif_id: int, statut: str, erreur: str | None = None):
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         c.execute("UPDATE notifications SET statut = %s, erreur = %s, envoye_le = now() WHERE id = %s",
                   (statut, erreur, notif_id))
 
 
 def notifications_recentes(limite: int = 10):
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         return c.execute(
             """SELECT * FROM notifications WHERE statut <> 'ignore'
                  AND (claunote_compte() IS NULL OR compte_id = claunote_compte()
@@ -3010,6 +3016,11 @@ def _ids_sans_rls(c):
         yield
 
 
+# Lecture/écriture en propriétaire des tables, le temps d'un bloc (mêmes garanties : la lecture seule de « Voir en
+# tant que » reste, la règle revient à la fin de la transaction)
+_proprietaire = _ids_sans_rls
+
+
 def sujets(comptes: bool = True):
     """Sujets suivis ; comptes=False : sans le nombre d'articles de chacun (la page Actualités n'en montre pas, le
     worker non plus : il les relisait une quinzaine de fois par tour de 30 s, toute la table des articles de chaque
@@ -3162,7 +3173,7 @@ def articles_a_annoncer(jours_alertes: int = 2):
 def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte_id: int | None = None) -> bool:
     """Une de ces clés a déjà servi, ou une alerte des derniers jours pour ce compte (None : les admins)
     citait déjà une de ces CVE. Chaque compte a la sienne : l'alerte d'un autre ne l'empêche pas de sonner."""
-    with connect() as c:
+    with connect() as c, _proprietaire(c):
         return c.execute(
             """SELECT 1 FROM notifications WHERE cle = ANY(%(cles)s)
                   OR (cle LIKE 'actu-alerte:%%' AND cree_le > now() - make_interval(days => %(jours)s)
