@@ -70,6 +70,101 @@
 </div>
 {% endif %}
 
+{% if est_admin() and sante is defined %}
+{% macro courbe(serie, cle, cle_max, titre, unite) %}
+{%- set pts = serie | selectattr(cle) | list -%}
+<figure class="courbe">
+  <figcaption><strong>{{ titre }}</strong> <span class="doux">· 24 h, pic en clair</span></figcaption>
+  {% if pts|length > 1 %}
+  {%- set n = pts|length - 1 -%}
+  <svg viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="{{ titre }} sur 24 heures">
+    <line x1="0" y1="78" x2="300" y2="78" class="axe"/>
+    <line x1="0" y1="40" x2="300" y2="40" class="grille-l"/>
+    <polyline class="pic" points="{% for m in pts %}{{ (loop.index0 * 300 / n)|round(1) }},{{ (78 - (m[cle_max] or m[cle]) * 0.76)|round(1) }} {% endfor %}"/>
+    <polyline class="moy" points="{% for m in pts %}{{ (loop.index0 * 300 / n)|round(1) }},{{ (78 - m[cle] * 0.76)|round(1) }} {% endfor %}"/>
+    {% for m in pts %}<rect x="{{ ((loop.index0 - 0.5) * 300 / n)|round(1) }}" y="0" width="{{ (300 / n)|round(2) }}" height="80" class="zone"><title>{{ m.le|paris }} : {{ m[cle]|round|int }} {{ unite }} (pic {{ (m[cle_max] or m[cle])|round|int }} {{ unite }})</title></rect>{% endfor %}
+  </svg>
+  <div class="echelle doux"><span>il y a 24 h</span><span>50 %</span><span>maintenant</span></div>
+  {% else %}<p class="doux">Pas encore assez de mesures (une par minute).</p>{% endif %}
+</figure>
+{% endmacro %}
+<h2 id="sante">Santé de la VM</h2>
+{% set v = sante %}
+{% if v %}
+{% set d = v.derniere %}
+<div class="grille tuiles-sante">
+  <div class="carte tuile"><span class="doux">Processeur</span><strong>{{ (d.cpu|round|int) ~ ' %' if d and d.cpu is not none else '–' }}</strong>
+    <span class="doux">{{ v.coeurs }} cœur{{ 's' if v.coeurs > 1 }}{% if d and d.charge is not none %} · charge {{ '%.2f'|format(d.charge) }}{% endif %}</span></div>
+  <div class="carte tuile {{ 'ko' if d and d.ram_pct and d.ram_pct > 92 }}"><span class="doux">Mémoire</span><strong>{{ (d.ram_pct|round|int) ~ ' %' if d and d.ram_pct is not none else '–' }}</strong>
+    <span class="doux">{% if d and d.ram_mo %}{{ '%.1f'|format(d.ram_mo / 1024) }} / {{ '%.1f'|format(d.ram_total_mo / 1024) }} Go{% if d.swap_mo %} · swap {{ d.swap_mo }} Mo{% endif %}{% endif %}</span></div>
+  <div class="carte tuile"><span class="doux">Disque libre</span><strong>{{ ('%.1f'|format(d.disque_libre_go)) ~ ' Go' if d and d.disque_libre_go is not none else '–' }}</strong>
+    <span class="doux">{% if d and d.base_mo %}base : {{ '%.0f'|format(d.base_mo) }} Mo{% endif %}</span></div>
+  <div class="carte tuile {{ 'ko' if v.actualites.n and v.actualites.moyenne_ms > v.seuil_actualites }}"><span class="doux">Actualités (24 h)</span>
+    <strong>{{ ('%.1f'|format(v.actualites.moyenne_ms / 1000)) ~ ' s' if v.actualites.n else '–' }}</strong>
+    <span class="doux">{% if v.actualites.n %}{{ v.actualites.n }} ouverture{{ 's' if v.actualites.n > 1 }} · pire {{ '%.1f'|format(v.actualites.max_ms / 1000) }} s{% else %}pas ouverte{% endif %}</span></div>
+</div>
+{% if d %}<p class="doux">Mesuré {{ d.le|paris }}. Alerte si Actualités dépasse {{ '%.1f'|format(v.seuil_actualites / 1000) }} s côté serveur
+  (moyenne sur 15 min), si la mémoire reste au-dessus de 92 % pendant 10 min, si le processeur reste à fond 15 min ou si un conteneur tombe.</p>
+{% else %}<p class="doux">Le worker mesure la VM chaque minute : les premiers chiffres arrivent juste après son redémarrage.</p>{% endif %}
+
+<div class="grille courbes">
+  <div class="carte">{{ courbe(v.serie, 'cpu', 'cpu_max', 'Processeur', '%') }}</div>
+  <div class="carte">{{ courbe(v.serie, 'ram_pct', 'ram_max', 'Mémoire', '%') }}</div>
+</div>
+
+<h3>Conteneurs</h3>
+<div class="carte">
+  {% set ct = v.conteneurs %}
+  {% if ct.liste %}
+  {% if not ct.frais %}<p class="alerte">Plus de nouvelles du service maj depuis {{ ct.le or 'longtemps' }} : ces chiffres sont anciens.</p>{% endif %}
+  <table class="notes conteneurs">
+    <tr><th>Service</th><th>État</th><th class="n">CPU</th><th class="n large">Mémoire</th></tr>
+    {% for c in ct.liste %}<tr><td>{{ c.service }}</td>
+      <td class="{{ 'alerte' if c.probleme }}">{% if c.probleme %}{{ c.probleme }}{% elif c.etat == 'running' %}<span class="point ok"></span>{{ c.statut }}{% else %}{{ c.statut or c.etat }}{% endif %}</td>
+      <td class="n">{{ c.cpu or '–' }}</td><td class="n large">{{ c.memoire or '–' }}{% if c.memoire_pct %} <span class="doux">({{ c.memoire_pct }})</span>{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p class="doux">Le service maj n'envoie pas encore l'état des conteneurs. Une seule fois, sur la VM :
+    <code>docker compose up -d --build maj</code></p>{% endif %}
+</div>
+
+<h3>Pages les plus lentes (24 h, côté serveur)</h3>
+<div class="carte">
+  {% if v.pages %}
+  <table class="notes">
+    <tr><th>Page</th><th class="n">Ouvertures</th><th class="n">Moyenne</th><th class="n large">Pire</th></tr>
+    {% for p in v.pages %}<tr><td><code>{{ p.chemin }}</code></td><td class="n">{{ p.n }}</td>
+      <td class="n {{ 'alerte' if p.moyenne_ms > 2000 }}">{{ '%.0f'|format(p.moyenne_ms) }} ms</td><td class="n large">{{ '%.0f'|format(p.max_ms) }} ms</td></tr>{% endfor %}
+  </table>
+  <p class="doux">Temps passé sur la VM, de la requête reçue à la page prête : sans le réseau ni Cloudflare.</p>
+  {% else %}<p class="doux">Pas encore de mesures (regroupées toutes les 5 min).</p>{% endif %}
+</div>
+{% else %}<div class="carte"><p class="doux">Santé illisible pour l'instant (base occupée ?).</p></div>{% endif %}
+
+<h2 id="sauvegardes">Sauvegardes</h2>
+<div class="carte {{ 'ko' if restauration and not restauration.ok }}">
+  {% if not sauvegarde_active %}
+  <p class="doux">La base n'est sauvegardée chaque nuit qu'en stockage « kDrive seul » (Réglages → Installation → Stockage).</p>
+  {% else %}
+  {% set sk = sauvegarde_kdrive or {} %}
+  <p><strong>Dernière sauvegarde :</strong> {% if sk.le %}{{ sk.le[:16]|replace('T', ' à ') }}{% if sk.taille %} ({{ '%.1f'|format(sk.taille / 1e6) }} Mo, chiffrée){% endif %}{% else %}pas encore{% endif %}
+    {% if sk.erreur %}<br><span class="alerte">Dernier essai raté : {{ sk.erreur }}</span>{% endif %}</p>
+  {% set r = restauration %}
+  {% if r %}
+  <p><strong>Test de restauration :</strong>
+    {% if r.ok %}<span class="point ok"></span>réussi {{ heure(restauration_le) }}{% else %}<span class="alerte">raté {{ heure(restauration_le) }} : {{ r.erreur }}</span>{% endif %}</p>
+  {% if r.sauvegarde %}<p class="doux">{{ r.sauvegarde }} restaurée dans une base de test en {{ r.duree }} s{% if r.tables %} : {{ r.tables }} tables{% for t, n in (r.lignes or {}).items() %}, {{ n }} {{ t }}{% endfor %}{% endif %}. Base de test effacée ensuite.</p>{% endif %}
+  {% if not r.ok and restauration_ok_le %}<p class="doux">Dernier test réussi : {{ heure(restauration_ok_le) }}.</p>{% endif %}
+  {% else %}<p class="doux">Jamais testée : le premier test part cette nuit, après 4 h.</p>{% endif %}
+  <p class="doux">Chaque mois, la dernière sauvegarde est téléchargée, déchiffrée avec la clé et restaurée dans une base jetable pour
+    prouver qu'elle marche. Notification si ça rate.</p>
+  <p class="actions" style="margin: 0">
+    {% if restauration_demandee %}<span class="doux">Test demandé : le worker s'en occupe…</span>
+    {% else %}<button hx-post="/etat/restauration" hx-target="#retour-restauration" hx-swap="innerHTML">Tester maintenant</button>{% endif %}
+    <span id="retour-restauration" class="doux"></span></p>
+  {% endif %}
+</div>
+{% endif %}
+
 <h2>En attente</h2>
 <div class="carte">
   {% if file.scans or file.revisions or file.campagnes or file.reclassements %}
@@ -131,6 +226,21 @@
   details.modeles { margin-top: 18px; }
   details.modeles summary { cursor: pointer; }
   .jauge-disque { height: 10px; border-radius: 999px; background: var(--fond-doux); overflow: hidden; margin: 8px 0; }
+  .tuiles-sante { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .tuile { display: flex; flex-direction: column; gap: 2px; }
+  .tuile strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .tuile.ko { border-color: var(--alerte); }
+  .courbes { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 12px; }
+  figure.courbe { margin: 0; }
+  figure.courbe svg { width: 100%; height: 80px; display: block; margin-top: 8px; overflow: visible; }
+  figure.courbe .moy { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+  figure.courbe .pic { fill: none; stroke: var(--accent); stroke-opacity: .3; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  figure.courbe .axe, figure.courbe .grille-l { stroke: var(--bord, #ccc); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  figure.courbe .grille-l { stroke-dasharray: 3 3; opacity: .6; }
+  figure.courbe .zone { fill: transparent; }
+  figure.courbe .zone:hover { fill: var(--accent); fill-opacity: .08; }
+  .echelle { display: flex; justify-content: space-between; font-size: .75rem; }
+  table.conteneurs td:first-child { font-weight: 600; }
   .jauge-disque span { display: block; height: 100%; background: var(--accent); }
 </style>
 {% endblock %}

@@ -89,6 +89,9 @@ TYPES = {
     "conditions": ("info", "Conditions d'utilisation acceptées"),
     "cloudflare_pic": ("alerte", "Pic d'attaques arrêté par Cloudflare"),
     "cloudflare_erreur": ("attention", "Supervision Cloudflare en panne"),
+    "restauration_ok": ("info", "Test de restauration réussi"),
+    "restauration_echec": ("alerte", "Test de restauration raté"),
+    "restauration_demandee": ("info", "Test de restauration demandé"),
 }
 TOUJOURS = {"appareil_ajoute", "cle_ajoutee", "mot_de_passe", "deconnexion_partout", "connexion_ok", "compte_cree",
             "compte_supprime"}

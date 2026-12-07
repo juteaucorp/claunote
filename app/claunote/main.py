@@ -30,7 +30,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
+from claunote import (restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -350,6 +350,23 @@ async def en_tetes_securite(request: Request, call_next):
     if appareils.par_tunnel(request.headers):   # nom de domaine Cloudflare : HTTPS obligatoire pendant 1 an
         r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return r
+
+
+# Temps de chaque page côté serveur (État → Santé, alerte « Actualités lente ») : déclaré juste avant la compression,
+# donc à l'extérieur de tous les autres (connexion, appareils, comptes compris). Route plutôt qu'adresse réelle :
+# « /cours/{doc_id} », jamais un identifiant ou une recherche.
+CHRONO = sante.Chrono()
+
+
+@app.middleware("http")
+async def chronometrer(request: Request, call_next):
+    debut = time.perf_counter()
+    reponse = await call_next(request)
+    chemin = request.url.path
+    if sante.a_mesurer(chemin, request.method) and 200 <= reponse.status_code < 300:
+        route = request.scope.get("route")
+        CHRONO.noter(getattr(route, "path", None) or chemin, (time.perf_counter() - debut) * 1000)
+    return reponse
 
 
 # Compression des réponses (HTML, JSON, CSS, JS, SVG) : par le tunnel Cloudflare, elles sortaient de la VM sans
@@ -4606,7 +4623,34 @@ def page_etat(request: Request):
         "indispo": indispo, "bilan": db.bilan_ia(24), "appels": db.appels_ia(25), "libelles": modeles.LIBELLES,
         "maximum": modeles.maximum(), "sonde_demandee": db.etat_valeur("claude_sonde") is not None,
         "sonde": {**(s.get("sonde") or {}), "le": _instant((s.get("sonde") or {}).get("le"))},
-        "disque": _sans_erreur(disque.etat)})
+        "disque": _sans_erreur(disque.etat), **(_sante_et_sauvegardes() if comptes.est_admin(moi()) else {})})
+
+
+def _sante_et_sauvegardes() -> dict:
+    """Admin : santé de la VM et test de restauration (sections Santé et Sauvegardes de la page État)."""
+    try:
+        vue = sante.vue()
+    except Exception as e:   # tables pas encore créées, base occupée : la page reste lisible
+        print(f"santé illisible : {e}", flush=True)
+        vue = None
+    test = restauration.etat()
+    return {"sante": vue, "restauration": test, "restauration_le": _instant((test or {}).get("le")),
+            "restauration_ok_le": _instant((test or {}).get("dernier_ok")),
+            "restauration_demandee": db.etat_valeur(restauration.DEMANDE) is not None,
+            "sauvegarde_kdrive": kdrive_seul.etat_sauvegarde(), "sauvegarde_active": kdrive_seul.actif(),
+            "restauration_intervalle": restauration.INTERVALLE.days}
+
+
+@app.post("/etat/restauration", response_class=HTMLResponse)
+def demander_restauration(request: Request):
+    """« Tester maintenant » : le worker restaure la dernière sauvegarde dans une base jetable, tout de suite."""
+    if not kdrive_seul.actif():
+        return HTMLResponse("La base n'est sauvegardée qu'en stockage « kDrive seul » : rien à tester ici.")
+    db.etat_ecrire(restauration.DEMANDE, "1")
+    db.demander_scan()   # réveille le worker
+    securite.noter("restauration_demandee", request, "test de restauration demandé")
+    return HTMLResponse("Test lancé : le worker restaure la dernière sauvegarde dans une base de test "
+                        "(quelques minutes). Recharge la page pour voir le résultat.")
 
 
 @app.post("/etat/nettoyer", response_class=HTMLResponse)

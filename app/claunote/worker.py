@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
-from claunote import (actualites, agent, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, local, modeles,
+from claunote import (actualites, agent, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
@@ -1758,6 +1758,7 @@ def tour(kd: KDrive, dernier_nettoyage: float) -> float:
     etape("PDF des révisions", pdf_manquants, kd)
     etape("corbeille kDrive", vider_corbeille, kd)
     etape("kDrive seul", kdrive_seul.entretien, kd, ETUDES_ID, racine, log, ARRET)   # pièces, notes, sauvegarde
+    etape("test de restauration", restauration.entretien, kd, ETUDES_ID, log, ARRET)   # une fois par mois
     inbox = etape("inbox", lire_inbox, kd)
     if inbox is not None:
         ETAT["inbox"] = frozenset(i["id"] for i in inbox)
@@ -1986,6 +1987,7 @@ def main():
     threading.Thread(target=actualites_boucle, daemon=True, name="actualites").start()
     threading.Thread(target=verification_boucle, daemon=True, name="pronote-verification").start()
     threading.Thread(target=cloudflare_boucle, daemon=True, name="cloudflare").start()
+    threading.Thread(target=sante.boucle, args=(ARRET, log), daemon=True, name="sante").start()
     threading.Thread(target=battement, daemon=True, name="battement").start()
     threading.Thread(target=surveiller, daemon=True, name="surveillance").start()
     prochaine_synchro, dernier_nettoyage = 0.0, float("-inf")
