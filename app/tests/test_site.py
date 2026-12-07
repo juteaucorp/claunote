@@ -1980,3 +1980,18 @@ def test_reponses_compressees_pour_le_tunnel(client):
     assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip"
     r = client.get("/bibliotheque", headers={"Accept-Encoding": "identity"})
     assert r.status_code == 200 and "content-encoding" not in r.headers
+
+
+def test_profil_de_page_pour_l_admin_seulement(client, faux_comptes):
+    """?profil=1 (pyinstrument) : l'admin voit où passe le temps de la page ; un invité voit la page normale."""
+    r = client.get("/bibliotheque?profil=1")
+    assert r.status_code == 200 and "pyinstrument" in r.text.lower() and r.headers["cache-control"] == "no-store"
+    assert "BTS1" not in r.text   # le rapport, pas la page
+    assert "main.py" in r.text and "bibliotheque" in r.text   # la page `def` est mesurée dans son propre fil (threadpool)
+    from claunote import auth, comptes
+    i = faux_comptes.creer_compte("camille", auth.hacher("motdepasse-camille"), "invite", ["bibliotheque"])
+    faux_comptes.comptes[i]["conditions_version"] = comptes.CONDITIONS_VERSION
+    client.post("/deconnexion")
+    client.post("/connexion", data={"utilisateur": "camille", "mot_de_passe": "motdepasse-camille"})
+    r = client.get("/bibliotheque?profil=1")
+    assert r.status_code == 200 and "pyinstrument" not in r.text.lower()

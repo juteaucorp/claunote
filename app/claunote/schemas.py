@@ -126,7 +126,8 @@ def nettoyer_svg(code: str) -> str | None:
     code = RE_ESPERLUETTE.sub(_entite, code)   # « TCP & UDP », « &nbsp; » : XML invalide, le dessin disparaissait
     code = re.sub(r"<(?![A-Za-z_/!?])", "&lt;", code)   # « x < 5 », « a <= b » dans un texte : jamais une balise
     try:
-        racine = ET.fromstring(code)
+        # Sans danger : expat récent (≥ 2.4) bloque les entités en boucle, ElementTree ne charge aucune entité externe
+        racine = ET.fromstring(code)   # nosec B314
     except ET.ParseError:
         return None
     if racine.tag != f"{{{SVG}}}svg":
@@ -151,7 +152,7 @@ def nettoyer_svg(code: str) -> str | None:
 
     propre(racine)
     # Identifiants propres à ce schéma : deux schémas d'une même page ne se marchent pas dessus (flèches, dégradés)
-    prefixe = "s" + hashlib.sha1(code.encode()).hexdigest()[:8] + "-"
+    prefixe = "s" + hashlib.sha1(code.encode(), usedforsecurity=False).hexdigest()[:8] + "-"
     for el in racine.iter():
         for nom, valeur in list(el.attrib.items()):
             court = nom.split("}", 1)[-1].lower()

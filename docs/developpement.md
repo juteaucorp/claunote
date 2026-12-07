@@ -6,16 +6,26 @@
 
 ```bash
 cd app
-pip install -r requirements.txt pytest
-pytest                      # ~540 tests, sans base ni kDrive (tout est simulé)
+pip install -r requirements.txt -r requirements-dev.txt
+python -m playwright install --with-deps chromium   # une fois, pour tests/test_navigateur.py
+pytest -n auto              # ~1 150 tests en parallèle, sans kDrive (tout est simulé)
 cd ../pronote && npm ci && npm test   # service Pronote
 ```
 
+| Outil | À quoi il sert |
+| --- | --- |
+| **pytest-xdist** (`-n auto`) | Tests en parallèle. Avec `CLAUNOTE_TEST_DB`, chaque worker a sa propre base jetable (`<base>_gw0`, `_gw1`…) |
+| **Hypothesis** (`tests/test_proprietes.py`) | Milliers d'entrées générées pour le rendu Markdown, les formules, le collage Word, « Réviser en une phrase ». Plus fouillé : `HYPOTHESIS_EXEMPLES=5000 pytest tests/test_proprietes.py` |
+| **pytest-playwright** (`tests/test_navigateur.py`) | Vrai Chromium : aucune erreur JavaScript, rien ne déborde sur iPhone 390 px, mode sombre. Sauté sans Chromium |
+| **pip-audit** | `pip-audit -r requirements.txt` : failles connues dans les dépendances |
+| **Bandit** | `bandit -r claunote -ll -b bandit-base.json` : seules les alertes nouvelles (pas dans `bandit-base.json`, déjà relues) sortent |
+| **pyinstrument** | Sur le site, l'admin ajoute `?profil=1` à une adresse : il voit où passe le temps de la page (SQL, Jinja…) au lieu de la page |
+
 Les tests de lecture locale (OCR) se lancent si Tesseract est installé (`apt install tesseract-ocr tesseract-ocr-fra`).
 
-Sur GitHub, ces deux suites tournent à chaque PR (`.github/workflows/tests.yml`), et Dependabot propose chaque mois
-les mises à jour de dépendances (`.github/dependabot.yml`) : une PR verte peut être fusionnée, puis installée par
-Réglages → Serveur → Mise à jour.
+Sur GitHub, ces suites tournent à chaque PR (`.github/workflows/tests.yml`, avec pip-audit et Bandit dans le job
+`securite`), et Dependabot propose chaque mois les mises à jour de dépendances (`.github/dependabot.yml`) : une PR
+verte peut être fusionnée, puis installée par Réglages → Serveur → Mise à jour.
 
 ## Organisation du code
 

@@ -13,6 +13,8 @@ psycopg-pool==3.3.3
 weasyprint==70.0
 pypdf==7.3.0
 fsrs==6.3.4
+# Profileur des pages lentes : ?profil=1 pour l'admin (voir mesure.py)
+pyinstrument==5.1.4
 webauthn==3.0.1
 # Word, PowerPoint, Excel en Markdown structuré (sans PyTorch ni modèle : extras bureautiques seulement)
 docling-slim[format-office]==2.156.0

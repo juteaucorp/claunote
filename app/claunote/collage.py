@@ -451,10 +451,17 @@ def _tableau(table: Noeud) -> str:
     return ecrire_tableau(grille)
 
 
+def _une_ligne(case: str | None) -> str:
+    """Une case tient sur une ligne : retours à la ligne → <br>, « | » échappé (sinon le tableau se coupe).
+    Trouvé par les tests Hypothesis : une case Word avec un retour à la ligne cassait tout le tableau."""
+    morceaux = [m.strip() for m in (case or "").replace("\r", "\n").split("\n")]
+    return re.sub(r"(?<!\\)\|", r"\\|", " <br> ".join(m for m in morceaux if m))
+
+
 def ecrire_tableau(grille: list[list[str]]) -> str:
     """Grille (1re rangée = en-têtes) → tableau Markdown, colonnes alignées pour rester lisible à l'écrit."""
     largeur = max(len(r) for r in grille)
-    grille = [[(x or "").strip() for x in r] + [""] * (largeur - len(r)) for r in grille]
+    grille = [[_une_ligne(x) for x in r] + [""] * (largeur - len(r)) for r in grille]
     tailles = [max(3, *(len(r[i]) for r in grille)) for i in range(largeur)]
     tailles = [min(t, 40) for t in tailles]
 
@@ -563,7 +570,8 @@ def _docx_simple(chemin: Path) -> str:
     """Lecture directe du .docx (sans Docling) : paragraphes → HTML minimal → même conversion que le collage."""
     try:
         with zipfile.ZipFile(chemin) as z:
-            racine = ElementTree.fromstring(z.read("word/document.xml"))
+            # Sans danger : expat récent (≥ 2.4) bloque les entités en boucle, ElementTree ne charge aucune entité externe
+            racine = ElementTree.fromstring(z.read("word/document.xml"))   # nosec B314
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, OSError) as e:
         raise ValueError("ce fichier n'est pas un document Word (.docx) lisible") from e
     corps = racine.find(f"{W}body")

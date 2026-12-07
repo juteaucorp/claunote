@@ -1,0 +1,3227 @@
+{
+  "errors": [],
+  "generated_at": "2026-12-07T15:19:38Z",
+  "metrics": {
+    "_totals": {
+      "CONFIDENCE.HIGH": 50,
+      "CONFIDENCE.LOW": 2,
+      "CONFIDENCE.MEDIUM": 98,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 41,
+      "SEVERITY.MEDIUM": 109,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 22599,
+      "nosec": 0,
+      "skipped_tests": 3
+    },
+    "claunote/__init__.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 9,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/actualites.py": {
+      "CONFIDENCE.HIGH": 2,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 2,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 1473,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/agent.py": {
+      "CONFIDENCE.HIGH": 8,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 8,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 804,
+      "nosec": 0,
+      "skipped_tests": 1
+    },
+    "claunote/alertes.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 218,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/anki.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 50,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/apercu.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 38,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/appareils.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 210,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/apparence.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 82,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/archivage.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 107,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/auth.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 103,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/autres_matieres.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 111,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/carte_mentale.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 58,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/cles.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 99,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/cloudflare.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 1,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 306,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/coherence.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 164,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/collage.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 541,
+      "nosec": 0,
+      "skipped_tests": 1
+    },
+    "claunote/comptes.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 249,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/connexions.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 80,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/db.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 2,
+      "CONFIDENCE.MEDIUM": 94,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 96,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 3765,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/decoupage.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 173,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/demande.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 251,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/demandes_ia.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 53,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/disque.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 137,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/emploi_du_temps.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 206,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/formations.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 208,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/formules.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 1,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 174,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/hors_ligne.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 98,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/ical.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 180,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/importation.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 325,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/index.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 110,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/installation.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 53,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/kdrive.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 134,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/kdrive_seul.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 265,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/lecture.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 109,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/local.py": {
+      "CONFIDENCE.HIGH": 2,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 2,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 364,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/main.py": {
+      "CONFIDENCE.HIGH": 10,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 3,
+      "SEVERITY.MEDIUM": 7,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 4249,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/maj.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 133,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/matieres.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 211,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/mesure.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 44,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/modeles.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 183,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/nombres.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 35,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/notes.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 158,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/notifications.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 439,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/ocr.py": {
+      "CONFIDENCE.HIGH": 6,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 6,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 118,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/pdf.py": {
+      "CONFIDENCE.HIGH": 3,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 3,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 145,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/points.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 117,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/profil.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 158,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/progression.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 107,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/pronote.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 406,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/question.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 194,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/raccourci.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 77,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/rangement.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 47,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/reglages.py": {
+      "CONFIDENCE.HIGH": 3,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 3,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 237,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/ressources.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 148,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/restauration.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 1,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 1,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 210,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/revision.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 926,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/sante.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 1,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 203,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/schemas.py": {
+      "CONFIDENCE.HIGH": 4,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 3,
+      "SEVERITY.MEDIUM": 1,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 248,
+      "nosec": 0,
+      "skipped_tests": 1
+    },
+    "claunote/securite.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 318,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/sensible.py": {
+      "CONFIDENCE.HIGH": 1,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 1,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 2,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 208,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/stockage_local.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 158,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/turnstile.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 74,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/version.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 20,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "claunote/worker.py": {
+      "CONFIDENCE.HIGH": 2,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 1,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 3,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 1721,
+      "nosec": 0,
+      "skipped_tests": 0
+    }
+  },
+  "results": [
+    {
+      "code": "1047     with connect() as c:\n1048         c.execute(f\"UPDATE documents SET {cols}, maj_le = now() WHERE id = %s\", (*champs.values(), doc_id))\n1049 \n",
+      "col_offset": 20,
+      "end_col_offset": 41,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1048,
+      "line_range": [
+        1048
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1091         return c.execute(\n1092             f\"\"\"SELECT id, titre, nom, niveau, matiere, type, statut,\n1093                       ts_headline('french', coalesce(transcription, ''), requete,\n1094                                   'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait\n1095                FROM documents, websearch_to_tsquery('french', %s) AS requete\n1096                WHERE recherche @@ requete{' AND id = ANY(%s)' if ids is not None else ''}\n1097                ORDER BY ts_rank(recherche, requete) DESC, id DESC LIMIT %s OFFSET %s\"\"\",\n1098             (q, *([ids] if ids is not None else []), limite, decalage)).fetchall()\n",
+      "col_offset": 16,
+      "end_col_offset": 41,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1092,
+      "line_range": [
+        1092,
+        1093,
+        1094,
+        1095,
+        1096,
+        1097
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1104         ids = _documents_trouves(c, q)\n1105         return c.execute(\"SELECT count(*) AS n FROM documents WHERE recherche @@ websearch_to_tsquery('french', %s)\"\n1106                          + (\" AND id = ANY(%s)\" if ids is not None else \"\"),\n1107                          (q, *([ids] if ids is not None else []))).fetchone()[\"n\"]\n",
+      "col_offset": 25,
+      "end_col_offset": 116,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1105,
+      "line_range": [
+        1105,
+        1106
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1118         return c.execute(\n1119             f\"\"\"SELECT id, nom, titre, statut, niveau, matiere, type, confiance, note, erreur, modele, origine, cree_le,\n1120                       kdrive_id, count(*) OVER (PARTITION BY statut = 'erreur') AS total\n1121                FROM documents WHERE statut IN ('a_verifier', 'erreur') AND {A_MOI} ORDER BY cree_le LIMIT %s\"\"\",\n1122             (limite,)).fetchall()\n",
+      "col_offset": 16,
+      "end_col_offset": 75,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1119,
+      "line_range": [
+        1119,
+        1120,
+        1121
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1141     with connect() as c:\n1142         return c.execute(f\"SELECT count(*) AS n FROM documents WHERE statut IN ('a_verifier', 'erreur') \"\n1143                          f\"AND {A_MOI}\").fetchone()[\"n\"]\n1144 \n",
+      "col_offset": 27,
+      "end_col_offset": 31,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1142,
+      "line_range": [
+        1142,
+        1143
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1177     with connect() as c:\n1178         total = c.execute(f\"SELECT count(*) AS n FROM documents WHERE {where}\", params).fetchone()[\"n\"]\n1179         docs = c.execute(\n",
+      "col_offset": 28,
+      "end_col_offset": 70,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1178,
+      "line_range": [
+        1178
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1179         docs = c.execute(\n1180             f\"\"\"SELECT id, nom, titre, statut, niveau, matiere, type, origine, cree_le, a_ranger, erreur\n1181                 FROM documents WHERE {where} ORDER BY cree_le DESC, id DESC LIMIT %s OFFSET %s\"\"\",\n1182             (*params, limite, decalage)).fetchall()\n",
+      "col_offset": 16,
+      "end_col_offset": 37,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1180,
+      "line_range": [
+        1180,
+        1181
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1189     with connect() as c:\n1190         return [r[\"id\"] for r in c.execute(f\"SELECT id FROM documents WHERE {where}\", params).fetchall()]\n1191 \n",
+      "col_offset": 45,
+      "end_col_offset": 76,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1190,
+      "line_range": [
+        1190
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1205         return c.execute(\n1206             f\"\"\"UPDATE documents SET {cols}, a_ranger = true, maj_le = now(),\n1207                   confiance = CASE WHEN %s THEN 1.0 ELSE confiance END, note = NULL,\n1208                   relire = relire AND NOT %s\n1209                 WHERE id = ANY(%s) AND NOT (statut = ANY(%s))\"\"\",\n1210             (*champs.values(), champs.get(\"statut\") != \"reclasser\", champs.get(\"statut\") != \"reclasser\", ids,\n",
+      "col_offset": 16,
+      "end_col_offset": 37,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1206,
+      "line_range": [
+        1206,
+        1207,
+        1208,
+        1209
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1226     with connect() as c:\n1227         return c.execute(f\"UPDATE documents SET statut = 'nouveau', erreur = NULL WHERE statut = 'erreur' \"\n1228                          f\"AND {A_MOI}\").rowcount\n1229 \n",
+      "col_offset": 27,
+      "end_col_offset": 31,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1227,
+      "line_range": [
+        1227,
+        1228
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1449     with connect() as c:\n1450         c.execute(f\"UPDATE formations SET {sets}, maj_le = now() WHERE compte_id = %s AND niveau = %s\",\n1451                   (*champs.values(), compte_id, niveau))\n",
+      "col_offset": 20,
+      "end_col_offset": 42,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1450,
+      "line_range": [
+        1450
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1555     with connect() as c:\n1556         total = c.execute(f\"SELECT count(*) AS n FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id \"\n1557                           f\"{where}\", p).fetchone()[\"n\"]\n1558         lignes = c.execute(\n",
+      "col_offset": 28,
+      "end_col_offset": 112,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1556,
+      "line_range": [
+        1556,
+        1557
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1558         lignes = c.execute(\n1559             f\"\"\"SELECT r.id, r.genre, r.sujet, r.statut, r.date_eval, r.cree_le, r.niveau, r.matiere, r.fait_le,\n1560                        r.score, r.campagne_id, k.titre AS campagne_titre\n1561                 FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id {where}\n1562                 ORDER BY r.cree_le DESC, r.id DESC LIMIT %(limite)s OFFSET %(decalage)s\"\"\", p).fetchall()\n1563     return lignes, total\n",
+      "col_offset": 16,
+      "end_col_offset": 79,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1559,
+      "line_range": [
+        1559,
+        1560,
+        1561,
+        1562
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1695     with connect() as c:\n1696         return c.execute(f\"SELECT {colonnes} FROM pieces_jointes WHERE revision_id = %s OR campagne_id = %s \"\n1697                          \"ORDER BY id\", (revision_id, campagne_id)).fetchall()\n1698 \n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1696,
+      "line_range": [
+        1696,
+        1697
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1783                                (\"formations\", \"('a_chercher', 'en_cours')\")):\n1784             n += c.execute(f\"UPDATE {table} SET statut = 'erreur', erreur = %s \"\n1785                            f\"WHERE statut IN {statuts} AND compte_id IN ({inactifs})\", (COMPTE_INACTIF,)).rowcount\n1786         n += c.execute(f\"UPDATE documents SET statut = 'erreur', erreur = %s \"\n",
+      "col_offset": 29,
+      "end_col_offset": 36,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1784,
+      "line_range": [
+        1784,
+        1785
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1785                            f\"WHERE statut IN {statuts} AND compte_id IN ({inactifs})\", (COMPTE_INACTIF,)).rowcount\n1786         n += c.execute(f\"UPDATE documents SET statut = 'erreur', erreur = %s \"\n1787                        f\"WHERE statut = 'reclasser' AND compte_id IN ({inactifs})\", (COMPTE_INACTIF,)).rowcount\n1788         return n\n",
+      "col_offset": 25,
+      "end_col_offset": 70,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1786,
+      "line_range": [
+        1786,
+        1787
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1834 # Paquet archiv\u00e9 : ses cartes ne reviennent plus (ni dans \u00ab \u00e0 revoir \u00bb, ni dans les rappels)\n1835 ACTIVE = \"k.revision_id IN (SELECT id FROM revisions WHERE archive_le IS NULL) AND \" + SUIVIE\n1836 \n",
+      "col_offset": 9,
+      "end_col_offset": 84,
+      "filename": "claunote/db.py",
+      "issue_confidence": "LOW",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1835,
+      "line_range": [
+        1835
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1848         return c.execute(\n1849             f\"\"\"SELECT r.id, r.sujet, r.cree_le, r.genre, count(k.id) AS total,\n1850                       count(k.id) FILTER (WHERE {A_REVOIR}) AS a_revoir,\n1851                       count(k.id) FILTER (WHERE k.vue_le IS NULL) AS nouvelles\n1852                FROM revisions r JOIN cartes k ON k.revision_id = r.id AND {SUIVIE}\n1853                WHERE r.archive_le IS NULL GROUP BY r.id ORDER BY a_revoir DESC, r.cree_le DESC\"\"\").fetchall()\n1854 \n",
+      "col_offset": 16,
+      "end_col_offset": 48,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1849,
+      "line_range": [
+        1849,
+        1850,
+        1851,
+        1852,
+        1853
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1885         return c.execute(\n1886             f\"\"\"SELECT k.*, r.sujet, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id\n1887                WHERE {A_REVOIR} AND ((%s::int IS NULL AND {ACTIVE}) OR k.revision_id = %s){nouvelles}\n1888                ORDER BY COALESCE(k.echeance, k.prochaine::timestamptz) > now(), k.vue_le IS NULL,\n1889                         COALESCE(k.echeance, k.prochaine::timestamptz), k.vue_le NULLS FIRST, k.id\n1890                LIMIT 1\"\"\",\n1891             (rev_id, rev_id)).fetchone()\n",
+      "col_offset": 16,
+      "end_col_offset": 21,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1886,
+      "line_range": [
+        1886,
+        1887,
+        1888,
+        1889,
+        1890
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1936     with connect() as c:\n1937         return c.execute(f\"SELECT id, titre, matiere, maj_le::text AS v FROM notes WHERE archive_le IS NULL \"\n1938                          f\"AND {_A_L_AUTEUR} ORDER BY maj_le DESC\").fetchall()\n1939 \n",
+      "col_offset": 27,
+      "end_col_offset": 31,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1937,
+      "line_range": [
+        1937,
+        1938
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1944         return c.execute(\n1945             f\"\"\"SELECT k.*, r.sujet, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id\n1946                WHERE {ACTIVE} AND r.compte_id = claunote_compte()\n1947                ORDER BY COALESCE(k.echeance, k.prochaine::timestamptz), k.vue_le NULLS LAST, k.id\"\"\"\n1948         ).fetchall()\n",
+      "col_offset": 16,
+      "end_col_offset": 21,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1945,
+      "line_range": [
+        1945,
+        1946,
+        1947
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1957     with connect() as c:\n1958         r = c.execute(f\"SELECT count(*) FILTER (WHERE k.vue_le IS NOT NULL) AS vues, \"\n1959                       f\"count(*) FILTER (WHERE k.vue_le IS NULL) AS nouvelles FROM cartes k WHERE {A_REVOIR} \"\n1960                       f\"AND ((%s::int IS NULL AND {ACTIVE}) OR k.revision_id = %s)\", (rev_id, rev_id)).fetchone()\n1961         reste = _nouvelles_restantes(c, nouvelles_max)\n",
+      "col_offset": 24,
+      "end_col_offset": 98,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1958,
+      "line_range": [
+        1958,
+        1959,
+        1960
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "1969     with connect() as c:\n1970         r = c.execute(f\"\"\"SELECT count(*) FILTER (WHERE k.origine = 'fiche') AS points,\n1971                                  count(*) FILTER (WHERE k.origine <> 'fiche' AND k.vue_le IS NOT NULL) AS vues,\n1972                                  count(*) FILTER (WHERE k.origine <> 'fiche' AND k.vue_le IS NULL) AS nouvelles\n1973                             FROM cartes k WHERE {A_REVOIR} AND {ACTIVE}\"\"\").fetchone()\n1974         reste = _nouvelles_restantes(c, nouvelles_max)\n",
+      "col_offset": 26,
+      "end_col_offset": 48,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 1970,
+      "line_range": [
+        1970,
+        1971,
+        1972,
+        1973
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2002     with connect() as c:\n2003         return c.execute(f\"\"\"SELECT count(*) AS total, count(*) FILTER (WHERE k.vue_le IS NOT NULL) AS vus,\n2004                                     count(*) FILTER (WHERE k.vue_le IS NOT NULL AND {A_REVOIR}) AS a_revoir\n2005                                FROM cartes k WHERE k.revision_id = %s AND k.origine = 'fiche'\"\"\", (rev_id,)).fetchone()\n2006 \n",
+      "col_offset": 29,
+      "end_col_offset": 84,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2003,
+      "line_range": [
+        2003,
+        2004,
+        2005
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2039     with connect() as c:\n2040         for x in c.execute(f\"\"\"SELECT {matiere} AS matiere, r.id, count(*) AS n FROM cartes k\n2041                                 JOIN revisions r ON r.id = k.revision_id\n2042                                WHERE {A_REVOIR} AND {SUIVIE} AND r.archive_le IS NULL AND r.statut = 'pret'\n2043                                GROUP BY 1, 2 ORDER BY 3 DESC\"\"\").fetchall():\n2044             if not x[\"matiere\"]:\n",
+      "col_offset": 31,
+      "end_col_offset": 38,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2040,
+      "line_range": [
+        2040,
+        2041,
+        2042,
+        2043
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2047             m[\"cartes\"] += x[\"n\"]\n2048         for x in c.execute(f\"\"\"SELECT DISTINCT ON (1) {matiere} AS matiere, r.id, r.sujet, r.ouverte_le\n2049                                  FROM revisions r WHERE r.genre = 'fiche' AND r.statut = 'pret'\n2050                                   AND r.archive_le IS NULL AND r.campagne_id IS NULL\n2051                                 ORDER BY 1, r.cree_le DESC\"\"\").fetchall():\n2052             if x[\"matiere\"]:\n",
+      "col_offset": 31,
+      "end_col_offset": 54,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2048,
+      "line_range": [
+        2048,
+        2049,
+        2050,
+        2051
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2071         revisions = c.execute(\n2072             \"\"\"SELECT r.id, r.genre, r.sujet, r.matiere, r.statut, r.date_eval, r.cree_le, r.ouverte_le, r.fait_le,\n2073                       r.garder_jusqu_au,\n2074                       count(k.id) AS nb_cartes, count(k.id) FILTER (WHERE \"\"\" + A_REVOIR + \"\"\") AS cartes_dues,\n2075                       max(k.vue_le) AS derniere_revue,\n",
+      "col_offset": 12,
+      "end_col_offset": 77,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2072,
+      "line_range": [
+        2072,
+        2073,
+        2074
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2073                       r.garder_jusqu_au,\n2074                       count(k.id) AS nb_cartes, count(k.id) FILTER (WHERE \"\"\" + A_REVOIR + \"\"\") AS cartes_dues,\n2075                       max(k.vue_le) AS derniere_revue,\n2076                       EXISTS (SELECT 1 FROM pronote_evenements e WHERE e.revision_id = r.id AND e.le >= now())\n2077                         AS evaluation_a_venir\n2078                FROM revisions r LEFT JOIN cartes k ON k.revision_id = r.id AND \"\"\" + SUIVIE + \"\"\"\n2079                WHERE r.archive_le IS NULL AND r.statut <> 'en_attente'\n2080                  AND (r.campagne_id IS NULL OR EXISTS (SELECT 1 FROM campagnes x WHERE x.id = r.campagne_id\n2081                                                        AND x.archive_le IS NOT NULL))\n",
+      "col_offset": 91,
+      "end_col_offset": 82,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2074,
+      "line_range": [
+        2072,
+        2073,
+        2074,
+        2075,
+        2076,
+        2077,
+        2078
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2077                         AS evaluation_a_venir\n2078                FROM revisions r LEFT JOIN cartes k ON k.revision_id = r.id AND \"\"\" + SUIVIE + \"\"\"\n2079                WHERE r.archive_le IS NULL AND r.statut <> 'en_attente'\n2080                  AND (r.campagne_id IS NULL OR EXISTS (SELECT 1 FROM campagnes x WHERE x.id = r.campagne_id\n2081                                                        AND x.archive_le IS NOT NULL))\n2082                GROUP BY r.id ORDER BY r.cree_le\"\"\").fetchall()\n2083         campagnes = c.execute(\n2084             \"\"\"SELECT k.id, k.titre, k.debut, k.fin, k.statut, k.garder_jusqu_au, k.cree_le, count(r.id) AS nb,\n2085                       count(r.id) FILTER (WHERE r.fait_le IS NOT NULL) AS faites\n2086                FROM campagnes k LEFT JOIN revisions r ON r.campagne_id = k.id\n2087                WHERE k.archive_le IS NULL AND k.statut <> 'en_attente' GROUP BY k.id ORDER BY k.fin\"\"\").fetchall()\n2088     return revisions, campagnes\n2089 \n",
+      "col_offset": 94,
+      "end_col_offset": 50,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2078,
+      "line_range": [
+        2072,
+        2073,
+        2074,
+        2075,
+        2076,
+        2077,
+        2078,
+        2079,
+        2080,
+        2081,
+        2082
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2183             \"revues\": c.execute(\n2184                 f\"\"\"SELECT {jour} AS jour, count(*) AS reponses, count(*) FILTER (WHERE note > 0) AS reussies\n2185                     FROM revues_cartes WHERE le > now() - make_interval(days => %s) GROUP BY 1\"\"\", (jours,)).fetchall(),\n2186             \"revisions\": c.execute(\n",
+      "col_offset": 20,
+      "end_col_offset": 27,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2184,
+      "line_range": [
+        2184,
+        2185
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2190             \"jours_actifs\": [r[\"jour\"] for r in c.execute(\n2191                 f\"\"\"SELECT DISTINCT {jour} AS jour FROM revues_cartes WHERE le > now() - interval '400 days'\n2192                     UNION SELECT (fait_le AT TIME ZONE 'Europe/Paris')::date FROM revisions\n2193                     WHERE fait_le > now() - interval '400 days' ORDER BY 1 DESC\"\"\").fetchall()],\n2194             \"cartes\": c.execute(\n",
+      "col_offset": 20,
+      "end_col_offset": 36,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2191,
+      "line_range": [
+        2191,
+        2192,
+        2193
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2194             \"cartes\": c.execute(\n2195                 \"\"\"SELECT k.id, k.fsrs, k.repetitions, k.facilite, k.intervalle, k.prochaine, k.vue_le,\n2196                           r.niveau, r.matiere, r.sujet\n2197                    FROM cartes k JOIN revisions r ON r.id = k.revision_id WHERE \"\"\" + SUIVIE).fetchall(),\n2198             \"reussite\": c.execute(\n",
+      "col_offset": 16,
+      "end_col_offset": 83,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2195,
+      "line_range": [
+        2195,
+        2196,
+        2197
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2336     with connect() as c:\n2337         return c.execute(f\"SELECT * FROM pronote_evenements WHERE id = %s AND {A_MOI}\", (ev_id,)).fetchone()\n2338 \n",
+      "col_offset": 27,
+      "end_col_offset": 78,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2337,
+      "line_range": [
+        2337
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2341     with connect() as c:\n2342         c.execute(f\"UPDATE pronote_evenements SET revision_id = %s WHERE id = %s AND {A_MOI}\", (rev_id, ev_id))\n2343 \n",
+      "col_offset": 20,
+      "end_col_offset": 85,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2342,
+      "line_range": [
+        2342
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2480         # cree_le dans le futur : notification programm\u00e9e (test \u00ab \u00e9cran verrouill\u00e9 \u00bb), pas encore \u00e0 envoyer\n2481         return sorted(c.execute(\"UPDATE notifications SET statut = 'envoi' WHERE statut = 'attente' AND cree_le <= now()\"\n2482                                 + filtre\n2483                                 + \" RETURNING *\", params).fetchall(), key=lambda n: n[\"id\"])\n",
+      "col_offset": 32,
+      "end_col_offset": 121,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2481,
+      "line_range": [
+        2481,
+        2482
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2578     with connect() as c:\n2579         return c.execute(f\"UPDATE import_fichiers SET decision = %s{sets} WHERE kdrive_id = ANY(%s)\",\n2580                          (decision, *[v for k, v in champs.items() if k in {\"groupe\", \"ordre\", \"sur\", \"principal\"}],\n",
+      "col_offset": 27,
+      "end_col_offset": 67,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2579,
+      "line_range": [
+        2579
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2645         return c.execute(\n2646             f\"\"\"SELECT (SELECT count(*) FROM import_fichiers WHERE decision = 'inutile' AND {A_MOI})\n2647                     + (SELECT count(DISTINCT groupe) FROM import_fichiers WHERE decision = 'page' AND NOT sur AND {A_MOI})\n2648                     + (SELECT count(*) FROM sensibles WHERE decision = 'doute' AND {A_MOI}) AS n\"\"\"\n2649         ).fetchone()[\"n\"]\n",
+      "col_offset": 16,
+      "end_col_offset": 92,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2646,
+      "line_range": [
+        2646,
+        2647,
+        2648
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2711     with connect() as c:\n2712         return c.execute(f\"UPDATE {table} SET essais = essais + 1 WHERE id = %s RETURNING essais\",\n2713                          (ligne_id,)).fetchone()[\"essais\"]\n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2712,
+      "line_range": [
+        2712
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2835     with connect() as c:\n2836         c.execute(f\"INSERT INTO decoupages ({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))}) \"\n2837                   f\"ON CONFLICT (kdrive_id) DO UPDATE SET {maj}\", (kdrive_id, *champs.values()))\n2838 \n",
+      "col_offset": 20,
+      "end_col_offset": 44,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2836,
+      "line_range": [
+        2836,
+        2837
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2856         return c.execute(\n2857             f\"\"\"SELECT id, nom, titre, niveau, matiere, type, statut, resume{texte},\n2858                        ts_headline('french', coalesce(transcription, ''), requete,\n2859                                    'StartSel=**, StopSel=**, MaxFragments=2, MaxWords=35, MinWords=12, '\n2860                                    'FragmentDelimiter=\" \u2026 \"') AS extrait\n2861                 FROM documents, to_tsquery('french', %(q)s) AS requete\n2862                 WHERE statut = ANY(%(statuts)s) AND recherche @@ requete\n2863                   AND (%(niveau)s::text IS NULL OR niveau = %(niveau)s)\n2864                   AND (%(matiere)s::text IS NULL OR matiere = %(matiere)s)\n2865                 ORDER BY ts_rank(recherche, requete) DESC LIMIT %(limite)s\"\"\",\n2866             {\"q\": requete, \"niveau\": niveau or None, \"matiere\": matiere or None, \"limite\": limite,\n",
+      "col_offset": 16,
+      "end_col_offset": 76,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2857,
+      "line_range": [
+        2857,
+        2858,
+        2859,
+        2860,
+        2861,
+        2862,
+        2863,
+        2864,
+        2865
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "2954     with connect() as c, c.transaction():\n2955         n = c.execute(f\"UPDATE import_fichiers SET {sql} WHERE kdrive_id = ANY(%s) AND decision IN {avant}\",\n2956                       (ids,)).rowcount\n",
+      "col_offset": 24,
+      "end_col_offset": 51,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 2955,
+      "line_range": [
+        2955
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3039         return [(r[\"texte\"], r[\"v\"]) for r in c.execute(\n3040             f\"SELECT texte, {colonne} AS v FROM passages WHERE document_id = %s ORDER BY rang\", (doc_id,)).fetchall()]\n3041 \n",
+      "col_offset": 14,
+      "end_col_offset": 28,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3040,
+      "line_range": [
+        3040
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3111             mots = c.execute(\n3112                 f\"\"\"SELECT p.id FROM passages p JOIN documents d ON d.id = p.document_id,\n3113                            to_tsquery('french', %(q)s) AS requete\n3114                     WHERE {where} AND p.recherche @@ requete\n3115                     ORDER BY ts_rank(p.recherche, requete) DESC LIMIT 25\"\"\", {**p, \"q\": requete}).fetchall()\n3116             for rang, r in enumerate(mots):\n",
+      "col_offset": 20,
+      "end_col_offset": 26,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3112,
+      "line_range": [
+        3112,
+        3113,
+        3114,
+        3115
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3119             sens = c.execute(\n3120                 f\"\"\"SELECT p.id FROM passages p JOIN documents d ON d.id = p.document_id\n3121                     WHERE {where} AND p.vecteur IS NOT NULL AND p.vecteur <=> %(v)s::vector < %(dmax)s\n3122                     ORDER BY p.vecteur <=> %(v)s::vector LIMIT 25\"\"\",\n3123                 {**p, \"v\": str(vecteur), \"dmax\": DISTANCE_MAX}).fetchall()\n",
+      "col_offset": 20,
+      "end_col_offset": 26,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3120,
+      "line_range": [
+        3120,
+        3121,
+        3122
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3193             # Les articles compt\u00e9s en un seul passage (avant : un parcours complet de la table par sujet)\n3194             f\"\"\"SELECT s.*, f.id AS recherche_id, f.erreur AS recherche_erreur, coalesce(c.n, 0) AS n\n3195                FROM sujets s LEFT JOIN flux f ON f.sujet_id = s.id\n3196                LEFT JOIN (SELECT x.sujet, count(*) AS n FROM articles a, unnest(a.sujets) AS x(sujet)\n3197                           WHERE {_du_compte()} AND (a.tri <> 'ia' OR a.score >= %s) GROUP BY x.sujet) c ON c.sujet = s.id\n3198                ORDER BY s.nom\"\"\", (SEUIL_POUR_TOI,)).fetchall()\n3199 \n",
+      "col_offset": 16,
+      "end_col_offset": 32,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3194,
+      "line_range": [
+        3194,
+        3195,
+        3196,
+        3197,
+        3198
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3211         with connect() as c:\n3212             c.execute(f\"UPDATE sujets SET {', '.join(f'{k} = %s' for k in champs)} WHERE id = %s\",\n3213                       (*champs.values(), sujet_id))\n",
+      "col_offset": 24,
+      "end_col_offset": 42,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3212,
+      "line_range": [
+        3212
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3234             # Les comptes de chaque source en un seul passage (avant : 4 sous-requ\u00eates par source, ~4 s avec 75 sources)\n3235             f\"\"\"SELECT f.*, s.nom AS sujet, coalesce(c.n, 0) AS n, coalesce(c.non_lus, 0) AS non_lus, c.dernier,\n3236                       (SELECT a.media FROM articles a WHERE a.flux_id = f.id ORDER BY a.publie_le DESC LIMIT 1) AS media\n3237                FROM flux f LEFT JOIN sujets s ON s.id = f.sujet_id\n3238                LEFT JOIN (SELECT a.flux_id, count(*) AS n, count(*) FILTER (WHERE NOT a.lu) AS non_lus,\n3239                                  max(a.publie_le) AS dernier\n3240                           FROM articles a WHERE {_du_compte()} GROUP BY a.flux_id) c ON c.flux_id = f.id\n3241                ORDER BY f.sujet_id IS NOT NULL, lower(coalesce(nullif(f.titre, ''), f.url))\"\"\").fetchall()\n3242 \n",
+      "col_offset": 16,
+      "end_col_offset": 48,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3235,
+      "line_range": [
+        3235,
+        3236,
+        3237,
+        3238,
+        3239,
+        3240,
+        3241
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3258         with connect() as c:\n3259             c.execute(f\"UPDATE flux SET {', '.join(f'{k} = %s' for k in champs)} WHERE id = %s\",\n3260                       (*champs.values(), flux_id))\n",
+      "col_offset": 24,
+      "end_col_offset": 40,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3259,
+      "line_range": [
+        3259
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3312     with connect() as c:\n3313         c.execute(f\"UPDATE articles a SET alerte = true WHERE a.id = ANY(%s) AND NOT a.alerte AND {_du_compte()}\",\n3314                   (list(ids),))\n",
+      "col_offset": 20,
+      "end_col_offset": 98,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3313,
+      "line_range": [
+        3313
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3324             # de 2 jours de tous les comptes, \u00e0 chaque tour de 30 s du worker\n3325             f\"\"\"SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier\n3326                FROM articles a JOIN flux f ON f.id = a.flux_id\n3327                WHERE {_du_compte()} AND a.tri <> 'attente'\n3328                  AND (NOT a.annonce OR (a.alerte AND a.publie_le > now() - make_interval(days => %s)))\n3329                ORDER BY a.publie_le\"\"\", (jours_alertes,)).fetchall()\n3330 \n",
+      "col_offset": 16,
+      "end_col_offset": 21,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3325,
+      "line_range": [
+        3325,
+        3326,
+        3327,
+        3328,
+        3329
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3387         return c.execute(\n3388             f\"\"\"SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, {COUVERTURE} AS sources\n3389                 FROM articles a JOIN flux f ON f.id = a.flux_id\n3390                 WHERE a.publie_le > now() - make_interval(hours => %(heures)s)\n3391                   AND ((a.tri = 'ia' AND (a.alerte OR (a.score >= %(seuil)s AND {PERTINENT})))\n3392                        -- compte sans forfait : r\u00e9sum\u00e9 repris de l'IA, rang\u00e9 dans ses sujets par mots-cl\u00e9s\n3393                        OR (a.tri = 'mots_cles' AND a.pourquoi IS NOT NULL AND cardinality(a.sujets) > 0))\n3394                 ORDER BY a.alerte DESC, coalesce(a.score, %(seuil)s) DESC, a.publie_le DESC LIMIT %(limite)s\"\"\",\n3395             {\"heures\": heures, \"seuil\": max(seuil, SEUIL_POUR_TOI), \"limite\": limite}).fetchall()\n",
+      "col_offset": 16,
+      "end_col_offset": 77,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3388,
+      "line_range": [
+        3388,
+        3389,
+        3390,
+        3391,
+        3392,
+        3393,
+        3394
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3612                 ordre_total = \"\" if q else \" ORDER BY a.publie_le DESC\"\n3613                 total = c.execute(f\"SELECT count(*) AS n FROM (SELECT 1 {filtre}{ordre_total} LIMIT %(plafond)s) t\",\n3614                                   p).fetchone()[\"n\"]\n",
+      "col_offset": 36,
+      "end_col_offset": 72,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3613,
+      "line_range": [
+        3613
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3627     with connect() as c:\n3628         flux = c.execute(f\"\"\"SELECT id, translate(lower(coalesce(titre, '')), '{ACCENTS[0]}', '{ACCENTS[1]}') AS nom\n3629                              FROM flux a WHERE {_du_compte()}\"\"\").fetchall()\n3630     # Motif LIKE \u00ab %mot% \u00bb (caract\u00e8res sp\u00e9ciaux \u00e9chapp\u00e9s par _motif) \u2192 le mot tel quel\n",
+      "col_offset": 29,
+      "end_col_offset": 79,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3628,
+      "line_range": [
+        3628,
+        3629
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3640         r = c.execute(\n3641             f\"\"\"SELECT count(*) AS nouveaux, count(DISTINCT coalesce(a.evenement, a.id::text)) FILTER (WHERE a.alerte) AS alertes,\n3642                        count(DISTINCT coalesce(a.evenement, a.id::text)) AS histoires,\n3643                        count(*) FILTER (WHERE NOT a.lu) AS non_lus\n3644                 FROM articles a JOIN flux f ON f.id = a.flux_id\n3645                 WHERE {_du_compte()} AND a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}\"\"\", p).fetchone()\n3646         # Le nombre de sources (COUVERTURE) une fois par histoire, apr\u00e8s le choix de son article : avant, il \u00e9tait\n",
+      "col_offset": 16,
+      "end_col_offset": 22,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3641,
+      "line_range": [
+        3641,
+        3642,
+        3643,
+        3644,
+        3645
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3648         tops = c.execute(\n3649             f\"\"\"SELECT a.id, a.evenement, a.titre, a.titre_ia, a.lien, a.pourquoi, a.alerte, a.score, a.lu, a.publie_le,\n3650                        a.source, {COUVERTURE} AS sources\n3651                 FROM (SELECT DISTINCT ON (coalesce(a.evenement, a.id::text)) a.id, a.compte_id, a.evenement, a.titre,\n3652                              a.titre_ia, a.lien, a.pourquoi, a.alerte, a.score, a.lu, a.publie_le,\n3653                              coalesce(nullif(f.titre, ''), f.site) AS source\n3654                       FROM articles a JOIN flux f ON f.id = a.flux_id\n3655                       WHERE {_du_compte()} AND a.cree_le > %(depuis)s AND a.tri <> 'attente' AND {PERTINENT}\n3656                       ORDER BY coalesce(a.evenement, a.id::text), a.alerte DESC, a.score DESC NULLS LAST, a.publie_le DESC) a\n3657                 ORDER BY a.alerte DESC, coalesce(a.score, 0.55) + 0.05 * least({COUVERTURE} - 1, 4) DESC, a.publie_le DESC\n3658                 LIMIT %(limite)s\"\"\", p).fetchall()\n3659     return {**r, \"a_la_une\": [_editeur(t) for t in tops]}\n",
+      "col_offset": 16,
+      "end_col_offset": 33,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3649,
+      "line_range": [
+        3649,
+        3650,
+        3651,
+        3652,
+        3653,
+        3654,
+        3655,
+        3656,
+        3657,
+        3658
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3666         return c.execute(\n3667             \"\"\"SELECT min(a.notion) AS notion, count(*) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) AS n,\n3668                       count(DISTINCT a.flux_id) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) AS sources,\n3669                       count(*) FILTER (WHERE a.publie_le <= now() - make_interval(hours => %(h)s)) AS avant,\n3670                       bool_or(a.alerte AND a.publie_le > now() - make_interval(hours => %(h)s)) AS alerte\n3671                FROM articles a\n3672                WHERE {du_compte} AND a.notion IS NOT NULL AND a.tri <> 'attente' AND coalesce(a.score, 0.5) >= 0.3\n3673                  AND a.publie_le > now() - make_interval(hours => %(tout)s)\n3674                GROUP BY lower(a.notion)\n3675                HAVING count(*) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) >= 2\n3676                   AND count(DISTINCT a.flux_id) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) >= 2\n3677                ORDER BY bool_or(a.alerte AND a.publie_le > now() - make_interval(hours => %(h)s)) DESC,\n3678                         count(DISTINCT a.flux_id) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) DESC,\n3679                         count(*) FILTER (WHERE a.publie_le > now() - make_interval(hours => %(h)s)) DESC\n3680                LIMIT %(limite)s\"\"\".replace(\"{du_compte}\", _du_compte()),\n3681             {\"h\": heures, \"tout\": heures + avant, \"limite\": limite}).fetchall()\n",
+      "col_offset": 12,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "LOW",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3667,
+      "line_range": [
+        3667,
+        3668,
+        3669,
+        3670,
+        3671,
+        3672,
+        3673,
+        3674,
+        3675,
+        3676,
+        3677,
+        3678,
+        3679,
+        3680
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3703         with connect() as c:\n3704             c.execute(f\"UPDATE articles SET {', '.join(f'{k} = %s' for k in champs)} WHERE id = %s\",\n3705                       (*champs.values(), article_id))\n",
+      "col_offset": 24,
+      "end_col_offset": 44,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3704,
+      "line_range": [
+        3704
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3710     with connect() as c:\n3711         c.execute(f\"UPDATE articles a SET lu = true FROM flux f WHERE f.id = a.flux_id AND NOT a.lu\"\n3712                   f\"{' AND ' + PERTINENT if vue == 'pour_toi' else ''}\", {\"seuil\": SEUIL_POUR_TOI})\n3713 \n",
+      "col_offset": 20,
+      "end_col_offset": 99,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3711,
+      "line_range": [
+        3711,
+        3712
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3737         return c.execute(\n3738             f\"\"\"SELECT count(*) AS n FROM articles a JOIN flux f ON f.id = a.flux_id\n3739                 WHERE {_du_compte()} AND NOT a.lu AND a.publie_le > now() - interval '3 days' AND {PERTINENT}\"\"\",\n3740             {\"seuil\": SEUIL_POUR_TOI}).fetchone()[\"n\"]\n",
+      "col_offset": 16,
+      "end_col_offset": 22,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3738,
+      "line_range": [
+        3738,
+        3739
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3753         return [dict(r) for r in c.execute(\n3754             f\"\"\"SELECT a.id, a.titre, a.titre_ia, a.pourquoi, a.evenement, a.publie_le,\n3755                        coalesce(nullif(f.titre, ''), f.site) AS source\n3756                 FROM articles a JOIN flux f ON f.id = a.flux_id\n3757                 WHERE {_du_compte()} AND a.alerte AND NOT a.alerte_vue AND NOT a.lu\n3758                   AND a.publie_le > now() - make_interval(hours => %s)\n3759                 ORDER BY a.publie_le DESC LIMIT 30\"\"\", (heures,)).fetchall()]\n3760 \n",
+      "col_offset": 16,
+      "end_col_offset": 22,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3754,
+      "line_range": [
+        3754,
+        3755,
+        3756,
+        3757,
+        3758,
+        3759
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3770         if ids is None:\n3771             return c.execute(f\"UPDATE articles a SET alerte_vue = true WHERE {_du_compte()} AND a.alerte AND NOT a.alerte_vue\").rowcount\n3772         return c.execute(\n",
+      "col_offset": 31,
+      "end_col_offset": 77,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3771,
+      "line_range": [
+        3771
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3772         return c.execute(\n3773             f\"\"\"UPDATE articles a SET alerte_vue = true\n3774                 WHERE {_du_compte()} AND a.alerte AND NOT a.alerte_vue\n3775                   AND (a.id = ANY(%(ids)s) OR a.evenement IN (SELECT evenement FROM articles\n3776                                                               WHERE id = ANY(%(ids)s) AND evenement IS NOT NULL))\"\"\",\n3777             {\"ids\": [int(i) for i in ids]}).rowcount\n",
+      "col_offset": 16,
+      "end_col_offset": 22,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3773,
+      "line_range": [
+        3773,
+        3774,
+        3775,
+        3776
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3798     with sans_compte(), connect() as c:\n3799         total = c.execute(f\"SELECT count(*) AS n FROM securite {filtre}\", params).fetchone()[\"n\"]\n3800         lignes = c.execute(f\"SELECT * FROM securite {filtre} ORDER BY le DESC, id DESC LIMIT %s OFFSET %s\",\n",
+      "col_offset": 28,
+      "end_col_offset": 63,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3799,
+      "line_range": [
+        3799
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3799         total = c.execute(f\"SELECT count(*) AS n FROM securite {filtre}\", params).fetchone()[\"n\"]\n3800         lignes = c.execute(f\"SELECT * FROM securite {filtre} ORDER BY le DESC, id DESC LIMIT %s OFFSET %s\",\n3801                            params + [limite, decalage]).fetchall()\n",
+      "col_offset": 29,
+      "end_col_offset": 52,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3800,
+      "line_range": [
+        3800
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "3876     with sans_compte(), connect() as c:\n3877         c.execute(f\"UPDATE comptes SET {cols} WHERE id = %s\", (*champs.values(), compte_id))\n3878 \n",
+      "col_offset": 20,
+      "end_col_offset": 39,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 3877,
+      "line_range": [
+        3877
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4125     with connect() as c:\n4126         return c.execute(f\"UPDATE {table} SET public = %s WHERE id = %s AND compte_id = claunote_compte() RETURNING id\",\n4127                          (public, element_id)).fetchone() is not None\n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4126,
+      "line_range": [
+        4126
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4164         return c.execute(\n4165             f\"\"\"SELECT d.id, d.titre, d.nom, d.niveau, d.matiere, d.type, d.chapitre, d.date_doc, d.compte_id, {_AUTEUR}\n4166                 FROM documents d JOIN comptes a ON a.id = d.compte_id WHERE {_DOC_PUBLIC}\n4167                 ORDER BY auteur, d.niveau DESC, d.matiere, d.type, d.date_doc DESC NULLS LAST, d.id DESC\"\"\").fetchall()\n4168 \n",
+      "col_offset": 16,
+      "end_col_offset": 111,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4165,
+      "line_range": [
+        4165,
+        4166,
+        4167
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4172         return c.execute(\n4173             f\"\"\"SELECT r.id, r.genre, r.sujet, r.niveau, r.matiere, r.cree_le, r.campagne_id, r.compte_id, {_AUTEUR}\n4174                 FROM revisions r JOIN comptes a ON a.id = r.compte_id WHERE {_REV_PUBLIQUE}\n4175                 ORDER BY r.cree_le DESC, r.id DESC\"\"\").fetchall()\n4176 \n",
+      "col_offset": 16,
+      "end_col_offset": 107,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4173,
+      "line_range": [
+        4173,
+        4174,
+        4175
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4180         return c.execute(\n4181             f\"\"\"SELECT k.id, k.titre, k.debut, k.fin, k.compte_id, {_AUTEUR}\n4182                 FROM campagnes k JOIN comptes a ON a.id = k.compte_id\n4183                 WHERE k.public AND k.compte_id <> claunote_compte() ORDER BY k.debut DESC, k.id DESC\"\"\").fetchall()\n4184 \n",
+      "col_offset": 16,
+      "end_col_offset": 67,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4181,
+      "line_range": [
+        4181,
+        4182,
+        4183
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4187     with partages(), connect() as c:\n4188         return c.execute(f\"SELECT d.*, {_AUTEUR} FROM documents d JOIN comptes a ON a.id = d.compte_id \"\n4189                          f\"WHERE d.id = %s AND {_DOC_PUBLIC}\", (doc_id,)).fetchone()\n4190 \n",
+      "col_offset": 27,
+      "end_col_offset": 39,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4188,
+      "line_range": [
+        4188,
+        4189
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4193     with partages(), connect() as c:\n4194         return c.execute(f\"SELECT r.*, {_AUTEUR} FROM revisions r JOIN comptes a ON a.id = r.compte_id \"\n4195                          f\"WHERE r.id = %s AND {_REV_PUBLIQUE}\", (rev_id,)).fetchone()\n4196 \n",
+      "col_offset": 27,
+      "end_col_offset": 39,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4194,
+      "line_range": [
+        4194,
+        4195
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4206     with partages(), connect() as c:\n4207         k = c.execute(f\"SELECT k.*, {_AUTEUR} FROM campagnes k JOIN comptes a ON a.id = k.compte_id \"\n4208                       \"WHERE k.id = %s AND k.public AND k.compte_id <> claunote_compte()\", (campagne_id,)).fetchone()\n4209         if k is None:\n",
+      "col_offset": 24,
+      "end_col_offset": 36,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4207,
+      "line_range": [
+        4207,
+        4208
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4218     with partages(), connect() as c:\n4219         rows = c.execute(f\"SELECT d.id, d.titre, d.nom FROM documents d WHERE d.id = ANY(%s) AND {_DOC_PUBLIC}\",\n4220                          (ids,)).fetchall()\n",
+      "col_offset": 27,
+      "end_col_offset": 97,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4219,
+      "line_range": [
+        4219
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4231     with sans_compte(), connect() as c:\n4232         ok = c.execute(f\"UPDATE {table} SET validation = 'attente', demande_le = now() \"\n4233                        f\"WHERE id = %s AND validation IS NULL\", (item_id,)).rowcount == 1\n4234         if ok and table == \"campagnes\":   # ses supports font partie de la m\u00eame demande\n",
+      "col_offset": 25,
+      "end_col_offset": 32,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4232,
+      "line_range": [
+        4232,
+        4233
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4243         revs = c.execute(\n4244             f\"\"\"SELECT 'revision' AS quoi, r.id, r.genre, r.sujet, r.consigne, r.retouche, r.doc_ids, r.niveau,\n4245                        r.matiere, r.demande_le, r.compte_id, {_AUTEUR}\n4246                 FROM revisions r JOIN comptes a ON a.id = r.compte_id\n4247                 WHERE r.validation = 'attente' AND r.statut = 'en_attente' AND r.campagne_id IS NULL\"\"\").fetchall()\n4248         camps = c.execute(\n",
+      "col_offset": 16,
+      "end_col_offset": 61,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4244,
+      "line_range": [
+        4244,
+        4245,
+        4246,
+        4247
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4248         camps = c.execute(\n4249             f\"\"\"SELECT 'campagne' AS quoi, k.id, 'campagne' AS genre, k.titre AS sujet, k.consigne, NULL AS retouche,\n4250                        k.debut, k.fin, k.demande_le, k.compte_id, {_AUTEUR},\n4251                        (SELECT count(*) FROM revisions r WHERE r.campagne_id = k.id) AS nb_supports\n4252                 FROM campagnes k JOIN comptes a ON a.id = k.compte_id\n4253                 WHERE k.validation = 'attente' AND k.statut = 'en_attente'\"\"\").fetchall()\n4254     return sorted([*revs, *camps], key=lambda d: (d[\"demande_le\"] is None, d[\"demande_le\"]))\n",
+      "col_offset": 16,
+      "end_col_offset": 66,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4249,
+      "line_range": [
+        4249,
+        4250,
+        4251,
+        4252,
+        4253
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4304         return c.execute(\n4305             f\"\"\"SELECT d.niveau, d.matiere, d.type, count(*) AS n, string_agg(DISTINCT coalesce(nullif(a.nom, ''), a.identifiant), ', ') AS auteurs\n4306                 FROM documents d JOIN comptes a ON a.id = d.compte_id WHERE {_DOC_PUBLIC}\n4307                 GROUP BY d.niveau, d.matiere, d.type ORDER BY d.niveau, d.matiere, d.type\"\"\").fetchall()\n4308 \n",
+      "col_offset": 16,
+      "end_col_offset": 76,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4305,
+      "line_range": [
+        4305,
+        4306,
+        4307
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4312         return c.execute(\n4313             f\"\"\"SELECT d.id, d.titre, d.nom, d.chapitre, d.date_doc, d.resume, {_AUTEUR}\n4314                 FROM documents d JOIN comptes a ON a.id = d.compte_id\n4315                 WHERE {_DOC_PUBLIC} AND d.niveau = %s AND d.matiere = %s AND d.type = %s\n4316                 ORDER BY d.date_doc DESC NULLS LAST, d.id DESC\"\"\", (niveau, matiere, type_)).fetchall()\n4317 \n",
+      "col_offset": 16,
+      "end_col_offset": 79,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4313,
+      "line_range": [
+        4313,
+        4314,
+        4315,
+        4316
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4347     with connect() as c:\n4348         return c.execute(f\"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} \"\n4349                          \"WHERE n.id = %s\", (note_id,)).fetchone()\n4350 \n",
+      "col_offset": 27,
+      "end_col_offset": 97,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4348,
+      "line_range": [
+        4348,
+        4349
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4362     with connect() as c:\n4363         r = c.execute(f\"UPDATE notes SET {cols}, maj_le = clock_timestamp() WHERE id = %s AND {_A_L_AUTEUR} \"\n4364                       \"AND (%s::timestamptz IS NULL OR maj_le = %s::timestamptz) RETURNING maj_le\",\n4365                       (*champs.values(), note_id, base, base)).fetchone()\n",
+      "col_offset": 24,
+      "end_col_offset": 41,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4363,
+      "line_range": [
+        4363,
+        4364
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4367             return \"ok\", r[\"maj_le\"]\n4368         actuelle = c.execute(f\"SELECT id, titre, contenu, maj_le FROM notes WHERE id = %s AND {_A_L_AUTEUR}\",\n4369                              (note_id,)).fetchone()\n",
+      "col_offset": 31,
+      "end_col_offset": 94,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4368,
+      "line_range": [
+        4368
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4379     with connect() as c:\n4380         return c.execute(f\"UPDATE notes SET {cols} WHERE id = %s AND {_A_L_AUTEUR}\",\n4381                          (*champs.values(), note_id)).rowcount == 1\n",
+      "col_offset": 27,
+      "end_col_offset": 44,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4380,
+      "line_range": [
+        4380
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4385     with connect() as c:\n4386         return c.execute(f\"DELETE FROM notes WHERE id = %s AND {_A_L_AUTEUR}\", (note_id,)).rowcount == 1\n4387 \n",
+      "col_offset": 27,
+      "end_col_offset": 63,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4386,
+      "line_range": [
+        4386
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4419     with partages() if publiques_des_autres else nullcontext(), connect() as c:\n4420         return c.execute(f\"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE {' AND '.join(conditions)} ORDER BY {ordre}\",\n4421                          params).fetchall()\n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4420,
+      "line_range": [
+        4420
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4440     with connect() as c:\n4441         return c.execute(f\"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.document_id = %s AND n.archive_le IS NULL \"\n4442                          f\"AND n.{_A_L_AUTEUR} ORDER BY n.epinglee DESC, n.maj_le DESC\", (doc_id,)).fetchall()\n4443 \n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4441,
+      "line_range": [
+        4441,
+        4442
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4447     with connect() as c:\n4448         return c.execute(f\"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.matiere = %s AND n.niveau IS NOT DISTINCT FROM %s \"\n4449                          f\"AND n.archive_le IS NULL AND n.{_A_L_AUTEUR} ORDER BY n.epinglee DESC, n.maj_le DESC\",\n4450                          (matiere, niveau)).fetchall()\n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4448,
+      "line_range": [
+        4448,
+        4449
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4455     with partages(), connect() as c:\n4456         return c.execute(f\"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.document_id = %s AND n.public \"\n4457                          \"AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() ORDER BY n.maj_le DESC\",\n4458                          (doc_id,)).fetchall()\n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4456,
+      "line_range": [
+        4456,
+        4457
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4465     with connect() as c:\n4466         return c.execute(f\"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.matiere = %s AND n.niveau IS NOT DISTINCT FROM %s \"\n4467                          f\"AND n.document_id IS NULL AND n.archive_le IS NULL AND n.{_A_L_AUTEUR} \"\n4468                          \"ORDER BY n.epinglee DESC, n.maj_le DESC\", (matiere, niveau)).fetchall()\n4469 \n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4466,
+      "line_range": [
+        4466,
+        4467,
+        4468
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4475     with connect() as c:\n4476         return c.execute(f\"UPDATE notes SET document_id = %s, niveau = CASE WHEN matiere IS NULL THEN %s ELSE niveau END, \"\n4477                          f\"kdrive_copie_le = CASE WHEN matiere IS NULL AND %s::text IS NOT NULL THEN NULL \"\n4478                          f\"ELSE kdrive_copie_le END, \"\n4479                          f\"matiere = coalesce(matiere, %s) WHERE id = %s AND {_A_L_AUTEUR}\",\n4480                          (document_id, niveau, matiere, matiere, note_id)).rowcount == 1\n",
+      "col_offset": 27,
+      "end_col_offset": 77,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4476,
+      "line_range": [
+        4476,
+        4477,
+        4478,
+        4479
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4499         return c.execute(\n4500             f\"\"\"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE}\n4501                WHERE n.archive_le IS NULL AND length(btrim(n.contenu)) > 0\n4502                  AND (n.compte_id = claunote_compte() OR n.public) AND NOT (n.id = ANY(%(exclues)s))\n4503                  AND (n.id = ANY(%(choisies)s) OR n.document_id = ANY(%(docs)s)\n4504                       OR (EXISTS (SELECT 1 FROM unnest(%(niveaux)s::text[], %(noms)s::text[]) AS m(niv, mat)\n4505                                   WHERE n.matiere = m.mat AND coalesce(n.niveau, '') = m.niv)\n4506                           AND (%(souple)s::text IS NULL OR n.recherche @@ to_tsquery('french', %(souple)s))))\n4507                ORDER BY coalesce(n.id = ANY(%(choisies)s) OR n.document_id = ANY(%(docs)s), false) DESC,\n4508                         CASE WHEN %(souple)s::text IS NULL THEN 0\n4509                              ELSE ts_rank(n.recherche, to_tsquery('french', %(souple)s)) END DESC,\n4510                         n.compte_id <> claunote_compte(), n.epinglee DESC, n.maj_le DESC, n.id\"\"\",\n4511             {\"exclues\": list(exclues or []), \"choisies\": list(choisies or []), \"docs\": list(doc_ids or []),\n",
+      "col_offset": 16,
+      "end_col_offset": 86,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4500,
+      "line_range": [
+        4500,
+        4501,
+        4502,
+        4503,
+        4504,
+        4505,
+        4506,
+        4507,
+        4508,
+        4509,
+        4510
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4519     with partages(), connect() as c:\n4520         lignes = c.execute(f\"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} \"\n4521                            \"WHERE n.id = ANY(%s) AND (n.compte_id = claunote_compte() OR n.public)\",\n4522                            (list(ids),)).fetchall()\n",
+      "col_offset": 29,
+      "end_col_offset": 99,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4520,
+      "line_range": [
+        4520,
+        4521
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4531     with connect() as c:\n4532         return c.execute(f\"SELECT * FROM notes WHERE id = ANY(%s) AND {_A_L_AUTEUR} ORDER BY maj_le DESC\",\n4533                          (list(ids),)).fetchall()\n",
+      "col_offset": 27,
+      "end_col_offset": 70,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4532,
+      "line_range": [
+        4532
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4555         params[0] = souple\n4556         return c.execute(f\"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} \"\n4557                          f\"WHERE {' AND '.join(conditions)} \"\n4558                          \"ORDER BY ts_rank(n.recherche, to_tsquery('french', %s)) DESC, n.compte_id <> claunote_compte() LIMIT %s\",\n4559                          (*params, requete, limite)).fetchall()\n",
+      "col_offset": 27,
+      "end_col_offset": 97,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4556,
+      "line_range": [
+        4556,
+        4557,
+        4558
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4565         return c.execute(\n4566             f\"\"\"SELECT n.id, n.titre, n.niveau, n.matiere, n.maj_le, left(n.contenu, 600) AS debut,\n4567                       ts_headline('french', n.contenu, requete, 'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait\n4568                FROM notes n, websearch_to_tsquery('french', %s) AS requete\n4569                WHERE n.recherche @@ requete AND n.archive_le IS NULL AND n.{_A_L_AUTEUR}\n4570                ORDER BY ts_rank(n.recherche, requete) DESC LIMIT %s\"\"\", (q, limite)).fetchall()\n4571 \n",
+      "col_offset": 16,
+      "end_col_offset": 75,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4566,
+      "line_range": [
+        4566,
+        4567,
+        4568,
+        4569,
+        4570
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4598     with partages(), connect() as c:\n4599         return c.execute(f\"SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.public AND n.archive_le IS NULL \"\n4600                          \"AND n.compte_id <> claunote_compte() ORDER BY n.maj_le DESC, n.id DESC\").fetchall()\n4601 \n",
+      "col_offset": 27,
+      "end_col_offset": 34,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4599,
+      "line_range": [
+        4599,
+        4600
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "4604     with partages(), connect() as c:\n4605         return c.execute(f\"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} \"\n4606                          \"WHERE n.id = %s AND n.public AND n.archive_le IS NULL AND n.compte_id <> claunote_compte()\",\n4607                          (note_id,)).fetchone()\n",
+      "col_offset": 27,
+      "end_col_offset": 97,
+      "filename": "claunote/db.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 4605,
+      "line_range": [
+        4605,
+        4606
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "65     rendu = html.escape(proteges, quote=False).replace(\"\\n\", \"<br>\")\n66     return Markup(restaurer(rendu, formules))\n67 \n",
+      "col_offset": 11,
+      "end_col_offset": 45,
+      "filename": "claunote/formules.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 66,
+      "line_range": [
+        66
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "597     texte = html.escape(texte)\n598     return Markup(texte.replace(\"&lt;b&gt;\", \"<b>\").replace(\"&lt;/b&gt;\", \"</b>\"))\n599 \n",
+      "col_offset": 11,
+      "end_col_offset": 82,
+      "filename": "claunote/main.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 598,
+      "line_range": [
+        598
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "658     rendu = re.sub(r\"\\[([DW]\\d+)\\]\", lien, rendu)\n659     return Markup(re.sub(r\"\\[IA\\]\", HORS_COURS, rendu))\n660 \n",
+      "col_offset": 11,
+      "end_col_offset": 55,
+      "filename": "claunote/main.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 659,
+      "line_range": [
+        659
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "669 HORS_COURS = '<span class=\"ajout-ia\" title=\"Ajout\u00e9 par l\\'IA : ce n\\'est pas dans tes cours\">pas dans tes cours</span>'\n670 templates.env.globals[\"HORS_COURS\"] = Markup(HORS_COURS)\n671 \n",
+      "col_offset": 38,
+      "end_col_offset": 56,
+      "filename": "claunote/main.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 670,
+      "line_range": [
+        670
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "4040     if not motifs:\n4041         return Markup(texte)\n4042     return Markup(re.sub(\"(\" + \"|\".join(motifs) + \")\", r\"<mark>\\1</mark>\", texte, flags=re.I))\n",
+      "col_offset": 15,
+      "end_col_offset": 28,
+      "filename": "claunote/main.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 4041,
+      "line_range": [
+        4041
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "4041         return Markup(texte)\n4042     return Markup(re.sub(\"(\" + \"|\".join(motifs) + \")\", r\"<mark>\\1</mark>\", texte, flags=re.I))\n4043 \n",
+      "col_offset": 11,
+      "end_col_offset": 94,
+      "filename": "claunote/main.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 4042,
+      "line_range": [
+        4042
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "4724 def rendu_note(texte: str | None, cochables: bool = False) -> Markup:\n4725     return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))\n4726 \n",
+      "col_offset": 11,
+      "end_col_offset": 73,
+      "filename": "claunote/main.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 4725,
+      "line_range": [
+        4725
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "5133         def rendu(texte):\n5134             return Markup(str(avec_sources(rendu_markdown(texte), visibles, web))\n5135                           .replace('href=\"/doc/', 'href=\"/partages/doc/'))\n5136         if rev[\"genre\"] == \"examen\":\n",
+      "col_offset": 19,
+      "end_col_offset": 74,
+      "filename": "claunote/main.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 5134,
+      "line_range": [
+        5134,
+        5135
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "41         rendu = rendu.replace(\"[IA]\", '<span class=\"ajout-ia\">pas dans tes cours</span>')\n42     return Markup(schemas.restaurer(rendu, figures))\n43 \n",
+      "col_offset": 11,
+      "end_col_offset": 52,
+      "filename": "claunote/pdf.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 42,
+      "line_range": [
+        42
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "75             n += 1\n76     return Markup(titre), Markup(\"\".join(blocs))\n77 \n",
+      "col_offset": 11,
+      "end_col_offset": 24,
+      "filename": "claunote/pdf.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 76,
+      "line_range": [
+        76
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "75             n += 1\n76     return Markup(titre), Markup(\"\".join(blocs))\n77 \n",
+      "col_offset": 26,
+      "end_col_offset": 48,
+      "filename": "claunote/pdf.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 76,
+      "line_range": [
+        76
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    },
+    {
+      "code": "98             if t in tables:   # noms fixes de TABLES_CLES : jamais de texte venu de l'ext\u00e9rieur\n99                 lignes[t] = c.execute(f\"SELECT count(*) AS n FROM {t}\").fetchone()[\"n\"]\n100     return {\"tables\": tables, \"lignes\": lignes}\n",
+      "col_offset": 40,
+      "end_col_offset": 66,
+      "filename": "claunote/restauration.py",
+      "issue_confidence": "MEDIUM",
+      "issue_cwe": {
+        "id": 89,
+        "link": "https://cwe.mitre.org/data/definitions/89.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Possible SQL injection vector through string-based query construction.",
+      "line_number": 99,
+      "line_range": [
+        99
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
+      "test_id": "B608",
+      "test_name": "hardcoded_sql_expressions"
+    },
+    {
+      "code": "232     titre = f\"<figcaption>{html.escape(legende, quote=False)}</figcaption>\" if legende else \"\"\n233     return Markup(f'<figure class=\"schema\">{svg}{titre}</figure>')\n234 \n",
+      "col_offset": 11,
+      "end_col_offset": 66,
+      "filename": "claunote/schemas.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 79,
+        "link": "https://cwe.mitre.org/data/definitions/79.html"
+      },
+      "issue_severity": "MEDIUM",
+      "issue_text": "Potential XSS with ``markupsafe.Markup`` detected. Do not use ``Markup`` on untrusted data.",
+      "line_number": 233,
+      "line_range": [
+        233
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b704_markupsafe_markup_xss.html",
+      "test_id": "B704",
+      "test_name": "markupsafe_markup_xss"
+    }
+  ]
+}

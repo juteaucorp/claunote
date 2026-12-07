@@ -89,7 +89,7 @@ def changements(ancien: dict, nouveau: dict, maintenant: dt.datetime) -> list[di
         statut = c.get("statut") or ""
         if statut and statut.lower() not in (quoi.lower(), *[d.lower() for d in details]):
             details = [*details, statut]
-        empreinte = hashlib.sha1(json.dumps([quoi, etat], sort_keys=True).encode()).hexdigest()[:10]
+        empreinte = hashlib.sha1(json.dumps([quoi, etat], sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:10]
         res.append({"cle": f"edt:{_cle(c)}:{empreinte}", "jour": debut.date(), "debut": debut,
                     "matiere": c["matiere"], "quoi": quoi,
                     "titre": f"{quoi} : {c['matiere']}",
@@ -197,7 +197,7 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
                 for c in du_jour:
                     db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda")
                 continue
-            empreinte = hashlib.sha1("".join(c["cle"] for c in du_jour).encode()).hexdigest()[:10]
+            empreinte = hashlib.sha1("".join(c["cle"] for c in du_jour).encode(), usedforsecurity=False).hexdigest()[:10]
             quand = _quand(du_jour[0]["debut"], maintenant.astimezone(PARIS)).rsplit(" ", 1)[0]
             annules = sum(c["quoi"] == "Cours annulé" for c in du_jour)
             titre = (f"{annules} cours annulés {quand}" if annules == len(du_jour)
@@ -218,7 +218,7 @@ def cles_notes(notes: list[dict]) -> list[tuple[str, dict]]:
         base = json.dumps([n.get("matiere"), jour, n.get("commentaire") or "", n.get("sur"), n.get("coefficient")],
                           sort_keys=True)
         vus[base] = vus.get(base, 0) + 1
-        res.append((f"note:{hashlib.sha1(f'{base}#{vus[base]}'.encode()).hexdigest()[:16]}", n))
+        res.append((f"note:{hashlib.sha1(f'{base}#{vus[base]}'.encode(), usedforsecurity=False).hexdigest()[:16]}", n))
     return res
 
 
@@ -258,7 +258,7 @@ def suivre_notes(notes: dict | None) -> list[dict]:
         db.notifier(cle, f"Nouvelle note en {n.get('matiere')}", " · ".join(details)[:300], "/agenda")
         return [n]
     corps = " · ".join(f"{n.get('matiere')} {_libelle(n)}" for _, n in nouvelles)
-    empreinte = hashlib.sha1("".join(cle for cle, _ in nouvelles).encode()).hexdigest()[:16]
+    empreinte = hashlib.sha1("".join(cle for cle, _ in nouvelles).encode(), usedforsecurity=False).hexdigest()[:16]
     db.notifier(_du_compte(f"note:groupe:{empreinte}"), f"{len(nouvelles)} nouvelles notes", corps[:300], "/agenda")
     for cle, n in nouvelles:   # chaque note est connue : pas ré-annoncée seule ensuite
         db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda", statut="ignore")
