@@ -1,3 +1,4 @@
+import re
 import pytest
 
 from claunote import pdf, revision, schemas
@@ -56,7 +57,7 @@ def test_schema_dans_le_site_et_le_pdf(monkeypatch):
 def test_code_ordinaire_intact():
     from claunote import main
     rendu = main.rendu_markdown("```python\nprint('<svg>')\n```\n\n`dot -Tsvg`")
-    assert "figure" not in rendu and "print(" in rendu
+    assert "figure" not in rendu and "print(" in re.sub(r"<[^>]+>", "", rendu)   # coloré par Pygments : texte intact
 
 
 def test_quiz_melange_et_schema():

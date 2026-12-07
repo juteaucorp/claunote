@@ -9,8 +9,26 @@
   const CLE_TELECHARGE = compte ? `claunote-hors-ligne-le-${compte}` : null;
   const INTERVALLE = 30 * 60 * 1000;
 
-  const lire = (cle, defaut) => { try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch (e) { return defaut; } };
-  const ecrire = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) {} };
+  // Réponses gardées en double : IndexedDB (idb-keyval : sans la limite de ~5 Mo, écritures sûres, demandé
+  // « persistant » au navigateur) et localStorage (lisible tout de suite, au chargement de la page).
+  //   lecture : mémoire ◄── localStorage (immédiat) ∪ IndexedDB (dès qu'il répond : HorsLigne.pret)
+  //   écriture : mémoire ──► localStorage + IndexedDB
+  // Si l'un des deux a été vidé ou plein, l'autre suffit : aucune réponse donnée sans réseau ne se perd.
+  const IDB = window.idbKeyval;
+  const memoire = new Map();
+  const lireLocal = (cle, defaut) => { try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch (e) { return defaut; } };
+  const lire = (cle, defaut) => (memoire.has(cle) ? memoire.get(cle) : lireLocal(cle, defaut));
+  const ecrire = (cle, v) => {
+    memoire.set(cle, v);
+    try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) {}
+    if (IDB) IDB.set(cle, v).catch(() => {});
+  };
+  // Deux listes de réponses réunies sans doublon (même carte, même instant = même réponse)
+  const reunir = (a, b) => {
+    const vues = new Map();
+    for (const r of [...(a || []), ...(b || [])]) if (r && r.carte != null) vues.set(`${r.carte}:${r.le}`, r);
+    return [...vues.values()].sort((x, y) => x.le - y.le);
+  };
 
   function attente() { return CLE ? lire(CLE, []) : []; }
 
@@ -18,6 +36,16 @@
   // des cartes date d'avant la réponse, même une fois la réponse envoyée
   const CLE_JOURNAL = compte ? `claunote-revues-faites-${compte}` : null;
   function journal() { return CLE_JOURNAL ? lire(CLE_JOURNAL, []) : []; }
+
+  // IndexedDB relu une fois : ce qu'il a en plus (localStorage vidé par iOS, ou plein) revient dans les listes
+  const pret = (IDB && CLE) ? Promise.all([IDB.get(CLE), IDB.get(CLE_JOURNAL)]).then(([enAttente, faites]) => {
+    if (enAttente && enAttente.length) memoire.set(CLE, reunir(lireLocal(CLE, []), enAttente));
+    if (faites && faites.length) memoire.set(CLE_JOURNAL, reunir(lireLocal(CLE_JOURNAL, []), faites));
+    if (memoire.has(CLE)) ecrire(CLE, memoire.get(CLE));
+    if (memoire.has(CLE_JOURNAL)) ecrire(CLE_JOURNAL, memoire.get(CLE_JOURNAL));
+  }).catch(() => {}) : Promise.resolve();
+  // Le navigateur garde ces données même quand la place manque (Safari : appli sur l'écran d'accueil)
+  if (CLE && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   function ajouter(carte, note) {
     if (!CLE) return;
@@ -28,7 +56,8 @@
 
   // Les réponses données sans réseau partent dès que le site répond ; gardées tant qu'il ne répond pas
   let envoi = null;
-  function envoyer() {
+  async function envoyer() {
+    await pret;
     if (envoi) return envoi;
     const l = attente();
     if (!l.length) return Promise.resolve({ appliquees: 0, ignorees: 0 });
@@ -105,7 +134,7 @@
     zone.hidden = false;
   }
 
-  window.HorsLigne = { compte, attente, journal, ajouter, envoyer, telecharger, horsLigne: !!marque, dateCourte };
+  window.HorsLigne = { compte, attente, journal, ajouter, envoyer, telecharger, horsLigne: !!marque, dateCourte, pret };
 
   document.addEventListener("DOMContentLoaded", () => {
     const zone = document.getElementById("gardes");

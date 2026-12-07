@@ -30,7 +30,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (nombres, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
+from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -615,6 +615,7 @@ def rendu_markdown(texte: str | None) -> str:
     rendu = formules.restaurer(markdown.markdown(texte, extensions=["tables", "fenced_code"]), maths)
     rendu = RE_SAUT.sub("<br>", rendu)   # « <br> » écrit dans une case de tableau : un retour à la ligne (seule balise permise)
     rendu = schemas.code_lisible(rendu)   # « a < b » dans du code : affiché tel quel, pas « &lt; »
+    rendu = code_couleur.colorer(rendu)   # ```bash, ```cisco… en couleur (Pygments, voir code_couleur.py)
     return schemas.restaurer(liens_surs(rendu), figures)
 
 

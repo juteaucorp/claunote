@@ -1,6 +1,7 @@
 """Régressions de l'audit « génération IA » : sorties de Claude réalistes et piégeuses (simulées, sans appel)."""
 import datetime as dt
 import json
+import re
 
 import pytest
 
@@ -135,7 +136,8 @@ def test_titre_egal_a_la_matiere_garde_sa_casse():
 def test_code_echappe_une_seule_fois_site_et_pdf():
     t = "```sql\nSELECT * FROM t WHERE age < 18 AND a <> b;\n```\n\nEt `a && b` ; hors code : 5 < 6 & 7."
     for rendu in (main.rendu_markdown(t), str(pdf.md(t))):
-        assert "age &lt; 18" in rendu and "&lt;&gt; b" in rendu and "<code>a &amp;&amp; b</code>" in rendu
+        brut = re.sub(r"</?span[^>]*>", "", rendu)   # le bloc est coloré par Pygments : son texte, sans les couleurs
+        assert "age &lt; 18" in brut and "&lt;&gt; b" in brut and "<code>a &amp;&amp; b</code>" in rendu
         assert "&amp;lt;" not in rendu and "&amp;amp;" not in rendu
         assert "5 &lt; 6 &amp; 7" in rendu
     assert "<code>&lt;script&gt;</code>" in main.rendu_markdown("`<script>`")   # toujours neutralisé
@@ -156,7 +158,7 @@ def test_svg_dans_un_bloc_de_code_html_reste_du_code():
     t = ("```html\n<p>Logo</p>\n<svg width=\"10\" height=\"10\"><circle r=\"4\"/></svg>\n```\n\n"
          "```svg Cercle\n<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n```\n")
     rendu = main.rendu_markdown(t)
-    assert rendu.count('<figure class="schema">') == 1 and "&lt;svg width" in rendu
+    assert rendu.count('<figure class="schema">') == 1 and "&lt;svg width" in re.sub(r"</?span[^>]*>", "", rendu)
     assert schemas.nettoyer(t)[1:] == (1, 0) and "```html" in schemas.nettoyer(t)[0]
     assert "```html" in schemas.sans_schemas(t) and "Cercle" not in schemas.sans_schemas(t)
 

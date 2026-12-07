@@ -50,12 +50,17 @@
 {# defer : prêts avant le premier affichage (chargés après coup, le contenu apparaissait d'un coup : saccade).
    ?v=… : nouvelle adresse à chaque mise à jour, jamais l'ancien fichier gardé en cache par Cloudflare #}
 <script src="{{ statique('vendor/anime.min.js') }}" defer></script>
+<script src="{{ statique('vendor/idiomorph.min.js') }}" defer></script>
+<script src="{{ statique('vendor/floating-ui.min.js') }}" defer></script>
+<script src="{{ statique('menus.js') }}" defer></script>
 <script src="{{ statique('animations.js') }}" defer></script>
 <script src="{{ statique('gestes.js') }}" defer></script>
 <script src="{{ statique('finitions.js') }}" defer></script>
+<link rel="stylesheet" href="{{ statique('code.css') }}">
 <script src="{{ statique('haptique.js') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="{{ statique('geste.js') }}" defer></script>
+<script src="{{ statique('vendor/idb-keyval.min.js') }}" defer></script>
 <script src="{{ statique('hors_ligne.js') }}" defer></script>
 <script>
   // Formules $…$ (spans .math, voir formules.py) : KaTeX, embarqué, chargé seulement sur les pages qui en ont,
@@ -212,6 +217,8 @@
     text-transform: uppercase; color: var(--doux); }
   .titre-menu:first-child { padding-top: 4px; }
   .feuille-haut { max-height: calc(100vh - 90px); overflow-y: auto; }
+  /* Placée par Floating UI (static/menus.js) : coordonnées calculées, toujours dans l'écran */
+  .feuille-flottante { position: fixed !important; right: auto !important; bottom: auto !important; overflow-y: auto; }
   .icone-entete { display: none; }
 
   /* Téléphone : barre du haut réduite, onglets en bas (comme une appli) */
@@ -822,11 +829,16 @@
         if ((h.dataset.theme !== ici.dataset.theme || h.dataset.style !== ici.dataset.style) && !modifie(document.body)) {
           sansEntree(); location.reload(); return;
         }
+        // Idiomorph : seuls les morceaux qui ont changé sont touchés (le reste de la page ne bouge pas : images,
+        // animations, focus et défilement intacts) ; sans lui (script pas encore là), remplacement entier comme avant
+        const morph = window.Idiomorph && ((ancien, neuf, style) => Idiomorph.morph(ancien, neuf, { morphStyle: style, ignoreActiveValue: true }));
         document.querySelectorAll(".maj[id]").forEach((el) => {
           const neuf = doc.getElementById(el.id);
           if (neuf && neuf.outerHTML !== el.outerHTML) {
-            el.replaceWith(neuf); if (window.htmx) htmx.process(neuf);
-            document.dispatchEvent(new CustomEvent("claunote:maj", { detail: neuf }));   // pastille qui change : petit « pop »
+            if (morph) morph(el, neuf, "outerHTML"); else el.replaceWith(neuf);
+            const ici = document.getElementById(el.id) || neuf;
+            if (window.htmx) htmx.process(ici);
+            document.dispatchEvent(new CustomEvent("claunote:maj", { detail: ici }));   // pastille qui change : petit « pop »
           }
         });
         const zone = document.getElementById("contenu"), nouvelle = doc.getElementById("contenu");
@@ -836,7 +848,7 @@
           if (mode === "recharger" || nouvelle.dataset.vivant !== mode) { sansEntree(); location.reload(); return; }
           const ouverts = [...zone.querySelectorAll("details")].map((d) => d.open);
           const y = window.scrollY;
-          zone.innerHTML = nouvelle.innerHTML;
+          if (morph) morph(zone, nouvelle, "innerHTML"); else zone.innerHTML = nouvelle.innerHTML;
           zone.dataset.empreinte = nouvelle.dataset.empreinte;
           const details = zone.querySelectorAll("details");
           if (details.length === ouverts.length) details.forEach((d, i) => { d.open = ouverts[i]; });

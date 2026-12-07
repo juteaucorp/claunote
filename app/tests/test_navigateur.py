@@ -135,3 +135,73 @@ def test_pc_et_mode_sombre(site, navigateur):
     assert page.evaluate("document.documentElement.scrollWidth") <= 1280
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+def test_note_overtype_et_formule(site, navigateur):
+    """OverType : le Markdown se met en forme en écrivant, le champ garde son nom ; ∑ ouvre le clavier MathLive."""
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/notes/nouvelle")
+    page.wait_for_load_state("networkidle")
+    assert page.locator(".boite-overtype textarea#texte-note[name=contenu]").count() == 1
+    page.locator("#texte-note").fill("## Titre\n\nDu **gras** ici")
+    page.wait_for_timeout(200)
+    apercu = page.locator(".boite-overtype .overtype-preview")
+    assert apercu.locator("strong").count() >= 1 and "gras" in apercu.inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    # Texte posé par la page (case cochée, conflit…) : la mise en forme suit
+    page.evaluate("document.getElementById('texte-note').value = 'Nouveau **texte**'")
+    assert "Nouveau" in apercu.inner_text()
+    # Aperçu : tout l'éditeur se cache
+    page.evaluate("document.getElementById('texte-note').hidden = true")
+    assert not page.locator(".boite-overtype").is_visible()
+    page.evaluate("document.getElementById('texte-note').hidden = false")
+    page.click("#bouton-formule")
+    page.wait_for_selector("math-field.champ-maths", timeout=15000)
+    page.evaluate("document.querySelector('math-field').value = '\\\\frac{1}{2}'")
+    page.click("#valider-formule")
+    assert "$\\frac{1}{2}$" in page.locator("#texte-note").input_value()
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_menus_restent_dans_l_ecran(site, navigateur):
+    """Floating UI : le menu ••• de l'en-tête s'ouvre dans l'écran (PC)."""
+    contexte = navigateur.new_context(viewport={"width": 1100, "height": 700})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/bibliotheque")
+    page.wait_for_load_state("networkidle")
+    menu = page.locator("details.menu-plus").first
+    if menu.count():
+        menu.locator("summary").click()
+        page.wait_for_timeout(300)
+        boite = menu.locator(".feuille-haut").bounding_box()
+        assert boite and boite["x"] >= 0 and boite["x"] + boite["width"] <= 1100 and boite["y"] + 10 < 700
+        assert "feuille-flottante" in menu.locator(".feuille-haut").get_attribute("class")
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_onglets_a_glisser(site, navigateur):
+    """SortableJS : glisser une rubrique change sa position (les menus « Position » suivent)."""
+    contexte = navigateur.new_context(viewport={"width": 1100, "height": 900})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages/apparence")
+    page.wait_for_load_state("networkidle")
+    lignes = page.locator("#ordre-rubriques tr[data-cle]")
+    if lignes.count() >= 2:
+        premiere = lignes.nth(0).get_attribute("data-cle")
+        source, cible = lignes.nth(0).locator(".glisser-rubrique"), lignes.nth(2)
+        sb, cb = source.bounding_box(), cible.bounding_box()
+        page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
+        page.mouse.down()
+        for i in range(1, 11):
+            page.mouse.move(sb["x"] + 10, sb["y"] + (cb["y"] + cb["height"] - sb["y"]) * i / 10)
+            page.wait_for_timeout(30)
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        assert lignes.nth(0).get_attribute("data-cle") != premiere
+        positions = [lignes.nth(i).locator("select").input_value() for i in range(lignes.count())]
+        assert positions == [str(i + 1) for i in range(lignes.count())]
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()

@@ -63,6 +63,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Réponses déjà données sur cet appareil depuis que cette liste a été faite : la carte ne revient pas
   // (sauf « À revoir » il y a plus de 10 min, comme le ferait le serveur)
+  if (H.pret) await H.pret;   // réponses gardées dans IndexedDB relues avant de choisir les cartes
   const depuis = Date.parse(donnees.le) || 0;
   const faites = new Map();
   for (const r of H.journal()) if (r.le > depuis) faites.set(r.carte, r);

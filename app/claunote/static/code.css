@@ -1,0 +1,232 @@
+/* Généré par `python -m claunote.code_couleur` (Pygments) : ne pas modifier à la main */
+.code-hl .hll { background-color: #ffffcc }
+.code-hl .c { color: #3D7B7B; font-style: italic }
+.code-hl .err { border: 1px solid #F00 }
+.code-hl .k { color: #008000; font-weight: bold }
+.code-hl .o { color: #666 }
+.code-hl .ch { color: #3D7B7B; font-style: italic }
+.code-hl .cm { color: #3D7B7B; font-style: italic }
+.code-hl .cp { color: #9C6500 }
+.code-hl .cpf { color: #3D7B7B; font-style: italic }
+.code-hl .c1 { color: #3D7B7B; font-style: italic }
+.code-hl .cs { color: #3D7B7B; font-style: italic }
+.code-hl .gd { color: #A00000 }
+.code-hl .ge { font-style: italic }
+.code-hl .ges { font-weight: bold; font-style: italic }
+.code-hl .gr { color: #E40000 }
+.code-hl .gh { color: #000080; font-weight: bold }
+.code-hl .gi { color: #008400 }
+.code-hl .go { color: #717171 }
+.code-hl .gp { color: #000080; font-weight: bold }
+.code-hl .gs { font-weight: bold }
+.code-hl .gu { color: #800080; font-weight: bold }
+.code-hl .gt { color: #04D }
+.code-hl .kc { color: #008000; font-weight: bold }
+.code-hl .kd { color: #008000; font-weight: bold }
+.code-hl .kn { color: #008000; font-weight: bold }
+.code-hl .kp { color: #008000 }
+.code-hl .kr { color: #008000; font-weight: bold }
+.code-hl .kt { color: #B00040 }
+.code-hl .m { color: #666 }
+.code-hl .s { color: #BA2121 }
+.code-hl .na { color: #687822 }
+.code-hl .nb { color: #008000 }
+.code-hl .nc { color: #00F; font-weight: bold }
+.code-hl .no { color: #800 }
+.code-hl .nd { color: #A2F }
+.code-hl .ni { color: #717171; font-weight: bold }
+.code-hl .ne { color: #CB3F38; font-weight: bold }
+.code-hl .nf { color: #00F }
+.code-hl .nl { color: #767600 }
+.code-hl .nn { color: #00F; font-weight: bold }
+.code-hl .nt { color: #008000; font-weight: bold }
+.code-hl .nv { color: #19177C }
+.code-hl .ow { color: #A2F; font-weight: bold }
+.code-hl .w { color: #BBB }
+.code-hl .mb { color: #666 }
+.code-hl .mf { color: #666 }
+.code-hl .mh { color: #666 }
+.code-hl .mi { color: #666 }
+.code-hl .mo { color: #666 }
+.code-hl .sa { color: #BA2121 }
+.code-hl .sb { color: #BA2121 }
+.code-hl .sc { color: #BA2121 }
+.code-hl .dl { color: #BA2121 }
+.code-hl .sd { color: #BA2121; font-style: italic }
+.code-hl .s2 { color: #BA2121 }
+.code-hl .se { color: #AA5D1F; font-weight: bold }
+.code-hl .sh { color: #BA2121 }
+.code-hl .si { color: #A45A77; font-weight: bold }
+.code-hl .sx { color: #008000 }
+.code-hl .sr { color: #A45A77 }
+.code-hl .s1 { color: #BA2121 }
+.code-hl .ss { color: #19177C }
+.code-hl .bp { color: #008000 }
+.code-hl .fm { color: #00F }
+.code-hl .vc { color: #19177C }
+.code-hl .vg { color: #19177C }
+.code-hl .vi { color: #19177C }
+.code-hl .vm { color: #19177C }
+.code-hl .il { color: #666 }
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="clair"]) .code-hl .hll { background-color: #6e7681 }
+:root:not([data-theme="clair"]) .code-hl .c { color: #8B949E; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .err { color: #F85149 }
+:root:not([data-theme="clair"]) .code-hl .esc { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .g { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .k { color: #FF7B72 }
+:root:not([data-theme="clair"]) .code-hl .l { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .n { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .o { color: #FF7B72; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .x { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .p { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .ch { color: #8B949E; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .cm { color: #8B949E; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .cp { color: #8B949E; font-weight: bold; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .cpf { color: #8B949E; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .c1 { color: #8B949E; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .cs { color: #8B949E; font-weight: bold; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .gd { color: #FFA198; background-color: #490202 }
+:root:not([data-theme="clair"]) .code-hl .ge { color: #E6EDF3; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .ges { color: #E6EDF3; font-weight: bold; font-style: italic }
+:root:not([data-theme="clair"]) .code-hl .gr { color: #FFA198 }
+:root:not([data-theme="clair"]) .code-hl .gh { color: #79C0FF; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .gi { color: #56D364; background-color: #0F5323 }
+:root:not([data-theme="clair"]) .code-hl .go { color: #8B949E }
+:root:not([data-theme="clair"]) .code-hl .gp { color: #8B949E }
+:root:not([data-theme="clair"]) .code-hl .gs { color: #E6EDF3; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .gu { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .gt { color: #FF7B72 }
+:root:not([data-theme="clair"]) .code-hl .g-Underline { color: #E6EDF3; text-decoration: underline }
+:root:not([data-theme="clair"]) .code-hl .kc { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .kd { color: #FF7B72 }
+:root:not([data-theme="clair"]) .code-hl .kn { color: #FF7B72 }
+:root:not([data-theme="clair"]) .code-hl .kp { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .kr { color: #FF7B72 }
+:root:not([data-theme="clair"]) .code-hl .kt { color: #FF7B72 }
+:root:not([data-theme="clair"]) .code-hl .ld { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .m { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .s { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .na { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .nb { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .nc { color: #F0883E; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .no { color: #79C0FF; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .nd { color: #D2A8FF; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .ni { color: #FFA657 }
+:root:not([data-theme="clair"]) .code-hl .ne { color: #F0883E; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .nf { color: #D2A8FF; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .nl { color: #79C0FF; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .nn { color: #FF7B72 }
+:root:not([data-theme="clair"]) .code-hl .nx { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .py { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .nt { color: #7EE787 }
+:root:not([data-theme="clair"]) .code-hl .nv { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .ow { color: #FF7B72; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .pm { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .w { color: #6E7681 }
+:root:not([data-theme="clair"]) .code-hl .mb { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .mf { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .mh { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .mi { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .mo { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .sa { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .sb { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .sc { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .dl { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .sd { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .s2 { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .se { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .sh { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .si { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .sx { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .sr { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .s1 { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .ss { color: #A5D6FF }
+:root:not([data-theme="clair"]) .code-hl .bp { color: #E6EDF3 }
+:root:not([data-theme="clair"]) .code-hl .fm { color: #D2A8FF; font-weight: bold }
+:root:not([data-theme="clair"]) .code-hl .vc { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .vg { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .vi { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .vm { color: #79C0FF }
+:root:not([data-theme="clair"]) .code-hl .il { color: #A5D6FF }
+}
+:root[data-theme="sombre"] .code-hl .hll { background-color: #6e7681 }
+:root[data-theme="sombre"] .code-hl .c { color: #8B949E; font-style: italic }
+:root[data-theme="sombre"] .code-hl .err { color: #F85149 }
+:root[data-theme="sombre"] .code-hl .esc { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .g { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .k { color: #FF7B72 }
+:root[data-theme="sombre"] .code-hl .l { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .n { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .o { color: #FF7B72; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .x { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .p { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .ch { color: #8B949E; font-style: italic }
+:root[data-theme="sombre"] .code-hl .cm { color: #8B949E; font-style: italic }
+:root[data-theme="sombre"] .code-hl .cp { color: #8B949E; font-weight: bold; font-style: italic }
+:root[data-theme="sombre"] .code-hl .cpf { color: #8B949E; font-style: italic }
+:root[data-theme="sombre"] .code-hl .c1 { color: #8B949E; font-style: italic }
+:root[data-theme="sombre"] .code-hl .cs { color: #8B949E; font-weight: bold; font-style: italic }
+:root[data-theme="sombre"] .code-hl .gd { color: #FFA198; background-color: #490202 }
+:root[data-theme="sombre"] .code-hl .ge { color: #E6EDF3; font-style: italic }
+:root[data-theme="sombre"] .code-hl .ges { color: #E6EDF3; font-weight: bold; font-style: italic }
+:root[data-theme="sombre"] .code-hl .gr { color: #FFA198 }
+:root[data-theme="sombre"] .code-hl .gh { color: #79C0FF; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .gi { color: #56D364; background-color: #0F5323 }
+:root[data-theme="sombre"] .code-hl .go { color: #8B949E }
+:root[data-theme="sombre"] .code-hl .gp { color: #8B949E }
+:root[data-theme="sombre"] .code-hl .gs { color: #E6EDF3; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .gu { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .gt { color: #FF7B72 }
+:root[data-theme="sombre"] .code-hl .g-Underline { color: #E6EDF3; text-decoration: underline }
+:root[data-theme="sombre"] .code-hl .kc { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .kd { color: #FF7B72 }
+:root[data-theme="sombre"] .code-hl .kn { color: #FF7B72 }
+:root[data-theme="sombre"] .code-hl .kp { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .kr { color: #FF7B72 }
+:root[data-theme="sombre"] .code-hl .kt { color: #FF7B72 }
+:root[data-theme="sombre"] .code-hl .ld { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .m { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .s { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .na { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .nb { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .nc { color: #F0883E; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .no { color: #79C0FF; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .nd { color: #D2A8FF; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .ni { color: #FFA657 }
+:root[data-theme="sombre"] .code-hl .ne { color: #F0883E; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .nf { color: #D2A8FF; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .nl { color: #79C0FF; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .nn { color: #FF7B72 }
+:root[data-theme="sombre"] .code-hl .nx { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .py { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .nt { color: #7EE787 }
+:root[data-theme="sombre"] .code-hl .nv { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .ow { color: #FF7B72; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .pm { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .w { color: #6E7681 }
+:root[data-theme="sombre"] .code-hl .mb { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .mf { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .mh { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .mi { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .mo { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .sa { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .sb { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .sc { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .dl { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .sd { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .s2 { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .se { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .sh { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .si { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .sx { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .sr { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .s1 { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .ss { color: #A5D6FF }
+:root[data-theme="sombre"] .code-hl .bp { color: #E6EDF3 }
+:root[data-theme="sombre"] .code-hl .fm { color: #D2A8FF; font-weight: bold }
+:root[data-theme="sombre"] .code-hl .vc { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .vg { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .vi { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .vm { color: #79C0FF }
+:root[data-theme="sombre"] .code-hl .il { color: #A5D6FF }

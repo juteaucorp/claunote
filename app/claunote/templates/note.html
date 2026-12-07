@@ -55,7 +55,7 @@
     <button type="button" data-md="lien" title="Lien (Ctrl+K)" aria-label="Lien">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
     <button type="button" data-md="code" title="Code ou commande" aria-label="Code">{}</button>
-    <button type="button" data-md="formule" title="Formule (LaTeX)" aria-label="Formule">∑</button>
+    <button type="button" id="bouton-formule" data-outil title="Formule : clavier de maths, sans connaître LaTeX" aria-label="Formule">∑</button>
     <button type="button" id="bouton-tableau" data-outil title="Tableau : en créer un, ou modifier celui où se trouve le curseur" aria-label="Tableau">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg><span class="libelle-outil">Tableau</span></button>
     <button type="button" id="bouton-word" data-outil title="Importer un document Word (.docx) : titres, listes, gras et tableaux gardés" aria-label="Importer un document Word">
@@ -92,6 +92,22 @@
       <button type="button" class="danger" id="retirer-tableau" hidden>Supprimer le tableau</button>
       <button value="annuler">Annuler</button>
       <button type="button" class="principal" id="valider-tableau">Insérer</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="editeur-formule" class="tb-fenetre fenetre-formule" aria-labelledby="titre-formule">
+  <form method="dialog" class="tb-dedans">
+    <div class="tb-haut">
+      <strong id="titre-formule">Formule</strong>
+      <button value="annuler" class="tb-fermer" aria-label="Fermer">✕</button>
+    </div>
+    <div id="zone-formule" class="zone-formule"><p class="doux">Chargement du clavier de maths…</p></div>
+    <p class="doux aide-tableau">Écris avec le clavier de maths (fractions, puissances, racines, symboles). Elle est rangée dans la note entre deux $, comme une formule tapée à la main.</p>
+    <div class="tb-bas">
+      <button type="button" id="formule-latex" class="lien-discret">Écrire en LaTeX</button>
+      <button value="annuler">Annuler</button>
+      <button type="button" class="principal" id="valider-formule">Insérer</button>
     </div>
   </form>
 </dialog>
@@ -173,7 +189,11 @@
   .barre-outils .apercu-bouton[aria-pressed=true] { background: var(--accent-plein); color: var(--sur-accent, #fff); border-color: var(--accent-plein); }
   .texte-note { width: 100%; box-sizing: border-box; min-height: 55vh; resize: vertical; font-size: 1.05rem; line-height: 1.6;
                 padding: 14px 16px; border-radius: 14px; tab-size: 4; }
-  .texte-note[hidden] { display: none; }
+  .texte-note[hidden], .boite-overtype[hidden] { display: none; }
+  /* Éditeur OverType : même cadre que l'ancien champ (bord, arrondi), le texte mis en forme dessous */
+  .boite-overtype { border: 1px solid var(--bord); border-radius: 14px; overflow: hidden; background: var(--carte); }
+  .boite-overtype:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-pale); }
+  .boite-overtype textarea { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
   .rendu-note { min-height: 30vh; }
   .rendu-note li.tache { list-style: none; margin-left: -1.3em; }
   .rendu-note li.tache input { margin-right: 6px; }
@@ -204,6 +224,13 @@
   .tb-fenetre { border: 0; padding: 0; border-radius: 18px; width: min(760px, calc(100vw - 32px)); max-height: min(86vh, 760px);
                      background: var(--carte); color: var(--texte); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
   .tb-fenetre::backdrop { background: rgba(0,0,0,.35); }
+  .zone-formule { padding: 14px 16px 4px; }
+  .champ-maths { display: block; width: 100%; box-sizing: border-box; min-height: 56px; font-size: 1.5rem; padding: 8px 12px;
+    border: 1px solid var(--bord); border-radius: 12px; background: var(--carte); color: var(--texte);
+    --caret-color: var(--accent); --selection-background-color: var(--accent-pale); --contains-highlight-background-color: var(--fond-doux); }
+  .champ-maths:focus-within { border-color: var(--accent); outline: none; }
+  .champ-maths::part(virtual-keyboard-toggle), .champ-maths::part(menu-toggle) { color: var(--accent-fonce); }
+  .lien-discret { margin-right: auto; background: none; border: 0; color: var(--accent-fonce); font-weight: 600; padding: 8px 4px; }
   .tb-dedans { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); max-height: inherit; box-sizing: border-box; }
   .tb-haut { display: flex; align-items: center; justify-content: space-between; font-size: 1.1rem; }
   .tb-fermer { border: 0; background: transparent; min-width: 40px; min-height: 40px; font-size: 1.1rem; }
@@ -249,6 +276,48 @@
 </style>
 
 {% if not lecture %}
+<script src="{{ statique('vendor/overtype.min.js') }}"></script>
+<script>
+// OverType : le Markdown se met en forme pendant que tu écris (titres, gras, listes, code), dans un vrai champ de
+// texte posé, invisible, par-dessus. Le champ garde son nom, son id et ses réglages : tout le reste de la page
+// (enregistrement, barre d'outils, collage Word, tableaux, Annuler) s'en sert comme avant.
+(() => {
+  const ancien = document.getElementById("texte-note");
+  if (!ancien || !window.OverType || document.documentElement.classList.contains("en-apercu")) return;
+  const style = getComputedStyle(ancien);
+  const boite = document.createElement("div");
+  boite.className = "boite-overtype";
+  ancien.before(boite);
+  const v = (nom) => `var(--${nom})`;
+  const [editeur] = new OverType(boite, {
+    value: ancien.value, placeholder: ancien.placeholder, autofocus: ancien.autofocus,
+    fontFamily: style.fontFamily, proportional: true, fontSize: style.fontSize, lineHeight: 1.6, padding: "14px 16px",
+    mobile: { fontSize: "1.02rem", padding: "12px" },
+    autoResize: true, minHeight: "50vh", spellcheck: true,
+    smartLists: false, linkPaste: false,   // la page s'en occupe déjà (suite de liste à Entrée, collage Word)
+    toolbar: false, showStats: false,
+    theme: { name: "claunote", colors: {
+      bgPrimary: v("carte"), bgSecondary: v("carte"), text: v("texte"), textPrimary: v("texte"), textSecondary: v("doux"),
+      h1: v("accent-fonce"), h2: v("accent-fonce"), h3: v("accent-fonce"), strong: v("texte"), em: v("texte"), del: v("doux"),
+      link: v("accent-fonce"), code: v("texte"), codeBg: v("fond-doux"), blockquote: v("doux"), hr: v("bord"),
+      syntaxMarker: v("doux"), syntax: v("doux"), cursor: v("accent"), selection: v("accent-pale"), listMarker: v("accent"),
+      rawLine: v("doux"), border: v("bord"), hoverBg: v("fond-doux"), primary: v("accent"), placeholder: v("doux"),
+      toolbarBg: v("carte"), toolbarIcon: v("texte"), toolbarHover: v("fond-doux"), toolbarActive: v("accent-pale"),
+    } },
+    textareaProps: { name: "contenu", id: "texte-note", "aria-label": ancien.getAttribute("aria-label") },
+  });
+  ancien.remove();
+  const champ = editeur.textarea;
+  // Texte remplacé par la page (case cochée dans l'aperçu, conflit, brouillon) : la mise en forme suit
+  const valeur = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  Object.defineProperty(champ, "value", { configurable: true, get() { return valeur.get.call(this); },
+    set(x) { valeur.set.call(this, x); editeur.updatePreview(); } });
+  // « Aperçu » cache le champ : c'est tout l'éditeur qui se cache
+  Object.defineProperty(champ, "hidden", { configurable: true, get() { return boite.hidden; }, set(x) { boite.hidden = !!x; } });
+  champ.defaultValue = champ.value;   // le rafraîchissement invisible voit un champ « non modifié »
+  window.editeurNote = editeur;
+})();
+</script>
 <script>
 (() => {
   const form = document.getElementById("editeur");
@@ -264,6 +333,7 @@
   // Hauteur du texte selon son contenu (téléphone : pas de double barre de défilement)
   // La page garde sa position (sinon, sur iPhone, elle saute vers le haut à chaque lettre dans une longue note)
   const ajuster = () => {
+    if (window.editeurNote) return;   // OverType règle lui-même sa hauteur (autoResize)
     const y = window.scrollY, avant = texte.offsetHeight;
     texte.style.height = "auto";
     const voulue = Math.max(texte.scrollHeight + 4, window.innerHeight * .5);
@@ -552,6 +622,63 @@
     const bas = !apres ? "\n" : apres.startsWith("\n\n") ? "" : apres.startsWith("\n") ? "\n" : "\n\n";
     return haut + bloc + bas;
   }
+
+  // --- Formules : clavier de maths (MathLive), chargé seulement au premier appui sur ∑ ---------------------
+  // La formule est écrite en LaTeX entre deux $ dans la note, puis rendue par KaTeX (aperçu, fiches, PDF).
+  // Polices : celles de KaTeX, déjà embarquées (MathLive utilise les mêmes). Aucun son.
+  const feuilleFormule = document.getElementById("editeur-formule"), zoneFormule = document.getElementById("zone-formule");
+  let mathlive = null, champMaths = null, choixFormule = [0, 0];
+  const chargerMathlive = () => mathlive || (mathlive = new Promise((ok, ko) => {
+    const s = document.createElement("script");
+    s.src = "{{ statique('vendor/mathlive.min.js') }}"; s.onload = ok; s.onerror = ko; document.head.append(s);
+  }).then(() => {
+    MathfieldElement.fontsDirectory = "/static/vendor/katex/fonts";
+    MathfieldElement.soundsDirectory = null;
+    MathfieldElement.locale = "fr";
+  }));
+  document.getElementById("bouton-formule").addEventListener("click", async () => {
+    const v = texte.value;
+    let [d, f] = [texte.selectionStart, texte.selectionEnd];
+    // Curseur dans une formule $…$ déjà écrite (sur la même ligne) : on la modifie
+    const avant = v.lastIndexOf("$", d - 1), apres = v.indexOf("$", Math.max(d, f));
+    if (d === f && avant >= 0 && apres > avant && !v.slice(avant, apres).includes("\n")
+        && v.slice(0, avant).split("$").length % 2 === 1) {
+      d = avant; f = apres + 1;
+    }
+    choixFormule = [d, f];
+    const depart = v.slice(d, f).replace(/^\$+|\$+$/g, "");
+    if (feuilleFormule.showModal) feuilleFormule.showModal(); else feuilleFormule.setAttribute("open", "");
+    try { await chargerMathlive(); } catch (e) {
+      zoneFormule.innerHTML = '<p class="doux">Clavier de maths indisponible : utilise « Écrire en LaTeX ».</p>'; return;
+    }
+    if (!champMaths) {
+      champMaths = new MathfieldElement();
+      champMaths.className = "champ-maths";
+      champMaths.setAttribute("aria-label", "Formule");
+      champMaths.mathVirtualKeyboardPolicy = "auto";
+      zoneFormule.replaceChildren(champMaths);
+    }
+    if (window.mathVirtualKeyboard) mathVirtualKeyboard.container = feuilleFormule;   // au-dessus de la fenêtre
+    champMaths.value = depart;
+    champMaths.focus();
+  });
+  const fermerFormule = () => { if (feuilleFormule.open) feuilleFormule.close(); if (window.mathVirtualKeyboard) mathVirtualKeyboard.hide(); };
+  document.getElementById("valider-formule").addEventListener("click", () => {
+    // « \frac12 » (forme courte de MathLive) → « \frac{1}{2} » : lisible à la main et par la conversion des PDF
+    const latex = (champMaths ? champMaths.getValue("latex-expanded").trim() : "")
+      .replace(/\\(d?frac)\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])/g, "\\$1{$2}{$3}")
+      .replace(/\\sqrt\s*([0-9a-zA-Z])(?![a-zA-Z])/g, "\\sqrt{$1}");
+    fermerFormule();
+    if (latex) inserer(`$${latex}$`, choixFormule[0], choixFormule[1]);
+    texte.focus();
+  });
+  document.getElementById("formule-latex").addEventListener("click", () => {
+    fermerFormule();
+    texte.focus();
+    texte.setSelectionRange(choixFormule[0], choixFormule[1]);
+    entourer("formule");
+  });
+  feuilleFormule.addEventListener("close", () => { if (window.mathVirtualKeyboard) mathVirtualKeyboard.hide(); });
 
   // --- Tableaux : une grille de cases à remplir, écrite en Markdown dans la note --------------------------
   const feuille = document.getElementById("editeur-tableau"), grille = document.getElementById("grille-tableau");
