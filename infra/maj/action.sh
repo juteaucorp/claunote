@@ -65,6 +65,30 @@ services() {   # tout sauf ce service-ci (et sauf les modèles locaux s'ils sont
   if [ -f /maj/locaux_eteints ]; then docker compose config --services | grep -vx -e maj -e ollama -e lecture
   else docker compose config --services | grep -vx maj; fi
 }
+# Jamais touchés : les volumes (base, secrets, Caddy, modèles, fichiers) et les images des conteneurs, même arrêtés
+# (modèles locaux éteints). Seules les images qu'aucun conteneur n'utilise partent (anciennes versions de
+# web/worker/lecture, ancienne Ollama ou PostgreSQL après une montée de version).
+elaguer() {  # elaguer <cache gardé, ex. 5gb>
+  docker image prune -af > /dev/null 2>&1
+  # Option selon la version de Docker : --reserved-space (Docker 28+), --keep-storage avant ; sinon > 7 jours
+  docker builder prune -af --reserved-space "$1" > /dev/null 2>&1 \
+    || docker builder prune -af --keep-storage "$1" > /dev/null 2>&1 \
+    || docker builder prune -af --filter until=168h > /dev/null 2>&1
+  return 0
+}
+modeles_inutiles() {  # modèles Ollama téléchargés qui ne sont plus ceux réglés (ancien modèle après un changement)
+  [ -n "$(docker compose ps -q --status running ollama 2>/dev/null)" ] || return 0
+  m1=$(sed -n 's/^OLLAMA_MODELE=//p' "$DEPOT/.env" 2>/dev/null | tail -1 | tr -d "\"' \r")
+  m2=$(sed -n 's/^OLLAMA_EMBED=//p' "$DEPOT/.env" 2>/dev/null | tail -1 | tr -d "\"' \r")
+  garder=$(printf '%s\n%s\n' "${m1:-qwen2.5:3b}" "${m2:-nomic-embed-text}")
+  docker compose exec -T ollama ollama list 2>/dev/null | awk 'NR > 1 {print $1}' | while read -r m; do
+    [ -n "$m" ] || continue
+    if echo "$garder" | grep -qxF -e "$m" -e "${m%:latest}"; then continue; fi
+    echo "== modèle Ollama inutilisé supprimé : $m"
+    docker compose exec -T ollama ollama rm "$m" < /dev/null > /dev/null 2>&1
+  done
+  return 0
+}
 DEBUT=$(date +%s)
 duree() { s=$(( $(date +%s) - ${1:-$DEBUT} )); [ $s -ge 60 ] && echo "$((s / 60)) min $((s % 60)) s" || echo "$s s"; }
 etape() { echo "== $1 ($(duree))"; ecrire '.message=$m' --arg m "$1"; }
@@ -194,10 +218,11 @@ case "$action" in
     if [ -n "$relancer" ]; then docker compose restart $relancer || fin erreur "Échec du redémarrage de $relancer."; fi
     echo "== redémarré en $(duree $t)"
     noter_installe   # seulement ici : une étape ratée plus haut sera refaite à la prochaine mise à jour
-    # Anciennes images et cache de construction de plus de 30 jours : rendus à chaque mise à jour, sans attendre
-    # « Libérer de la place » (le cache récent est gardé : la mise à jour suivante ne retélécharge rien)
-    docker image prune -f > /dev/null
-    docker builder prune -f --filter until=720h > /dev/null 2>&1
+    # Anciennes images (toutes celles qu'aucun conteneur n'utilise) et cache de construction : rendus à chaque
+    # mise à jour, sans attendre « Libérer de la place ». Chaque construction du service lecture laisse ~2 Go
+    # (PyTorch, Docling) : seuls les 5 Go les plus récents du cache sont gardés (pas de retéléchargement).
+    elaguer 5gb
+    sh "$DEPOT/infra/maj/disque.sh" force
     decrire
     installes=$(echo $construire $relancer)
     if [ "$avant" = "$apres" ]; then
@@ -211,7 +236,11 @@ case "$action" in
     fin ok "Site et worker redémarrés." ;;
   nettoyer)
     avant=$(df -h / | awk 'NR==2 {print $4}')
-    # Le cache de construction récent est gardé : sans lui, la mise à jour suivante retélécharge tout
-    docker image prune -f && docker builder prune -f --filter until=720h
+    etape "Anciennes images et cache de construction…"
+    # 1 Go de cache gardé : la mise à jour suivante ne retélécharge que PyTorch au pire (~200 Mo)
+    elaguer 1gb
+    etape "Anciens modèles Ollama…"
+    modeles_inutiles
+    sh "$DEPOT/infra/maj/disque.sh" force
     fin ok "Nettoyé : espace libre $avant → $(df -h / | awk 'NR==2 {print $4}')." ;;
 esac

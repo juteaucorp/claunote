@@ -264,3 +264,36 @@ et les réglages du quotidien se font aussi sur le site (*Activité*, *Réglages
 | Mot de passe du site oublié | `docker compose exec web python -m claunote.auth reinitialiser` puis `docker compose restart web` |
 | Une construction échoue (`docker compose build`) | `docker compose build web 2>&1 \| tail -40`, `df -h /` (disque plein ?), `free -h` ; construire une image à la fois (voir *Mettre à jour*) ; *Réglages → Serveur → État → Libérer de la place* |
 | Erreur Cloudflare 1033 / 502 | Voir le dépannage de [docs/cloudflare-tunnel.md](cloudflare-tunnel.md) |
+
+### Disque plein : qui prend la place ?
+
+*État → Disque de la VM* montre la répartition (mesurée par le service `maj` chaque heure). Même en
+**« kDrive seul »**, la VM garde le code et ses outils :
+
+```
+Disque de la VM (≈ 60 Go)
+├── Système Ubuntu, paquets, journaux (journald)      5-10 Go   hors Docker
+├── Images Docker (web/worker, lecture + PyTorch,     8-15 Go   ← anciennes versions = libérables
+│   Ollama, PostgreSQL, Caddy, Pronote)
+├── Cache de construction (couches pip/apt/PyTorch)   0-15 Go   ← libérable (grossit à chaque mise à jour)
+├── Modèles Ollama (qwen2.5:3b + nomic-embed-text)    ~2,5 Go
+├── Modèles du service lecture (Docling, formules)    ~1,5 Go
+├── Base de données (transcriptions, Actualités)      1-3 Go
+└── Cache kDrive (fichiers ouverts)                   ≤ 2 Go
+```
+
+**Libérer de la place** (et chaque mise à jour) supprime les images qu'aucun conteneur n'utilise, le cache de
+construction (1 Go gardé ; 5 Go après une mise à jour) et les modèles Ollama qui ne sont plus réglés. Jamais les
+volumes (base, secrets, Caddy, fichiers). Diagnostic à la main, sur la VM :
+
+```bash
+df -h /                                   # place libre
+docker system df                          # images, conteneurs, volumes, cache : total et « RECLAIMABLE »
+docker system df -v | less                # détail : chaque image et chaque volume
+sudo du -xh --max-depth=1 / | sort -h | tail -15     # gros dossiers hors Docker
+sudo journalctl --disk-usage              # journaux système ; les réduire : sudo journalctl --vacuum-size=200M
+sudo apt-get clean                        # paquets .deb téléchargés
+```
+
+Le service `maj` lit son script de répartition dans le dépôt ; s'il n'a jamais été reconstruit depuis #184,
+`docker compose up -d --build maj` une fois.

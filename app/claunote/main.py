@@ -4531,7 +4531,9 @@ def page_etat(request: Request):
         "indispo": indispo, "bilan": db.bilan_ia(24), "appels": db.appels_ia(25), "libelles": modeles.LIBELLES,
         "maximum": modeles.maximum(), "sonde_demandee": db.etat_valeur("claude_sonde") is not None,
         "sonde": {**(s.get("sonde") or {}), "le": _instant((s.get("sonde") or {}).get("le"))},
-        "disque": _sans_erreur(disque.etat), **(_sante_et_sauvegardes() if comptes.est_admin(moi()) else {})})
+        "disque": (d := _sans_erreur(disque.etat)),
+        "paris": pronote.PARIS, "repartition": disque.repartition(utilise_go=(d or {}).get("utilise_go")) if comptes.est_admin(moi()) else None,
+        **(_sante_et_sauvegardes() if comptes.est_admin(moi()) else {})})
 
 
 def _sante_et_sauvegardes() -> dict:
@@ -4563,7 +4565,7 @@ def demander_restauration(request: Request):
 
 @app.post("/etat/nettoyer", response_class=HTMLResponse)
 def nettoyer_disque(request: Request):
-    """« Libérer de la place » sous la jauge du disque : même action que le service maj (images Docker, cache)."""
+    """« Libérer de la place » : images Docker inutilisées, cache de construction (1 Go gardé), anciens modèles Ollama."""
     if not maj.present():
         return HTMLResponse("Le service maj ne tourne pas sur la VM : voir l'onglet Mise à jour.")
     try:

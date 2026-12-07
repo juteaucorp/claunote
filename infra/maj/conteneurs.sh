@@ -10,3 +10,5 @@ stats=$(docker stats --no-stream --format '{{json .}}' 2>/dev/null | jq -s 'map(
 jq -n --arg le "$(date -Iseconds)" --argjson ps "${ps:-[]}" --argjson stats "${stats:-[]}" \
   '{le: $le, ps: $ps, stats: $stats}' > /maj/conteneurs.json.tmp
 mv /maj/conteneurs.json.tmp /maj/conteneurs.json
+# Répartition du disque (images, volumes, cache) : au plus une fois par heure, sans gêner l'état des conteneurs
+sh "$DEPOT/infra/maj/disque.sh" || true
