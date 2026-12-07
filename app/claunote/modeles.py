@@ -38,6 +38,8 @@ TACHES = {
     "plan": "opus",
     "programme": "opus",     # programme jour par jour d'une campagne
     "examen": "opus",        # sujet + corrigé d'épreuve blanche : long raisonnement
+    "oral": "opus",          # questions d'un oral blanc (jury) avec les points attendus
+    "oral_correction": "opus",   # note et retours du jury sur les réponses dictées (repli sur Sonnet si Opus en pause)
     "question": "sonnet",    # question posée dans « Demander » (Réviser) : réponse courte appuyée sur les cours
     "matieres": "haiku",     # repérer les matières en double (liste de noms + quelques titres)
     "controle": "haiku",     # vérifier un classement fait par le modèle local (texte seul)
@@ -47,7 +49,7 @@ TACHES = {
     "actualites_point": "opus",   # « L'essentiel » des actualités : le point du jour (court, au plus toutes les 3 h)
 }
 # Tâches qui créent un support : Opus obligatoire (pas de repli silencieux sur Sonnet)
-CREATION = {"fiche", "quiz", "cartes", "plan", "programme", "examen"}
+CREATION = {"fiche", "quiz", "cartes", "plan", "programme", "examen", "oral"}
 LIBELLES = {
     "scan": "Lecture d'un scan", "texte": "Classement d'un texte (Word, PDF numérique…)", "classement": "Reclassement",
     "dossiers": "Noms de dossiers d'un import", "decoupage": "Découpage d'un gros scan",
@@ -55,6 +57,8 @@ LIBELLES = {
     "cartes": "Flashcards", "plan": "Plan de révision", "programme": "Programme de campagne",
     "condense": "Cours condensés",
     "examen": "Épreuve blanche",
+    "oral": "Oral blanc (questions du jury)",
+    "oral_correction": "Oral blanc (note du jury)",
     "question": "Question posée (Demander)",
     "matieres": "Matières en double",
     "controle": "Vérification du modèle local",

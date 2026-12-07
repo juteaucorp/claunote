@@ -1,0 +1,283 @@
+{# Oral blanc : le jury pose ses questions, l'élève répond à voix haute (dictée), puis le jury note (worker.corriger_oraux).
+
+    en cours ──► une question à la fois : 🔊 écouter, 🎙 parler (ou le micro du clavier), relance du jury, chrono
+    rendu    ──► « Le jury délibère… » (la page se met à jour toute seule)
+    corrigé  ──► note /20, appréciation, détail par question, notions à revoir, repasser l'oral #}
+{% set statut = suivi_oral.statut %}
+{% set reponses = suivi_oral.reponses or {} %}
+{% set passages = suivi_oral.passages or [] %}
+{% set nb = oral.questions|length %}
+{% macro source(s) -%}
+  {%- if s in reperes %}<a href="{{ reperes[s]|lien_source }}">[{{ s }}]</a>
+  {%- elif s in web %}<a class="web" href="{{ web[s].url }}" target="_blank" rel="noopener noreferrer">[{{ s }}]</a>
+  {%- elif s == 'IA' %}{{ HORS_COURS }}{% endif %}
+{%- endmacro %}
+{% macro note_fr(n) %}{{ (n|string).replace('.', ',') }}{% endmacro %}
+
+{% if statut == 'corrige' and suivi_oral.correction %}
+{% set c = suivi_oral.correction %}
+<div class="carte accent note-jury g-oral" id="jury">
+  <div class="note-chiffre"><strong>{{ note_fr(c.note) }}</strong><span>/20</span></div>
+  <div class="note-texte">
+    <strong>L'avis du jury</strong>
+    <p>{{ c.appreciation }}</p>
+    {% if passages|length > 1 %}<p class="doux">Tes passages : {% for p in passages %}{{ note_fr(p.note) }}{{ ' → ' if not loop.last }}{% endfor %}</p>{% endif %}
+  </div>
+</div>
+{% if c.expression or c.a_revoir %}
+<div class="conseils-jury">
+  {% if c.expression %}<div class="carte"><strong>{{ icone('oral', 18) }} Ta façon de parler</strong>
+    <ul>{% for e in c.expression %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if c.a_revoir %}<div class="carte"><strong>{{ icone('reviser', 18) }} À retravailler</strong>
+    <ul>{% for e in c.a_revoir %}<li>{{ e }}</li>{% endfor %}</ul>
+    {% if a_moi_rev %}<a class="bouton" href="/reviser/nouvelle?{{ {'sujet': ((rev.matiere ~ ' : ') if rev.matiere else '') ~ c.a_revoir[:4]|join(', '), 'matiere': rev.matiere or '', 'genre': 'fiche'}|urlencode }}">Une fiche sur ces points</a>{% endif %}</div>{% endif %}
+</div>
+{% endif %}
+{% for q in oral.questions %}
+{% set i = loop.index0 %}
+{% set r = reponses[i|string] or {} %}
+{% set d = c.questions[i] if i < c.questions|length else {} %}
+<div class="carte question-corrigee niveau-{{ (d.niveau or 'partiel')|replace(' ', '-') }}">
+  <div class="q-tete"><span class="num-q">{{ loop.index }}</span><span class="niveau">{{ (d.niveau or 'partiel')|capitalize }}</span>
+    {% if r.duree %}<span class="doux">{{ r.duree // 60 }} min {{ '%02d'|format(r.duree % 60) }}</span>{% endif %}</div>
+  <p class="parole-jury">{{ q.question }}</p>
+  <blockquote class="ta-reponse">{{ r.texte or 'Pas de réponse.' }}{% if r.relance %}<br><span class="doux">Relance : « {{ q.relance }} »</span><br>{{ r.relance }}{% endif %}</blockquote>
+  {% if d.bien %}<p><strong class="ok">Bien :</strong> {{ d.bien }}</p>{% endif %}
+  {% if d.manque %}<p><strong class="alerte">Il manquait :</strong> {{ d.manque }}</p>{% endif %}
+  {% if d.conseil %}<p><strong>Conseil :</strong> {{ d.conseil }}</p>{% endif %}
+  <details><summary>Ce qu'il fallait dire</summary>
+    {% if d.reponse_modele %}<p>{{ d.reponse_modele }}</p>{% endif %}
+    {% if q.attendu %}<p class="doux">Le jury attendait : {{ q.attendu|join(' · ') }} {{ source(q.source) }}</p>{% endif %}
+  </details>
+</div>
+{% endfor %}
+{% if a_moi_rev %}
+<div class="actions">
+  <form method="post" action="/revision/{{ rev.id }}/oral/recommencer"><button class="principal">{{ icone('oral', 18) }} Repasser l'oral</button></form>
+  <form method="post" action="/revision/{{ rev.id }}/relancer" onsubmit="return confirm('De nouvelles questions du jury ? Tes réponses seront effacées (tes notes restent).')"><button>{{ icone('relancer', 18) }} Nouvelles questions</button></form>
+</div>
+{% endif %}
+
+{% elif statut == 'a_corriger' %}
+<div class="carte accent rangee-attente" id="jury"><span>Le jury délibère… Ta note arrive dans une minute ou deux : la page se met à jour toute seule, et une notification te préviendra.</span></div>
+<div class="carte ecriture" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+
+{% elif not a_moi_rev %}
+<div class="carte"><strong>{{ nb }} question{{ 's' if nb > 1 }} du jury</strong>
+  <ol>{% for q in oral.questions %}<li>{{ q.question }}</li>{% endfor %}</ol></div>
+
+{% else %}
+{% if statut == 'erreur' %}
+<div class="carte" id="jury"><p class="alerte">{{ suivi_oral.erreur or "Le jury n'a pas pu noter ton oral." }}</p>
+  <form method="post" action="/revision/{{ rev.id }}/oral/rendre"><button class="principal">Renvoyer au jury</button></form></div>
+{% endif %}
+<div class="carte accent jury-accueil g-oral" id="accueil-oral">
+  <span class="pastille-genre">{{ icone('oral') }}</span>
+  <div>
+    <strong>Le jury</strong>
+    <p class="parole-jury">{{ oral.accueil or ("Bonjour. Nous allons vous poser " ~ nb ~ " questions. Prenez le temps de répondre, à voix haute.") }}</p>
+    <p class="doux">Réponds à voix haute, sans tes notes : touche <strong>🎙 Parler</strong>, ou le micro du clavier de ton téléphone. Une question à la fois, le jury peut relancer.</p>
+    <div class="actions"><button type="button" class="principal" id="commencer-oral">{{ 'Reprendre' if reponses else 'Commencer' }} l'oral</button>
+      <button type="button" class="ecouter" data-dire="{{ oral.accueil }}">{{ icone('ecouter', 18) }} Écouter</button></div>
+  </div>
+</div>
+<form method="post" action="/revision/{{ rev.id }}/oral/rendre" id="form-oral" class="form-oral" data-url="/revision/{{ rev.id }}/oral/reponse">
+  <div class="progression-oral" aria-hidden="true">{% for q in oral.questions %}<i data-pas="{{ loop.index0 }}"></i>{% endfor %}</div>
+  {% for q in oral.questions %}
+  {% set i = loop.index0 %}
+  {% set r = reponses[i|string] or {} %}
+  <fieldset class="carte question-orale" data-i="{{ i }}">
+    <div class="q-tete"><span class="num-q">{{ loop.index }}</span><span class="doux">Question {{ loop.index }} sur {{ nb }}</span>
+      <span class="chrono" title="Temps passé sur cette question">0:00</span></div>
+    <p class="parole-jury">{{ q.question }}</p>
+    <div class="outils-oral">
+      <button type="button" class="ecouter" data-dire="{{ q.question }}">{{ icone('ecouter', 18) }} Écouter</button>
+      <button type="button" class="parler" hidden>{{ icone('micro', 18) }} <span>Parler</span></button>
+    </div>
+    <textarea name="texte_{{ i }}" rows="6" maxlength="8000" aria-label="Ta réponse à la question {{ loop.index }}"
+              placeholder="Ta réponse, à voix haute : touche Parler ou le micro du clavier…">{{ r.texte or '' }}</textarea>
+    <input type="hidden" name="duree_{{ i }}" value="{{ r.duree or 0 }}">
+    {% if q.relance %}
+    <div class="relance"{{ '' if r.relance else ' hidden' }}>
+      <p class="parole-jury"><span class="doux">Le jury relance :</span> {{ q.relance }}</p>
+      <div class="outils-oral"><button type="button" class="ecouter" data-dire="{{ q.relance }}">{{ icone('ecouter', 18) }} Écouter</button>
+        <button type="button" class="parler" hidden>{{ icone('micro', 18) }} <span>Parler</span></button></div>
+      <textarea name="relance_{{ i }}" rows="4" maxlength="8000" aria-label="Ta réponse à la relance"
+                placeholder="Ta réponse à la relance (facultatif)">{{ r.relance or '' }}</textarea>
+    </div>
+    {% endif %}
+    <div class="actions nav-oral">
+      {% if not loop.first %}<button type="button" class="precedente">Précédente</button>{% endif %}
+      {% if loop.last %}<button class="principal rendre">Rendre au jury</button>
+      {% else %}<button type="button" class="principal suivante">Suivante</button>{% endif %}
+    </div>
+  </fieldset>
+  {% endfor %}
+  <p class="doux enregistre" aria-live="polite"></p>
+</form>
+{% if passages %}<p class="doux">Tes passages précédents : {% for p in passages %}{{ note_fr(p.note) }}/20{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+<script>
+  (() => {
+    const form = document.getElementById("form-oral");
+    const accueil = document.getElementById("accueil-oral");
+    const pas = [...form.querySelectorAll(".question-orale")];
+    const points = [...form.querySelectorAll(".progression-oral i")];
+    const etat = form.querySelector(".enregistre");
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let courant = -1, debut = 0, minuteur = null, attente = null, ecoute = null;
+
+    // --- Le jury parle (synthèse vocale du navigateur, voix française si possible) ---
+    const voix = () => (speechSynthesis.getVoices() || []).find((v) => /^fr(-|_|$)/i.test(v.lang));
+    document.querySelectorAll(".ecouter").forEach((b) => {
+      if (!("speechSynthesis" in window) || !b.dataset.dire) { b.hidden = true; return; }
+      b.addEventListener("click", () => {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(b.dataset.dire);
+        u.lang = "fr-FR"; u.rate = 1; const v = voix(); if (v) u.voice = v;
+        speechSynthesis.speak(u);
+      });
+    });
+
+    // --- L'élève parle : dictée du navigateur si elle existe (sinon, le micro du clavier fait la même chose) ---
+    const arreterEcoute = () => { if (ecoute) { try { ecoute.stop(); } catch (e) {} } };
+    form.querySelectorAll(".parler").forEach((b) => {
+      if (!SR) return;
+      b.hidden = false;
+      const zone = b.closest(".outils-oral").parentElement.querySelector("textarea");
+      b.addEventListener("click", () => {
+        if (ecoute && ecoute.bouton === b) { arreterEcoute(); return; }
+        arreterEcoute();
+        const r = new SR();
+        r.lang = "fr-FR"; r.continuous = true; r.interimResults = true;
+        const base = zone.value.trim();
+        let finals = "";
+        r.onresult = (e) => {
+          let provisoire = "";
+          for (let k = e.resultIndex; k < e.results.length; k++) {
+            if (e.results[k].isFinal) finals += e.results[k][0].transcript + " ";
+            else provisoire += e.results[k][0].transcript;
+          }
+          zone.value = [base, (finals + provisoire).trim()].filter(Boolean).join(" ");
+          enregistrerBientot();
+        };
+        r.onerror = (e) => {
+          if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+            form.querySelectorAll(".parler").forEach((x) => { x.hidden = true; });
+            etat.textContent = "Micro refusé par le navigateur : utilise le micro du clavier pour dicter.";
+          }
+        };
+        r.onend = () => { b.classList.remove("actif"); b.querySelector("span").textContent = "Parler"; if (ecoute === r) ecoute = null; enregistrer(); };
+        r.bouton = b; ecoute = r;
+        try { r.start(); b.classList.add("actif"); b.querySelector("span").textContent = "Stop"; } catch (e) { ecoute = null; }
+      });
+    });
+
+    // --- Enregistrement au fil de l'eau ---
+    const champ = (i, nom) => form.querySelector(`[name="${nom}_${i}"]`);
+    function compterTemps() {
+      if (courant < 0 || !debut) return;
+      const d = champ(courant, "duree");
+      d.value = (+d.value || 0) + Math.round((Date.now() - debut) / 1000);
+      debut = Date.now();
+    }
+    async function enregistrer(i = courant) {
+      if (i < 0) return;
+      clearTimeout(attente);
+      if (i === courant) compterTemps();
+      const donnees = new URLSearchParams({ i, texte: champ(i, "texte").value, duree: champ(i, "duree").value });
+      if (champ(i, "relance")) donnees.set("relance", champ(i, "relance").value);
+      try {
+        const r = await fetch(form.dataset.url, { method: "POST", body: donnees, credentials: "same-origin" });
+        etat.textContent = r.ok ? "Réponse enregistrée." : "";
+      } catch (e) { etat.textContent = "Hors ligne : ta réponse reste sur cet écran."; }
+    }
+    function enregistrerBientot() { clearTimeout(attente); attente = setTimeout(() => enregistrer(), 1500); }
+    form.addEventListener("input", enregistrerBientot);
+
+    // --- Une question à la fois ---
+    function chrono() {
+      if (courant < 0) return;
+      const total = (+champ(courant, "duree").value || 0) + (debut && !document.hidden ? Math.round((Date.now() - debut) / 1000) : 0);
+      pas[courant].querySelector(".chrono").textContent = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+    }
+    function montrer(i) {
+      if (courant >= 0) { arreterEcoute(); enregistrer(courant); }
+      courant = i; debut = Date.now();
+      pas.forEach((p, k) => { p.hidden = k !== i; });
+      points.forEach((p, k) => { p.classList.toggle("fait", !!champ(k, "texte").value.trim()); p.classList.toggle("ici", k === i); });
+      accueil.hidden = true; form.hidden = false;
+      clearInterval(minuteur); minuteur = setInterval(chrono, 1000); chrono();
+      pas[i].scrollIntoView({ behavior: "smooth", block: "start" });
+      if (window.Anim && Anim.arrivee) Anim.arrivee(pas[i]);
+    }
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { compterTemps(); debut = 0; enregistrer(); } else debut = Date.now(); });
+    form.hidden = true;
+    document.getElementById("commencer-oral").addEventListener("click", () => {
+      const premier = pas.findIndex((p, k) => !champ(k, "texte").value.trim());
+      montrer(premier < 0 ? 0 : premier);
+    });
+    form.querySelectorAll(".precedente").forEach((b) => b.addEventListener("click", () => montrer(courant - 1)));
+    form.querySelectorAll(".suivante").forEach((b) => b.addEventListener("click", () => {
+      const relance = pas[courant].querySelector(".relance");
+      // Comme un vrai jury : une fois la réponse donnée, il creuse avec sa relance avant de passer à la suite
+      if (relance && relance.hidden && champ(courant, "texte").value.trim()) {
+        relance.hidden = false; relance.querySelector("textarea").focus({ preventScroll: true });
+        relance.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      montrer(courant + 1);
+    }));
+    form.addEventListener("submit", (e) => {
+      const relance = pas[courant] && pas[courant].querySelector(".relance");
+      if (relance && relance.hidden && champ(courant, "texte").value.trim()) {
+        e.preventDefault(); relance.hidden = false; relance.querySelector("textarea").focus(); return;
+      }
+      arreterEcoute(); compterTemps(); debut = 0;
+      const vides = pas.filter((p, k) => !champ(k, "texte").value.trim()).length;
+      if (vides === pas.length) { e.preventDefault(); etat.textContent = "Réponds au moins à une question avant de rendre ton oral."; return; }
+      if (vides && !confirm(`${vides} question${vides > 1 ? "s" : ""} sans réponse : rendre quand même au jury ?`)) e.preventDefault();
+    });
+  })();
+</script>
+{% endif %}
+<style>
+  .parole-jury { font-size: 1.12rem; line-height: 1.45; font-weight: 500; margin: 6px 0 10px; }
+  .jury-accueil { display: flex; gap: 14px; align-items: flex-start; }
+  .jury-accueil > div { flex: 1; min-width: 0; }
+  .jury-accueil .actions { margin: 10px 0 0; }
+  .form-oral fieldset { border: 0; margin: 0 0 12px; min-width: 0; }
+  .q-tete { display: flex; align-items: center; gap: 10px; }
+  .q-tete .chrono { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--doux); font-weight: 600; }
+  .num-q { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; border-radius: 999px;
+    font-weight: 700; font-size: .9rem; color: var(--g-oral); background: color-mix(in srgb, var(--g-oral) 14%, transparent); }
+  .outils-oral { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  .outils-oral button { display: inline-flex; align-items: center; gap: 6px; }
+  .parler.actif { color: #fff; background: var(--g-oral); border-color: var(--g-oral); animation: pouls-oral 1.4s ease-in-out infinite; }
+  @keyframes pouls-oral { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--g-oral) 22%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .parler.actif { animation: none; } }
+  .form-oral textarea { width: 100%; font-size: 1rem; line-height: 1.5; }
+  .relance { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--bord); }
+  .nav-oral { justify-content: flex-end; margin-top: 10px; }
+  .progression-oral { display: flex; gap: 6px; margin: 0 0 10px; }
+  .progression-oral i { flex: 1; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--texte) 10%, transparent); }
+  .progression-oral i.fait { background: color-mix(in srgb, var(--g-oral) 55%, transparent); }
+  .progression-oral i.ici { background: var(--g-oral); }
+  .note-jury { display: flex; gap: 18px; align-items: center; }
+  .note-chiffre { flex: none; display: flex; align-items: baseline; gap: 2px; color: var(--g-oral); }
+  .note-chiffre strong { font-size: 3rem; line-height: 1; font-variant-numeric: tabular-nums; }
+  .note-chiffre span { font-size: 1.1rem; font-weight: 600; }
+  .note-texte { flex: 1; min-width: 0; }
+  .note-texte p { margin: 4px 0; }
+  .conseils-jury { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .conseils-jury > .carte { margin: 0; min-width: 0; }
+  .conseils-jury .bouton { white-space: normal; }
+  .conseils-jury ul { margin: 8px 0; padding-left: 20px; }
+  .conseils-jury strong { display: inline-flex; align-items: center; gap: 6px; }
+  .question-corrigee .niveau { padding: 1px 10px; border-radius: 999px; font-size: .8rem; font-weight: 700; }
+  .niveau-acquis .niveau { color: var(--ok); background: color-mix(in srgb, var(--ok) 13%, transparent); }
+  .niveau-partiel .niveau { color: #b7791f; background: color-mix(in srgb, #d69e2e 16%, transparent); }
+  .niveau-non-acquis .niveau { color: var(--alerte); background: color-mix(in srgb, var(--alerte) 12%, transparent); }
+  .ta-reponse { margin: 8px 0 10px; padding: 8px 12px; border-left: 3px solid var(--g-oral); background: var(--fond-doux); border-radius: 0 10px 10px 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .question-corrigee .ok { color: var(--ok); }
+  @media (max-width: 520px) { .note-jury { flex-direction: column; align-items: flex-start; gap: 8px; } .jury-accueil .pastille-genre { display: none; } }
+</style>

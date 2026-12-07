@@ -31,7 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import (actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
-                      disque, emploi_du_temps, formations, formules, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, progression,
+                      disque, emploi_du_temps, formations, formules, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
@@ -2649,7 +2649,8 @@ def descriptions_genres() -> dict:
     p = profil.lire((moi() or {}).get("id"))
     fiche = "explicative + questions" if p["fiche_forme"] == "explicative" else "synthèse dense + questions"
     return {"fiche": fiche, "quiz": f"{p['quiz_nb']} questions à choix", "cartes": f"{p['cartes_nb']} cartes à mémoriser",
-            "examen": "sujet type examen + corrigé", "plan": "jour par jour jusqu'au contrôle"}
+            "examen": "sujet type examen + corrigé", "plan": "jour par jour jusqu'au contrôle",
+            "oral": "questions du jury, réponses à la voix, note /20"}
 
 
 @app.post("/reviser/demande", response_class=HTMLResponse)
@@ -2711,7 +2712,7 @@ async def lancer_demande(request: Request):
             pass
         champs = [("titre", (f.get("titre") or "").strip() or f"Révisions du {aujourdhui:%d/%m}"), ("consigne", consigne),
                   ("debut", aujourdhui.isoformat()), ("fin", min(fin, aujourdhui + dt.timedelta(days=60)).isoformat())]
-        champs += [("genres", g) for g in genres if g != "plan"] or [("genres", "fiche")]
+        champs += [("genres", g) for g in genres if g in revision.GENRES_CAMPAGNE] or [("genres", "fiche")]
         champs += [("matieres", nm) for nm in choisies] + [(f"sujet:{nm}", sujet) for nm in choisies]
         return RedirectResponse(f"/campagne/{_creer_campagne(FormData(champs), [])}", status_code=303)
     ids, niveaux = [], []
@@ -2758,12 +2759,14 @@ def voir_revision(request: Request, rev_id: int):
         db.noter_ouverture(rev_id)   # « pas ouverte depuis… » : base des propositions d'archivage
     reperes = rev["reperes"] or {}
     web = rev.get("sources_web") or []
-    contenu, corrige, questions, cartes = None, None, [], []
+    contenu, corrige, questions, cartes, oral = None, None, [], [], None
     if rev["statut"] == "pret" or (rev.get("retouche") and rev.get("contenu")):  # modification en cours : l'actuel reste lisible
         if rev["genre"] == "quiz":
             questions = json.loads(rev["contenu"])
         elif rev["genre"] == "cartes":
             cartes = db.cartes(rev_id)
+        elif rev["genre"] == "oral":
+            oral = json.loads(rev["contenu"])
         elif rev["genre"] == "examen":
             sujet, corr = revision.separer_corrige(rev["contenu"])
             contenu = avec_sources(rendu_markdown(sujet), reperes, web)
@@ -2789,7 +2792,10 @@ def voir_revision(request: Request, rev_id: int):
         "web": {w["repere"]: w for w in web},
         # Ajouts de l'IA hors des cours ([IA] dans le texte, "source": "IA" dans un quiz ou des flashcards)
         "ajout_ia": rev["statut"] == "pret" and bool(re.search(r'\[IA\]|"source": "IA"', rev["contenu"] or "")),
-        "sans_texte": revision.sans_texte(sources), "attente_opus": _attente_opus(rev)})
+        "sans_texte": revision.sans_texte(sources), "attente_opus": _attente_opus(rev),
+        "oral": oral, "suivi_oral": rev.get("oral") or {}, "a_moi_rev": rev.get("compte_id") == (moi() or {}).get("id"),
+        "points_fiche": db.points_fiche(rev_id) if rev["genre"] == "fiche" and rev["statut"] == "pret" else None,
+        "points_aucun": request.query_params.get("points") == "aucun"})
 
 
 def _attente_opus(rev: dict) -> str | None:
@@ -2821,6 +2827,8 @@ def revision_pdf(rev_id: int, corrige: int = 1, telecharger: int = 0):
     rev = db.revision(rev_id)
     if rev is None or rev["statut"] != "pret":
         raise HTTPException(404, "révision pas encore prête")
+    if rev["genre"] == "oral":
+        raise HTTPException(404, "un oral blanc se passe sur le site, sans PDF")
     cartes = db.cartes(rev_id) if rev["genre"] == "cartes" else None
     contenu = pdf.revision_pdf(rev, _sources(rev["reperes"]), cartes, corrige=bool(corrige))
     suffixe = "" if corrige or rev["genre"] not in ("quiz", "examen") else " (sujet)"
@@ -2996,7 +3004,7 @@ def _creer_campagne(f, pieces: list[dict]) -> int:
         raise HTTPException(400, "dates invalides")
     if fin < debut or (fin - debut).days > 60:
         raise HTTPException(400, "la période doit aller de 1 à 60 jours")
-    genres = [g for g in f.getlist("genres") if g in revision.GENRES and g != "plan"]
+    genres = [g for g in f.getlist("genres") if g in revision.GENRES_CAMPAGNE]
     choisies = [m for m in f.getlist("matieres") if "|" in m]
     if not genres or not choisies:
         raise HTTPException(400, "choisis au moins une matière et un type de support")
@@ -3635,14 +3643,98 @@ def page_cartes(request: Request):
 
 @app.get("/cartes/session", response_class=HTMLResponse)
 def session_cartes(request: Request, paquet: int | None = None):
-    """Une carte à la fois : recto, on retourne, on note de « À revoir » à « Facile »."""
-    carte = db.prochaine_carte(paquet, nouvelles_max=profil.nouvelles_max((moi() or {}).get("id")))
+    """Une carte à la fois : recto, on retourne, on note de « À revoir » à « Facile ».
+
+    `paquet` peut être une fiche (points.py) : on se teste alors sur tous ses points, sans limite de nouvelles."""
+    fiche = db.revision(paquet) if paquet else None
+    fiche = fiche if fiche and fiche["genre"] == "fiche" else None
+    limite = None if fiche else profil.nouvelles_max((moi() or {}).get("id"))
+    carte = db.prochaine_carte(paquet, nouvelles_max=limite)
     reperes = (carte["reperes"] or {}) if carte else {}
     return templates.TemplateResponse(request, "session_cartes.html", {
-        "carte": carte, "paquet": paquet, "notes": revision.NOTES, "reperes": reperes,
-        "reste": db.nb_cartes_a_revoir(paquet, nouvelles_max=profil.nouvelles_max((moi() or {}).get("id"))),
+        "carte": carte, "paquet": paquet, "notes": revision.NOTES, "reperes": reperes, "fiche": fiche,
+        "reste": db.nb_cartes_a_revoir(paquet, nouvelles_max=limite),
         # Quand la carte reviendra, pour chaque bouton (FSRS)
         "apercu": {n: revision.delai(carte, n) for n in revision.NOTES} if carte else {}})
+
+
+@app.post("/revision/{rev_id}/points")
+def tester_fiche(rev_id: int):
+    """« Me tester sur cette fiche » : ses points (points.py) deviennent des cartes, puis la session commence.
+    Ceux qu'on oublie reviennent ensuite dans le rappel du jour, comme des flashcards."""
+    rev = db.revision(rev_id)
+    if rev is None or rev["genre"] != "fiche" or not rev.get("contenu"):
+        raise HTTPException(404)
+    if rev.get("compte_id") != (moi() or {}).get("id"):
+        raise HTTPException(403, "seulement sur tes fiches")
+    if not db.synchroniser_points(rev_id, points.extraire(rev["contenu"])):
+        return RedirectResponse(f"/revision/{rev_id}?points=aucun#memoriser", status_code=303)
+    return RedirectResponse(f"/cartes/session?paquet={rev_id}", status_code=303)
+
+
+def _oral_a_moi(rev_id: int) -> dict:
+    rev = db.revision(rev_id)
+    if rev is None or rev["genre"] != "oral" or rev["statut"] != "pret":
+        raise HTTPException(404)
+    if rev.get("compte_id") != (moi() or {}).get("id"):
+        raise HTTPException(403, "seulement sur tes oraux")
+    return rev
+
+
+def _reponse_orale(texte, relance, duree) -> dict:
+    try:
+        secondes = max(0, min(int(float(duree or 0)), 3 * 3600))
+    except (TypeError, ValueError):
+        secondes = 0
+    return {"texte": str(texte or "")[:ORAL_MAX].strip(), "relance": str(relance or "")[:ORAL_MAX].strip(),
+            "duree": secondes}
+
+
+ORAL_MAX = 8000   # caractères d'une réponse dictée (environ 10 minutes de parole)
+
+
+@app.post("/revision/{rev_id}/oral/reponse")
+def oral_reponse(rev_id: int, i: int = Form(...), texte: str = Form(""), relance: str = Form(""),
+                 duree: str = Form("0")):
+    """Enregistrement au fil de l'eau d'une réponse (rien n'est perdu si l'appli se ferme)."""
+    rev = _oral_a_moi(rev_id)
+    if not 0 <= i < len(json.loads(rev["contenu"])["questions"]):
+        raise HTTPException(400, "question inconnue")
+    if not db.oral_reponse(rev_id, i, _reponse_orale(texte, relance, duree)):
+        raise HTTPException(409, "oral déjà rendu")
+    return Response(status_code=204)
+
+
+@app.post("/revision/{rev_id}/oral/rendre")
+async def oral_rendre(request: Request, rev_id: int):
+    """Fin de l'oral : toutes les réponses partent au jury (le worker les note, voir worker.corriger_oraux)."""
+    rev = _oral_a_moi(rev_id)
+    f = await request.form()
+    n = len(json.loads(rev["contenu"])["questions"])
+    oral = dict(rev.get("oral") or {})
+    if oral.get("statut") in ("a_corriger", "corrige"):
+        return RedirectResponse(f"/revision/{rev_id}#jury", status_code=303)
+    reponses = dict(oral.get("reponses") or {})
+    for i in range(n):
+        if f.get(f"texte_{i}") is not None:
+            reponses[str(i)] = _reponse_orale(f.get(f"texte_{i}"), f.get(f"relance_{i}"), f.get(f"duree_{i}"))
+    if not any((r.get("texte") or "").strip() for r in reponses.values()):
+        raise HTTPException(400, "réponds au moins à une question avant de rendre ton oral")
+    db.maj_oral(rev_id, {**oral, "reponses": reponses, "statut": "a_corriger", "erreur": None,
+                         "rendu_le": dt.datetime.now(dt.timezone.utc).isoformat()})
+    db.demander_scan()
+    return RedirectResponse(f"/revision/{rev_id}#jury", status_code=303)
+
+
+@app.post("/revision/{rev_id}/oral/recommencer")
+def oral_recommencer(rev_id: int):
+    """Repasser l'oral : réponses effacées, les notes des passages précédents restent (progression)."""
+    rev = _oral_a_moi(rev_id)
+    oral = dict(rev.get("oral") or {})
+    if oral.get("statut") == "a_corriger":
+        raise HTTPException(409, "le jury est en train de noter")
+    db.maj_oral(rev_id, {"passages": oral.get("passages") or []})
+    return RedirectResponse(f"/revision/{rev_id}", status_code=303)
 
 
 @app.post("/cartes/{carte_id}/noter")
@@ -4861,6 +4953,9 @@ def visibilite_document(doc_id: int, valeur: str = Form(...)):
 
 @app.post("/revision/{rev_id}/visibilite")
 def visibilite_revision(rev_id: int, valeur: str = Form(...)):
+    rev = db.revision(rev_id) if valeur == "public" else None
+    if rev and rev["genre"] == "oral":
+        raise HTTPException(400, "un oral blanc reste privé : ce sont tes réponses")
     return _visibilite("revisions", rev_id, valeur, f"/revision/{rev_id}")
 
 

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
 {% block titre %}{{ genres[rev.genre] }} : {{ rev.sujet|truncate(60) }}{% endblock %}
-{% block vivant %}{% if rev.statut == 'en_attente' %}recharger{% endif %}{% endblock %}
+{% block vivant %}{% if rev.statut == 'en_attente' or suivi_oral.statut == 'a_corriger' %}recharger{% endif %}{% endblock %}
 {% block contenu %}
 {% include "_reviser.html" %}
 <p class="fil"><a href="/reviser">Réviser</a>{% if rev.campagne_id %} › <a href="/campagne/{{ rev.campagne_id }}">{{ rev.campagne_titre }}</a>{% endif %} › {{ genres[rev.genre] }}</p>
@@ -25,9 +25,9 @@
   {% if ajout_ia %}<span class="etat" title="Tes cours ne couvraient pas tout : l'IA a complété, chaque ajout est marqué">✚ Complété hors de tes cours</span>{% endif %}
   {% if rev.strict %}<span class="etat" title="Demandé sans rien ajouter hors de tes cours">Strictement tes cours</span>{% endif %}
 </p>
-{% if rev.statut == 'pret' and partage_possible() and a_moi(rev) %}{% from "_visibilite.html" import visibilite with context %}
+{% if rev.statut == 'pret' and partage_possible() and a_moi(rev) and rev.genre != 'oral' %}{% from "_visibilite.html" import visibilite with context %}
 {{ visibilite('/revision/' ~ rev.id ~ '/visibilite', rev.public, genre='cette révision') }}{% endif %}
-{% if ajout_ia %}<p class="doux">Les passages marqués {{ HORS_COURS }} ou dans un encadré « Hors de tes cours » ne viennent pas de tes cours : l'IA les a ajoutés d'après le programme officiel. À vérifier avec ton prof en cas de doute.</p>{% endif %}
+{% if ajout_ia and rev.genre != 'oral' %}<p class="doux">Les passages marqués {{ HORS_COURS }} ou dans un encadré « Hors de tes cours » ne viennent pas de tes cours : l'IA les a ajoutés d'après le programme officiel. À vérifier avec ton prof en cas de doute.</p>{% endif %}
 {% if sans_texte %}<details class="carte"><summary>⚠️ {{ sans_texte|length }} cours pas encore lu{{ 's' if sans_texte|length > 1 }} par l'IA : ignoré{{ 's' if sans_texte|length > 1 }} ici</summary>
   <p class="doux">Classé{{ 's' if sans_texte|length > 1 }} sans transcription (analyse en erreur ou classement à la main). Ouvre-le{{ 's' if sans_texte|length > 1 }} et relance l'analyse pour qu'il{{ 's' if sans_texte|length > 1 }} serve{{ 'nt' if sans_texte|length > 1 }} aux prochaines révisions.</p>
   <ul>{% for d in sans_texte %}<li><a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a></li>{% endfor %}</ul>
@@ -45,11 +45,13 @@
 {% if rev.statut == 'pret' %}
 {% set nom_pdf = (genres[rev.genre] ~ ' ' ~ rev.sujet)|replace('/', '-') ~ '.pdf' %}
 <div class="barre-actions">
+  {% if rev.genre != 'oral' %}
   <a class="bouton" href="/revision/{{ rev.id }}/pdf" target="_blank">{{ icone('pdf', 18) }}<span>PDF</span></a>
   <a class="bouton" href="#" data-partager data-pdf="/revision/{{ rev.id }}/pdf" data-nom="{{ nom_pdf }}" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager</span></a>
+  {% endif %}
   {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="#modifier">{{ icone('relancer', 18) }}<span>Modifier</span></a>{% endif %}
   {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="/revision/{{ rev.id }}/carte-mentale">{{ icone('carte_mentale', 18) }}<span>Carte mentale</span></a>{% endif %}
-  {% if rev.genre != 'quiz' %}
+  {% if rev.genre not in ('quiz', 'oral') %}
   <form method="post" action="/revision/{{ rev.id }}/fait"><input type="hidden" name="fait" value="{{ '0' if rev.fait_le else '1' }}">
     <button class="{{ 'deja-fait' if rev.fait_le }}">{{ icone('check', 18) }}<span>{{ 'Fait' if rev.fait_le else 'Marquer comme fait' }}</span></button></form>
   {% endif %}
@@ -61,7 +63,7 @@
       <a href="#" data-partager data-pdf="/revision/{{ rev.id }}/pdf?corrige=0" data-nom="{{ nom_pdf[:-4] }} (sujet).pdf" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager le sujet seul</span></a>
       {% endif %}
       {% if rev.genre == 'cartes' %}<a href="/cartes/anki?paquet={{ rev.id }}" download>{{ icone('cartes', 18) }} Exporter vers Anki</a>{% endif %}
-      <form method="post" action="/revision/{{ rev.id }}/relancer" onsubmit="return confirm('Refaire ce support ? L\'actuel sera remplacé.')"><button>{{ icone('relancer', 18) }} Régénérer</button></form>
+      <form method="post" action="/revision/{{ rev.id }}/relancer" onsubmit="return confirm({{ ('De nouvelles questions du jury ? Tes réponses actuelles seront effacées (tes notes restent).' if rev.genre == 'oral' else 'Refaire ce support ? L\'actuel sera remplacé.')|tojson|forceescape }})"><button>{{ icone('relancer', 18) }} {{ 'Nouvelles questions' if rev.genre == 'oral' else 'Régénérer' }}</button></form>
       {% if not rev.archive_le %}<form method="post" action="/revision/{{ rev.id }}/archiver"><button>{{ icone('archive', 18) }} Archiver</button></form>{% endif %}
       <form method="post" action="/revision/{{ rev.id }}/supprimer" onsubmit="return confirm('Supprimer ce support ?')"><button class="danger">{{ icone('corbeille', 18) }} Supprimer</button></form>
     </div>
@@ -170,7 +172,10 @@
   {% elif k.source == 'IA' %}{{ HORS_COURS }}{% endif %}</p>
 </details>
 {% endfor %}
+{% elif rev.genre == 'oral' %}
+{% include "_oral.html" %}
 {% else %}
+{% if points_fiche is not none and a_moi_rev %}{% include "_memoriser_fiche.html" %}{% endif %}
 <nav class="sommaire" id="sommaire" hidden aria-label="Sommaire"></nav>
 <div class="carte transcription contenu-revision" id="texte-revision">{{ contenu }}</div>
 <script>

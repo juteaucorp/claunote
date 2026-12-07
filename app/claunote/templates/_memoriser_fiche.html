@@ -1,0 +1,26 @@
+{# Répétition espacée de la fiche (points.py) : se tester point par point ; ce qu'on oublie revient dans le rappel du jour #}
+<div class="carte memoriser g-cartes" id="memoriser">
+  <span class="pastille-genre">{{ icone('cartes') }}</span>
+  <div class="memoriser-texte">
+    <strong>Mémoriser cette fiche</strong>
+    {% if points_aucun %}
+    <span class="alerte">Aucun point à tester dans cette fiche (pas de « mot-clé : … » ni de questions numérotées).</span>
+    {% elif points_fiche.vus %}
+    <span class="doux">{{ points_fiche.vus }} point{{ 's' if points_fiche.vus > 1 }} sur {{ points_fiche.total }} déjà testé{{ 's' if points_fiche.vus > 1 }}{% if points_fiche.a_revoir %} · <strong class="a-revoir">{{ points_fiche.a_revoir }} à revoir</strong>{% else %} · rien à revoir pour l'instant{% endif %}</span>
+    {% else %}
+    <span class="doux">Chaque point de la fiche, de tête. Ceux que tu oublies reviennent dans ton rappel du jour.</span>
+    {% endif %}
+  </div>
+  {% if not points_aucun and (points_fiche.a_revoir or not points_fiche.total or points_fiche.vus < points_fiche.total) %}
+  <form method="post" action="/revision/{{ rev.id }}/points">
+    <button class="principal">{{ 'Revoir' if points_fiche.a_revoir else 'Continuer' if points_fiche.vus else 'Me tester' }}</button>
+  </form>
+  {% endif %}
+</div>
+<style>
+  .memoriser { display: flex; align-items: center; gap: 12px; }
+  .memoriser-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.35; }
+  .memoriser form { margin: 0; flex: none; }
+  .memoriser .a-revoir { color: var(--g); }
+  @media (max-width: 480px) { .memoriser { flex-wrap: wrap; } .memoriser form, .memoriser form button { width: 100%; } }
+</style>

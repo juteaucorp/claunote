@@ -40,8 +40,11 @@ from claunote.agent import ErreurAgent, demander
 from claunote.rangement import slug
 
 GENRES = {"fiche": "Fiche de révision", "quiz": "Quiz", "cartes": "Flashcards", "examen": "Épreuve blanche",
-          "plan": "Plan de révision"}
-COURTS = {"fiche": "Fiche", "quiz": "Quiz", "cartes": "Flashcards", "examen": "Épreuve blanche", "plan": "Plan"}
+          "plan": "Plan de révision", "oral": "Oral blanc"}
+COURTS = {"fiche": "Fiche", "quiz": "Quiz", "cartes": "Flashcards", "examen": "Épreuve blanche", "plan": "Plan",
+          "oral": "Oral blanc"}
+GENRES_CAMPAGNE = ("fiche", "quiz", "cartes", "examen")   # supports qu'une campagne peut demander (pas plan ni oral)
+NB_ORAL = 6   # questions d'un oral blanc : 15 à 20 minutes, comme un vrai oral
 GENRES_TEXTE = ("fiche", "examen", "plan")  # supports en Markdown : carte mentale possible
 CORRIGE = "## Corrigé"  # sépare le sujet d'une épreuve blanche de son corrigé
 BUDGET = 120_000  # caractères de cours lus d'un coup ; au-delà, les cours sont condensés par groupes
@@ -224,6 +227,27 @@ petit exercice précis (tiré des cours quand ils en ont).
 - Garde le dernier jour pour une révision globale légère, sans notion nouvelle.
 Termine par une liste des 5 notions les plus probables à l'évaluation{web_md}.
 """,
+    "oral": COMMUN + """
+Tu es le jury d'un ORAL BLANC sur « {sujet} ». L'élève répondra à voix haute (dictée sur son téléphone),
+une question à la fois, sans notes. Repère d'abord l'oral visé d'après les cours et sa consigne (oral de
+BTS SIO comme E5 ou E6 : présentation d'une situation professionnelle, questions techniques du jury ; oral
+de rattrapage ; interrogation de cours) et prends le ton d'un vrai jury : bienveillant, précis, exigeant.
+Prépare {nb_oral} questions ouvertes, de difficulté croissante :
+- d'abord une question d'ouverture (« Présentez… », « Expliquez-nous… ») ;
+- puis des questions de cours qui demandent d'expliquer avec ses mots (définir, comparer, justifier un
+  choix technique, décrire une démarche ou une configuration) ;
+- au moins une mise en situation concrète (« Un utilisateur ne reçoit plus d'adresse IP, que vérifiez-vous ? »),
+  et, s'il est en alternance, une qui le fait relier la notion à son entreprise ;
+- jamais une question fermée (oui/non) ni un QCM : on doit pouvoir parler une à deux minutes.
+Pour chaque question :
+- `question` : ce que dit le jury, une ou deux phrases à l'oral (pas de Markdown, pas de LaTeX) ;
+- `attendu` : 3 à 6 éléments de réponse que le jury veut entendre, chacun en quelques mots, tirés des cours ;
+- `relance` : la question que le jury pose ensuite pour creuser ou débloquer (« Et si… ? », « Pourquoi… ? ») ;
+- `source` : le repère du cours (« D2 »), ou « IA » si la notion n'est pas dans ses cours.
+`accueil` : la phrase d'accueil du jury (une ou deux phrases, ce qu'il va se passer et combien de temps).
+Réponds UNIQUEMENT avec un objet JSON, sans texte autour :
+{{"accueil": "...", "questions": [{{"question": "...", "attendu": ["...", "..."], "relance": "...", "source": "D1"}}]{web_json}}}
+{note_web}""",
 }
 
 
@@ -424,7 +448,7 @@ def prompt(genre: str, sujet: str, date_eval: dt.date | None = None, aujourdhui:
         raise ValueError("un plan de révision demande une date d'évaluation")
     aujourdhui = aujourdhui or dt.date.today()
     nb, nb_cartes = profil.tailles()   # Mon profil : taille des quiz et des paquets, forme des fiches
-    return PROMPTS[genre].format(sujet=sujet, nb=nb, nb_cartes=nb_cartes, forme=profil.consigne_fiche(), aujourdhui=date_fr(aujourdhui),
+    return PROMPTS[genre].format(sujet=sujet, nb=nb, nb_cartes=nb_cartes, nb_oral=NB_ORAL, forme=profil.consigne_fiche(), aujourdhui=date_fr(aujourdhui),
                                  date_eval=date_fr(date_eval) if date_eval else "", duree="2 heures",
                                  consigne=bloc_consigne(consigne, strict) + consigne_pieces(fichiers or []),
                                  regle_cours=REGLE_STRICTE if strict else REGLE_COMPLEMENT,
@@ -596,6 +620,28 @@ def parse_cartes(texte: str) -> list[dict]:
     return propres
 
 
+def parse_oral(texte: str) -> dict:
+    """{"accueil", "questions": [{"question", "attendu": [...], "relance", "source"}]} d'un oral blanc."""
+    try:
+        donnees = objet_json(texte)
+    except ValueError as e:
+        raise ErreurAgent(f"oral blanc illisible : {texte[:200]!r}") from e
+    brutes = donnees.get("questions") if isinstance(donnees, dict) else donnees
+    questions = []
+    for q in brutes if isinstance(brutes, list) else []:
+        if not isinstance(q, dict) or not _texte_ia(q.get("question")):
+            continue
+        attendu = q.get("attendu")
+        attendu = [str(a).strip() for a in attendu if str(a).strip()] if isinstance(attendu, list) \
+            else [l.strip(" -•") for l in _texte_ia(attendu).splitlines() if l.strip(" -•")]
+        questions.append({"question": _texte_ia(q["question"]), "attendu": attendu,
+                          "relance": _texte_ia(q.get("relance")), "source": str(q.get("source") or "")})
+    if not questions:
+        raise ErreurAgent("l'oral blanc ne contient aucune question valide")
+    accueil = _texte_ia(donnees.get("accueil")) if isinstance(donnees, dict) else ""
+    return {"accueil": accueil, "questions": questions}
+
+
 RE_PUCE = re.compile(r"^ {0,3}(?:[-*+]|\d{1,2}[.)])\s+\S")
 RE_SEPARATEUR = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$|^\s*\|\s*:?-{2,}:?\s*\|\s*$")
 
@@ -643,6 +689,8 @@ def _lecteur(genre: str):
             return json.dumps(parse_quiz(texte, melanger=True), ensure_ascii=False), web_json(texte)
         if genre == "cartes":
             return json.dumps(parse_cartes(texte), ensure_ascii=False), web_json(texte)
+        if genre == "oral":
+            return json.dumps(parse_oral(texte), ensure_ascii=False), web_json(texte)
         if len(texte.strip()) < 80:
             raise ErreurAgent(f"réponse trop courte : {texte[:200]!r}")
         texte, web = separer_web(sans_cloture(texte))
@@ -832,7 +880,7 @@ def prompt_programme(titre: str, debut: dt.date, fin: dt.date, aujourdhui: dt.da
     return PROMPT_PROGRAMME.format(titre=titre, debut=date_fr(debut), fin=date_fr(fin),
                                    pieces=consigne_pieces(fichiers or []),
                                    aujourdhui=date_fr(aujourdhui or dt.date.today()),
-                                   supports=", ".join(f'"{g}"' for g in GENRES if g != "plan"))
+                                   supports=", ".join(f'"{g}"' for g in GENRES_CAMPAGNE))
 
 
 def entree_programme(consigne: str, matieres: list[dict], evenements: list[dict],
@@ -883,7 +931,7 @@ def parse_programme(texte: str, debut: dt.date, fin: dt.date) -> dict:
                 duree = 30
             support = str(t.get("support") or "")
             taches.append({"matiere": str(t.get("matiere") or "").strip(), "quoi": str(t["quoi"]).strip(),
-                           "duree": duree, "support": support if support in GENRES else ""})
+                           "duree": duree, "support": support if support in GENRES_CAMPAGNE else ""})
         jours[date] = {"date": date.isoformat(), "titre": str(j.get("titre") or "").strip(), "taches": taches}
     if not jours:
         raise ErreurAgent("le programme ne contient aucun jour de la période")
@@ -927,6 +975,83 @@ def generer_programme(campagne: dict, matieres: list[dict], evenements: list[dic
                                 Path(dossier), lire=lambda t: parse_programme(t, campagne["debut"], campagne["fin"]),
                                 outils=["Read"] if a_lire else None, entree=entree, timeout=600)
     return programme
+
+
+# --- Oral blanc : la note du jury ---------------------------------------------
+
+PROMPT_CORRECTION_ORAL = """Tu es le jury d'un oral blanc sur « {sujet} » (élève du collège au BTS SIO). Ci-dessous : chaque
+question posée, les éléments de réponse attendus (tirés de ses cours), la relance du jury, puis ce que l'élève a
+répondu À L'ORAL, transcrit par la dictée de son téléphone (fautes de transcription, ponctuation absente, mots
+mal reconnus : juge le fond, pas l'orthographe ; une réponse vide = il n'a rien dit), et combien de temps il a
+parlé. Note comme un vrai jury, juste et bienveillant :
+- par question, un niveau « acquis », « partiel » ou « non acquis », ce qui était bien (concret, cite ses mots),
+  ce qui manquait par rapport aux attendus, et un conseil pour la prochaine fois ;
+- `reponse_modele` : ce qu'il aurait fallu dire, à l'oral, en 2 à 4 phrases ;
+- une note globale sur 20 (demi-points possibles) et une appréciation de 2 ou 3 phrases, comme un jury ;
+- `expression` : 1 à 3 conseils sur la façon de parler (structure « d'abord… ensuite… », vocabulaire technique
+  exact, réponses trop courtes ou hors sujet, hésitations) ;
+- `a_revoir` : les notions à retravailler (quelques mots chacune), les plus importantes d'abord.
+Écris en français, simplement, en tutoyant l'élève. Pas de LaTeX ni de Markdown dans les textes.
+Réponds UNIQUEMENT avec un objet JSON, sans texte autour :
+{{"note": 12.5, "appreciation": "...", "expression": ["..."], "a_revoir": ["..."],
+  "questions": [{{"niveau": "partiel", "bien": "...", "manque": "...", "conseil": "...", "reponse_modele": "..."}}]}}
+Une entrée de `questions` par question, dans le même ordre ({n} en tout).
+"""
+NIVEAUX_ORAL = ("acquis", "partiel", "non acquis")
+
+
+def _secondes(n) -> str:
+    n = int(n or 0)
+    return f"{n // 60} min {n % 60:02d} s" if n >= 60 else f"{n} s"
+
+
+def entree_correction_oral(questions: list[dict], reponses: dict) -> str:
+    """Texte lu par le jury : chaque question, ses attendus et ce que l'élève a dit (relance comprise)."""
+    blocs = []
+    for i, q in enumerate(questions):
+        r = reponses.get(str(i)) or {}
+        bloc = [f"=== Question {i + 1} ===", f"Jury : {q['question']}",
+                "Attendus : " + (" ; ".join(q.get("attendu") or []) or "(non précisés)")]
+        bloc.append(f"Élève ({_secondes(r.get('duree'))}) : {(r.get('texte') or '').strip() or '(rien dit)'}")
+        if q.get("relance") and (r.get("relance") or "").strip():
+            bloc += [f"Relance du jury : {q['relance']}", f"Élève : {r['relance'].strip()}"]
+        blocs.append("\n".join(bloc))
+    return "\n\n".join(blocs)
+
+
+def parse_correction_oral(texte: str, n: int) -> dict:
+    try:
+        d = objet_json(texte)
+        if not isinstance(d, dict):
+            raise TypeError("pas un objet")
+        note = round(min(20.0, max(0.0, float(str(d.get("note")).replace(",", ".")))) * 2) / 2
+    except (ValueError, TypeError) as e:
+        raise ErreurAgent(f"note du jury illisible : {texte[:200]!r}") from e
+    par_question = []
+    brutes = d.get("questions") if isinstance(d.get("questions"), list) else []
+    for i in range(n):
+        q = brutes[i] if i < len(brutes) and isinstance(brutes[i], dict) else {}
+        niveau = str(q.get("niveau") or "").strip().lower().replace("non-acquis", "non acquis")
+        par_question.append({"niveau": niveau if niveau in NIVEAUX_ORAL else "partiel",
+                             **{k: _texte_ia(q.get(k)) for k in ("bien", "manque", "conseil", "reponse_modele")}})
+
+    def liste(cle):
+        v = d.get(cle)
+        return [str(x).strip() for x in v if str(x).strip()] if isinstance(v, list) else \
+            ([_texte_ia(v)] if _texte_ia(v) else [])
+    return {"note": int(note) if note == int(note) else note, "appreciation": _texte_ia(d.get("appreciation")),
+            "expression": liste("expression"), "a_revoir": liste("a_revoir"), "questions": par_question}
+
+
+def corriger_oral(rev: dict, reponses: dict) -> dict:
+    """Note du jury (IA) pour un oral blanc rendu : sans les cours (les attendus en viennent déjà), donc rapide."""
+    oral = json.loads(rev["contenu"])
+    questions = oral["questions"]
+    with tempfile.TemporaryDirectory() as vide:
+        correction, _ = demander("oral_correction", PROMPT_CORRECTION_ORAL.format(sujet=rev["sujet"], n=len(questions)),
+                                 Path(vide), lire=lambda t: parse_correction_oral(t, len(questions)),
+                                 entree=entree_correction_oral(questions, reponses), timeout=600)
+    return correction
 
 
 # --- Répétition espacée (FSRS, comme Anki) -----------------------------------

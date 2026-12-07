@@ -61,7 +61,8 @@ def raison_revision(r: dict, maintenant: dt.datetime) -> str | None:
             retard = f" · {dues} carte{'s' if dues > 1 else ''} en retard" if dues else ""
             return f"Plus révisé depuis {n} jours{retard}"
         return None
-    vu = max(x for x in (r.get("ouverte_le"), r.get("fait_le"), r["cree_le"]) if x)
+    # Une fiche dont on révise les points (sans rouvrir sa page) sert encore
+    vu = max(x for x in (r.get("ouverte_le"), r.get("fait_le"), r.get("derniere_revue"), r["cree_le"]) if x)
     n = _jours(vu, maintenant)
     return f"Pas ouverte depuis {n} jours" if n >= PAS_OUVERTE else None
 

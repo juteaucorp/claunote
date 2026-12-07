@@ -16,7 +16,7 @@ from claunote import db
 
 REFUS = "L'admin a refusé cette demande : elle ne passera pas par Claude."
 GENRES = {"fiche": "Fiche", "quiz": "Quiz", "cartes": "Flashcards", "examen": "Épreuve blanche", "plan": "Plan",
-          "campagne": "Campagne"}   # comme revision.COURTS, sans charger l'agent
+          "oral": "Oral blanc", "campagne": "Campagne"}   # comme revision.COURTS, sans charger l'agent
 
 
 def libelle(genre: str) -> str:
