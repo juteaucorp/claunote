@@ -57,3 +57,26 @@ def test_ombre_entete_sans_collision_de_classe():
     assert "header.entete-defilee {" in _lire("base.html")
     for nom in GABARITS.glob("*.html"):
         assert ".entete-defilee" not in nom.read_text(encoding="utf-8") or nom.name == "base.html", nom.name
+
+
+def test_haut_net_sur_iphone():
+    """Flou en haut sur iPhone (#143, #147, #171) : barre d'état opaque, en-tête opaque sans verre, bandeau .bord-haut.
+    Aucune page ne doit remettre « black-translucent » (iOS floute alors la barre d'état ET le haut de la page)."""
+    import json
+    import re
+    sans_commentaires = lambda t: re.sub(r"\{#.*?#\}", "", t, flags=re.S)
+    for nom in GABARITS.glob("*.html"):
+        t = sans_commentaires(nom.read_text(encoding="utf-8"))
+        assert "apple-mobile-web-app-status-bar-style" not in t, nom.name
+        assert "black-translucent" not in t, nom.name
+    base = sans_commentaires(_lire("base.html"))
+    regles_entete = re.findall(r"(?m)^\s*header(?:\.[\w-]+)?\s*\{[^}]*\}", base)
+    assert regles_entete and not any("backdrop-filter" in r or "opacity" in r for r in regles_entete)
+    assert "background: var(--entete);" in base
+    bord = re.search(r"\.bord-haut \{[^}]*\}", base).group(0)
+    assert "position: fixed" in bord and "background-color: var(--entete)" in bord and "pointer-events" not in bord
+    assert '<div class="bord-haut" aria-hidden="true"></div>' in base
+    for theme in re.findall(r"--entete: ([^;]+);", base):
+        assert theme.strip() == "var(--fond-doux)", theme   # couleur unie = theme-color, jamais translucide
+    manifeste = json.loads((GABARITS.parent / "static" / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifeste["display"] == "standalone"
