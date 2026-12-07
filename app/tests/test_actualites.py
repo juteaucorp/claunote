@@ -238,7 +238,11 @@ def test_page_actualites(client, monkeypatch):
                                                      "erreur": "le site répond 404", "echecs": 2, "site": ""}])
     r = client.get("/actualites")
     assert r.status_code == 200
-    assert "Faille A" in r.text and "Patch urgent" in r.text and "Important" in r.text and 'href="https://ex.fr/1"' in r.text
+    assert "Faille A" in r.text and "Patch urgent" in r.text and "Important" in r.text and 'href="/actualites/1/lire"' in r.text
+    assert 'href="https://ex.fr/1"' not in r.text and "Lire ici, sans pub" not in r.text   # lecture sans pub par défaut
+    # Podcast ou vidéo : rien à lire, lien direct vers le site
+    monkeypatch.setattr(db, "articles", lambda *x, **k: ([{**a, "media": "video", "lien": "https://www.youtube.com/watch?v=x"}], 1))
+    assert 'href="https://www.youtube.com/watch?v=x" target="_blank"' in client.get("/actualites").text
     r = client.get("/actualites/sources")
     assert r.status_code == 200 and "Cybersécurité" in r.text and "le site répond 404 (2 fois de suite)" in r.text
 

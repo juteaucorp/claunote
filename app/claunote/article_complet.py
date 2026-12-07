@@ -40,6 +40,8 @@ def telecharger(url: str, client: httpx.Client | None = None) -> str | None:
     if not actualites.lien_sur(url):
         return None
     c = client or actualites._client()
+    if client is None:
+        c.timeout = httpx.Timeout(10)   # la page attend : 10 s au plus, sinon lien vers le site
     try:
         with c.stream("GET", url, headers={"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"}) as r:
             if r.status_code != 200 or "html" not in r.headers.get("content-type", "html").lower():

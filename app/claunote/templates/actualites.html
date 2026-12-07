@@ -2,6 +2,15 @@
 {% from "_icones.html" import icone %}
 {% block titre %}Actualités{% endblock %}
 {% block vivant %}remplacer{% endblock %}
+{# Un article s'ouvre en lecture sans pub dans Claunote (/actualites/<id>/lire, lien vers l'original en bas) ;
+   podcasts et vidéos : directement sur leur site (rien à lire) #}
+{% macro href_article(x) -%}
+{%- if x.media or 'youtube.com/' in (x.lien or '') or 'youtu.be/' in (x.lien or '') -%}
+href="{{ x.lien }}" target="_blank" rel="noopener noreferrer"
+{%- else -%}
+href="/actualites/{{ x.id }}/lire"
+{%- endif -%}
+{%- endmacro %}
 {% block contenu %}
 <div class="entete-actu">
   <h1>Actualités</h1>
@@ -110,7 +119,7 @@
       <div class="sources doux">
         {% if p.nouveau %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
         {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
-        {% for a in p.liens or p.articles %}{% if a.lien %}<a href="{{ a.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
+        {% for a in p.liens or p.articles %}{% if a.lien %}<a {{ href_article(a) }} data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
     </li>
     {% endfor %}
   </ol>
@@ -130,7 +139,7 @@
   <ul>
     {% for a in depuis.a_la_une %}
     <li class="{{ 'alerte' if a.alerte }} {{ 'lu' if a.lu }}">
-      {% if a.lien %}<a href="{{ a.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.titre_ia or a.titre }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.titre_ia or a.titre }}</a>{% endif %}
+      {% if a.lien %}<a {{ href_article(a) }} data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.titre_ia or a.titre }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.titre_ia or a.titre }}</a>{% endif %}
       <span class="doux">{{ a.source }}{% if a.sources > 1 %} · {{ a.sources }} sources{% endif %}</span>
     </li>
     {% endfor %}
@@ -217,16 +226,15 @@
         {% elif a.tri == 'ia' and a.score is not none and a.score >= 0.75 %}<span class="important">Important</span>{% endif %}
       </div>
       {% set titre = a.titre_ia or a.titre %}
-      {% if a.lien %}<a class="titre" href="{{ a.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ a.id }}"{% if a.titre_ia and a.titre_ia != a.titre %} title="Titre d'origine : {{ a.titre }}"{% endif %}>{{ titre|marquer(recherche.q) }}</a>
+      {% if a.lien %}<a class="titre" {{ href_article(a) }} data-lu="{{ a.id }}"{% if a.titre_ia and a.titre_ia != a.titre %} title="Titre d'origine : {{ a.titre }}"{% endif %}>{{ titre|marquer(recherche.q) }}</a>
       {% else %}<span class="titre">{{ titre|marquer(recherche.q) }}</span>{% endif %}
       {% if a.pourquoi %}<p class="pourquoi">{{ a.pourquoi|marquer(recherche.q) }}</p>
       {% elif a.extrait and a.extrait != a.titre %}<p class="extrait doux">{{ a.extrait|marquer(recherche.q) }}</p>{% endif %}
-      {% if a.media == 'audio' and a.media_url %}<button type="button" class="petit ecouter" data-audio="{{ a.media_url }}" data-lu-id="{{ a.id }}">▶ Écouter</button>
-      {% elif a.lien and not a.media %}<a class="lire-ici" href="/actualites/{{ a.id }}/lire" data-lu="{{ a.id }}">Lire ici, sans pub</a>{% endif %}
+      {% if a.media == 'audio' and a.media_url %}<button type="button" class="petit ecouter" data-audio="{{ a.media_url }}" data-lu-id="{{ a.id }}">▶ Écouter</button>{% endif %}
       {# Un site par nom : deux articles du même site sur la même info ne donnent plus « Aussi chez X, X » #}
       {% set autres = a.aussi|unique(attribute='source')|rejectattr('source', 'equalto', a.source)|list %}
-      {% if autres %}<p class="aussi doux">Aussi chez {% for x in autres[:4] %}{% if x.lien %}<a href="{{ x.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ x.id }}" title="{{ x.titre }}">{{ x.source }}</a>{% else %}{{ x.source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if autres|length > 4 %} et {{ autres|length - 4 }} autre{{ 's' if autres|length > 5 }}{% endif %}</p>
-      {% elif a.aussi %}{% set x = a.aussi[0] %}<p class="aussi doux">{% if x.lien %}<a href="{{ x.lien }}" target="_blank" rel="noopener noreferrer" data-lu="{{ x.id }}" title="{{ x.titre }}">{% endif %}{{ a.aussi|length }} autre{{ 's' if a.aussi|length > 1 }} article{{ 's' if a.aussi|length > 1 }} de {{ a.source }}{% if x.lien %}</a>{% endif %}</p>{% endif %}
+      {% if autres %}<p class="aussi doux">Aussi chez {% for x in autres[:4] %}{% if x.lien %}<a {{ href_article(x) }} data-lu="{{ x.id }}" title="{{ x.titre }}">{{ x.source }}</a>{% else %}{{ x.source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if autres|length > 4 %} et {{ autres|length - 4 }} autre{{ 's' if autres|length > 5 }}{% endif %}</p>
+      {% elif a.aussi %}{% set x = a.aussi[0] %}<p class="aussi doux">{% if x.lien %}<a {{ href_article(x) }} data-lu="{{ x.id }}" title="{{ x.titre }}">{% endif %}{{ a.aussi|length }} autre{{ 's' if a.aussi|length > 1 }} article{{ 's' if a.aussi|length > 1 }} de {{ a.source }}{% if x.lien %}</a>{% endif %}</p>{% endif %}
       {% set c = cours.get(a.notion) if a.notion else none %}
       {% if a.noms_sujets or a.notion %}<div class="sujets">
         {% if a.notion %}{% if c %}<a class="notion" href="/doc/{{ c.id }}" title="Revoir ton cours : {{ c.titre or c.nom }}">{{ icone('cours', 14) }}{{ a.notion }} · ton cours</a>{% else %}<span class="notion" title="Notion de cours">{{ icone('cours', 14) }}{{ a.notion }}</span>{% endif %}{% endif %}
@@ -256,7 +264,6 @@
   .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   .onglets-page .badge { margin: 0; }
   @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
-  .lire-ici { display: inline-block; margin-top: 4px; font-size: .88rem; font-weight: 600; color: var(--accent-plein, var(--accent)); text-decoration: none; min-height: 24px; }
   .entete-actu { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .entete-actu h1 { margin-bottom: 0; }
   .entete-actu .actions .petit { display: inline-flex; align-items: center; gap: 6px; }
