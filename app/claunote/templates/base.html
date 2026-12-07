@@ -29,6 +29,14 @@
 {# Animations (Anime.js embarqué + static/animations.js). « entree » cache le contenu le temps qu'il monte en cascade ;
    jamais plus de 1,2 s, même si le script ne vient pas. Rien si l'appareil demande moins d'animations. #}
 <script>
+  // Pastilles : même règle que nombres.abrege côté serveur (1281 → 1,2k, arrondi vers le bas, virgule sauf page en anglais)
+  window.abregeNombre = (n, langue = document.documentElement.lang) => {
+    n = Math.trunc(Number(n));
+    if (!Number.isFinite(n) || Math.abs(n) < 1000) return String(n);
+    const signe = n < 0 ? "-" : "", a = Math.abs(n), [unite, base] = a >= 1e6 ? ["M", 1e6] : ["k", 1000];
+    const dixiemes = Math.floor(a * 10 / base), entier = Math.floor(dixiemes / 10), dec = dixiemes % 10;
+    return signe + entier + (dec ? (String(langue || "").toLowerCase().startsWith("en") ? "." : ",") + dec : "") + unite;
+  };
   (() => {
     const h = document.documentElement;
     try {
@@ -588,26 +596,26 @@
 {% set plus_n = attente + a_regler %}
 {% macro onglet_haut(cle) %}
 {% if cle == 'actualites' %}
-{% if peut('actualites') %}<a href="/actualites" id="maj-h-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}"{% if rubrique == 'actualites' %} aria-current="page"{% endif %}>Actualités{% if actus %}<span class="badge">{{ actus }}</span>{% endif %}</a>{% endif %}
+{% if peut('actualites') %}<a href="/actualites" id="maj-h-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}"{% if rubrique == 'actualites' %} aria-current="page"{% endif %}>Actualités{% if actus %}{{ pastille(actus) }}{% endif %}</a>{% endif %}
 {% elif cle == 'cours' %}
-{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-h-cours" class="maj {{ 'actif' if rubrique == 'cours' }}"{% if rubrique == 'cours' %} aria-current="page"{% endif %} title="{{ nb_cours }} cours classés">Cours{% if nb_cours %}<span class="compteur">{{ nb_cours }}</span>{% endif %}</a>{% endif %}
+{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-h-cours" class="maj {{ 'actif' if rubrique == 'cours' }}"{% if rubrique == 'cours' %} aria-current="page"{% endif %} title="{{ nb_cours }} cours classés">Cours{% if nb_cours %}{{ pastille(nb_cours, 'compteur') }}{% endif %}</a>{% endif %}
 {% elif cle == 'reviser' %}
-{% if peut('reviser') %}<a href="/reviser" id="maj-h-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>Réviser{% if cartes_dues %}<span class="badge">{{ cartes_dues }}</span>{% endif %}</a>{% endif %}
+{% if peut('reviser') %}<a href="/reviser" id="maj-h-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>Réviser{% if cartes_dues %}{{ pastille(cartes_dues) }}{% endif %}</a>{% endif %}
 {% elif cle == 'agenda' %}
-{% if peut('agenda') %}<a href="/agenda" id="maj-h-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %} title="Pronote">Agenda{% if evals %}<span class="badge">{{ evals }}</span>{% endif %}</a>{% endif %}
+{% if peut('agenda') %}<a href="/agenda" id="maj-h-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %} title="Pronote">Agenda{% if evals %}{{ pastille(evals) }}{% endif %}</a>{% endif %}
 {% elif cle == 'notes' %}
 {% if peut('notes') %}<a href="/notes" id="maj-h-notes" class="{{ 'actif' if rubrique == 'notes' }}"{% if rubrique == 'notes' %} aria-current="page"{% endif %}>Notes</a>{% endif %}
 {% endif %}
 {% endmacro %}
 {% macro onglet_bas(cle) %}
 {% if cle == 'actualites' %}
-{% if peut('actualites') %}<a href="/actualites" id="maj-o-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}"{% if rubrique == 'actualites' %} aria-current="page"{% endif %}>{{ icone('actualites') }}Actualités{% if actus %}<span class="badge">{{ actus }}</span>{% endif %}</a>{% endif %}
+{% if peut('actualites') %}<a href="/actualites" id="maj-o-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}"{% if rubrique == 'actualites' %} aria-current="page"{% endif %}>{{ icone('actualites') }}Actualités{% if actus %}{{ pastille(actus) }}{% endif %}</a>{% endif %}
 {% elif cle == 'cours' %}
-{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-o-cours" class="maj {{ 'actif' if rubrique == 'cours' }}"{% if rubrique == 'cours' %} aria-current="page"{% endif %}>{{ icone('cours') }}<span>Cours{% if nb_cours %} <span class="compteur">{{ nb_cours }}</span>{% endif %}</span></a>{% endif %}
+{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-o-cours" class="maj {{ 'actif' if rubrique == 'cours' }}"{% if rubrique == 'cours' %} aria-current="page"{% endif %}>{{ icone('cours') }}<span>Cours{% if nb_cours %} {{ pastille(nb_cours, 'compteur') }}{% endif %}</span></a>{% endif %}
 {% elif cle == 'reviser' %}
-{% if peut('reviser') %}<a href="/reviser" id="maj-o-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>{{ icone('reviser') }}Réviser{% if cartes_dues %}<span class="badge">{{ cartes_dues }}</span>{% endif %}</a>{% endif %}
+{% if peut('reviser') %}<a href="/reviser" id="maj-o-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>{{ icone('reviser') }}Réviser{% if cartes_dues %}{{ pastille(cartes_dues) }}{% endif %}</a>{% endif %}
 {% elif cle == 'agenda' %}
-{% if peut('agenda') %}<a href="/agenda" id="maj-o-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %}>{{ icone('agenda') }}Agenda{% if evals %}<span class="badge">{{ evals }}</span>{% endif %}</a>{% endif %}
+{% if peut('agenda') %}<a href="/agenda" id="maj-o-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %}>{{ icone('agenda') }}Agenda{% if evals %}{{ pastille(evals) }}{% endif %}</a>{% endif %}
 {% elif cle == 'notes' %}
 {% if peut('notes') %}<a href="/notes" id="maj-o-notes" class="{{ 'actif' if rubrique == 'notes' }}"{% if rubrique == 'notes' %} aria-current="page"{% endif %}>{{ icone('notes') }}Notes</a>{% endif %}
 {% endif %}
@@ -620,9 +628,9 @@
 {% macro liens_plus() %}
       {# Rubriques retirées des onglets (Réglages › Apparence) : toujours là, dans Plus #}
       {% for cle in dans_plus %}{% set r = rubriques[cle] %}{% if peut(r[2]) %}<a href="{{ r[1] }}" class="cache-pc">{{ icone(r[3]) }}<span>{{ r[0] }}<small>{{ r[4] }}</small></span></a>{% endif %}{% endfor %}
-      {% if peut('deposer') %}<a href="/deposer">{{ icone('deposer') }}<span>Ajouter<small>photo, fichiers, dossiers</small></span>{% if a_importer %}<span class="badge">{{ a_importer }}</span>{% endif %}</a>{% endif %}
-      {% if peut('organiser') %}<a href="/a-verifier">{{ icone('organiser') }}<span>Ranger<small>à vérifier, matières, tous les documents</small></span>{% if attente - a_importer %}<span class="badge">{{ attente - a_importer }}</span>{% endif %}</a>{% endif %}
-      <a href="/reglages">{{ icone('compte') }}<span>Réglages<small>{% if admin %}ton compte, administration{% else %}ton compte, notifications, tes données{% endif %}</small></span>{% if a_regler %}<span class="badge">{{ a_regler }}</span>{% endif %}</a>
+      {% if peut('deposer') %}<a href="/deposer">{{ icone('deposer') }}<span>Ajouter<small>photo, fichiers, dossiers</small></span>{% if a_importer %}{{ pastille(a_importer) }}{% endif %}</a>{% endif %}
+      {% if peut('organiser') %}<a href="/a-verifier">{{ icone('organiser') }}<span>Ranger<small>à vérifier, matières, tous les documents</small></span>{% if attente - a_importer %}{{ pastille(attente - a_importer) }}{% endif %}</a>{% endif %}
+      <a href="/reglages">{{ icone('compte') }}<span>Réglages<small>{% if admin %}ton compte, administration{% else %}ton compte, notifications, tes données{% endif %}</small></span>{% if a_regler %}{{ pastille(a_regler) }}{% endif %}</a>
 {% endmacro %}
 <div class="bord-haut" aria-hidden="true"></div>
 <header>
@@ -637,7 +645,7 @@
       <a href="/recherche" class="bouton-icone loupe" title="Rechercher" aria-label="Rechercher">{{ icone('recherche', 20) }}</a>
       {% if peut('deposer') %}<a href="/deposer" class="bouton-icone {{ 'actif' if chemin.startswith('/deposer') }}" title="Déposer des scans" aria-label="Déposer">{{ icone('deposer', 20) }}</a>{% endif %}
       <details class="menu-plus" data-menu>
-        <summary id="maj-h-plus" class="maj bouton-icone {{ 'actif' if rubrique == 'plus' }}" title="Plus : ajouter, ranger, réglages" aria-label="Plus">{{ icone('plus', 20) }}{% if plus_n %}<span class="badge">{{ plus_n }}</span>{% endif %}</summary>
+        <summary id="maj-h-plus" class="maj bouton-icone {{ 'actif' if rubrique == 'plus' }}" title="Plus : ajouter, ranger, réglages" aria-label="Plus">{{ icone('plus', 20) }}{% if plus_n %}{{ pastille(plus_n) }}{% endif %}</summary>
         <div class="feuille-haut">{{ liens_plus() }}</div>
       </details>
     </div>
@@ -648,7 +656,7 @@
 <nav class="onglets verre" aria-label="Onglets">
   {% for cle in onglets_bas %}{{ onglet_bas(cle) }}{% endfor %}
   <details id="plus" data-menu>
-    <summary id="maj-o-plus" class="maj {{ 'actif' if rubrique == 'plus' }}">{{ icone('plus') }}Plus{% if plus_n %}<span class="badge">{{ plus_n }}</span>{% endif %}</summary>
+    <summary id="maj-o-plus" class="maj {{ 'actif' if rubrique == 'plus' }}">{{ icone('plus') }}Plus{% if plus_n %}{{ pastille(plus_n) }}{% endif %}</summary>
     <div class="feuille verre">{{ liens_plus() }}</div>
   </details>
 </nav>

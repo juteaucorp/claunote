@@ -22,7 +22,7 @@
 {% if liste %}
 <nav class="onglets-page" aria-label="Pages de la rubrique">
   {% for cle, url, libelle, n in liste %}
-  <a href="{{ url }}" class="{{ 'actif' if cle == actif }}" {{ 'aria-current=page' if cle == actif }}>{{ libelle }}{% if n %}<span class="badge">{{ n }}</span>{% endif %}</a>
+  <a href="{{ url }}" class="{{ 'actif' if cle == actif }}" {{ 'aria-current=page' if cle == actif }}>{{ libelle }}{% if n %}{{ pastille(n) }}{% endif %}</a>
   {% endfor %}
 </nav>
 {% endif %}
