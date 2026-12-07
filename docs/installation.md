@@ -78,6 +78,16 @@ docker compose exec worker sh -c 'pg_restore --clean --if-exists --no-owner -d "
 
 (Les sauvegardes d'avant décembre 2026, en `.dump`, ne sont pas chiffrées : sauter la 2e ligne.)
 
+**Test de restauration automatique** : une fois par mois (après 4 h), le worker télécharge la dernière sauvegarde,
+la déchiffre et la restaure dans une base **jetable** (`claunote_test_restauration`, effacée ensuite), puis vérifie
+tables, comptes et documents. Résultat sur *État → Sauvegardes* (bouton **Tester maintenant**), au journal Sécurité,
+et par notification (réussite ou échec). `RESTAURATION_JOURS=30` règle l'intervalle.
+
+**Santé de la VM** (*État → Santé*, admin) : processeur, mémoire, disque, conteneurs et pages les plus lentes côté
+serveur, avec alertes (Actualités au-delà de `SANTE_ACTUALITES_MS=2000` ms, mémoire > `SANTE_RAM_PCT=92` % pendant
+10 min, processeur > `SANTE_CPU_PCT=95` % sur 15 min, conteneur en panne). L'état des conteneurs vient du service
+`maj` : après la mise à jour qui l'apporte, **une seule fois** `docker compose up -d --build maj`.
+
 > ⚠️ **Sauvegarde le volume `secrets`** (fichier `claunote.key`) **ailleurs que sur kDrive** : sans cette clé,
 > les sauvegardes kDrive sont **illisibles** (exprès : kDrive ne voit jamais la base, ni les empreintes des mots
 > de passe, ni les cours et notes de chaque compte).

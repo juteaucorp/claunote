@@ -875,6 +875,32 @@ DROP TRIGGER IF EXISTS corbeille_kdrive ON notes;
 CREATE TRIGGER corbeille_kdrive AFTER DELETE ON notes FOR EACH ROW EXECUTE FUNCTION claunote_corbeille_kdrive();
 """
 
+# Santé de la VM (sante.py) : une mesure par minute (worker) et les temps de réponse des pages (site), par fenêtre
+# de 5 min et par page ; 14 jours gardés. Lus et écrits seulement par le travail interne, jamais au nom d'un compte.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS sante_mesures (
+    le             TIMESTAMPTZ PRIMARY KEY DEFAULT now(),
+    cpu            REAL,              -- % du processeur de la VM sur la dernière minute
+    ram_pct        REAL,              -- % de la mémoire occupée (hors cache que Linux rend à la demande)
+    ram_mo         INT,
+    ram_total_mo   INT,
+    swap_mo        INT,
+    charge         REAL,              -- charge moyenne sur 1 min, par cœur
+    disque_libre_go REAL,
+    base_mo        REAL
+);
+CREATE TABLE IF NOT EXISTS sante_pages (
+    le          TIMESTAMPTZ NOT NULL,  -- début de la fenêtre de 5 min
+    chemin      TEXT NOT NULL,         -- route (« /cours/{doc_id} »), jamais l'adresse réelle
+    n           INT NOT NULL,
+    moyenne_ms  REAL NOT NULL,
+    p95_ms      REAL NOT NULL,
+    max_ms      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sante_pages_le ON sante_pages (le);
+REVOKE ALL ON sante_mesures, sante_pages FROM claunote_compte;
+"""
+
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
           "mots_cles", "resume", "transcription", "confiance", "erreur", "kdrive_md_id", "origine", "note",
           "variante_kdrive_id", "variante_nom", "essais", "modele", "avis", "relire", "a_ranger"}
@@ -4449,3 +4475,77 @@ def note_partagee(note_id: int):
         return c.execute(f"SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} "
                          "WHERE n.id = %s AND n.public AND n.archive_le IS NULL AND n.compte_id <> claunote_compte()",
                          (note_id,)).fetchone()
+
+
+# --- Santé de la VM (sante.py) -----------------------------------------------------------------------------
+
+def taille_base_mo() -> float:
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT pg_database_size(current_database()) / 1048576.0 AS mo").fetchone()["mo"]
+
+
+def sante_noter(m: dict):
+    with sans_compte(), connect() as c:
+        c.execute("INSERT INTO sante_mesures (cpu, ram_pct, ram_mo, ram_total_mo, swap_mo, charge, disque_libre_go, "
+                  "base_mo) VALUES (%(cpu)s, %(ram_pct)s, %(ram_mo)s, %(ram_total_mo)s, %(swap_mo)s, %(charge)s, "
+                  "%(disque_libre_go)s, %(base_mo)s) ON CONFLICT (le) DO NOTHING", m)
+
+
+def sante_pages_noter(lignes: list[dict]):
+    if not lignes:
+        return
+    with sans_compte(), connect() as c:
+        c.cursor().executemany(
+            "INSERT INTO sante_pages (le, chemin, n, moyenne_ms, p95_ms, max_ms) "
+            "VALUES (%(le)s, %(chemin)s, %(n)s, %(moyenne_ms)s, %(p95_ms)s, %(max_ms)s)", lignes)
+
+
+def sante_serie(heures: int = 24, points: int = 96) -> list[dict]:
+    """Mesures regroupées en `points` intervalles (graphique de la page État) : moyenne et pic."""
+    with sans_compte(), connect() as c:
+        return c.execute(
+            """SELECT to_timestamp(floor(extract(epoch FROM le) / %(pas)s) * %(pas)s) AS le,
+                      avg(cpu) AS cpu, max(cpu) AS cpu_max, avg(ram_pct) AS ram_pct, max(ram_pct) AS ram_max,
+                      max(swap_mo) AS swap_mo, avg(charge) AS charge
+                 FROM sante_mesures WHERE le > now() - make_interval(hours => %(h)s)
+                GROUP BY 1 ORDER BY 1""", {"h": heures, "pas": heures * 3600 / points}).fetchall()
+
+
+def sante_derniere() -> dict | None:
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM sante_mesures ORDER BY le DESC LIMIT 1").fetchone()
+
+
+def sante_recentes(minutes: int) -> list[dict]:
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM sante_mesures WHERE le > now() - make_interval(mins => %s) ORDER BY le",
+                         (minutes,)).fetchall()
+
+
+def sante_pages_lentes(heures: int = 24, limite: int = 12) -> list[dict]:
+    """Pages les plus lentes côté serveur : moyenne pondérée, pire p95 d'une fenêtre, pire temps."""
+    with sans_compte(), connect() as c:
+        return c.execute(
+            """SELECT chemin, sum(n)::int AS n, sum(moyenne_ms * n) / sum(n) AS moyenne_ms,
+                      max(p95_ms) AS p95_ms, max(max_ms) AS max_ms
+                 FROM sante_pages WHERE le > now() - make_interval(hours => %s)
+                GROUP BY chemin ORDER BY sum(moyenne_ms * n) / sum(n) DESC LIMIT %s""",
+            (heures, limite)).fetchall()
+
+
+def sante_page(chemin: str, minutes: int) -> dict:
+    """Ouvertures récentes d'une page : nombre, moyenne, pire temps (alerte « Actualités lente »)."""
+    with sans_compte(), connect() as c:
+        r = c.execute(
+            """SELECT coalesce(sum(n), 0)::int AS n, sum(moyenne_ms * n) / nullif(sum(n), 0) AS moyenne_ms,
+                      max(max_ms) AS max_ms
+                 FROM sante_pages WHERE chemin = %s AND le > now() - make_interval(mins => %s)""",
+            (chemin, minutes)).fetchone()
+    return dict(r)
+
+
+def sante_purger(jours: int = 14) -> int:
+    with sans_compte(), connect() as c:
+        n = c.execute("DELETE FROM sante_mesures WHERE le < now() - make_interval(days => %s)", (jours,)).rowcount
+        return n + c.execute("DELETE FROM sante_pages WHERE le < now() - make_interval(days => %s)",
+                             (jours,)).rowcount
