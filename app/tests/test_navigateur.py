@@ -205,3 +205,91 @@ def test_onglets_a_glisser(site, navigateur):
         assert positions == [str(i + 1) for i in range(lignes.count())]
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+def test_lecture_article_progression_et_extrait(site, navigateur, monkeypatch):
+    """Mode lecture : temps de lecture, barre qui avance au défilement, passage surligné → « Ajouter à mes notes »."""
+    from claunote import article_complet, db
+    a = {"id": 7, "lien": "https://exemple.fr/fuite", "titre": "Fuite", "titre_ia": None, "flux_id": 1}
+    monkeypatch.setattr(db, "article", lambda i: a if i == 7 else None)
+    texte = "\n\n".join(f"Paragraphe {i} : une longue phrase sur la fuite de données et le mot de passe à changer vite."
+                        for i in range(80))
+    monkeypatch.setattr(article_complet, "lire", lambda url, client=None: {"texte": texte, "titre": "Fuite", "site": "exemple.fr"})
+    ajouts = []
+    monkeypatch.setattr(db, "ajouter_a_note_titree", lambda titre, m: ajouts.append(m) or 5)
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/actualites/7/lire")
+    page.wait_for_load_state("networkidle")
+    assert "min de lecture" in page.inner_text(".meta")
+    barre = page.locator(".progression-lecture span")
+    page.mouse.wheel(0, 3000)
+    page.wait_for_timeout(300)
+    assert "scaleX(0)" not in (barre.get_attribute("style") or "scaleX(0)")
+    assert page.locator("#extrait-note").is_hidden()
+    page.evaluate("""() => { const p = document.querySelector('.texte-lecture p'); const r = document.createRange();
+                     r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); }""")
+    page.wait_for_selector("#extrait-note:not([hidden])")
+    page.click("#extrait-note")
+    page.wait_for_selector("#extrait-toast.visible a[href='/notes/5']")
+    assert ajouts and ajouts[0].startswith("> Paragraphe 0")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_scan_zoom_et_pdf_dans_l_appli(site, navigateur, monkeypatch, tmp_path):
+    """PhotoSwipe s'ouvre sur le scan ; PDF.js dessine les pages du PDF et y cherche un mot."""
+    from fastapi.responses import FileResponse
+    from weasyprint import HTML
+
+    from claunote import db, main
+    pdf = tmp_path / "cours.pdf"
+    HTML(string="<h1>VLAN</h1><p>Le trunk 802.1Q.</p><p style='page-break-before: always'>Routage OSPF</p>").write_pdf(pdf)
+    png = tmp_path / "scan.png"
+    png.write_bytes(bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                                  "1f15c4890000000d49444154789c6360f8cf000002010100a5f6450d0000000049454e44ae426082"))
+    original = db.document
+    nom = {"v": "cours.pdf"}
+    monkeypatch.setattr(db, "document", lambda i: {**original(i), "nom": nom["v"]} if original(i) else None)
+    monkeypatch.setattr(main, "_servir", lambda kd, n: FileResponse(pdf if n.endswith(".pdf") else png))
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/doc/1")
+    page.wait_for_load_state("networkidle")
+    page.click(".lecteur-pdf-ouvrir")
+    page.wait_for_selector(".lecteur-pdf-page canvas", timeout=20000)
+    assert page.locator(".lecteur-pdf-page").count() == 2
+    page.fill(".lecteur-pdf-outils input", "ospf")
+    page.wait_for_selector(".lecteur-pdf-trouvees button", timeout=10000)
+    assert page.locator(".lecteur-pdf-trouvees button").all_inner_texts() == ["2"]
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    nom["v"] = "scan.png"
+    page.goto(site + "/doc/1")
+    page.wait_for_load_state("networkidle")
+    page.click("img.scan-image")
+    page.wait_for_selector(".pswp--open", timeout=10000)
+    assert len(contexte.pages) == 1   # plus d'onglet ouvert : le zoom reste dans l'appli
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_visite_guidee(site, navigateur):
+    """Driver.js : la visite montre les rubriques (l'admin ne l'a pas d'office, Réglages la relance)."""
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(1100)
+    assert page.locator(".driver-popover").count() == 0   # admin : pas de visite automatique
+    page.click("[data-visite]")
+    page.wait_for_selector(".driver-popover.visite-claunote", timeout=10000)
+    assert "Bienvenue" in page.inner_text(".driver-popover-title")
+    page.click(".driver-popover-next-btn")
+    page.wait_for_timeout(400)
+    assert page.inner_text(".driver-popover-title") != "Bienvenue sur Claunote 👋"
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert page.evaluate("localStorage.getItem('claunote-visite-' + document.querySelector('script[data-visite], script[src*=visite]').dataset.compte)") == "1"
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()

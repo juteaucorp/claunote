@@ -30,7 +30,7 @@ import os
 import threading
 import time
 
-from claunote import appareils, db
+from claunote import appareils, db, journal
 
 FENETRE_ECHECS = 15 * 60
 PALIERS_ECHECS = (3, 10, 30, 100)
@@ -109,7 +109,7 @@ _paliers_faits: dict[str, set] = collections.defaultdict(set)
 
 
 def log(msg: str):
-    print(f"sécurité : {msg}", flush=True)
+    journal.ecrire("securite", msg)
 
 
 def pays_autorises() -> set[str] | None:

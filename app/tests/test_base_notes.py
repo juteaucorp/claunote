@@ -185,3 +185,17 @@ def test_tri_des_notes(base):
         assert [n["id"] for n in db.notes()][0] == b                       # modifiées récemment (par défaut)
         db.changer_note(c, epinglee=True)
         assert [n["id"] for n in db.notes(tri="titre")] == [c, a, b]       # épinglées toujours en tête
+
+
+def test_extraits_d_articles_une_note_par_compte(base):
+    invite = db.creer_compte("camille", "h", "invite", ["notes"])
+    with db.pour_compte(1):
+        a = db.ajouter_a_note_titree("Extraits d'articles", "> premier")
+        assert db.ajouter_a_note_titree("Extraits d'articles", "> second") == a
+        assert db.note(a)["contenu"] == "> premier\n\n> second"
+        db.changer_note(a, archive_le=dt.datetime.now(dt.timezone.utc))   # archivée : une nouvelle est créée
+        b = db.ajouter_a_note_titree("Extraits d'articles", "> troisième")
+        assert b != a and db.note(b)["contenu"] == "> troisième"
+    with db.pour_compte(invite):                     # chacun la sienne, jamais celle d'un autre compte
+        c = db.ajouter_a_note_titree("Extraits d'articles", "> à moi")
+        assert c not in (a, b) and db.note(c)["contenu"] == "> à moi"

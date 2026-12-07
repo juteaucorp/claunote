@@ -14,6 +14,9 @@ Copiées telles quelles depuis npm, pour que le site marche sans CDN (VPN, hors 
 | `overtype.min.js` | `overtype@2.9.0` (dist/overtype.min.js) : éditeur des notes (note.html) | MIT |
 | `mathlive.min.js` | `mathlive@0.111.4` (mathlive.min.js, chargé au premier ∑) ; polices = celles de `katex/fonts`, sans sons | MIT |
 | `idb-keyval.min.js` | `idb-keyval@6.3.0` (dist/umd.js) : réponses hors ligne aussi dans IndexedDB (hors_ligne.js) | Apache-2.0 |
+| `photoswipe/` | `photoswipe@5.4.4` (dist/photoswipe.esm.min.js + photoswipe.css) : zoom au doigt sur les scans et images (static/zoom.js, chargé au premier appui) | MIT |
+| `pdfjs/` | `pdfjs-dist@6.5.438` (build/pdf.min.mjs + pdf.worker.min.mjs) : lire les PDF de cours dans l'appli (static/lecteur_pdf.js, chargé au clic) | Apache-2.0 |
+| `driver.min.js`, `driver.css` | `driver.js@1.14.0` (dist/driver.js.iife.js + driver.css) : visite guidée des invités (static/visite.js) | MIT |
 
 ## Anime.js réduit
 

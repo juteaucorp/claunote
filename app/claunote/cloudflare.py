@@ -22,7 +22,7 @@ import time
 
 import httpx
 
-from claunote import db
+from claunote import db, journal
 
 GRAPHQL = "https://api.cloudflare.com/client/v4/graphql"
 DELAI = 20                       # secondes pour la réponse de Cloudflare
@@ -71,7 +71,7 @@ BRUTS = 1000   # repli événements un par un : au plus 1000 sur 24 h (échantil
 
 
 def log(msg: str):
-    print(f"cloudflare : {msg}", flush=True)
+    journal.ecrire("cloudflare", msg)
 
 
 def _jeton() -> str:

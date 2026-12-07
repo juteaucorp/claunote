@@ -4385,6 +4385,19 @@ def changer_note(note_id: int, **champs) -> bool:
                          (*champs.values(), note_id)).rowcount == 1
 
 
+def ajouter_a_note_titree(titre: str, morceau: str) -> int:
+    """Ajoute `morceau` à la fin de SA note (non archivée) nommée `titre`, créée au besoin. Renvoie son id.
+    Sert aux extraits surlignés dans Actualités (une seule note « Extraits d'articles » par compte)."""
+    with connect() as c:
+        r = c.execute(f"UPDATE notes SET contenu = CASE WHEN contenu = '' THEN %s ELSE contenu || E'\\n\\n' || %s END, "
+                      f"maj_le = clock_timestamp() WHERE id = (SELECT id FROM notes WHERE {_A_L_AUTEUR} "
+                      "AND titre = %s AND archive_le IS NULL ORDER BY id LIMIT 1) RETURNING id",
+                      (morceau, morceau, titre)).fetchone()
+        if r:
+            return r["id"]
+        return c.execute("INSERT INTO notes (titre, contenu) VALUES (%s, %s) RETURNING id", (titre, morceau)).fetchone()["id"]
+
+
 def supprimer_note(note_id: int) -> bool:
     with connect() as c:
         return c.execute(f"DELETE FROM notes WHERE id = %s AND {_A_L_AUTEUR}", (note_id,)).rowcount == 1

@@ -22,6 +22,11 @@
   {{ ligne('/notifications', 'cloche', 'Notifications', (abonnes ~ ' appareil' ~ ('s' if abonnes > 1 else '') ~ ' abonné' ~ ('s' if abonnes > 1 else '')) if abonnes else 'Aucun appareil abonné') }}
   {{ ligne('/tes-donnees', 'document', 'Mes données', 'Ce qui est gardé, conditions') }}
   {{ ligne('/installer', 'telephone', "Installer sur l'iPhone", "L'appli sur l'écran d'accueil") }}
+  <a href="#" class="ligne-reglage" data-visite>
+    <span class="pastille-icone">{{ icone('etoile', 20) }}</span>
+    <span class="texte"><strong>Revoir la visite guidée</strong><small>Le tour des rubriques en 30 secondes</small></span>
+    <span class="chevron">{{ icone('fleche', 16) }}</span>
+  </a>
 </div>
 
 {% if admin %}

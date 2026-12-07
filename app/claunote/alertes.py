@@ -20,7 +20,7 @@ import datetime as dt
 import hashlib
 import json
 
-from claunote import db, emploi_du_temps
+from claunote import db, emploi_du_temps, journal
 
 PARIS = emploi_du_temps.PARIS
 SEMAINE = dt.timedelta(days=7)
@@ -142,7 +142,7 @@ def changements(ancien: dict, nouveau: dict, maintenant: dt.datetime) -> list[di
 
 
 def log(msg: str):
-    print(f"alertes : {msg}", flush=True)
+    journal.ecrire("alertes", msg)
 
 
 def _cours_dans(releve: dict, du: str | None, au: str | None) -> int:

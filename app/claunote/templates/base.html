@@ -58,6 +58,8 @@
 <script src="{{ statique('finitions.js') }}" defer></script>
 <link rel="stylesheet" href="{{ statique('code.css') }}">
 <script src="{{ statique('haptique.js') }}" defer></script>
+{% if moi() %}<script src="{{ statique('visite.js') }}" data-compte="{{ moi().id }}" data-auto="{{ '1' if not est_admin() and not voir_en_tant_que() else '0' }}" data-lib="{{ statique('vendor/driver.min.js') }}" data-css="{{ statique('vendor/driver.css') }}" defer></script>{% endif %}
+<script src="{{ statique('zoom.js') }}" data-lib="{{ statique('vendor/photoswipe/photoswipe.esm.min.js') }}" data-css="{{ statique('vendor/photoswipe/photoswipe.css') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="{{ statique('geste.js') }}" defer></script>
 <script src="{{ statique('vendor/idb-keyval.min.js') }}" defer></script>
@@ -439,6 +441,23 @@
   }
   @keyframes tourner { from { transform: rotate(-90deg); } to { transform: rotate(0deg); } }
   @media (prefers-reduced-motion: reduce) { .paysage svg { animation: none; } }
+  /* Passage d'une page à l'autre (View Transitions, natif) : fondu court ; en-tête et onglets ne bougent pas */
+  @view-transition { navigation: auto; }
+  body > header { view-transition-name: entete; }
+  nav.onglets { view-transition-name: onglets; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+  ::view-transition-old(entete), ::view-transition-old(onglets) { display: none; }
+  ::view-transition-new(entete), ::view-transition-new(onglets), ::view-transition-group(entete), ::view-transition-group(onglets) { animation: none; }
+  @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+  img.scan-image, .transcription img, img[data-zoom] { cursor: zoom-in; }
+  #apercu-note img { cursor: auto; }
+  /* Visite guidée (static/visite.js + Driver.js) aux couleurs de Claunote */
+  .driver-popover.visite-claunote { background: var(--carte, #fff); color: var(--texte); border-radius: 16px; box-shadow: 0 12px 34px rgba(0,0,0,.22); max-width: min(320px, calc(100vw - 32px)); }
+  .driver-popover.visite-claunote .driver-popover-title { font-size: 1.05rem; }
+  .driver-popover.visite-claunote .driver-popover-description { color: var(--texte); opacity: .85; }
+  .driver-popover.visite-claunote .driver-popover-arrow { border-color: var(--carte, #fff); }
+  .driver-popover.visite-claunote .driver-popover-footer button { min-height: 36px; padding: 4px 12px; border-radius: 999px; text-shadow: none; font: inherit; font-size: .9rem; }
+  .driver-popover.visite-claunote .driver-popover-next-btn { background: var(--accent-plein); color: var(--sur-accent, #fff); border-color: transparent; }
   /* Animations (static/animations.js) */
   html.entree #contenu { opacity: 0; }
   nav.haut { position: relative; }

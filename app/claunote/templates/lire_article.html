@@ -1,14 +1,20 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}{{ a.titre_ia or a.titre }}{% endblock %}
 {% block contenu %}
+{% if texte %}<div class="progression-lecture" aria-hidden="true"><span></span></div>{% endif %}
 <p class="retour"><a href="/actualites#a{{ a.id }}" id="retour-actus">‹ Actualités</a></p>
 <article class="lecture-article">
-  <p class="doux meta">{{ site }}{% if lu and lu.auteur %} · {{ lu.auteur }}{% endif %}{% if lu and lu.date %} · {{ lu.date }}{% endif %}</p>
+  <p class="doux meta">{{ site }}{% if lu and lu.auteur %} · {{ lu.auteur }}{% endif %}{% if lu and lu.date %} · {{ lu.date }}{% endif %}{% if minutes %} · <span class="temps-lecture">{{ minutes }} min de lecture</span>{% endif %}</p>
   <h1>{{ (lu.titre if lu and lu.titre) or a.titre }}</h1>
   {% if texte %}
   <div class="texte-lecture">{{ texte }}</div>
   <p class="pied"><a class="bouton" href="{{ a.lien }}" target="_blank" rel="noopener noreferrer">Lire l'article d'origine sur {{ site }} ↗</a>
     <span class="doux">Texte récupéré sans pub ni menus.</span></p>
+  {% if peut("notes") %}
+  <button type="button" class="bouton principal extrait-note" id="extrait-note" hidden>{{ icone("notes", 18) }}Ajouter à mes notes</button>
+  <div class="toast-apercu" id="extrait-toast" role="status" aria-live="polite"></div>
+  {% endif %}
   {% else %}
   <div class="carte vide">
     <p><strong>Le texte de cet article n'a pas pu être récupéré.</strong> Le site est peut-être fermé, payant, ou c'est une vidéo.</p>
@@ -24,8 +30,72 @@
       if (d && d.origin === location.origin && d.pathname === "/actualites" && history.length > 1) { e.preventDefault(); history.back(); }
     } catch (_) {}
   });
+
+  // Barre de progression : la part de l'article déjà lue (s'arrête au pied de l'article)
+  (() => {
+    const barre = document.querySelector(".progression-lecture span"), texte = document.querySelector(".texte-lecture");
+    if (!barre || !texte) return;
+    let attente = false;
+    const maj = () => {
+      attente = false;
+      const r = texte.getBoundingClientRect(), total = r.height - innerHeight * 0.6;
+      const part = total <= 0 ? 1 : Math.min(1, Math.max(0, -r.top / total));
+      barre.style.transform = "scaleX(" + part.toFixed(4) + ")";
+    };
+    addEventListener("scroll", () => { if (!attente) { attente = true; requestAnimationFrame(maj); } }, { passive: true });
+    addEventListener("resize", maj, { passive: true });
+    maj();
+  })();
+
+  // Surligner un passage → « Ajouter à mes notes » (note « Extraits d'articles », avec le lien de l'article)
+  (() => {
+    const bouton = document.getElementById("extrait-note"), texte = document.querySelector(".texte-lecture");
+    const toast = document.getElementById("extrait-toast");
+    if (!bouton || !texte) return;
+    const choisi = () => {
+      const s = getSelection();
+      if (!s || s.isCollapsed || !s.rangeCount) return "";
+      const r = s.getRangeAt(0);
+      return texte.contains(r.commonAncestorContainer) ? s.toString().trim() : "";
+    };
+    let garde = "";
+    document.addEventListener("selectionchange", () => {
+      const t = choisi();
+      if (t) garde = t;
+      bouton.hidden = !t;
+    });
+    let minuteur;
+    const dire = (html) => {
+      toast.innerHTML = html; toast.classList.add("visible");
+      clearTimeout(minuteur); minuteur = setTimeout(() => toast.classList.remove("visible"), 4000);
+    };
+    // pointerdown : sur iPhone, toucher le bouton efface la sélection avant le clic → on garde le texte avant
+    bouton.addEventListener("pointerdown", () => { garde = choisi() || garde; });
+    bouton.addEventListener("click", async () => {
+      const t = garde;
+      if (!t) return;
+      bouton.disabled = true;
+      const d = new FormData(); d.append("article", "{{ a.id }}"); d.append("texte", t);
+      try {
+        const r = await fetch("/notes/extrait", { method: "POST", body: d });
+        if (!r.ok) throw 0;
+        const j = await r.json();
+        getSelection().removeAllRanges(); bouton.hidden = true; garde = "";
+        dire('Ajouté à <a href="' + j.url + '">Extraits d\'articles</a>');
+      } catch (_) { dire("Impossible d'ajouter le passage, réessaie."); }
+      bouton.disabled = false;
+    });
+  })();
 </script>
 <style>
+  .progression-lecture { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; pointer-events: none; }
+  .progression-lecture span { display: block; height: 100%; background: var(--accent-plein, var(--accent)); transform: scaleX(0);
+    transform-origin: left; }
+  .extrait-note { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 41;
+    box-shadow: 0 6px 20px rgba(0,0,0,.18); min-height: 44px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .extrait-note[hidden] { display: none; }
+  @media (max-width: 1000px) { .extrait-note { bottom: calc(92px + env(safe-area-inset-bottom)); } }
+  .temps-lecture { white-space: nowrap; }
   .lecture-article { max-width: 680px; margin: 0 auto; }
   .lecture-article h1 { font-size: 1.6rem; line-height: 1.25; margin: 4px 0 18px; }
   .lecture-article .meta { margin: 0; font-size: .9rem; }
