@@ -143,7 +143,8 @@ def claude(monkeypatch):
     modeles._indisponibles.clear()
     modeles._alias_seul.clear()
     monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)
-    monkeypatch.delenv("CLAUDE_ID_OPUS", raising=False)
+    for v in ("CLAUDE_ID_OPUS", "CLAUDE_ID_SONNET", "CLAUDE_ID_HAIKU"):
+        monkeypatch.delenv(v, raising=False)
     monkeypatch.setattr(agent, "ATTENTES_PANNE", (0, 0))
     monkeypatch.setattr(agent.time, "sleep", lambda s: None)
     appels, reponses, ids, options = [], [], [], []
@@ -490,3 +491,18 @@ def test_appel_claude_avec_les_interdits(monkeypatch, tmp_path):
     cmd = vus[0]
     assert cmd[cmd.index("--settings") + 1] == agent.REGLAGES_CLAUDE
     assert "Bash" in cmd[cmd.index("--disallowedTools") + 1].split(",")
+
+
+def test_sonnet_et_haiku_par_leur_dernier_identifiant(claude, tmp_path):
+    appels, reponses = claude
+    reponses += [ok("a"), ok("b")]
+    assert agent.demander("scan", "p", tmp_path) == ("a", "sonnet")
+    assert agent.demander("dossiers", "p", tmp_path) == ("b", "haiku")
+    assert claude.ids == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+    # Claude Code trop ancien pour l'identifiant exact : l'alias « sonnet », sans descendre à Haiku
+    refus = (1, {"is_error": True, "result": "model: claude-sonnet-5-5 not found"})
+    from claunote import modeles
+    modeles._alias_seul.clear()
+    reponses += [refus, ok("c")]
+    assert agent.demander("scan", "p", tmp_path) == ("c", "sonnet")
+    assert claude.ids[-2:] == ["claude-sonnet-5-5", "sonnet"]

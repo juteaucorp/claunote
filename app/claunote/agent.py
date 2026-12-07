@@ -340,7 +340,7 @@ def appeler_claude(prompt: str, cwd: Path, outils: list[str] | None = None,
     cmd = ["claude", "-p", prompt, "--output-format", "json", "--model", modeles.identifiant(modele),
            "--settings", REGLAGES_CLAUDE, "--disallowedTools", ",".join(OUTILS_INTERDITS)]
     if modele == "opus" and not modeles.obligatoire(tache):
-        cmd += ["--fallback-model", "sonnet"]  # Opus surchargé : Sonnet prend le relais (sauf création de contenu)
+        cmd += ["--fallback-model", modeles.identifiant("sonnet")]  # Opus surchargé : Sonnet prend le relais (sauf création de contenu)
     if outils:
         cmd += ["--allowedTools", ",".join(outils)]
     for attente in (*ATTENTES_PANNE, None):

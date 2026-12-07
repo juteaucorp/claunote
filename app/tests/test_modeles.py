@@ -41,10 +41,12 @@ def test_modele_indisponible_remplace_par_celui_du_dessous(monkeypatch):
 
 def test_creation_toujours_sur_opus_5_5(monkeypatch):
     monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)
-    monkeypatch.delenv("CLAUDE_ID_OPUS", raising=False)
+    for v in ("CLAUDE_ID_OPUS", "CLAUDE_ID_SONNET", "CLAUDE_ID_HAIKU"):
+        monkeypatch.delenv(v, raising=False)
     assert all(modeles.choisir(t) == "opus" and modeles.obligatoire(t) for t in modeles.CREATION)
     assert not modeles.obligatoire("scan") and not modeles.obligatoire("question")
-    assert modeles.identifiant("opus") == "claude-opus-5-5" and modeles.identifiant("sonnet") == "sonnet"
+    assert modeles.identifiant("opus") == "claude-opus-5-5" and modeles.identifiant("sonnet") == "claude-sonnet-5-5"
+    assert modeles.identifiant("haiku") == "claude-haiku-5-5"
     reprise = dt.datetime.now(UTC) + dt.timedelta(hours=2)
     modeles.marquer_indisponible("opus", reprise, "limite")
     assert modeles.choisir("fiche") == "opus" and modeles.attente_opus() == reprise  # elle attend, pas de Sonnet
