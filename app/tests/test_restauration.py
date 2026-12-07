@@ -72,7 +72,7 @@ def test_restauration_reussie_dans_une_base_jetable(monde):
                             f"CREATE DATABASE {restauration.BASE_TEST}",
                             f"DROP DATABASE IF EXISTS {restauration.BASE_TEST} WITH (FORCE)"]
     restore = next(c for c in monde["commandes"] if c[0][0] == "pg_restore" and "--dbname" in c[0])
-    assert restore[1] == restauration.BASE_TEST and "--exit-on-error" in restore[0]
+    assert restore[1] == restauration.BASE_TEST
     assert not any(monde["cache"].rglob("*.dump*"))                     # rien ne reste sur la VM
     assert json.loads(monde["etats"]["restauration_test"])["ok"]
     assert monde["journal"][0][0] == "restauration_ok" and monde["notifs"][0][0] == "✅ Sauvegarde vérifiée"
@@ -94,11 +94,25 @@ def test_mauvaise_cle_echec_journal_et_notification(monde, monkeypatch, tmp_path
 def test_pg_restore_rate_base_jetable_quand_meme_effacee(monde):
     def rate(cmd, **k):
         if cmd[0] == "pg_restore" and "--dbname" in cmd:
-            raise subprocess.CalledProcessError(1, cmd, stderr=b"pg_restore: error: could not execute query\n")
+            return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=(
+                b"pg_restore: error: could not execute query: ERROR:  relation \"x\" already exists\n"
+                b"Command was: CREATE TABLE x ();\npg_restore: warning: errors ignored on restore: 1\n"))
         return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
     e = restauration.tester(monde["kd"], 1, PARIS(7, 4), executer=rate)
-    assert not e["ok"] and e["erreur"].startswith("pg_restore : pg_restore: error")
+    assert not e["ok"] and "already exists" in e["erreur"] and "CREATE TABLE x" in e["erreur"]
     assert monde["sql"][-1].startswith("DROP DATABASE")
+
+
+def test_pg_restore_plus_recent_que_la_base_toleré(monde):
+    """Client PostgreSQL 17+ (image) et base 16 : « SET transaction_timeout » refusé, sans effet sur les données."""
+    def recent(cmd, **k):
+        if cmd[0] == "pg_restore" and "--dbname" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=(
+                b"pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "
+                b"\"transaction_timeout\"\nCommand was: SET transaction_timeout = 0;\n"
+                b"pg_restore: warning: errors ignored on restore: 1\n"))
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
+    assert restauration.tester(monde["kd"], 1, PARIS(7, 4), executer=recent)["ok"]
 
 
 def test_sauvegarde_trop_vieille_ou_absente(monde):

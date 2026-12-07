@@ -117,6 +117,21 @@ def verifier(restauree: dict, vraie: dict) -> str | None:
     return None
 
 
+_SANS_EFFET = ("transaction_timeout",)   # réglages de session inconnus d'une base plus ancienne que pg_restore
+
+
+def erreurs_restauration(sortie: str) -> list[str]:
+    """Erreurs de pg_restore qui comptent (chacune avec sa commande), sans celles _SANS_EFFET."""
+    lignes, erreurs = sortie.splitlines(), []
+    for i, ligne in enumerate(lignes):
+        if "error:" not in ligne:
+            continue
+        commande = lignes[i + 1] if i + 1 < len(lignes) and lignes[i + 1].startswith("Command was:") else ""
+        if not any(m in ligne or m in commande for m in _SANS_EFFET):
+            erreurs.append(f"{ligne.split('error:', 1)[1].strip()} ({commande})" if commande else ligne.strip())
+    return erreurs
+
+
 def tester(kd, etudes_id: int, maintenant: dt.datetime | None = None, executer=subprocess.run) -> dict:
     """Restaure la dernière sauvegarde dans une base jetable et la vérifie. Ne touche jamais la vraie base."""
     ici = kdrive_seul._paris(maintenant)
@@ -155,8 +170,14 @@ def tester(kd, etudes_id: int, maintenant: dt.datetime | None = None, executer=s
         _sql_base_test(f"DROP DATABASE IF EXISTS {BASE_TEST} WITH (FORCE)")
         _sql_base_test(f"CREATE DATABASE {BASE_TEST}")
         base_creee = True
-        executer(["pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", "--dbname", BASE_TEST,
-                  str(dump)], env=_env(BASE_TEST), check=True, capture_output=True, timeout=3600)
+        # Sans --exit-on-error : un pg_restore plus récent que la base (client 17+ de l'image, PostgreSQL 16) envoie
+        # « SET transaction_timeout » qu'elle ne connaît pas. Cette erreur-là est sans effet ; toute autre fait rater.
+        p = executer(["pg_restore", "--no-owner", "--no-privileges", "--dbname", BASE_TEST, str(dump)],
+                     env=_env(BASE_TEST), capture_output=True, timeout=3600)
+        if p.returncode:
+            erreurs = erreurs_restauration((p.stderr or b"").decode(errors="replace"))
+            if erreurs or not (p.stderr or b"").strip():
+                raise RuntimeError(f"pg_restore : {erreurs[0] if erreurs else f'code {p.returncode}'}"[:300])
         restauree, vraie = _compter(BASE_TEST), _compter(None)
         e.update(tables=len(restauree["tables"]), lignes=restauree["lignes"])
         raison = verifier(restauree, vraie)
