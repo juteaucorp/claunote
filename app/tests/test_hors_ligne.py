@@ -225,6 +225,7 @@ def test_page_pas_de_connexion(client):
 
 def test_seance_en_ligne_bascule_sans_reseau(client, monkeypatch):
     monkeypatch.setattr(db, "prochaine_carte", lambda paquet=None, nouvelles_max=None: CARTE)
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN", "statut": "pret"})
     page = client.get("/cartes/session?paquet=8").text
     assert 'data-carte="31"' in page and '"/cartes/hors-ligne" + suite' in page and "HorsLigne.ajouter" in page
 

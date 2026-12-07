@@ -24,6 +24,7 @@ MOTS_GENRES = {
     "cartes": r"flash ?cards?|cartes?|par coeur|memoris\w*|anki",
     "examen": r"epreuves? blanches?|examens? blancs?|sujets? (?:type|d examen|blanc)|annales?|en conditions(?: reelles)?",
     "plan": r"plans?(?: de revisions?)?|planning|jour par jour|organise\w*",
+    "oral": r"oral(?:e|es|aux)?(?: blancs?)?|oraux|jury|soutenance|a voix haute",
 }
 TOUT = r"tous les supports|tout ce qu il faut|la totale|le pack complet"
 # Une période ou un examen qui porte sur plusieurs matières : donne son titre à la campagne

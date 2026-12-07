@@ -47,12 +47,14 @@ def mots(texte: str) -> set[str]:
 def plan(contenu: str, genre: str, n: int = PLAN_CARACTERES) -> str:
     """Ce qui dit de quoi parle un support : ses titres (Markdown), ses questions (quiz), ses rectos (cartes)."""
     contenu = contenu or ""
-    if genre in ("quiz", "cartes"):
+    if genre in ("quiz", "cartes", "oral"):
         try:
             elements = json.loads(contenu)
         except ValueError:
             elements = []
-        cle = "question" if genre == "quiz" else "recto"
+        if isinstance(elements, dict):   # oral blanc : {"accueil", "questions": [...]}
+            elements = elements.get("questions") or []
+        cle = "recto" if genre == "cartes" else "question"
         lignes = [f"- {e.get(cle)}" for e in elements if isinstance(e, dict) and e.get(cle)]
         return "\n".join(lignes)[:n]
     titres = [l.strip() for l in contenu.splitlines() if re.match(r"\s{0,3}#{1,4}\s", l)]

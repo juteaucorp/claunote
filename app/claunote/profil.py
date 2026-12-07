@@ -47,7 +47,7 @@ DEFAUT = {"formation": "", "alternance": "", "entreprise": "", "objectif": "", "
           "detail": "equilibre", "exemples": "", "difficultes": "", "libre": "",
           "fiche_forme": "synthese", "quiz_nb": "10", "cartes_nb": "20", "nouvelles_jour": "0"}
 # Tâches où l'IA crée quelque chose pour l'élève : elle y lit son profil en entier
-TACHES = {"fiche", "quiz", "cartes", "plan", "programme", "examen", "question"}
+TACHES = {"fiche", "quiz", "cartes", "plan", "programme", "examen", "question", "oral", "oral_correction"}
 
 
 def _cle(compte_id: int) -> str:

@@ -18,6 +18,7 @@ class Base:
     def __init__(self):
         self.etat, self.file, self.abos = {}, {}, []
         self.evals, self.dues, self.nouveaux, self.campagne = [], 0, None, None
+        self.points = 0   # points de fiches oubliés (points.py)
 
     def notifier(self, cle, titre, corps="", url="/", statut="attente"):
         if cle in self.file:
@@ -59,6 +60,7 @@ def base(monkeypatch):
     monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60: [
         e for e in b.evals if e["le"] < LUNDI + dt.timedelta(days=jours)])
     monkeypatch.setattr(db, "nb_cartes_a_revoir", lambda rev_id=None, nouvelles_max=None: b.dues)
+    monkeypatch.setattr(db, "a_revoir_detail", lambda nouvelles_max=None: {"cartes": b.dues, "points": b.points})
     monkeypatch.setattr(db, "nb_evaluations_proches", lambda jours=7: len(b.evals))
     monkeypatch.setattr(db, "nouveaux_cours_sans_revision", lambda: b.nouveaux)
     monkeypatch.setattr(db, "campagne_du_jour", lambda jour: b.campagne)

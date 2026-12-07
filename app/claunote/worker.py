@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 import httpx
 
 from claunote import (actualites, agent, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, restauration, sante, local, modeles,
-                      ical, notes, notifications, ocr, pdf, pronote, rangement, reglages, ressources, revision, sensible,
+                      ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
                             SansForfait, analyser)
@@ -790,7 +790,8 @@ def traiter_revision(kd: KDrive, rev: dict):
         if titre:
             db.renommer_revision(rev["id"], titre)
     try:
-        copier_pdf(kd, db.revision(rev["id"]))
+        if rev["genre"] != "oral":   # un oral blanc se passe sur le site : pas de PDF
+            copier_pdf(kd, db.revision(rev["id"]))
     except KDriveIndisponible as e:   # la révision est prête sur le site ; son PDF ira dans kDrive plus tard
         log(f"PDF de la révision {rev['id']} : kDrive indisponible ({e}), copie au prochain tour")
     log(f"révision prête : {rev['genre']} « {rev['sujet']} »" + (f" ({len(web)} source(s) web)" if web else ""))
@@ -853,6 +854,12 @@ def retoucher_revision(kd: KDrive, rev: dict, quoi: str):
         raise
     db.finir_retouche(rev["id"], contenu, web)
     log(f"révision modifiée : {rev['genre']} « {rev['sujet']} »")
+    if rev["genre"] == "fiche":
+        try:   # fiche déjà testée : ses points suivent la nouvelle version (ceux qui restent gardent leur progression)
+            if db.points_fiche(rev["id"])["total"]:
+                db.synchroniser_points(rev["id"], points.extraire(contenu))
+        except Exception as e:
+            log(f"points de la fiche {rev['id']} : {e}")
     try:
         copier_pdf(kd, db.revision(rev["id"]))
     except KDriveIndisponible as e:
@@ -1505,6 +1512,46 @@ def revisions_en_attente(kd: KDrive):
                         db.maj_revision(rev["id"], "erreur", erreur=erreur)
 
 
+def corriger_oraux():
+    """Oraux blancs rendus : le jury (l'IA) note chaque réponse dictée, puis l'élève est prévenu.
+
+    Même règle de forfait que la création : un compte « sur demande » dont l'oral a été accepté par l'admin
+    a aussi sa note (c'est la même demande) ; un compte sans forfait ne peut pas être noté."""
+    for rev in db.oraux_a_corriger():
+        if ARRET.is_set() or not CLAUDE.disponible():
+            return
+        oral = dict(rev.get("oral") or {})
+        with comptes.pour(rev.get("compte_id")):
+            if not agent.forfait_autorise() and not demandes_ia.accordee(rev):
+                db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": SANS_FORFAIT})
+                continue
+            quoi = f"Oral blanc « {rev['sujet']} »"
+            activite(f"{quoi} : le jury note")
+            log(f"{quoi} : correction")
+            try:
+                with agent.forfait(True):
+                    correction = revision.corriger_oral(rev, oral.get("reponses") or {})
+            except ErreurAgent as e:
+                db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": f"Le jury n'a pas pu noter : {e}"})
+                continue
+            except (LimiteAtteinte, ClaudeIndisponible, Interrompu):
+                raise
+            except Exception as e:
+                log(f"oral {rev['id']} : {e.__class__.__name__} : {e}")
+                if db.compter_essai("revisions", rev["id"]) >= ESSAIS_MAX:
+                    db.maj_oral(rev["id"], {**oral, "statut": "erreur",
+                                            "erreur": f"Erreur inattendue pendant la correction : {str(e)[:200]}"})
+                continue
+            le = dt.datetime.now(dt.timezone.utc).isoformat()
+            oral.update(statut="corrige", correction=correction, corrige_le=le, erreur=None,
+                        passages=(oral.get("passages") or []) + [{"le": le, "note": correction["note"]}])
+            db.maj_oral(rev["id"], oral)
+            try:
+                notifications.oral_corrige(rev, correction)
+            except Exception as e:
+                log(f"notification impossible : {e}")
+
+
 def partages_du_compte(compte_id: int | None):
     """Un invité peut faire une fiche à partir des cours qu'on lui partage (publics, ou tous s'il a l'accès
     complet) : le worker les lit pour lui, en lecture seule. L'admin : ses cours, comme avant."""
@@ -1699,6 +1746,7 @@ def tour(kd: KDrive, dernier_nettoyage: float) -> float:
     # Comptes supprimés, désactivés ou expirés : leurs créations en file ne partent plus sur le forfait de l'admin
     etape("comptes inactifs", db.arreter_travaux_comptes_inactifs)
     if CLAUDE.disponible():
+        etape("oraux blancs", corriger_oraux)   # l'élève attend sa note devant l'écran : court, passe d'abord
         etape("révisions", revisions_en_attente, kd)
         etape("référentiels", referentiels_en_attente)
     if (CLAUDE.disponible() or not local.disponible()) and not ARRET.is_set() and not PAUSE.is_set():

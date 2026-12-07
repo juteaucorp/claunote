@@ -30,6 +30,7 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60: [])
     monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])
     monkeypatch.setattr(db, "nb_cartes_a_revoir", lambda rev_id=None, nouvelles_max=None: 0)
+    monkeypatch.setattr(db, "points_fiche", lambda rev_id: {"total": 0, "vus": 0, "a_revoir": 0})
     monkeypatch.setattr(db, "noter_ouverture", lambda rev_id: None)
     monkeypatch.setattr(db, "candidats_archivage", lambda: ([], []))
     monkeypatch.setattr(db, "archives", lambda: ([], []))
@@ -668,6 +669,7 @@ def cartes(client, monkeypatch):
     monkeypatch.setattr(db, "prochaine_carte", lambda paquet=None, nouvelles_max=None: CARTE if paquet in (None, 8) else None)
     monkeypatch.setattr(db, "cartes", lambda rev_id=None: [CARTE] if rev_id in (None, 8) else [])
     monkeypatch.setattr(db, "carte", lambda i: CARTE if i == 31 else None)
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN", "statut": "pret"})
     monkeypatch.setattr(db, "maj_carte", lambda *a: client.appels.append(("carte",) + a))
     return client
 

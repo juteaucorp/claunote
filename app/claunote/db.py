@@ -123,6 +123,9 @@ ALTER TABLE revisions ADD COLUMN IF NOT EXISTS notes_exclues INT[] NOT NULL DEFA
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS ouverte_le TIMESTAMPTZ;       -- dernière ouverture de la page
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS archive_le TIMESTAMPTZ;
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS garder_jusqu_au TIMESTAMPTZ;
+-- Oral blanc (genre « oral ») : {"reponses": {"0": {"texte", "relance", "duree"}}, "statut": null | "a_corriger"
+-- | "corrige" | "erreur", "correction": {...}, "passages": [{"le", "note"}], "erreur"}
+ALTER TABLE revisions ADD COLUMN IF NOT EXISTS oral JSONB;
 ALTER TABLE campagnes ADD COLUMN IF NOT EXISTS archive_le TIMESTAMPTZ;
 ALTER TABLE campagnes ADD COLUMN IF NOT EXISTS garder_jusqu_au TIMESTAMPTZ;
 -- Révisions d'avant l'historique : matière du premier cours utilisé
@@ -170,6 +173,8 @@ CREATE TABLE IF NOT EXISTS cartes (
 CREATE INDEX IF NOT EXISTS cartes_prochaine ON cartes (prochaine);
 ALTER TABLE cartes ADD COLUMN IF NOT EXISTS echeance TIMESTAMPTZ;   -- FSRS : à la minute près (étapes d'apprentissage)
 ALTER TABLE cartes ADD COLUMN IF NOT EXISTS fsrs JSONB;             -- état FSRS (stabilité, difficulté…)
+-- 'carte' : flashcard d'un paquet ; 'fiche' : point d'une fiche (points.py), suivi seulement une fois testé
+ALTER TABLE cartes ADD COLUMN IF NOT EXISTS origine TEXT NOT NULL DEFAULT 'carte';
 CREATE TABLE IF NOT EXISTS kdrive_corbeille (                       -- fichiers à envoyer à la corbeille kDrive (worker)
     kdrive_id  BIGINT PRIMARY KEY,
     le         TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -1634,8 +1639,12 @@ def renommer_revision(rev_id: int, sujet: str):
 
 def relancer_revision(rev_id: int):
     with connect() as c:
+        # Relancée : ses essais repartent de zéro ; un oral blanc a de nouvelles questions, ses réponses partent
+        # (les notes des passages restent)
         c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, retouche = NULL, "
-                  "validation = NULL, essais = 0 WHERE id = %s", (rev_id,))   # relancée : ses essais repartent de zéro
+                  "validation = NULL, essais = 0, oral = CASE WHEN genre = 'oral' AND oral IS NOT NULL THEN "
+                  "jsonb_build_object('passages', coalesce(oral->'passages', '[]')) ELSE oral END WHERE id = %s",
+                  (rev_id,))
 
 
 def demander_retouche(rev_id: int, demande: str) -> bool:
@@ -1820,8 +1829,10 @@ def supprimer_campagne(campagne_id: int, avec_revisions: bool = True):
 # Carte à revoir : son échéance FSRS est passée (ou dans moins de 20 min, comme Anki), sinon sa date SM-2
 A_REVOIR = ("COALESCE(k.echeance, k.prochaine::timestamp AT TIME ZONE 'Europe/Paris') "
             "<= now() + interval '20 minutes'")
+# Point de fiche jamais testé : il ne revient pas tout seul (seuls les points déjà vus sont « à revoir »)
+SUIVIE = "(k.origine = 'carte' OR k.vue_le IS NOT NULL)"
 # Paquet archivé : ses cartes ne reviennent plus (ni dans « à revoir », ni dans les rappels)
-ACTIVE = "k.revision_id IN (SELECT id FROM revisions WHERE archive_le IS NULL)"
+ACTIVE = "k.revision_id IN (SELECT id FROM revisions WHERE archive_le IS NULL) AND " + SUIVIE
 
 def creer_cartes(rev_id: int, cartes: list[dict]):
     with connect() as c, c.transaction():
@@ -1835,10 +1846,10 @@ def paquets():
     """Paquets de cartes (une révision « cartes » prête = un paquet), avec les cartes à revoir."""
     with connect() as c:
         return c.execute(
-            f"""SELECT r.id, r.sujet, r.cree_le, count(k.id) AS total,
+            f"""SELECT r.id, r.sujet, r.cree_le, r.genre, count(k.id) AS total,
                       count(k.id) FILTER (WHERE {A_REVOIR}) AS a_revoir,
                       count(k.id) FILTER (WHERE k.vue_le IS NULL) AS nouvelles
-               FROM revisions r JOIN cartes k ON k.revision_id = r.id
+               FROM revisions r JOIN cartes k ON k.revision_id = r.id AND {SUIVIE}
                WHERE r.archive_le IS NULL GROUP BY r.id ORDER BY a_revoir DESC, r.cree_le DESC""").fetchall()
 
 
@@ -1846,11 +1857,14 @@ def cartes(rev_id: int | None = None):
     with connect() as c:
         return c.execute(
             """SELECT k.*, r.sujet, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id
-               WHERE (%s::int IS NULL AND r.archive_le IS NULL) OR k.revision_id = %s ORDER BY r.id, k.id""",
+               WHERE (%s::int IS NULL AND r.archive_le IS NULL AND k.origine = 'carte') OR k.revision_id = %s
+               ORDER BY r.id, k.id""",
             (rev_id, rev_id)).fetchall()
 
 
+# Nouvelles flashcards commencées aujourd'hui (les points de fiche testés exprès ne comptent pas)
 NOUVELLES_DU_JOUR = """SELECT count(DISTINCT v.carte_id) AS n FROM revues_cartes v
+    JOIN cartes k ON k.id = v.carte_id AND k.origine = 'carte'
     WHERE v.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
       AND NOT EXISTS (SELECT 1 FROM revues_cartes w WHERE w.carte_id = v.carte_id AND w.le < date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
                      )"""
@@ -1948,6 +1962,74 @@ def nb_cartes_a_revoir(rev_id: int | None = None, nouvelles_max: int | None = No
     return r["vues"] + (r["nouvelles"] if reste is None else min(r["nouvelles"], reste))
 
 
+def a_revoir_detail(nouvelles_max: int | None = None) -> dict:
+    """{"cartes": flashcards à revoir (limite des nouvelles comprise), "points": points de fiches à revoir}.
+
+    Les points de fiche viennent tous de fiches déjà testées : ce sont ceux que l'élève oublie (rappel du jour)."""
+    with connect() as c:
+        r = c.execute(f"""SELECT count(*) FILTER (WHERE k.origine = 'fiche') AS points,
+                                 count(*) FILTER (WHERE k.origine <> 'fiche' AND k.vue_le IS NOT NULL) AS vues,
+                                 count(*) FILTER (WHERE k.origine <> 'fiche' AND k.vue_le IS NULL) AS nouvelles
+                            FROM cartes k WHERE {A_REVOIR} AND {ACTIVE}""").fetchone()
+        reste = _nouvelles_restantes(c, nouvelles_max)
+    return {"cartes": r["vues"] + (r["nouvelles"] if reste is None else min(r["nouvelles"], reste)),
+            "points": r["points"]}
+
+
+def synchroniser_points(rev_id: int, points: list[dict]) -> int:
+    """Points d'une fiche (points.extraire) dans `cartes` : nouveaux ajoutés, disparus retirés, ceux qui restent
+    (même recto) gardent leur progression FSRS. Renvoie le nombre de points de la fiche."""
+    with connect() as c, c.transaction():
+        avant = {k["recto"]: k["id"] for k in c.execute(
+            "SELECT id, recto FROM cartes WHERE revision_id = %s AND origine = 'fiche'", (rev_id,)).fetchall()}
+        gardes = set()
+        for p in points:
+            if p["recto"] in avant:
+                gardes.add(avant[p["recto"]])
+                c.execute("UPDATE cartes SET verso = %s, source = %s WHERE id = %s",
+                          (p["verso"], p.get("source") or "", avant[p["recto"]]))
+            else:
+                c.execute("INSERT INTO cartes (revision_id, recto, verso, source, origine) VALUES (%s, %s, %s, %s, 'fiche')",
+                          (rev_id, p["recto"], p["verso"], p.get("source") or ""))
+        partis = [i for i in avant.values() if i not in gardes]
+        if partis:
+            c.execute("DELETE FROM cartes WHERE id = ANY(%s)", (partis,))
+    return len(points)
+
+
+def points_fiche(rev_id: int) -> dict:
+    """{"total", "vus", "a_revoir"} des points d'une fiche (bouton « Me tester » de la page de la fiche)."""
+    with connect() as c:
+        return c.execute(f"""SELECT count(*) AS total, count(*) FILTER (WHERE k.vue_le IS NOT NULL) AS vus,
+                                    count(*) FILTER (WHERE k.vue_le IS NOT NULL AND {A_REVOIR}) AS a_revoir
+                               FROM cartes k WHERE k.revision_id = %s AND k.origine = 'fiche'""", (rev_id,)).fetchone()
+
+
+# --- Oral blanc --------------------------------------------------------------
+
+def maj_oral(rev_id: int, oral: dict | None):
+    with connect() as c:
+        c.execute("UPDATE revisions SET oral = %s WHERE id = %s AND genre = 'oral'",
+                  (Jsonb(oral) if oral is not None else None, rev_id))
+
+
+def oral_reponse(rev_id: int, i: int, reponse: dict) -> bool:
+    """Une réponse de l'oral en cours ; faux si l'oral est déjà rendu (le jury note ou a noté)."""
+    with connect() as c:
+        return c.execute(
+            """UPDATE revisions SET oral = jsonb_set(coalesce(oral, '{}'), '{reponses}',
+                      coalesce(oral->'reponses', '{}') || jsonb_build_object(%s::text, %s::jsonb))
+               WHERE id = %s AND genre = 'oral' AND coalesce(oral->>'statut', '') NOT IN ('a_corriger', 'corrige')
+               RETURNING id""", (str(i), Jsonb(reponse), rev_id)).fetchone() is not None
+
+
+def oraux_a_corriger():
+    """Oraux blancs rendus par l'élève, que le jury (l'IA) doit noter. Le worker voit tous les comptes."""
+    with connect() as c:
+        return c.execute("SELECT * FROM revisions WHERE genre = 'oral' AND statut = 'pret' "
+                         "AND oral->>'statut' = 'a_corriger' ORDER BY id").fetchall()
+
+
 def a_revoir_par_matiere() -> dict:
     """Par matière : flashcards à revoir (et le paquet qui en a le plus), dernière fiche prête.
 
@@ -1957,7 +2039,7 @@ def a_revoir_par_matiere() -> dict:
     with connect() as c:
         for x in c.execute(f"""SELECT {matiere} AS matiere, r.id, count(*) AS n FROM cartes k
                                 JOIN revisions r ON r.id = k.revision_id
-                               WHERE {A_REVOIR} AND r.archive_le IS NULL AND r.statut = 'pret'
+                               WHERE {A_REVOIR} AND {SUIVIE} AND r.archive_le IS NULL AND r.statut = 'pret'
                                GROUP BY 1, 2 ORDER BY 3 DESC""").fetchall():
             if not x["matiere"]:
                 continue
@@ -1993,7 +2075,7 @@ def candidats_archivage():
                       max(k.vue_le) AS derniere_revue,
                       EXISTS (SELECT 1 FROM pronote_evenements e WHERE e.revision_id = r.id AND e.le >= now())
                         AS evaluation_a_venir
-               FROM revisions r LEFT JOIN cartes k ON k.revision_id = r.id
+               FROM revisions r LEFT JOIN cartes k ON k.revision_id = r.id AND """ + SUIVIE + """
                WHERE r.archive_le IS NULL AND r.statut <> 'en_attente'
                  AND (r.campagne_id IS NULL OR EXISTS (SELECT 1 FROM campagnes x WHERE x.id = r.campagne_id
                                                        AND x.archive_le IS NOT NULL))
@@ -2112,7 +2194,7 @@ def progression_donnees(jours: int = 30) -> dict:
             "cartes": c.execute(
                 """SELECT k.id, k.fsrs, k.repetitions, k.facilite, k.intervalle, k.prochaine, k.vue_le,
                           r.niveau, r.matiere, r.sujet
-                   FROM cartes k JOIN revisions r ON r.id = k.revision_id""").fetchall(),
+                   FROM cartes k JOIN revisions r ON r.id = k.revision_id WHERE """ + SUIVIE).fetchall(),
             "reussite": c.execute(
                 """SELECT r.matiere, count(*) AS reponses, count(*) FILTER (WHERE v.note > 0) AS reussies
                    FROM revues_cartes v JOIN cartes k ON k.id = v.carte_id JOIN revisions r ON r.id = k.revision_id
@@ -2636,7 +2718,7 @@ def revisions_sans_pdf(limite: int = 5):
     with connect() as c:
         return c.execute(
             """SELECT r.*, k.titre AS campagne_titre FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id
-               WHERE r.statut = 'pret' AND r.kdrive_id IS NULL AND r.pdf_essais < 5
+               WHERE r.statut = 'pret' AND r.kdrive_id IS NULL AND r.pdf_essais < 5 AND r.genre <> 'oral'
                  AND r.cree_le > now() - interval '30 days' ORDER BY r.id LIMIT %s""", (limite,)).fetchall()
 
 

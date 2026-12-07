@@ -56,7 +56,7 @@ URGENTES = ("jour:", "edt:", "actu-alerte:", "disque:", "test-verrouille:")
 SEULES = ("actu-jour:", "rappel:")
 NUIT = ("actu-alerte:", "test-verrouille:")   # le test « écran verrouillé » : demandé exprès, il part   # edt: un cours de la semaine modifié (alertes.py)
 PRETE = {"fiche": "Fiche prête", "quiz": "Quiz prêt", "cartes": "Flashcards prêtes", "plan": "Plan de révision prêt",
-         "examen": "Épreuve blanche prête"}
+         "examen": "Épreuve blanche prête", "oral": "Oral blanc prêt : le jury t'attend"}
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
 JOURS_LONGS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
@@ -262,6 +262,15 @@ def _cartes(n: int) -> str:
     return f"{n} flashcard{'s' if n > 1 else ''} à revoir (~{max(1, round(n * 12 / 60))} min)"
 
 
+def _a_revoir(d: dict) -> str:
+    """« 5 flashcards et 3 points de tes fiches à revoir (~2 min) » : les points sont ceux que tu as oubliés."""
+    c, p = d.get("cartes") or 0, d.get("points") or 0
+    if not p:
+        return _cartes(c)
+    bouts = ([f"{c} flashcard{'s' if c > 1 else ''}"] if c else []) + [f"{p} point{'s' if p > 1 else ''} de tes fiches"]
+    return " et ".join(bouts) + f" à revoir (~{max(1, round((c + p) * 12 / 60))} min)"
+
+
 AVANCE_JOURS = 7   # une même matière n'est proposée « avant le cours » qu'une fois par semaine
 
 
@@ -301,11 +310,12 @@ def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
     """Le rappel quotidien le plus utile : (titre, texte, page à ouvrir), ou None s'il n'y a rien."""
     evals = [(e, (e["le"].astimezone(PARIS).date() - aujourd_hui).days)
              for e in db.evenements_a_venir("evaluation", 8)]
-    dues = db.nb_cartes_a_revoir(nouvelles_max=profil.nouvelles_max())
+    detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max())   # flashcards + points de fiches oubliés
+    dues = detail["cartes"] + detail["points"]
     sans_fiche = [(e, j) for e, j in evals if not e["revision_id"]]
     if sans_fiche:
         e, j = sans_fiche[0]
-        suite = f" Et {_cartes(dues)}." if dues else ""
+        suite = f" Et {_a_revoir(detail)}." if dues else ""
         return (f"Contrôle de {e['matiere']} {_quand(j)}",
                 f"Pas encore de fiche : touche pour que je la prépare avec tes cours.{suite}", "/")
     campagne = db.campagne_du_jour(aujourd_hui)
@@ -315,7 +325,7 @@ def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
         reste = [t for t in jour["taches"] if not t["fait"]] if jour else []
         if reste:
             quoi = " · ".join(f"{t['matiere']} ({t['duree']} min)" for t in reste[:3])
-            suite = f" Et {_cartes(dues)}." if dues else ""
+            suite = f" Et {_a_revoir(detail)}." if dues else ""
             return f"{campagne['titre']} : programme du jour", quoi + "." + suite, f"/campagne/{campagne['id']}"
     avance = avant_les_cours(aujourd_hui)
     if avance:
@@ -323,7 +333,8 @@ def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
     proches = [(e, j) for e, j in evals if j <= 3 and e["revision_statut"] == "pret"]
     if dues:
         suite = f" · {proches[0][0]['matiere']} {_quand(proches[0][1])} : ta fiche est prête." if proches else ""
-        return "Réviser maintenant", _cartes(dues) + suite, "/cartes/session"
+        titre = "Ce que tu as oublié revient" if detail["points"] and not detail["cartes"] else "Réviser maintenant"
+        return titre, _a_revoir(detail) + suite, "/cartes/session"
     if proches:
         e, j = proches[0]
         return (f"Contrôle de {e['matiere']} {_quand(j)}", "Relis ta fiche, 5 minutes suffisent.",
@@ -438,6 +449,14 @@ def revision_prete(rev: dict):
     if preferences()["revisions"] and db.abonnements():
         db.notifier(f"revision:{rev['id']}", PRETE.get(rev["genre"], "Révision prête"), rev["sujet"],
                     f"/revision/{rev['id']}")
+
+
+def oral_corrige(rev: dict, correction: dict):
+    """L'oral blanc rendu vient d'être noté : la note tout de suite, le détail sur la page."""
+    if preferences()["revisions"] and db.abonnements():
+        note = str(correction.get("note", "?")).replace(".", ",")
+        db.notifier(f"oral:{rev['id']}:{len((rev.get('oral') or {}).get('passages') or [])}",
+                    f"Oral blanc noté : {note}/20", rev["sujet"], f"/revision/{rev['id']}#jury")
 
 
 def campagne_prete(campagne_id: int):

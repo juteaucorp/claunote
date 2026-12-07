@@ -1,10 +1,12 @@
 {% extends "base.html" %}
-{% block titre %}Réviser les cartes{% endblock %}
+{% block titre %}{{ 'Mémoriser la fiche' if fiche else 'Réviser les cartes' }}{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/cartes">Flashcards</a> › {{ carte.sujet if carte and paquet else 'Toutes' }}</p>
+{% if fiche %}<p class="fil"><a href="/reviser">Réviser</a> › <a href="/revision/{{ fiche.id }}">{{ fiche.sujet|truncate(50) }}</a> › Mémoriser</p>
+{% else %}<p class="fil"><a href="/cartes">Flashcards</a> › {{ carte.sujet if carte and paquet else 'Toutes' }}</p>{% endif %}
 {% if not carte %}
 <div class="carte accent" id="bravo-cartes"><strong>Bravo, plus rien à revoir aujourd'hui.</strong>
-  <p class="doux">Les cartes reviendront quand il faudra. <a href="/cartes">Retour aux paquets</a></p></div>
+  {% if fiche %}<p class="doux">Les points que tu as oubliés reviendront dans ton rappel du jour, au bon moment. <a href="/revision/{{ fiche.id }}">Retour à la fiche</a></p>
+  {% else %}<p class="doux">Les cartes reviendront quand il faudra. <a href="/cartes">Retour aux paquets</a></p>{% endif %}</div>
 <script>
   // Paquet terminé à l'instant (une carte vient d'être notée) : confettis
   document.addEventListener("DOMContentLoaded", () => {
@@ -13,7 +15,10 @@
   });
 </script>
 {% else %}
-<p class="doux">{{ reste }} carte{{ 's' if reste > 1 }} à revoir{% if carte.repetitions == 0 and not carte.vue_le %} · nouvelle carte{% endif %}</p>
+{% set mot = 'point' if fiche else 'carte' %}
+<p class="doux">{{ reste }} {{ mot }}{{ 's' if reste > 1 }} à revoir{% if carte.repetitions == 0 and not carte.vue_le %} · {{ 'nouveau point' if fiche else 'nouvelle carte' }}{% endif %}
+  {%- if carte.origine == 'fiche' and not fiche %} · <span class="etiquette-point">point de ta fiche « {{ carte.sujet|truncate(40) }} »</span>{% endif %}</p>
+{% if fiche and carte.repetitions == 0 and not carte.vue_le %}<p class="doux aide-point">Dis la réponse de tête (à voix haute, c'est mieux), puis retourne et sois honnête : « À revoir » le fera revenir vite.</p>{% endif %}
 <div class="carte flashcard">
   <div class="recto"><strong>{{ carte.recto|maths }}</strong></div>
   <details id="reponse">
@@ -35,6 +40,8 @@
 </div>
 <p class="doux clavier">Raccourcis : espace pour retourner, 1 à 4 pour noter.</p>
 <style>
+  .etiquette-point { color: var(--accent-fonce); font-weight: 600; }
+  .aide-point { margin-top: -6px; font-size: .88rem; }
   @media (pointer: coarse) {
     .clavier { display: none; }
     .flashcard { min-height: 46vh; cursor: pointer; }
