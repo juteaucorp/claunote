@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.background import BackgroundTask
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
@@ -342,6 +343,15 @@ async def en_tetes_securite(request: Request, call_next):
     if appareils.par_tunnel(request.headers):   # nom de domaine Cloudflare : HTTPS obligatoire pendant 1 an
         r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return r
+
+
+# Compression des réponses (HTML, JSON, CSS, JS, SVG) : par le tunnel Cloudflare, elles sortaient de la VM sans
+# compression (Caddy, qui compresse, n'est que sur le chemin du VPN) ; une page avec ses 68 Ko de style passe à
+# ~15 Ko sur la connexion montante de la VM. Ajoutée après tous les autres : la plus à l'extérieur, elle compresse
+# la réponse finale. Déjà compressé (Caddy reçoit Content-Encoding) ou petit (< 1 Ko) : rien ne change.
+# PDF et fichiers téléchargés exclus : peu compressibles, et la lecture par morceaux (Range) des PDF doit rester
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5,
+                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf", "application/octet-stream"))
 
 
 @app.exception_handler(KDriveIndisponible)

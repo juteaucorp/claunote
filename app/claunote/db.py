@@ -676,6 +676,9 @@ CREATE INDEX IF NOT EXISTS articles_compte_evenement ON articles (compte_id, eve
     WHERE evenement IS NOT NULL;
 -- « Ça monte » (les seuls articles qui citent une notion, pas tous ceux des 5 derniers jours),
 CREATE INDEX IF NOT EXISTS articles_compte_notion ON articles (compte_id, publie_le DESC) WHERE notion IS NOT NULL;
+-- Page Sources : articles, non lus et dernier article de chaque source, articles de chaque sujet, comptés dans l'index
+-- seul (avant : toute la table relue, ~85 000 pages et ~900 ms avec 110 000 articles par compte ; après : ~2 000)
+CREATE INDEX IF NOT EXISTS articles_compte_flux_compte ON articles (compte_id, flux_id) INCLUDE (lu, publie_le, tri, score, sujets);
 -- les alertes récentes du compte que le worker revoit à chaque tour (articles_a_annoncer),
 CREATE INDEX IF NOT EXISTS articles_compte_alerte ON articles (compte_id, publie_le DESC) WHERE alerte;
 -- et la pastille Sécurité du menu de l'admin (les alertes, pas tout le journal de la semaine).

@@ -12,6 +12,20 @@ services:
     env_file: .env
     volumes:
       - pgdata:/var/lib/postgresql/data   # disque local de la VM, jamais sur kDrive
+    # Mémoire de la base : 128 Mo par défaut, moins que la table des articles d'Actualités, relue alors sur le disque
+    # à chaque page. 512 Mo gardent les articles récents et les index en mémoire (VM de 8 Go) ; DB_MEMOIRE=256MB
+    # pour une petite VM. Disque SSD : lectures au hasard presque aussi rapides que d'affilée (random_page_cost).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DB_MEMOIRE:-512MB}
+      - -c
+      - effective_cache_size=${DB_CACHE:-2GB}
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - work_mem=16MB
+    shm_size: 256mb   # requêtes parallèles de PostgreSQL (64 Mo par défaut dans Docker)
     healthcheck:   # web et worker attendent que la base accepte les connexions (démarrage de la VM)
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
