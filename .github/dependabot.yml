@@ -1,5 +1,5 @@
 # Propose chaque mois les mises à jour de dépendances sous forme de PR (testées par la CI avant fusion).
-# Les versions figées volontairement (pix2tex, PostgreSQL 16) sont ignorées : voir les commentaires.
+# Les versions figées volontairement (PostgreSQL 16) sont ignorées : voir les commentaires.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -10,11 +10,6 @@ updates:
   - package-ecosystem: pip
     directory: /lecture
     schedule: {interval: monthly}
-    ignore:
-      # pix2tex (2022) ne marche qu'avec ces versions
-      - dependency-name: numpy
-      - dependency-name: transformers
-      - dependency-name: opencv-python-headless
     groups:
       lecture: {patterns: ["*"]}
   - package-ecosystem: npm

@@ -3,7 +3,7 @@
     Word, PowerPoint, Excel ──► Docling (ici, sans modèle) ──► Markdown : titres, listes, tableaux,
                                                                 équations Word en LaTeX
     PDF numérique ───────────► service lecture (Docling + modèles de mise en page) ──► Markdown + tableaux
-    photo d'une formule ─────► service lecture (pix2tex) ──► LaTeX
+    photo d'une formule ─────► service lecture (CodeFormulaV2) ──► LaTeX
     passages d'une question ─► service lecture (FlashRank) ──► les plus utiles d'abord
 
 Tout est facultatif : si Docling ou le service manque (ou tombe), on garde l'extraction d'avant.
@@ -118,7 +118,7 @@ def meilleur_pdf(chemin: Path, texte_brut: str) -> str:
 
 
 def formule(image: bytes, nom: str = "formule.png") -> str:
-    """LaTeX d'une photo de formule (pix2tex). LectureIndisponible si le service ne sait pas le faire."""
+    """LaTeX d'une photo de formule (CodeFormulaV2, service lecture). LectureIndisponible si le service ne sait pas le faire."""
     d = _appel("POST", "/formule", 120, files={"image": (nom, image, "application/octet-stream")})
     latex = (d.get("latex") or "").strip()
     if not latex:

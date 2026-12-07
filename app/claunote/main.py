@@ -3250,7 +3250,7 @@ def page_demander(request: Request, conv_id: int | None = None, matiere: str = "
 
 @app.post("/formule")
 async def lire_formule(image: UploadFile = File(...)):
-    """Photo recadrée d'une formule → LaTeX (pix2tex, service lecture), à glisser dans une question."""
+    """Photo recadrée d'une formule → LaTeX (modèle formules de Docling, service lecture), à glisser dans une question."""
     contenu = await image.read(8_000_001)
     if len(contenu) > 8_000_000:
         return JSONResponse({"erreur": "Photo trop lourde (8 Mo au plus)."}, status_code=413)

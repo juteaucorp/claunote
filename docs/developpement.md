@@ -30,7 +30,7 @@ Réglages → Serveur → Mise à jour.
 | `app/claunote/revision.py`, `question.py`, `pdf.py`, `anki.py` | Supports de révision, flashcards FSRS, chat, PDF, export Anki |
 | `app/claunote/archivage.py` | Propositions d'archivage (révisions, flashcards, campagnes délaissées) |
 | `app/claunote/progression.py`, `carte_mentale.py`, `formules.py` | Page Progression, cartes mentales (markmap), formules LaTeX (KaTeX, texte des PDF) |
-| `app/claunote/lecture.py`, `lecture/` | Docling (Word, PowerPoint, Excel, PDF), service local pix2tex et FlashRank |
+| `app/claunote/lecture.py`, `lecture/` | Docling (Word, PowerPoint, Excel, PDF), service local formules (CodeFormulaV2) et FlashRank |
 | `app/claunote/actualites.py` | Flux RSS (relevé, dédup), tri par sujets (IA ou mots-clés), regroupement d'une même information, L'essentiel du jour, notification du jour, alertes |
 | `app/claunote/matieres.py`, `formations.py`, `rangement.py` | Matières en double, formation par année et référentiel officiel, règles de rangement, chemins et noms |
 | `app/claunote/comptes.py`, `auth.py`, `cles.py` | Comptes, invitations, droits par fonctionnalité, sessions, Face ID (clés d'accès) |

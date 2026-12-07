@@ -639,7 +639,7 @@ change un jour : `docker compose up -d --build maj`.
 ```
 Word, PowerPoint, Excel ─► Docling (site et worker) ─► titres, listes, tableaux, équations Word en LaTeX
 PDF numérique ───────────► service lecture : Docling + modèles de mise en page ─► tableaux, colonnes
-photo d'une formule ─────► service lecture : pix2tex ─► LaTeX dans ta question (Demander → Formule)
+photo d'une formule ─────► service lecture : CodeFormulaV2 ─► LaTeX dans ta question (Demander → Formule)
 question du chat ────────► service lecture : FlashRank ─► les passages les plus utiles d'abord
 ```
 

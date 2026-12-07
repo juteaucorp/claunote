@@ -57,7 +57,7 @@
   document.getElementById("saisie-question").addEventListener("htmx:afterRequest", function (event) {
     if (event.detail.successful && event.detail.elt === this) { this.reset(); }
   });
-  // Photo d'une formule → recadrage → pix2tex (service lecture) → LaTeX glissé dans la question
+  // Photo d'une formule → recadrage → modèle formules (service lecture) → LaTeX glissé dans la question
   (() => {
     const champ = document.getElementById("photo-formule"), panneau = document.getElementById("recadrage");
     const toile = panneau.querySelector("canvas"), cadre = panneau.querySelector(".cadre-formule");
