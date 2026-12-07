@@ -14,6 +14,10 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from psycopg.types.json import Jsonb
 
+from claunote import jsonrapide
+
+jsonrapide.installer_psycopg()   # colonnes json/jsonb lues et écrites par orjson
+
 SCHEMA = """
 -- Le site et le worker démarrent ensemble : un seul des deux met la base à jour à la fois
 SELECT pg_advisory_xact_lock(20261117);

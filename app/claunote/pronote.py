@@ -10,7 +10,6 @@ matières des cours classés (« CEJM »).
 """
 import base64
 import datetime as dt
-import difflib
 import hashlib
 import html
 import os
@@ -21,6 +20,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
+from rapidfuzz import fuzz, process
 
 from claunote import db, emploi_du_temps
 from claunote.agent import NIVEAUX
@@ -299,8 +299,8 @@ def trouver_matiere(nom_pronote: str, matieres: list[str]) -> str | None:
         for norme, m in par_norme.items():
             if norme.replace(" ", "") == _sigle(c) or (len(norme) >= 4 and re.search(rf"\b{norme}\b", c)):
                 return m
-    proches = difflib.get_close_matches(n, list(par_norme), n=1, cutoff=0.75)
-    return par_norme[proches[0]] if proches else None
+    proche = process.extractOne(n, list(par_norme), scorer=fuzz.ratio, score_cutoff=75)
+    return par_norme[proche[0]] if proche else None
 
 
 def niveau_actuel(niveaux_matieres: list[dict], matiere: str, ordre: list[str]) -> str | None:

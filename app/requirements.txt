@@ -20,3 +20,9 @@ webauthn==3.0.1
 docling-slim[format-office]==2.156.0
 pillow==13.0.0
 pillow-heif==1.9.0
+# Noms presque identiques : matières en double, matière d'une phrase ou de Pronote, même info dans Actualités
+rapidfuzz==3.14.7
+# « Lire ici » dans Actualités : texte complet d'un article sans pub ni menus (voir article_complet.py)
+trafilatura==2.4.0
+# JSON 5 à 10 fois plus rapide : colonnes jsonb et réponses JSON (voir jsonrapide.py)
+orjson==3.13.0

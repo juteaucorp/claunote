@@ -47,6 +47,7 @@ from urllib.parse import parse_qsl, quote_plus, urlencode, urljoin, urlsplit, ur
 
 import feedparser
 import httpx
+from rapidfuzz import fuzz, process
 
 from claunote import agent, db, local, notifications
 
@@ -1278,12 +1279,12 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
 def regrouper(liste: list[dict], depuis: dt.datetime | None = None) -> list[dict]:
     """La même information chez plusieurs sites = une seule carte (la première : la plus récente, ou la plus
     importante en tri par importance), les autres en « aussi chez » ; « nouveau » : arrivé depuis ta visite."""
-    cartes, par_evenement = [], {}
+    cartes, par_evenement, titres = [], {}, {}
     for a in liste:
         a = {**a, "aussi": [], "image_id": a["id"], "ids": [a["id"]],
              "nouveau": bool(depuis and a.get("cree_le") and a["cree_le"] > depuis)}
         a["sources"] = 1
-        cle = a.get("evenement")
+        cle = _meme_histoire(a, par_evenement, titres)
         if cle and cle in par_evenement:
             tete = par_evenement[cle]
             tete["aussi"].append({"id": a["id"], "source": a["source"], "lien": a["lien"], "titre": a["titre"]})
@@ -1300,8 +1301,39 @@ def regrouper(liste: list[dict], depuis: dt.datetime | None = None) -> list[dict
             continue
         if cle:
             par_evenement[cle] = a
+        titres[_titre_comparable(a.get("titre"))] = cle or f"titre:{a['id']}"
+        par_evenement.setdefault(titres[_titre_comparable(a.get("titre"))], a)
         cartes.append(a)
     return cartes
+
+
+# Même histoire sous deux étiquettes (l'IA les écrit lot par lot : « fuite-free-mobile » puis
+# « free-mobile-fuite-donnees ») ou sans étiquette (tri sans IA) mais avec presque le même titre : regroupées aussi.
+# Seuils hauts exprès : mieux vaut deux cartes que deux informations différentes cachées sous une seule.
+ETIQUETTE_PROCHE = 88   # rapidfuzz token_sort_ratio, sur 100 : mêmes mots, ordre libre
+TITRE_PROCHE = 92
+
+
+def _titre_comparable(titre) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", _sans_accents(str(titre or ""))).strip()
+
+
+def _meme_histoire(a: dict, par_evenement: dict, titres: dict) -> str | None:
+    cle = a.get("evenement")
+    if cle and cle in par_evenement:
+        return cle
+    if cle:
+        etiquettes = [k for k in par_evenement if not k.startswith("titre:")]
+        proche = process.extractOne(cle.replace("-", " "), [k.replace("-", " ") for k in etiquettes],
+                                    scorer=fuzz.token_sort_ratio, score_cutoff=ETIQUETTE_PROCHE)
+        if proche:
+            return etiquettes[proche[2]]
+    titre = _titre_comparable(a.get("titre"))
+    if len(titre) >= 25 and titres:
+        proche = process.extractOne(titre, list(titres), scorer=fuzz.token_sort_ratio, score_cutoff=TITRE_PROCHE)
+        if proche and par_evenement.get(titres[proche[0]], {}).get("source") != a.get("source"):
+            return titres[proche[0]]
+    return cle
 
 
 # « Revoir ton cours » : chaque recherche classe TOUS les cours qui contiennent la notion (ts_rank lit leur texte
@@ -1380,10 +1412,12 @@ VIGNETTES_MAX = 300 * 1024 * 1024   # cache des vignettes borné : les plus anci
 _vignettes_ecrites = {"n": 0}
 
 
-def elaguer_vignettes(maximum: int = VIGNETTES_MAX) -> int:
-    """Cache des vignettes au-delà de `maximum` : les plus anciennes effacées jusqu'à 80 %. Renvoie le nombre effacé."""
+def elaguer_vignettes(maximum: int = VIGNETTES_MAX, dossier: Path | None = None) -> int:
+    """Cache des vignettes (ou `dossier`) au-delà de `maximum` : les plus anciens fichiers effacés jusqu'à 80 %.
+    Renvoie le nombre effacé."""
     try:
-        fichiers = sorted(((f.stat().st_mtime, f.stat().st_size, f) for f in VIGNETTES.iterdir()), key=lambda x: x[0])
+        fichiers = sorted(((f.stat().st_mtime, f.stat().st_size, f) for f in (dossier or VIGNETTES).iterdir()),
+                          key=lambda x: x[0])
     except OSError:
         return 0
     total, effaces = sum(t for _, t, _ in fichiers), 0
