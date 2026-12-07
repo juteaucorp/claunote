@@ -10,6 +10,7 @@ import time
 import weakref
 from contextlib import contextmanager, nullcontext
 
+import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from psycopg.types.json import Jsonb
@@ -2258,6 +2259,42 @@ def etat_consommer(cle: str) -> bool:
             return c.execute("DELETE FROM etat WHERE cle = %s RETURNING cle", (cle,)).fetchone() is not None
     finally:
         _etat_perime()
+
+
+def carte_notions(voisins: int = 4) -> tuple[list[dict], list[dict]]:
+    """Carte des notions (notions.py) : (cours, liens). Chaque cours = la moyenne des vecteurs de ses passages ;
+    pour chacun, ses `voisins` cours les plus proches par le sens. Ses cours seulement. Sans pgvector : rien."""
+    centres = f"""SELECT d.id, avg(p.vecteur) AS v FROM documents d JOIN passages p ON p.document_id = d.id
+                  WHERE {_cours_carte()} GROUP BY d.id"""
+    with connect() as c:
+        try:
+            noeuds = c.execute(f"""SELECT d.id, d.niveau, d.matiere, coalesce(nullif(d.titre, ''), d.nom) AS titre,
+                                          d.chapitre, d.mots_cles, d.type
+                                   FROM documents d WHERE d.id IN (SELECT x.id FROM ({centres}) x) ORDER BY d.id""").fetchall()
+            liens = c.execute(f"""WITH c AS MATERIALIZED ({centres})
+                                  SELECT a.id AS de, b.id AS vers, 1 - (a.v <=> b.v) AS sim FROM c a
+                                  CROSS JOIN LATERAL (SELECT id, v FROM c b WHERE b.id <> a.id
+                                                      ORDER BY a.v <=> b.v LIMIT %s) b""", (voisins,)).fetchall()
+        except psycopg.Error:   # pas de pgvector (recherche par les mots seulement)
+            return [], []
+    return noeuds, liens
+
+
+def _cours_carte(avec_matiere: bool = True) -> str:
+    return ("d.statut = 'classe' AND p.vecteur IS NOT NULL" + (" AND d.matiere IS NOT NULL" if avec_matiere else "")
+            + f" AND {_du_compte('d')}")
+
+
+def signature_carte_notions() -> str:
+    """Change dès qu'un passage de ses cours est vectorisé ou retiré : la carte en cache est alors refaite."""
+    with connect() as c:
+        try:
+            r = c.execute(f"""SELECT count(*) AS n, coalesce(max(p.id), 0) AS m FROM passages p
+                             JOIN documents d ON d.id = p.document_id
+                             WHERE {_cours_carte(False)}""").fetchone()
+        except psycopg.Error:
+            return ""
+    return f"{r['n']}:{r['m']}"
 
 
 def cle_du_compte(nom: str, compte_id: int | None = None) -> str:

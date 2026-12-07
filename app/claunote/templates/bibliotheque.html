@@ -18,6 +18,10 @@
   <p class="doux">Dépose des scans ici, ou dans <code>Etudes/inbox</code> sur kDrive : je les lis et je les range.</p>
   <a class="bouton principal" href="/deposer">Déposer des documents</a></div>
 {% endif %}
+{% if niveaux %}
+<a class="carte ligne-alerte lien-carte-notions" href="/bibliotheque/carte">{{ icone('carte_mentale', 20) }} <span><strong>Carte des notions</strong>
+  <span class="doux">· tes cours reliés d'une année à l'autre</span></span> ›</a>
+{% endif %}
 {% if nb_hors_cours %}
 <p class="doux ligne-icone">{{ icone('dossier', 18) }} <a href="/hors-cours">Hors cours</a> · {{ nb_hors_cours }} document{{ 's' if nb_hors_cours > 1 }} rangé{{ 's' if nb_hors_cours > 1 }} à part</p>
 {% endif %}

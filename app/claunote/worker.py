@@ -776,7 +776,8 @@ def _traiter_revision(kd: KDrive, rev: dict):
             return
         raise
     activite(f"{quoi} : vérification du sujet")
-    controle = coherence.controler(rev, contenu, docs, anciens)
+    # Copie corrigée : on corrige SA copie, pas un nouveau support à garder dans le sujet
+    controle = None if rev["genre"] == "copie" else coherence.controler(rev, contenu, docs, anciens)
     if controle and not controle["ok"]:
         log(f"révision {rev['id']} hors sujet, recentrage : {'; '.join(controle['ecarts'])[:300]}")
         try:   # une seule nouvelle version ; ratée (limite, panne…), la première reste avec ses écarts affichés
@@ -787,6 +788,9 @@ def _traiter_revision(kd: KDrive, rev: dict):
             log(f"recentrage de la révision {rev['id']} impossible : {e}")
     if rev["genre"] == "cartes":
         db.creer_cartes(rev["id"], json.loads(contenu))
+    elif rev["genre"] == "copie":   # ses erreurs en flashcards : elles reviennent dans « à revoir » (FSRS)
+        contenu, cartes_erreurs = revision.separer_cartes_copie(contenu)
+        db.creer_cartes(rev["id"], cartes_erreurs)
     db.maj_revision(rev["id"], "pret", contenu=contenu, reperes=reperes, web=web, controle=controle)
     sujet = rev.get("sujet") or ""
     if rev["genre"] in revision.GENRES_TEXTE and (sujet.endswith("…") or len(sujet) > revision.TITRE_MAX):

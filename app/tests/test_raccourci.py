@@ -108,3 +108,57 @@ def test_paysage_bloque_sur_telephone_seulement(client):  # noqa: F811
     page = client.get("/deposer").text
     assert "Tourne ton téléphone" in page
     assert "(orientation: landscape) and (pointer: coarse) and (max-height: 500px)" in page
+
+
+def test_siri_ma_journee_et_widget(client, monkeypatch):  # noqa: F811
+    """« Dis Siri, ma journée » : phrase lue ; le widget Scriptable reçoit le JSON ; le script est sur la page."""
+    import datetime as dt
+
+    from claunote import journee
+    jour = dt.date(2026, 12, 8)
+    h = lambda hh, mm: dt.datetime(2026, 12, 8, hh, mm, tzinfo=journee.PARIS)  # noqa: E731
+    monkeypatch.setattr(journee.emploi_du_temps, "jours", lambda depuis, nb=14, donnees=None: [{"date": jour, "entreprise": False, "creneaux": [
+        {"debut": h(8, 10), "fin": h(10, 5), "matiere": "RESEAUX", "salle": "B12"},
+        {"debut": h(10, 20), "fin": h(12, 15), "matiere": "ANGLAIS", "statut": "Cours annulé"},
+        {"debut": h(14, 0), "fin": h(16, 20), "matiere": "MATHS", "controle": True}]}])
+    monkeypatch.setattr(journee.emploi_du_temps, "connu", lambda j, d=None: True)
+    monkeypatch.setattr(main.db, "evenements_a_venir", lambda genre=None, jours=60: (
+        [{"le": h(14, 0), "matiere": "MATHS", "titre": "DS"}] if genre == "evaluation" else
+        [{"le": h(8, 0), "matiere": "ANGLAIS", "titre": "Essay"}] if genre == "devoir" else []))
+    monkeypatch.setattr(main.db, "a_revoir_detail", lambda nouvelles_max=None: {"cartes": 10, "points": 2})
+    monkeypatch.setattr(journee, "jour_vise", lambda maintenant, quand="auto": jour)
+    jeton = _jeton(client)
+    page = client.post("/raccourci/jeton").text   # le script du widget arrive rempli avec le nouveau jeton
+    nouveau = re.search(r"Bearer (\d+\.[A-Za-z0-9_-]+)", page).group(1)
+    assert "/raccourci/jour" in page and "Scriptable" in page and f'const JETON = "Bearer {nouveau}"' in page
+    assert jeton != nouveau
+    client.cookies.clear()
+    r = client.get("/raccourci/jour", headers={**CF, "Authorization": f"Bearer {nouveau}"})
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert "2 cours de 8 h 10 à 16 h 20" in r.text and "salle B12" in r.text and "est annulé" in r.text
+    assert "contrôle de" in r.text and "1 devoir à rendre" in r.text and "12 cartes à revoir" in r.text
+    d = client.get("/raccourci/jour?format=json", headers={"Authorization": f"Bearer {nouveau}"}).json()
+    assert [l["genre"] for l in d["lignes"]] == ["cours", "annule", "controle"] and d["a_revoir"] == 12
+    assert client.get("/raccourci/jour", headers={"Authorization": f"Bearer {jeton}"}).status_code == 401
+
+
+def test_siri_note_dictee(client, monkeypatch):  # noqa: F811
+    ajouts = []
+    monkeypatch.setattr(main.db, "ajouter_a_note_titree", lambda titre, m: ajouts.append((titre, m)) or 3)
+    jeton = _jeton(client)
+    client.cookies.clear()
+    entete = {"Authorization": f"Bearer {jeton}"}
+    r = client.post("/raccourci/note", data={"texte": "  revoir le  VLAN natif "}, headers=entete)
+    assert r.status_code == 200 and "Notes dictées" in r.text
+    assert ajouts[0][0] == "Notes dictées" and ajouts[0][1].endswith(" : revoir le VLAN natif")
+    assert client.post("/raccourci/note", content="OSPF aire 0".encode(), headers={**entete, "Content-Type": "text/plain"}).status_code == 200
+    assert client.post("/raccourci/note", json={"texte": "DHCP relais"}, headers=entete).status_code == 200
+    assert [m.rsplit(" : ", 1)[1] for _, m in ajouts] == ["revoir le VLAN natif", "OSPF aire 0", "DHCP relais"]
+    assert client.post("/raccourci/note", data={"texte": "  "}, headers=entete).status_code == 400
+    assert client.post("/raccourci/note", data={"texte": "x"}, headers={"Authorization": "Bearer 1.faux"}).status_code == 401
+
+
+def test_copie_corrigee_demande_une_photo(client):  # noqa: F811
+    r = client.post("/reviser", data={"genre": "copie", "niveau_matiere": "BTS1|Réseaux", "sujet": "DS VLAN"})
+    assert r.status_code == 400 and "photo de ta copie" in r.text
+    assert "Copie corrigée" in client.get("/reviser/nouvelle").text

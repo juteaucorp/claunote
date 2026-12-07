@@ -20,8 +20,8 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
   <strong>Ton jeton (montré une seule fois) :</strong>
   <p class="copie"><code id="jeton">Bearer {{ jeton }}</code>
     <button type="button" data-copier="jeton">Copier</button></p>
-  <p class="doux">Colle-le dans le raccourci (étape 4 plus bas). Il ne sert qu'à déposer des fichiers dans ton
-  compte. Perdu ? Crée-en un autre : l'ancien ne marchera plus.</p>
+  <p class="doux">Colle-le dans le raccourci (étape 4 plus bas). Il sert seulement à déposer des fichiers, lire le
+  résumé de ta journée et ajouter des notes dictées (étape 3). Perdu ? Crée-en un autre : l'ancien ne marchera plus.</p>
 </div>
 {% endif %}
 
@@ -85,7 +85,46 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
     Internet.{% endif %}</p>
 </div>
 
+<div class="carte" id="siri-widget">
+  <h2>3. Siri et le widget « Ma journée »</h2>
+  <p class="doux">Le même jeton sert aussi à <strong>lire le résumé de ta journée</strong> (cours, contrôles, devoirs,
+  cartes à revoir) et à <strong>ajouter une note dictée</strong>. Avant 18 h : aujourd'hui ; après : demain.</p>
+
+  <h3>« Dis Siri, ma journée »</h3>
+  <ol class="etapes">
+    <li>App <strong>Raccourcis</strong> → <strong>+</strong> → nomme-le <strong>Ma journée</strong> (c'est la phrase à dire à Siri).</li>
+    <li>Ajoute <strong>Obtenir le contenu de l'URL</strong> : URL <span class="copie"><code id="adresse-jour">{{ origine }}/raccourci/jour</code>
+      <button type="button" data-copier="adresse-jour">Copier</button></span>, en-tête <code>Authorization</code> = ton jeton (« Bearer … »).</li>
+    <li>Ajoute <strong>Énoncer le texte</strong> (« Contenu de l'URL »). Siri lit par exemple : « Demain, mardi 8 décembre :
+      4 cours de 8 h 10 à 16 h 20, en commençant par Réseaux en salle B12 ; contrôle de Maths ; 12 cartes à revoir… »</li>
+  </ol>
+
+  <h3>« Dis Siri, note dans Claunote »</h3>
+  <ol class="etapes">
+    <li>Nouveau raccourci <strong>Note dans Claunote</strong> → action <strong>Dicter le texte</strong>.</li>
+    <li><strong>Obtenir le contenu de l'URL</strong> : URL <span class="copie"><code id="adresse-note">{{ origine }}/raccourci/note</code>
+      <button type="button" data-copier="adresse-note">Copier</button></span>, Méthode <strong>POST</strong>, en-tête
+      <code>Authorization</code> = ton jeton, Corps <strong>Formulaire</strong> : champ <code>texte</code> = « Texte dicté ».</li>
+    <li><strong>Afficher la notification</strong> (« Contenu de l'URL ») : « ✅ Noté dans « Notes dictées » ».</li>
+  </ol>
+
+  <h3>Widget sur l'écran d'accueil</h3>
+  <p>Les applis web ne peuvent pas avoir de widget : on passe par l'appli gratuite <strong>Scriptable</strong>
+    (App Store), qui affiche le résumé et se met à jour toute seule (toutes les 30 min environ).</p>
+  <ol class="etapes">
+    <li>Installe <strong>Scriptable</strong>, ouvre-la → <strong>+</strong> → colle le script ci-dessous → nomme-le « Claunote ».</li>
+    <li>Écran d'accueil : appui long → <strong>Modifier → Ajouter un widget</strong> → Scriptable (taille moyenne ou grande)
+      → touche le widget → Script : <strong>Claunote</strong>.</li>
+  </ol>
+  {% if not jeton %}<p class="doux">Le script contient ton jeton : crée un <strong>nouveau jeton</strong> (étape 1) pour l'avoir
+    déjà rempli, ou remplace <code>COLLE_TON_JETON_ICI</code> à la main.</p>{% endif %}
+  <p class="copie"><button type="button" data-copier="script-widget">Copier le script</button></p>
+  <pre class="script" id="script-widget">{% include "_widget_scriptable.js" %}</pre>
+</div>
+
 <style>
+  .script { max-height: 260px; overflow: auto; font-size: .78rem; padding: 10px; border-radius: 10px; background: var(--fond-doux); white-space: pre; }
+  #siri-widget h3 { margin: 18px 0 4px; font-size: 1rem; }
   .schema { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: center; }
   .schema span { flex: 1; padding: 8px 4px; border-radius: 12px; background: var(--fond-doux); line-height: 1.3; }
   .schema small { color: var(--doux); }

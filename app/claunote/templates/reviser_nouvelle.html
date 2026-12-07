@@ -8,7 +8,8 @@
 {% set pf = mon_profil() %}
 {% set DESCRIPTIONS = {"fiche": ("Explicative : notions expliquées, exemples, pièges, questions" if pf.fiche_forme == 'explicative' else "Synthèse dense : méthodes, par cœur, pièges, questions"), "quiz": pf.quiz_nb ~ " questions corrigées",
   "cartes": pf.cartes_nb ~ " cartes à retenir en répétition espacée", "examen": "Un sujet type examen + son corrigé",
-  "plan": "Jour par jour jusqu'à l'évaluation"} %}
+  "plan": "Jour par jour jusqu'à l'évaluation", "oral": "Questions du jury, réponses à la voix, note /20",
+  "copie": "Photo de ta copie rendue (étape 4) : chaque erreur expliquée avec tes cours + ses flashcards"} %}
 {% if not choix and not document %}
 <div class="carte">Il faut d'abord des cours classés : dépose des scans depuis <a href="/deposer">Déposer</a>.</div>
 {% else %}
