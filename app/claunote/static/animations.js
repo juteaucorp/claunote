@@ -173,7 +173,8 @@
   });
   // Formulaire classique : la page suivante arrive, le bouton respire en attendant
   document.addEventListener("submit", (e) => {
-    if (e.defaultPrevented || e.target.hasAttribute("hx-post") || e.target.hasAttribute("hx-get")) return;
+    if (e.defaultPrevented || e.target.hasAttribute("hx-post") || e.target.hasAttribute("hx-get")
+        || e.target.hasAttribute("data-telechargement")) return;   // téléchargement : la page reste, rien n'attend
     const b = e.submitter || boutonDe(e.target);
     if (b && !b.closest(".notes-carte")) respirer(b);
   });

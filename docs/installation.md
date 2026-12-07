@@ -82,6 +82,9 @@ docker compose exec worker sh -c 'pg_restore --clean --if-exists --no-owner -d "
 > les sauvegardes kDrive sont **illisibles** (exprès : kDrive ne voit jamais la base, ni les empreintes des mots
 > de passe, ni les cours et notes de chaque compte).
 > `docker compose cp worker:/secrets/claunote.key ./claunote.key` puis range-la dans ton gestionnaire de mots de passe.
+> **Plus simple : depuis le site**, Réglages → Sécurité → **Clé de sauvegarde** (admin seul, mot de passe redemandé,
+> noté au journal avec une alerte). Sur une installation neuve, remets-la **avant** de restaurer :
+> `docker compose cp ./claunote.key worker:/secrets/claunote.key`.
 
 À la main, sans l'assistant :
 

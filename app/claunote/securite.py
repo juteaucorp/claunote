@@ -61,6 +61,7 @@ TYPES = {
     "cle_ajoutee": ("alerte", "Clé Face ID ajoutée"),
     "cle_supprimee": ("attention", "Clé Face ID supprimée"),
     "mot_de_passe": ("alerte", "Mot de passe changé"),
+    "cle_telechargee": ("alerte", "Clé de sauvegarde téléchargée"),
     "deconnexion_partout": ("alerte", "Tous les appareils déconnectés"),
     "mot_de_passe_defaut": ("alerte", "Connexion par Internet refusée : mot de passe par défaut"),
     "pays": ("alerte", "Accès depuis un pays non autorisé"),

@@ -57,6 +57,10 @@
   document.addEventListener("submit", (e) => {
     const f = e.target;
     if (e.defaultPrevented || f.hasAttribute("hx-post") || f.hasAttribute("hx-get") || f.target) return;
+    if (f.hasAttribute("data-telechargement")) {   // un fichier arrive, la page reste : pas de barre, mot de passe effacé
+      setTimeout(() => f.querySelectorAll("input[type=password]").forEach((i) => { i.value = ""; }), 0);
+      return;
+    }
     charger();
   });
   const suivies = new WeakSet();

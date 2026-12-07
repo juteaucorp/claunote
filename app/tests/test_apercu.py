@@ -93,3 +93,18 @@ def test_l_admin_qui_n_est_plus_admin_perd_l_apercu(client, faux_comptes):
     from claunote import comptes
     comptes.oublier()
     assert "/apercu/quitter" not in client.get("/bibliotheque").text
+
+
+def test_cle_de_sauvegarde_ni_en_apercu_ni_pour_un_invite(client, faux_comptes, monkeypatch, tmp_path):
+    from claunote import reglages
+    cle = tmp_path / "claunote.key"
+    cle.write_bytes(b"cle-secrete")
+    monkeypatch.setattr(reglages, "CLE", cle)
+    i = _camille(faux_comptes)
+    invite = TestClient(main.app)
+    invite.post("/connexion", data={"utilisateur": "camille", "mot_de_passe": "un-mot-de-passe-solide"})
+    r = invite.post("/securite/cle-sauvegarde", data={"mot_de_passe": "un-mot-de-passe-solide"})
+    assert r.status_code == 403 and b"cle-secrete" not in r.content                # réservé à l'admin
+    client.post(f"/comptes/{i}/apercu")
+    r = client.post("/securite/cle-sauvegarde", data={"mot_de_passe": "claunote"})
+    assert r.status_code == 403 and b"cle-secrete" not in r.content                # pas pendant « Voir en tant que »
