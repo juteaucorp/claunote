@@ -293,3 +293,25 @@ def test_visite_guidee(site, navigateur):
     assert page.evaluate("localStorage.getItem('claunote-visite-' + document.querySelector('script[data-visite], script[src*=visite]').dataset.compte)") == "1"
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+def test_carte_des_notions(site, navigateur, monkeypatch):
+    """d3 dessine un point par cours et les ponts entre années ; la recherche efface le reste."""
+    from claunote import notions
+    noeuds = [{"id": i, "niveau": n, "matiere": m, "titre": t, "mots_cles": []} for i, (n, m, t) in enumerate([
+        ("Seconde", "Maths", "Base 2"), ("BTS1", "Réseaux", "Adressage IP"), ("BTS2", "Réseaux", "Sous-réseaux"),
+        ("BTS2", "Réseaux", "VLSM"), ("Terminale", "NSI", "Binaire"), ("3e", "Techno", "Réseau domestique")], 1)]
+    liens = [{"de": 1, "vers": 3, "sim": 0.8}, {"de": 2, "vers": 3, "sim": 0.9}, {"de": 3, "vers": 4, "sim": 0.92},
+             {"de": 5, "vers": 1, "sim": 0.85}, {"de": 6, "vers": 2, "sim": 0.7}]
+    monkeypatch.setattr(notions, "carte", lambda: notions.construire(noeuds, liens))
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/bibliotheque/carte")
+    page.wait_for_load_state("networkidle")
+    assert page.locator("#graphe circle").count() == 6 and page.locator("#graphe line.pont").count() == 4
+    page.fill("#chercher-notion", "reseau")
+    page.wait_for_timeout(100)
+    assert page.locator("#graphe circle.efface").count() == 2   # Maths et NSI : ni « réseau » dans le titre ni dans la matière
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()

@@ -176,6 +176,13 @@
 {% include "_oral.html" %}
 {% else %}
 {% if points_fiche is not none and a_moi_rev %}{% include "_memoriser_fiche.html" %}{% endif %}
+{% if rev.genre == 'copie' and cartes %}
+<div class="carte accent actions erreurs-copie">
+  <span>{{ icone('cartes', 18) }} <strong>{{ cartes|length }} flashcard{{ 's' if cartes|length > 1 }} de tes erreurs</strong>
+    <span class="doux">· elles reviennent dans tes cartes à revoir</span></span>
+  <a class="bouton principal" href="/cartes/session?paquet={{ rev.id }}">Réviser mes erreurs</a>
+</div>
+{% endif %}
 <nav class="sommaire" id="sommaire" hidden aria-label="Sommaire"></nav>
 <div class="carte transcription contenu-revision" id="texte-revision">{{ contenu }}</div>
 <script>

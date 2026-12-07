@@ -334,3 +334,14 @@ def test_piece_jointe_pdf_donnee_en_images_avec_son_texte(tmp_path):
     a_lire, texte = revision.preparer_pieces([{"nom": "Dates BTS.pdf", "contenu": pdf.read_bytes()}], dossier)
     assert len(a_lire) == 2 and all(n.endswith(".jpg") and (dossier / n).exists() for n in a_lire)
     assert "Dates BTS.pdf" in texte and texte.count("VLAN") == 10
+
+
+def test_copie_corrigee_separe_les_flashcards():
+    md = ("# Correction de ta copie : DS VLAN\nNote 12/20 : le trunk a coûté le plus.\n\n## Tes erreurs\n" + "texte " * 30
+          + '\n\n## Flashcards de tes erreurs\n```json\n{"cartes": [{"recto": "VLAN natif ?", "verso": "Non étiqueté", "source": "D1"}]}\n```')
+    contenu, _ = revision._lecteur("copie")(md)
+    texte, cartes = revision.separer_cartes_copie(contenu)
+    assert texte.startswith("# Correction de ta copie") and "Flashcards" not in texte
+    assert cartes == [{"recto": "VLAN natif ?", "verso": "Non étiqueté", "source": "D1"}]
+    assert revision.separer_cartes_copie("# Sans cartes\nrien")[1] == []
+    assert "copie" in revision.prompt("copie", "DS VLAN", fichiers=["copie.jpg"])

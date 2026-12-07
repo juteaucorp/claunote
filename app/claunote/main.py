@@ -32,7 +32,7 @@ from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
-                      ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
+                      ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
 from claunote.kdrive import KDrive, KDriveIndisponible
@@ -77,7 +77,7 @@ app = FastAPI(title="Claunote", lifespan=lifespan, docs_url=None, redoc_url=None
 # et « /appareils/…/retirer », qui doivent rester réservés au compte), plus les fichiers statiques.
 PUBLIC = frozenset({"/appareil", "/connexion", "/cles/connexion", "/cles/connexion/options", "/manifest.webmanifest",
                     "/sw.js", "/hors-ligne", "/installer", "/certificat.crt", "/invitation", "/conditions",
-                    "/tes-donnees", "/raccourci/envoi"})
+                    "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note"})
 # Connecté mais conditions d'utilisation pas encore acceptées (ou changées) : seulement ces pages
 AVANT_CONDITIONS = frozenset({"/conditions", "/tes-donnees", "/deconnexion"})
 _moi: contextvars.ContextVar[dict | None] = contextvars.ContextVar("moi", default=None)
@@ -239,6 +239,8 @@ def _passe_sans_appareil(request: Request) -> bool:
         return request.method == "GET"
     if chemin == "/raccourci/envoi":
         return request.method == "POST"   # raccourci iOS : son jeton tient lieu d'appareil (vérifié par la route)
+    if chemin in ("/raccourci/jour", "/raccourci/note"):
+        return True   # Siri et widget : même jeton que le raccourci de scan, vérifié par la route
     if chemin != "/invitation":
         return False
     if request.method == "POST":
@@ -1889,6 +1891,12 @@ def page_reglages(request: Request):
     return templates.TemplateResponse(request, "reglages.html", ctx)
 
 
+@app.get("/bibliotheque/carte", response_class=HTMLResponse)
+def page_carte_notions(request: Request):
+    """Carte des notions : tes cours reliés par le sens, d'une année à l'autre (notions.py, pgvector + d3)."""
+    return templates.TemplateResponse(request, "carte_notions.html", {"carte": notions.carte(), "niveaux_ordre": NIVEAUX})
+
+
 @app.get("/bibliotheque", response_class=HTMLResponse)
 def bibliotheque(request: Request):
     arbre = defaultdict(lambda: defaultdict(list))
@@ -2075,7 +2083,7 @@ def page_raccourci(request: Request):
 
 
 def _contexte_raccourci(request: Request, jeton: str | None = None) -> dict:
-    return {"racc": raccourci.etat(moi()["id"]), "jeton": jeton, "nom": raccourci.NOM,
+    return {"racc": raccourci.etat(moi()["id"]), "jeton": jeton, "nom": raccourci.NOM, "origine": _origine(request),
             "adresse": _origine(request) + "/raccourci/envoi", "par_internet": appareils.par_tunnel(request.headers)}
 
 
@@ -2162,6 +2170,73 @@ async def raccourci_envoi(request: Request, nom: str = ""):
     n = len(envoyes)
     return Response(f"✅ {n} scan{'s' if n > 1 else ''} envoyé{'s' if n > 1 else ''} à Claunote : analyse en cours.",
                     media_type="text/plain; charset=utf-8")
+
+
+async def _compte_du_raccourci(request: Request) -> tuple[dict | None, Response | None]:
+    """Le compte du jeton « Authorization: Bearer … » (Siri, widget, scan), ou la réponse de refus à renvoyer."""
+    ip = appareils.ip_client(request)
+    if request.app.state.limiteur.bloque(ip) or _verrou_internet(request):
+        return None, _refus_raccourci(request, "Trop d'essais refusés : réessaie plus tard.", 429)
+    jeton = raccourci.lire_entete(request.headers.get("authorization"))
+    compte_id = await run_in_threadpool(raccourci.verifier, jeton) if jeton else None
+    compte = comptes.trouver(compte_id) if compte_id else None
+    if not compte or not comptes.utilisable(compte):
+        return None, _refus_raccourci(request, "Jeton refusé : recrée-le dans Claunote (Déposer → Scanner avec Apple).",
+                                      401, "jeton absent" if not jeton else f"jeton refusé ({jeton[:4]}…)")
+    request.app.state.limiteur.reussite(ip)
+    return compte, None
+
+
+def _pour_le_compte(compte: dict, fonction):
+    jeton_moi = _moi.set(compte)
+    try:
+        with comptes.pour(compte["id"]):
+            return fonction()
+    finally:
+        _moi.reset(jeton_moi)
+
+
+@app.get("/raccourci/jour")
+async def raccourci_jour(request: Request, quand: str = "auto", format: str = "texte"):
+    """« Ma journée » pour Siri (phrase) ou le widget (JSON) : cours, contrôles, devoirs, cartes à revoir (journee.py)."""
+    compte, refus = await _compte_du_raccourci(request)
+    if refus:
+        return refus
+    quand = quand if quand in ("auto", "aujourdhui", "demain") else "auto"
+    r = await run_in_threadpool(_pour_le_compte, compte, lambda: journee.resume(
+        dt.datetime.now(journee.PARIS), quand, matiere_lisible, compte["id"]))
+    if format == "json":
+        return JSONResponse(r, headers={"Cache-Control": "no-store"})
+    return Response(r["phrase"], media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/raccourci/note")
+async def raccourci_note(request: Request):
+    """« Dis Siri, note dans Claunote… » : le texte dicté s'ajoute à la note « Notes dictées » du compte."""
+    compte, refus = await _compte_du_raccourci(request)
+    if refus:
+        return refus
+    if not comptes.peut(compte, "notes"):
+        return _refus_raccourci(request, "Ton compte n'a pas le droit « Notes ».", 403)
+    if int(request.headers.get("content-length") or 0) > 100_000:
+        return _refus_raccourci(request, "Texte trop long.", 413)
+    genre = (request.headers.get("content-type") or "").lower()
+    if genre.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):   # « Formulaire » de Raccourcis
+        champ = (await request.form(max_files=0)).get("texte")
+        texte = champ if isinstance(champ, str) else ""
+    else:
+        texte = (await request.body())[:20_000].decode("utf-8", "replace")
+        if genre.startswith("application/json"):   # « JSON » : {"texte": "…"}
+            try:
+                texte = str(json.loads(texte).get("texte") or "")
+            except (ValueError, AttributeError):
+                texte = ""
+    texte = " ".join(texte.split())[:EXTRAIT_MAX]
+    if not texte:
+        return _refus_raccourci(request, "Rien à noter : dicte une phrase après « Note dans Claunote ».", 400)
+    await run_in_threadpool(_pour_le_compte, compte, lambda: db.ajouter_a_note_titree(
+        journee.NOTE_DICTEE, journee.morceau_dicte(texte, dt.datetime.now(journee.PARIS))))
+    return Response(f"✅ Noté dans « {journee.NOTE_DICTEE} ».", media_type="text/plain; charset=utf-8")
 
 
 def _filtres_depot() -> dict:
@@ -2663,6 +2738,8 @@ async def demander_revision(request: Request):
     if not ids:
         raise HTTPException(400, "aucun document classé pour ce choix")
     pieces = await _pieces(f)
+    if genre == "copie" and not pieces:
+        raise HTTPException(400, "joins la photo de ta copie corrigée (étape 4)")
     note_ids, exclues = _choix_notes(f)
     rev_id = db.creer_revision(genre, sujet, ids, eval_le, consigne=consigne, strict=bool(f.get("strict")),
                                note_ids=note_ids, notes_exclues=exclues)
@@ -2689,7 +2766,8 @@ def descriptions_genres() -> dict:
     fiche = "explicative + questions" if p["fiche_forme"] == "explicative" else "synthèse dense + questions"
     return {"fiche": fiche, "quiz": f"{p['quiz_nb']} questions à choix", "cartes": f"{p['cartes_nb']} cartes à mémoriser",
             "examen": "sujet type examen + corrigé", "plan": "jour par jour jusqu'au contrôle",
-            "oral": "questions du jury, réponses à la voix, note /20"}
+            "oral": "questions du jury, réponses à la voix, note /20",
+            "copie": "photo de ta copie rendue → erreurs expliquées + flashcards"}
 
 
 @app.post("/reviser/demande", response_class=HTMLResponse)
@@ -2812,6 +2890,8 @@ def voir_revision(request: Request, rev_id: int):
             corrige = avec_sources(rendu_markdown(corr), reperes, web) if corr else None
         else:
             contenu = avec_sources(rendu_markdown(rev["contenu"]), reperes, web)
+            if rev["genre"] == "copie":   # les flashcards de ses erreurs
+                cartes = db.cartes(rev_id)
     # Sources : ses cours, et ceux qu'on lui partage (un invité fait aussi ses fiches avec les cours de l'admin)
     with (nullcontext() if comptes.est_admin(moi()) else db.partages()):
         sources = db.documents([i for i in reperes.values() if int(i) > 0])

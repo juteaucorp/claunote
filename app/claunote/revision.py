@@ -40,9 +40,9 @@ from claunote.agent import ErreurAgent, demander
 from claunote.rangement import slug
 
 GENRES = {"fiche": "Fiche de révision", "quiz": "Quiz", "cartes": "Flashcards", "examen": "Épreuve blanche",
-          "plan": "Plan de révision", "oral": "Oral blanc"}
+          "plan": "Plan de révision", "oral": "Oral blanc", "copie": "Copie corrigée"}
 COURTS = {"fiche": "Fiche", "quiz": "Quiz", "cartes": "Flashcards", "examen": "Épreuve blanche", "plan": "Plan",
-          "oral": "Oral blanc"}
+          "oral": "Oral blanc", "copie": "Copie"}
 GENRES_CAMPAGNE = ("fiche", "quiz", "cartes", "examen")   # supports qu'une campagne peut demander (pas plan ni oral)
 NB_ORAL = 6   # questions d'un oral blanc : 15 à 20 minutes, comme un vrai oral
 GENRES_TEXTE = ("fiche", "examen", "plan")  # supports en Markdown : carte mentale possible
@@ -226,6 +226,31 @@ petit exercice précis (tiré des cours quand ils en ont).
   questions que tu écris), avant de relire.
 - Garde le dernier jour pour une révision globale légère, sans notion nouvelle.
 Termine par une liste des 5 notions les plus probables à l'évaluation{web_md}.
+""",
+    "copie": COMMUN + """
+L'élève a récupéré une COPIE CORRIGÉE (contrôle, devoir, épreuve) sur « {sujet} ». Les photos de sa copie
+(et parfois du sujet ou du corrigé du prof) sont les fichiers joints : lis-les TOUS avec Read avant d'écrire,
+y compris les annotations du prof en marge et les points notés.
+Ton but : qu'il comprenne chaque erreur et ne la refasse plus, en t'appuyant sur SES cours.
+En Markdown :
+# Correction de ta copie : titre court du contrôle
+Une ligne : la note obtenue si elle est lisible, et en une phrase le bilan (ce qui a coûté le plus de points).
+## Tes erreurs
+Un tableau « Question | Ce que tu as écrit | Ce qui était attendu | Points perdus | À revoir [Dn] » : une ligne
+par erreur ou oubli (recopie ses mots tels quels, court).
+Puis, pour chaque erreur, un « ### Question n : … » avec :
+- **Pourquoi c'est faux** : la vraie raison (confusion de notions, méthode incomplète, unité, lecture du sujet…) ;
+- **La bonne réponse** rédigée comme il aurait fallu l'écrire sur la copie ;
+- **Le réflexe à retenir** en une phrase, avec le repère [Dn] du cours où c'est expliqué.
+## Ce que tu maîtrises
+2 à 4 puces sur ce qui est réussi (pour ne pas tout reprendre).
+## À retravailler en priorité
+Les notions classées de la plus coûteuse à la moins coûteuse, avec un petit exercice de rattrapage chacune.
+Si une photo est illisible, dis-le dans le bilan et travaille avec ce qui se lit ; n'invente aucune réponse
+de l'élève.
+Termine par une section qui commence exactement par « """ + "## Flashcards de tes erreurs" + """ » suivie d'un
+seul bloc ```json : {{"cartes": [{{"recto": "...", "verso": "...", "source": "D1"}}]}} avec une carte par
+erreur (recto : la question piège reformulée, compréhensible seule ; verso : la bonne réponse en 1 à 3 lignes).
 """,
     "oral": COMMUN + """
 Tu es le jury d'un ORAL BLANC sur « {sujet} ». L'élève répondra à voix haute (dictée sur son téléphone),
@@ -609,6 +634,21 @@ def _texte_ia(valeur) -> str:
     return str(valeur or "").strip()
 
 
+MARQUE_CARTES_COPIE = "## Flashcards de tes erreurs"
+
+
+def separer_cartes_copie(texte: str) -> tuple[str, list[dict]]:
+    """Copie corrigée : (correction en Markdown, flashcards de ses erreurs). Sans flashcards lisibles : liste vide."""
+    avant, marque, apres = texte.partition(MARQUE_CARTES_COPIE)
+    if not marque:
+        return texte.strip(), []
+    try:
+        cartes = parse_cartes(apres)
+    except ErreurAgent:
+        cartes = []
+    return avant.rstrip(), cartes
+
+
 def parse_cartes(texte: str) -> list[dict]:
     propres = []
     for k in _liste_json(texte, "cartes", "flashcards"):
@@ -691,11 +731,17 @@ def _lecteur(genre: str):
             return json.dumps(parse_cartes(texte), ensure_ascii=False), web_json(texte)
         if genre == "oral":
             return json.dumps(parse_oral(texte), ensure_ascii=False), web_json(texte)
+        cartes = []
+        if genre == "copie":   # la correction en Markdown, puis ses flashcards, remises à la fin pour le worker
+            texte, cartes = separer_cartes_copie(sans_cloture(texte))
         if len(texte.strip()) < 80:
             raise ErreurAgent(f"réponse trop courte : {texte[:200]!r}")
         texte, web = separer_web(sans_cloture(texte))
         texte = sans_cloture(texte)   # « ```markdown … ``` » puis « ## Sources web » après la clôture
-        return schemas.nettoyer(aerer_listes(texte))[0], web  # un schéma au code faux est retiré plutôt qu'affiché en brut
+        md = schemas.nettoyer(aerer_listes(texte))[0]  # un schéma au code faux est retiré plutôt qu'affiché en brut
+        if cartes:
+            md += f"\n\n{MARQUE_CARTES_COPIE}\n\n```json\n" + json.dumps({"cartes": cartes}, ensure_ascii=False) + "\n```"
+        return md, web
     return lire
 
 

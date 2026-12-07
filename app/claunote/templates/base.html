@@ -441,14 +441,16 @@
   }
   @keyframes tourner { from { transform: rotate(-90deg); } to { transform: rotate(0deg); } }
   @media (prefers-reduced-motion: reduce) { .paysage svg { animation: none; } }
-  /* Passage d'une page à l'autre (View Transitions, natif) : fondu court ; en-tête et onglets ne bougent pas */
-  @view-transition { navigation: auto; }
-  body > header { view-transition-name: entete; }
-  nav.onglets { view-transition-name: onglets; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
-  ::view-transition-old(entete), ::view-transition-old(onglets) { display: none; }
-  ::view-transition-new(entete), ::view-transition-new(onglets), ::view-transition-group(entete), ::view-transition-group(onglets) { animation: none; }
-  @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+  /* Passage d'une page à l'autre (View Transitions, natif) : fondu court, en-tête fixe. Ordinateur seulement :
+     sur iPhone, @view-transition faisait sauter l'en-tête et la barre d'onglets, et un view-transition-name sur un
+     élément en verre empêche le flou de la feuille Plus (déjà vu en #18). */
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    @view-transition { navigation: auto; }
+    body > header { view-transition-name: entete; }
+    ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+    ::view-transition-old(entete) { display: none; }
+    ::view-transition-new(entete), ::view-transition-group(entete) { animation: none; }
+  }
   img.scan-image, .transcription img, img[data-zoom] { cursor: zoom-in; }
   #apercu-note img { cursor: auto; }
   /* Visite guidée (static/visite.js + Driver.js) aux couleurs de Claunote */

@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block titre %}Carte des notions{% endblock %}
+{% block contenu %}
+<p class="fil"><a href="/bibliotheque">‹ Cours</a></p>
+<h1>Carte des notions</h1>
+{% if not carte.noeuds %}
+<div class="carte vide">
+  <p><strong>La carte n'est pas encore prête.</strong></p>
+  <p class="doux">Elle relie tes cours par leur sens : il faut que leurs passages aient été lus par le modèle local
+  (recherche par le sens). Ça se fait tout seul après chaque dépôt ; reviens un peu plus tard.</p>
+</div>
+{% else %}
+<p class="doux">Chaque point est un cours, sa couleur son année. Les traits relient les cours qui parlent de la même
+chose ; les <strong>ponts</strong> (traits pleins) relient deux années différentes. Touche un point pour ouvrir le cours.</p>
+
+<div class="outils-carte">
+  <input type="search" id="chercher-notion" placeholder="Chercher une notion (ex. sous-réseau)" aria-label="Chercher une notion">
+  <select id="filtre-matiere" aria-label="Matière">
+    <option value="">Toutes les matières</option>
+    {% for m in carte.noeuds|map(attribute='matiere')|unique|sort %}<option>{{ m }}</option>{% endfor %}
+  </select>
+  <label class="ponts-seuls"><input type="checkbox" id="ponts-seuls"> Ponts entre années seulement</label>
+</div>
+<div class="legende" aria-hidden="true">
+  {% for n in carte.niveaux %}<span><i style="--c: var(--niv-{{ loop.index0 }})"></i>{{ n }}</span>{% endfor %}
+</div>
+<div class="carte zone-carte" id="zone-carte"><svg id="graphe" role="img" aria-label="Graphe de {{ carte.noeuds|length }} cours reliés par le sens"></svg>
+  <div class="bulle-notion" id="bulle-notion" hidden></div></div>
+
+{% if carte.ponts %}
+<h2>Ponts les plus forts entre années</h2>
+<ul class="carte lignes ponts">
+  {% for p in carte.ponts %}
+  <li><span class="corps"><a href="/doc/{{ p.avant.id }}">{{ p.avant.titre }}</a> <span class="doux">· {{ p.avant.niveau }} {{ p.avant.matiere }}</span>
+    <span class="fleche-pont" aria-label="mène à">→</span>
+    <a href="/doc/{{ p.apres.id }}">{{ p.apres.titre }}</a> <span class="doux">· {{ p.apres.niveau }} {{ p.apres.matiere }}</span></span>
+    <span class="fin doux">{{ (p.sim * 100)|round|int }} %</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<script type="application/json" id="donnees-carte">{{ carte|tojson }}</script>
+<script src="{{ statique('vendor/d3.min.js') }}"></script>
+<script>
+(() => {
+  const donnees = JSON.parse(document.getElementById("donnees-carte").textContent);
+  const svg = d3.select("#graphe"), zone = document.getElementById("zone-carte"), bulle = document.getElementById("bulle-notion");
+  const niveaux = donnees.niveaux;
+  const couleur = (n) => `var(--niv-${Math.max(0, niveaux.indexOf(n))})`;
+  const largeur = () => zone.clientWidth, hauteur = () => Math.max(380, Math.min(innerHeight * 0.7, 720));
+  svg.attr("viewBox", [0, 0, largeur(), hauteur()]).attr("width", "100%").attr("height", hauteur());
+  const noeuds = donnees.noeuds.map((n) => ({ ...n }));
+  const liens = donnees.liens.map((l) => ({ ...l }));
+  const reduit = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const monde = svg.append("g");
+  const zoom = d3.zoom().scaleExtent([0.2, 6]).on("zoom", (e) => monde.attr("transform", e.transform));
+  svg.call(zoom);
+  // Une fois les points posés : cadrer pour que tout le graphe remplisse la zone (peu de cours = gros points)
+  const cadrer = () => {
+    const xs = noeuds.map((n) => n.x), ys = noeuds.map((n) => n.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const k = Math.min(3, 0.85 * Math.min(largeur() / Math.max(1, x1 - x0), hauteur() / Math.max(1, y1 - y0)));
+    const t = d3.zoomIdentity.translate(largeur() / 2, hauteur() / 2).scale(k).translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+    (reduit ? svg : svg.transition().duration(500)).call(zoom.transform, t);
+  };
+  const traits = monde.append("g").attr("class", "traits").selectAll("line").data(liens).join("line")
+    .attr("class", (l) => l.pont ? "pont" : "voisin").attr("stroke-width", (l) => l.pont ? 1.6 : 0.8);
+  const points = monde.append("g").selectAll("circle").data(noeuds).join("circle")
+    .attr("r", (n) => 4 + Math.min(8, Math.sqrt(n.degre) * 1.8)).attr("fill", (n) => couleur(n.niveau))
+    .attr("tabindex", 0).attr("role", "link").attr("aria-label", (n) => `${n.titre}, ${n.niveau} ${n.matiere}`);
+
+  const montrer = (e, n) => {
+    bulle.innerHTML = "";
+    const t = document.createElement("strong"); t.textContent = n.titre;
+    const d = document.createElement("div"); d.className = "doux"; d.textContent = `${n.niveau} · ${n.matiere}` + (n.mots.length ? " · " + n.mots.join(", ") : "");
+    bulle.append(t, d);
+    const r = zone.getBoundingClientRect();
+    bulle.style.left = Math.min(r.width - 220, Math.max(8, e.clientX - r.left + 12)) + "px";
+    bulle.style.top = Math.max(8, e.clientY - r.top - 10) + "px";
+    bulle.hidden = false;
+  };
+  points.on("pointerenter", montrer).on("pointerleave", () => { bulle.hidden = true; })
+    .on("click", (e, n) => { location.href = "/doc/" + n.id; })
+    .on("keydown", (e, n) => { if (e.key === "Enter") location.href = "/doc/" + n.id; });
+
+  const sim = d3.forceSimulation(noeuds)
+    .force("lien", d3.forceLink(liens).id((n) => n.id).distance((l) => 30 + (1 - l.sim) * 120).strength((l) => l.sim * 0.6))
+    .force("charge", d3.forceManyBody().strength(-38))
+    .force("centre", d3.forceCenter(largeur() / 2, hauteur() / 2))
+    .force("x", d3.forceX(largeur() / 2).strength(0.04)).force("y", d3.forceY(hauteur() / 2).strength(0.05))
+    .force("collision", d3.forceCollide().radius(9));
+  const dessiner = () => {
+    traits.attr("x1", (l) => l.source.x).attr("y1", (l) => l.source.y).attr("x2", (l) => l.target.x).attr("y2", (l) => l.target.y);
+    points.attr("cx", (n) => n.x).attr("cy", (n) => n.y);
+  };
+  if (reduit) { sim.stop(); for (let i = 0; i < 300; i++) sim.tick(); dessiner(); cadrer(); }
+  else sim.on("tick", dessiner).on("end", cadrer);
+  setTimeout(() => { if (sim.alpha() > sim.alphaMin()) cadrer(); }, 2500);   // grand graphe : cadré sans attendre la fin
+
+  // Filtres : recherche, matière, ponts seulement (le reste s'efface sans disparaître)
+  const champ = document.getElementById("chercher-notion"), matiere = document.getElementById("filtre-matiere"),
+        pontsSeuls = document.getElementById("ponts-seuls");
+  const sansAccent = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const filtrer = () => {
+    const q = sansAccent(champ.value.trim()), m = matiere.value;
+    const garde = (n) => (!m || n.matiere === m) && (!q || sansAccent(n.titre + " " + n.mots.join(" ") + " " + n.matiere).includes(q));
+    points.classed("efface", (n) => !garde(n));
+    traits.classed("efface", (l) => (pontsSeuls.checked && !l.pont) || !(garde(l.source) || garde(l.target)));
+  };
+  champ.addEventListener("input", filtrer); matiere.addEventListener("change", filtrer); pontsSeuls.addEventListener("change", filtrer);
+})();
+</script>
+{% endif %}
+<style>
+  :root { --niv-0: #8e8e93; --niv-1: #a2845e; --niv-2: #5ac8fa; --niv-3: #34c759; --niv-4: #ffcc00; --niv-5: #ff9500;
+          --niv-6: #af52de; --niv-7: #d97757; --niv-8: #b5583a; }
+  .outils-carte { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  .outils-carte input[type=search] { flex: 1 1 220px; min-width: 0; }
+  .ponts-seuls { display: inline-flex; align-items: center; gap: 6px; }
+  .legende { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .85rem; margin-bottom: 8px; }
+  .legende span { display: inline-flex; align-items: center; gap: 6px; }
+  .legende i { width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
+  .zone-carte { position: relative; padding: 0; overflow: hidden; }
+  #graphe { display: block; }
+  #graphe line { stroke: var(--doux); stroke-opacity: .25; }
+  #graphe line.pont { stroke: var(--accent); stroke-opacity: .7; }
+  #graphe circle { stroke: var(--carte); stroke-width: 1.5; cursor: pointer; }
+  #graphe .efface { opacity: .08; }
+  .bulle-notion { position: absolute; max-width: 220px; padding: 8px 10px; border-radius: 10px; background: var(--carte);
+    box-shadow: 0 6px 20px rgba(0,0,0,.18); font-size: .85rem; pointer-events: none; z-index: 2; }
+  .ponts li .corps a { font-weight: 600; }
+  .fleche-pont { color: var(--accent); font-weight: 700; margin: 0 4px; }
+  .lien-carte-notions { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+</style>
+{% endblock %}
