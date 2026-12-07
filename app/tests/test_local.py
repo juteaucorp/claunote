@@ -171,7 +171,7 @@ def test_doute_verifie_par_claude(tmp_path, monkeypatch):
     f.write_text(TEXTE)
     a = local.analyser(f, claude=True, matieres=["Réseaux"])
     assert (a.matiere, a.confiance, a.transcription) == ("Réseaux", 0.9, TEXTE)
-    assert "vérifié par Claude Haiku : corrigé" in a.avis and not a.a_relire
+    assert "vérifié par Claude Haiku 5.5 : corrigé" in a.avis and not a.a_relire
     assert prompts[0][0] == "controle" and '"matiere": null' in prompts[0][1] and controles == [False]
 
 
