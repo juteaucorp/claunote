@@ -30,7 +30,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
+from claunote import (nombres, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -480,6 +480,9 @@ def statique(chemin: str) -> str:
 
 
 templates.env.globals["statique"] = statique
+# Pastilles des onglets abrégées à partir de 1000 (1281 → 1,2k), nombre exact au survol
+templates.env.globals["pastille"] = nombres.pastille
+templates.env.filters["abrege"] = nombres.abrege
 # Empreinte du contenu d'une page : le rafraîchissement invisible ne touche à la page que si elle a changé
 templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode()).hexdigest()[:16]
 templates.env.globals["nb_a_verifier"] = lambda: db.nb_a_verifier()

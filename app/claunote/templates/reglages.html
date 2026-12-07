@@ -6,7 +6,7 @@
 <a href="{{ url }}" class="ligne-reglage">
   <span class="pastille-icone">{{ icone(ic, 20) }}</span>
   <span class="texte"><strong>{{ titre }}</strong>{% if etat %}<small class="{{ 'alerte' if alerte }}">{{ etat }}</small>{% endif %}</span>
-  {% if badge %}<span class="badge">{{ badge }}</span>{% endif %}
+  {% if badge %}{{ pastille(badge) }}{% endif %}
   <span class="chevron">{{ icone('fleche', 16) }}</span>
 </a>
 {%- endmacro %}

@@ -337,17 +337,21 @@
     const els = [...racine.querySelectorAll(".maj[id]")].concat(racine.matches && racine.matches(".maj[id]") ? [racine] : []);
     const nouvelles = [];
     els.forEach((el) => {
+      // Texte affiché (« 1,2k » à partir de 1000) et nombre exact (data-n, sinon le texte) : 1281 → 1282 ne bouge pas à l'écran
       const b = el.querySelector(".badge"), n = b ? b.textContent.trim() : "", ancien = vues[el.id];
+      const exact = b ? (b.dataset.n ? Number(b.dataset.n) : parseInt(n, 10)) : NaN, ancienExact = vues[el.id + "#n"];
       // Le nombre change (3 → 4) : l'ancien chiffre monte et le nouveau arrive par-dessous, comme un compteur
-      if (n && ancien && ancien !== n && visible(b)) defiler(b, ancien, n);
+      if (n && ancien && ancien !== n && visible(b)) defiler(b, ancien, n, ancienExact, exact);
       else if (n && ancien !== n && visible(b)) nouvelles.push(b);
-      vues[el.id] = n;
+      vues[el.id] = n; vues[el.id + "#n"] = exact;
     });
     try { sessionStorage.setItem("claunote-pastilles", JSON.stringify(vues)); } catch (_) {}
     if (nouvelles.length) animate(nouvelles, { scale: [0, 1], delay: stagger(60, { start: 250 }), ease: rebond(0.6, 500), onComplete: nettoyer(nouvelles) });
   }
-  function defiler(b, ancien, n) {
-    const monte = (parseInt(n, 10) || 0) >= (parseInt(ancien, 10) || 0);
+  function defiler(b, ancien, n, ancienExact, exact) {
+    // Sens du rouleau d'après les vrais nombres (« 1,2k » ne se compare pas avec parseInt)
+    const monte = Number.isFinite(exact) && Number.isFinite(ancienExact) ? exact >= ancienExact
+      : (parseInt(n, 10) || 0) >= (parseInt(ancien, 10) || 0);
     const rouleau = document.createElement("span"), a = document.createElement("span"), z = document.createElement("span");
     rouleau.className = "rouleau";
     a.textContent = ancien; z.textContent = n;
