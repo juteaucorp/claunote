@@ -1,4 +1,4 @@
-"""« Lire ici » (Trafilatura) : texte complet sans pub, cache, refus du réseau local, page de lecture."""
+"""Lecture sans pub (Trafilatura, ouverte par défaut depuis Actualités) : texte complet sans pub, cache, refus du réseau local, page de lecture."""
 import pytest
 
 from claunote import article_complet, db
@@ -49,6 +49,7 @@ def test_page_lire_ici(client, monkeypatch):
     r = client.get("/actualites/7/lire")
     assert r.status_code == 200 and "19 millions de clients" in r.text and "<strong>changer son mot de passe</strong>" in r.text
     assert "<script>alert" not in r.text and "PUBLICITÉ" not in r.text and "exemple.fr" in r.text
+    assert 'href="https://exemple.fr/fuite" target="_blank"' in r.text and "Lire l'article d'origine" in r.text
     assert client.get("/actualites/8/lire").status_code == 404
     monkeypatch.setattr(article_complet, "telecharger", lambda url, client=None: None)
     a["lien"] = "https://exemple.fr/autre"

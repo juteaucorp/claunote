@@ -245,6 +245,8 @@
   });
   function partir(a) {
     if (lente(a)) { choisirOnglet(a); squelette("Actualités", 6); return; }
+    // Lecture sans pub : la première fois, le site récupère l'article (quelques secondes) → squelette tout de suite
+    if (/^\/actualites\/\d+\/lire$/.test(a.pathname)) { squelette((a.textContent || "").trim().slice(0, 90), 3); return; }
     if (!a.closest("nav.onglets, nav.haut, .feuille, .feuille-haut") || a.pathname === location.pathname) return;
     choisirOnglet(a);
     const zone = document.getElementById("contenu");
