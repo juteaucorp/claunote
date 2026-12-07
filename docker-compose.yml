@@ -108,6 +108,7 @@ services:
       - cache:/cache   # copies locales des scans en cours de traitement (+ cache borné des fichiers kDrive)
       - secrets:/secrets   # clé qui déchiffre les secrets réglés sur le site
       - pronote-jeton:/jeton   # secret pour appeler le service Pronote (créé au 1er appel)
+      - maj:/maj:ro        # état des conteneurs écrit par le service maj (alertes de la page État → Santé)
       - ${FICHIERS_HOTE:-fichiers}:/fichiers
     # À une mise à jour, le worker finit le document en cours avant de s'arrêter (sinon, il est refait)
     stop_grace_period: 2m
