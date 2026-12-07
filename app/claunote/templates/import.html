@@ -195,7 +195,7 @@
     background: var(--fond-doux); border: 1px solid var(--bord); font-size: .78rem; font-weight: 600; text-align: center; line-height: 22px; }
   .etapes li span { display: block; color: var(--doux); font-size: .82rem; }
   .etapes li.actif { border-color: var(--accent); background: var(--accent-pale); }
-  .etapes li.actif::before { background: var(--accent); border-color: var(--accent); color: var(--sur-accent, #fff); }
+  .etapes li.actif::before { background: var(--accent-plein); border-color: var(--accent-plein); color: var(--sur-accent, #fff); }
   .entete-section { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .entete-section h2 { margin: 0; font-size: 1.15rem; }
   .compteur { display: inline-block; min-width: 24px; padding: 0 8px; border-radius: 999px; background: var(--accent-pale); color: var(--accent-fonce); font: 600 .85rem/24px ui-sans-serif, system-ui, sans-serif; text-align: center; vertical-align: middle; }
@@ -243,14 +243,14 @@
     form.querySelector('[data-tout]').addEventListener('change', e => cases.forEach(c => c.checked = e.target.checked));
     form.addEventListener('submit', e => {
       const n = cases.filter(c => c.checked).length;
-      if (!n) { e.preventDefault(); alert('Coche au moins un fichier.'); return; }
+      if (!n) { e.preventDefault(); signaler('Coche au moins un fichier.'); return; }
       if (e.submitter && e.submitter.hasAttribute('data-confirmer') &&
           !confirm(`Supprimer ${n} fichier(s) ? Ils partent dans la corbeille kDrive (récupérables 30 jours).`)) e.preventDefault();
     });
   });
   document.querySelectorAll('[data-personnels]').forEach(form => form.addEventListener('submit', e => {
     const n = form.querySelectorAll('input[name="ids"]:checked').length;
-    if (!n) { e.preventDefault(); alert('Coche au moins un document.'); return; }
+    if (!n) { e.preventDefault(); signaler('Coche au moins un document.'); return; }
     if (e.submitter && e.submitter.value === 'supprimer' &&
         !confirm(`Supprimer ${n} document(s) ? Ils partent dans la corbeille kDrive (récupérables 30 jours).`)) e.preventDefault();
   }));

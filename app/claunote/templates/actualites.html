@@ -290,7 +290,7 @@
   .essentiel .tete .doux { font-size: .8rem; }
   .essentiel ol { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: pt; display: grid; gap: 10px; }
   .essentiel li { counter-increment: pt; display: grid; grid-template-columns: 24px 1fr; column-gap: 8px; }
-  .essentiel li::before { content: counter(pt); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--sur-accent, #fff);
+  .essentiel li::before { content: counter(pt); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-plein); color: var(--sur-accent, #fff);
     font-size: .78rem; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
   .essentiel li.alerte::before { background: var(--alerte); content: "!"; }
   .essentiel li p, .essentiel li.alerte p { margin: 0; line-height: 1.4; color: var(--texte); }
@@ -351,7 +351,7 @@
   .depuis svg { flex: none; color: var(--accent); }
   .depuis strong { color: var(--texte); }
   .depuis .rouge { color: var(--alerte); }
-  .neuf { padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--sur-accent, #fff); font-weight: 700; font-size: .7rem;
+  .neuf { padding: 0 7px; border-radius: 999px; background: var(--accent-plein); color: var(--sur-accent, #fff); font-weight: 700; font-size: .7rem;
     line-height: 18px; letter-spacing: .02em; text-transform: uppercase; }
   .suite { padding: 0 7px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent-fonce); font-weight: 600; font-size: .7rem; line-height: 16px; }
   .couverture { padding: 0 7px; border-radius: 999px; background: var(--bord); color: var(--texte); font-weight: 600; font-size: .72rem; line-height: 18px; }
@@ -417,7 +417,7 @@
   .marquer-lu:hover, .favori:hover { background: var(--accent-pale); color: var(--accent-fonce); }
   .actus:not(.favoris) li:not(.nonlu) .titre, .actus:not(.favoris) li:not(.nonlu) .pourquoi { color: var(--doux); }
   .actus li.focus-clavier { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
-  .actus .neuf { font-size: .65rem; line-height: 17px; }
+  .actus .neuf { font-size: max(.6875rem, 11px); line-height: 17px; }
   /* Affichage « Titres » : une ligne par histoire, pour balayer vite (comme la vue liste de Feedly ou Inoreader) */
   html.actu-titres .actus .pourquoi, html.actu-titres .actus .extrait, html.actu-titres .actus .vignette,
   html.actu-titres .actus .sujets, html.actu-titres .actus .aussi, html.actu-titres .actus .ecouter { display: none; }

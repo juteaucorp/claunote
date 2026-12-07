@@ -64,7 +64,7 @@
         texte.textContent = "Préparation…";
         const fichier = await charger(b);
         texte.textContent = avant;
-        if (!fichier) { alert("Le PDF n'a pas pu être préparé. Réessaie dans un instant."); return; }
+        if (!fichier) { signaler("Le PDF n'a pas pu être préparé. Réessaie dans un instant."); return; }
         try { await navigator.share({ files: [fichier], title: b.dataset.titre || fichier.name }); }
         catch (err) { if (err.name === "NotAllowedError") texte.textContent = "Toucher pour partager"; }
       }));

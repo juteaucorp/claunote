@@ -38,8 +38,8 @@
     };
     champ.addEventListener("change", () => {
       for (const f of champ.files) {
-        if (f.size > MAX_MO * 1048576) { alert(`« ${f.name} » dépasse ${MAX_MO} Mo.`); continue; }
-        if (fichiers.length >= MAX) { alert(`${MAX} fichiers au maximum.`); break; }
+        if (f.size > MAX_MO * 1048576) { signaler(`« ${f.name} » dépasse ${MAX_MO} Mo.`); continue; }
+        if (fichiers.length >= MAX) { signaler(`${MAX} fichiers au maximum.`); break; }
         if (!fichiers.some((g) => g.name === f.name && g.size === f.size)) fichiers.push(f);
       }
       afficher();
