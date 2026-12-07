@@ -233,6 +233,8 @@ et les réglages du quotidien se font aussi sur le site (*Activité*, *Réglages
 | `CLAUDE_CODE_OAUTH_TOKEN` | Jeton du forfait Claude Pro (`claude setup-token`) | à remplir |
 | `CLAUDE_MODELES`, `CLAUDE_MODELE_MAX` | Un modèle par tâche (Haiku, Sonnet, Opus), plafond | voir la page *État* |
 | `CLAUDE_ID_OPUS` | Identifiant exact d'Opus, utilisé pour toute création de contenu | `claude-opus-5-5` |
+| `CLAUDE_ID_SONNET` | Identifiant exact de Sonnet (lecture des scans, questions) | `claude-sonnet-5-5` |
+| `CLAUDE_ID_HAIKU` | Identifiant exact de Haiku (classement, tri, petites tâches) | `claude-haiku-5-5` |
 | `CLAUDE_REPLI_CREATION` | `1` : si Opus est en limite, fiches/quiz faits par Sonnet au lieu d'attendre | `0` |
 | `CLAUDE_PARALLELE` | Appels à Claude en même temps | `3` |
 | `ANALYSE_LOCALE` | Qui fait le travail : `local` (local d'abord), `auto` (Claude d'abord), `toujours`, `jamais` (aussi sur *Activité*) | `local` |

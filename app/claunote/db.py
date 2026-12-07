@@ -1,6 +1,7 @@
 """Accès PostgreSQL : documents analysés + petit état partagé site/worker."""
 import atexit
 import contextvars
+import datetime as dt
 import os
 import re
 import secrets
@@ -1881,14 +1882,61 @@ def carte(carte_id: int):
         return c.execute("SELECT * FROM cartes WHERE id = %s", (carte_id,)).fetchone()
 
 
-def maj_carte(carte_id: int, note: int, m: dict):
-    """Enregistre la réponse (revues_cartes) et le nouvel état FSRS calculé par revision.repetition."""
+def maj_carte(carte_id: int, note: int, m: dict, quand: dt.datetime | None = None):
+    """Enregistre la réponse (revues_cartes) et le nouvel état FSRS calculé par revision.repetition.
+
+    `quand` : instant de la réponse donnée hors ligne (hors_ligne.py), sinon maintenant."""
     with connect() as c, c.transaction():
         c.execute("UPDATE cartes SET fsrs = %s, echeance = %s, prochaine = %s, intervalle = %s, repetitions = %s, "
-                  "vue_le = now() WHERE id = %s",
-                  (Jsonb(m["fsrs"]), m["echeance"], m["prochaine"], m["intervalle"], m["repetitions"], carte_id))
-        c.execute("INSERT INTO revues_cartes (carte_id, note, retenue, stabilite, difficulte) VALUES (%s, %s, %s, %s, %s)",
-                  (carte_id, note, m["retenue"], m["stabilite"], m["difficulte"]))
+                  "vue_le = COALESCE(%s, now()) WHERE id = %s",
+                  (Jsonb(m["fsrs"]), m["echeance"], m["prochaine"], m["intervalle"], m["repetitions"], quand, carte_id))
+        c.execute("INSERT INTO revues_cartes (carte_id, note, retenue, stabilite, difficulte, le) "
+                  "VALUES (%s, %s, %s, %s, %s, COALESCE(%s, now()))",
+                  (carte_id, note, m["retenue"], m["stabilite"], m["difficulte"], quand))
+
+
+# --- Hors ligne (hors_ligne.py) : ce que l'iPhone garde pour le lire sans réseau ----------------------------
+
+def revisions_hors_ligne():
+    """Révisions prêtes du compte (pas archivées), avec une empreinte qui change quand leur page change."""
+    with connect() as c:
+        return c.execute(
+            """SELECT id, genre, sujet, md5(concat_ws('|', statut, md5(coalesce(contenu, '')), sujet, public::text,
+                                                    jsonb_array_length(retouches), retouche, archive_le::text)) AS v
+               FROM revisions WHERE statut = 'pret' AND archive_le IS NULL AND compte_id = claunote_compte()
+               ORDER BY cree_le DESC, id DESC""").fetchall()
+
+
+def campagnes_hors_ligne():
+    with connect() as c:
+        return c.execute(
+            """SELECT k.id, k.titre, md5(concat_ws('|', k.statut, md5(coalesce(k.programme::text, '')), k.faits::text,
+                      k.titre, (SELECT string_agg(r.id || r.statut || coalesce(r.fait_le::text, ''), ',' ORDER BY r.id)
+                                FROM revisions r WHERE r.campagne_id = k.id))) AS v
+               FROM campagnes k WHERE k.archive_le IS NULL AND k.compte_id = claunote_compte()
+               ORDER BY k.debut DESC, k.id DESC""").fetchall()
+
+
+def notes_hors_ligne():
+    """Notes du compte (les siennes, pas archivées)."""
+    with connect() as c:
+        return c.execute(f"SELECT id, titre, matiere, maj_le::text AS v FROM notes WHERE archive_le IS NULL "
+                         f"AND {_A_L_AUTEUR} ORDER BY maj_le DESC").fetchall()
+
+
+def cartes_hors_ligne():
+    """Toutes les cartes des paquets actifs, pour réviser sans réseau (l'état FSRS reste calculé par le serveur)."""
+    with connect() as c:
+        return c.execute(
+            f"""SELECT k.*, r.sujet, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id
+               WHERE {ACTIVE} AND r.compte_id = claunote_compte()
+               ORDER BY COALESCE(k.echeance, k.prochaine::timestamptz), k.vue_le NULLS LAST, k.id"""
+        ).fetchall()
+
+
+def nouvelles_vues_aujourdhui() -> int:
+    with connect() as c:
+        return c.execute(NOUVELLES_DU_JOUR).fetchone()["n"]
 
 
 def nb_cartes_a_revoir(rev_id: int | None = None, nouvelles_max: int | None = None) -> int:

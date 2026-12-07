@@ -4,7 +4,10 @@
 <div class="connexion">
   <img src="/static/logo.svg" alt="">
   <h1>Pas de connexion</h1>
-  <p class="doux">Claunote n'est joignable que par ton VPN. Vérifie qu'il est allumé, puis réessaie.</p>
+  <p class="doux">Cette page n'est pas gardée sur ton téléphone. Claunote n'est joignable que par ton VPN : vérifie
+    qu'il est allumé, puis réessaie.</p>
   <p><button class="principal" onclick="location.reload()">Réessayer</button></p>
+  {# Rempli par static/hors_ligne.js : fiches, campagnes, notes et flashcards gardées sur l'appareil #}
+  <div id="gardes" hidden></div>
 </div>
 {% endblock %}

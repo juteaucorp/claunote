@@ -31,7 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import (restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
-                      disque, emploi_du_temps, formations, formules, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, progression,
+                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
@@ -168,6 +168,7 @@ async def exiger_connexion(request: Request, call_next):
             return _refus_apercu(request, vu)
         compte = vu["compte"]
     if compte:
+        request.state.session_id = (vu["admin"] if vu else compte)["id"]
         request.state.compte = compte
         if vu:
             pass   # l'admin regarde : pas d'arrêt sur les conditions ni sur l'assistant d'installation
@@ -182,7 +183,7 @@ async def exiger_connexion(request: Request, call_next):
         if comptes.peut(compte, droit) and (comptes.besoin_claude(chemin, request.method) or (
                 comptes.creation_ia(chemin, request.method) and comptes.niveau_forfait(compte) == "aucun")):
             droit = "claude"   # refusé : pas de forfait en autonomie (ou « Aucun » pour une fiche, un quiz…)
-        if not vu and not chemin.startswith("/static/"):
+        if not vu and not chemin.startswith("/static/") and not request.headers.get(hors_ligne.ENTETE_PRECHARGE):
             connexions.noter_activite(compte["id"], request)   # l'aperçu de l'admin ne compte pas
         jeton, jeton_apercu = _moi.set(compte), _apercu.set(vu)
         # La base ne montre que les données de ce compte (« Tout voir » : l'admin voit tout), refus compris
@@ -190,7 +191,13 @@ async def exiger_connexion(request: Request, call_next):
             with comptes.pour(compte["id"], comptes.tout_voir(compte, chemin)), \
                     (db.partages() if comptes.lit_les_partages(compte, chemin, request.method) else nullcontext()), \
                     (db.lecture_seule() if vu else nullcontext()):
-                return await _servir_compte(request, call_next, compte, droit)
+                r = await _servir_compte(request, call_next, compte, droit)
+            # Hors ligne (hors_ligne.py) : sw.js vide ce qu'il garde si le compte change ; il ne garde que ces pages,
+            # et jamais pendant « Voir en tant que »
+            r.headers[hors_ligne.ENTETE_COMPTE] = hors_ligne.empreinte_compte(request.app.state.secret, request.state.session_id)
+            if not vu and request.method == "GET" and r.status_code == 200 and hors_ligne.gardable(chemin):
+                r.headers[hors_ligne.ENTETE_GARDER] = "1"
+            return r
         finally:
             _moi.reset(jeton)
             _apercu.reset(jeton_apercu)
@@ -2771,7 +2778,7 @@ def voir_revision(request: Request, rev_id: int):
     rev = db.revision(rev_id)
     if rev is None:
         raise HTTPException(404)
-    if rev["statut"] == "pret":
+    if rev["statut"] == "pret" and not request.headers.get(hors_ligne.ENTETE_PRECHARGE):
         db.noter_ouverture(rev_id)   # « pas ouverte depuis… » : base des propositions d'archivage
     reperes = rev["reperes"] or {}
     web = rev.get("sources_web") or []
@@ -3714,8 +3721,47 @@ def service_worker():
 
 
 @app.get("/hors-ligne", response_class=HTMLResponse)
-def hors_ligne(request: Request):
+def page_hors_ligne(request: Request):
+    """Page montrée par sw.js quand une page n'est pas gardée et que le réseau manque : ce qu'on peut lire quand même."""
     return templates.TemplateResponse(request, "hors_ligne.html", {"sans_nav": True})
+
+
+@app.get("/hors-ligne/paquet.json")
+def paquet_hors_ligne(request: Request):
+    """Liste des pages que sw.js garde sur l'appareil (rien pendant « Voir en tant que »)."""
+    compte = moi()
+    if not compte or apercu_en_cours():
+        return JSONResponse({"pages": [], "cartes": None}, headers={"Cache-Control": "no-store"})
+    return JSONResponse(hors_ligne.paquet(compte), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/cartes/hors-ligne", response_class=HTMLResponse)
+def cartes_hors_ligne(request: Request):
+    """Réviser les flashcards sans réseau : la page lit /cartes/hors-ligne.json gardé par sw.js."""
+    return templates.TemplateResponse(request, "cartes_hors_ligne.html", {"notes": revision.NOTES})
+
+
+@app.get("/cartes/hors-ligne.json")
+def cartes_hors_ligne_donnees(request: Request):
+    donnees = hors_ligne.cartes(formules.en_ligne, lien_source,
+                                nouvelles_max=profil.nouvelles_max((moi() or {}).get("id")))
+    r = JSONResponse(donnees, headers={"Cache-Control": "no-store"})
+    if not apercu_en_cours():
+        r.headers[hors_ligne.ENTETE_GARDER] = "1"
+    return r
+
+
+@app.post("/cartes/synchro")
+async def cartes_synchro(request: Request):
+    """Réponses données sans réseau, envoyées au retour du réseau : {"revues": [{"carte", "note", "le" (ms)}]}."""
+    try:
+        corps = await request.json()
+    except ValueError:
+        raise HTTPException(400, "JSON attendu")
+    revues = corps.get("revues") if isinstance(corps, dict) else None
+    if not isinstance(revues, list) or len(revues) > 5000:
+        raise HTTPException(400, "revues attendues")
+    return JSONResponse(hors_ligne.synchroniser(revues))
 
 
 # --- Installation sur le téléphone et notifications --------------------------

@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block titre %}Réviser les cartes{% endblock %}
+{% block contenu %}
+{# Flashcards sans réseau (hors_ligne.py, static/hors_ligne.js) : les cartes viennent de /cartes/hors-ligne.json,
+   gardé par sw.js ; chaque réponse reste sur l'appareil et part au serveur dès qu'il répond (FSRS calculé là-bas) #}
+<p class="fil"><a href="/cartes">Flashcards</a> › <span id="hl-titre">Toutes</span></p>
+<div id="hl-etat" class="bandeau-hors-ligne" role="status" hidden></div>
+<p class="doux" id="hl-chargement">Chargement des cartes…</p>
+<div id="hl-session" hidden>
+  <p class="doux" id="hl-reste"></p>
+  <div class="carte flashcard">
+    <div class="recto"><strong id="hl-recto"></strong></div>
+    <details id="reponse">
+      <summary>Voir la réponse <span class="doux clavier">(espace)</span></summary>
+      <div class="verso"><div id="hl-verso"></div><p class="doux" id="hl-source" hidden></p></div>
+    </details>
+  </div>
+  <div class="notes-carte">
+    {% for n, libelle in notes.items() %}
+    <form><button type="button" class="n{{ n }}" data-note="{{ n }}" data-touche="{{ loop.index }}">{{ libelle }}<br>
+      <span class="doux" data-apercu></span></button></form>
+    {% endfor %}
+  </div>
+  <p class="doux clavier">Raccourcis : espace pour retourner, 1 à 4 pour noter.</p>
+</div>
+<div class="carte accent" id="hl-fini" hidden><strong>Bravo, plus rien à revoir pour l'instant.</strong>
+  <p class="doux" id="hl-fini-detail">Les cartes reviendront quand il faudra. <a href="/cartes">Retour aux paquets</a></p></div>
+<div class="carte" id="hl-vide" hidden><strong>Pas de flashcards gardées sur ce téléphone.</strong>
+  <p class="doux">Ouvre Claunote une fois avec le réseau (VPN allumé) : tes cartes seront gardées pour la prochaine fois.</p></div>
+<style>
+  @media (pointer: coarse) {
+    .clavier { display: none; }
+    .flashcard { min-height: 46vh; cursor: pointer; }
+    .notes-carte { position: sticky; bottom: calc(80px + env(safe-area-inset-bottom)); }
+    .notes-carte button { padding: 14px 4px; font-size: .95rem; }
+  }
+</style>
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const H = window.HorsLigne;
+  const $ = (id) => document.getElementById(id);
+  const paquet = Number(new URLSearchParams(location.search).get("paquet")) || null;
+  const etat = $("hl-etat");
+  let horsReseau = !!(H && H.horsLigne);
+
+  function direEtat() {
+    const n = H ? H.attente().length : 0;
+    if (!horsReseau && !n) { etat.hidden = true; return; }
+    etat.hidden = false;
+    etat.innerHTML = horsReseau
+      ? `<span><strong>Hors ligne</strong> · ${n ? `${n} réponse${n > 1 ? "s" : ""} gardée${n > 1 ? "s" : ""} sur ton téléphone, envoyée${n > 1 ? "s" : ""}` : "tes réponses seront gardées sur ton téléphone et envoyées"} au retour du réseau</span>`
+      : `<span>${n} réponse${n > 1 ? "s" : ""} en cours d'envoi…</span>`;
+  }
+
+  let donnees = null;
+  try {
+    const r = await fetch("/cartes/hors-ligne.json", { credentials: "same-origin" });
+    if (r.ok && !r.redirected) donnees = await r.json();
+    if (r.status === 503) horsReseau = true;
+  } catch (e) { horsReseau = true; }
+  $("hl-chargement").hidden = true;
+  if (!donnees || !Array.isArray(donnees.cartes) || !H) { $("hl-vide").hidden = false; direEtat(); return; }
+
+  // Réponses déjà données sur cet appareil depuis que cette liste a été faite : la carte ne revient pas
+  // (sauf « À revoir » il y a plus de 10 min, comme le ferait le serveur)
+  const depuis = Date.parse(donnees.le) || 0;
+  const faites = new Map();
+  for (const r of H.journal()) if (r.le > depuis) faites.set(r.carte, r);
+  const maintenant = Date.now();
+  const toutes = donnees.cartes.filter((k) => !paquet || k.paquet === paquet);
+  if (paquet && toutes.length) $("hl-titre").textContent = toutes[0].sujet;
+  const due = (k) => {
+    const r = faites.get(k.id);
+    if (r) return r.note === 0 && maintenant - r.le > 10 * 60e3;
+    return (Date.parse(k.echeance) || 0) <= maintenant + 20 * 60e3;
+  };
+  const vues = toutes.filter((k) => due(k) && !(k.nouvelle && !faites.has(k.id)));
+  let nouvelles = toutes.filter((k) => due(k) && k.nouvelle && !faites.has(k.id));
+  // Nouvelles cartes par jour (Mon profil) : celles déjà vues aujourd'hui sur le serveur et sur ce téléphone
+  if (donnees.nouvelles_max) {
+    const jourParis = (t) => new Date(t).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+    const aujourdhui = jourParis(Date.now());
+    const neuves = new Set(donnees.cartes.filter((k) => k.nouvelle).map((k) => k.id));
+    const ici = [...faites.values()].filter((r) => neuves.has(r.carte) && jourParis(r.le) === aujourdhui).length;
+    const deja = (donnees.jour === aujourdhui ? donnees.nouvelles_vues : 0) + ici;
+    nouvelles = nouvelles.slice(0, Math.max(0, donnees.nouvelles_max - deja));
+  }
+  const file = vues.concat(nouvelles).map((k) => ({ k, revue: false }));
+  let notees = 0;
+
+  const carteEl = document.querySelector(".flashcard");
+  const reponse = $("reponse");
+  function afficher() {
+    direEtat();
+    if (!file.length) {
+      $("hl-session").hidden = true;
+      $("hl-fini").hidden = false;
+      if (notees && window.Anim && Anim.confettis) setTimeout(() => Anim.confettis($("hl-fini")), 250);
+      return;
+    }
+    const { k, revue } = file[0];
+    $("hl-session").hidden = false;
+    $("hl-reste").textContent = `${file.length} carte${file.length > 1 ? "s" : ""} à revoir` + (k.nouvelle && !revue ? " · nouvelle carte" : "");
+    $("hl-recto").innerHTML = k.recto;   // HTML fait par le serveur (filtre « maths », texte échappé)
+    $("hl-verso").innerHTML = k.verso;
+    const src = $("hl-source");
+    src.hidden = !k.source;
+    if (k.source) {
+      src.textContent = "";
+      const a = document.createElement("a");
+      a.href = k.source.url; a.textContent = `[${k.source.repere}] voir ${k.source.quoi}`;
+      src.append(a);
+    }
+    document.querySelectorAll(".notes-carte button").forEach((b) => {
+      b.querySelector("[data-apercu]").textContent = revue ? "" : (k.apercu[b.dataset.note] || "");
+    });
+    reponse.open = false;
+    // Après un glissé (static/gestes.js), la carte revient à sa place
+    carteEl.style.transform = ""; carteEl.style.opacity = "";
+    const tampon = carteEl.querySelector(".tampon-carte");
+    if (tampon) { tampon.style.opacity = 0; tampon.textContent = ""; }
+    if (window.Anim && Anim.contenu) Anim.contenu(carteEl);
+  }
+
+  let minuteur = null;
+  function envoyerBientot() {
+    clearTimeout(minuteur);
+    minuteur = setTimeout(() => H.envoyer().then(() => { horsReseau = false; direEtat(); })
+      .catch(() => { horsReseau = true; direEtat(); }), 1500);
+  }
+
+  function noter(note) {
+    if (!file.length) return;
+    const item = file.shift();
+    H.ajouter(item.k.id, note);
+    notees += 1;
+    // « À revoir » : elle repasse un peu plus loin dans la séance
+    if (note === 0) file.splice(Math.min(3, file.length), 0, { k: item.k, revue: true });
+    afficher();
+    envoyerBientot();
+  }
+
+  document.querySelectorAll(".notes-carte button").forEach((b) => b.addEventListener("click", () => noter(Number(b.dataset.note))));
+  carteEl.addEventListener("click", (e) => {
+    if (e.target.closest("a, summary")) return;
+    reponse.open = !reponse.open;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.matches("input, textarea, select")) return;
+    if (e.key === " ") { e.preventDefault(); reponse.open = !reponse.open; }
+    const bouton = document.querySelector(`.notes-carte button[data-touche="${e.key}"]`);
+    if (bouton && reponse.open) bouton.click();
+  });
+  afficher();
+  if (H.attente().length && !horsReseau) envoyerBientot();
+});
+</script>
+{% endblock %}
