@@ -184,11 +184,13 @@
   }
 
   // ── 8. En-tête : une ombre douce apparaît dès qu'on fait défiler la page ──
+  // Classe propre à l en-tête : « defile » existe déjà dans reviser.html/progression.html (carrousels en overflow-x: auto)
+  // et, posée sur l en-tête, elle le transformait en boîte défilante qui coupait le menu « ••• ».
   function ombreEntete() {
     const h = document.querySelector("header");
     if (!h) return;
     let prevu = false;
-    const maj = () => { prevu = false; h.classList.toggle("defile", scrollY > 4); };
+    const maj = () => { prevu = false; h.classList.toggle("entete-defilee", scrollY > 4); };
     addEventListener("scroll", () => { if (!prevu) { prevu = true; requestAnimationFrame(maj); } }, { passive: true });
     maj();
   }

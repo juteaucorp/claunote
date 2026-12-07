@@ -47,3 +47,13 @@ def test_texte_sur_accent_lisible_en_vigie():
     """Vigie : accent turquoise clair, le texte posé dessus prend --sur-accent (sombre) et non du blanc."""
     assert "color: #fff" not in _lire("reviser.html").split(".compte-a-rebours.proche", 1)[1].split("}", 1)[0]
     assert "button.danger { color: var(--alerte); }" in _lire("note.html")
+
+
+def test_ombre_entete_sans_collision_de_classe():
+    """L ombre de l en-tête posait « defile », classe déjà utilisée par les carrousels (overflow-x: auto) de Réviser :
+    une fois la page défilée, l en-tête coupait le menu « ••• »."""
+    js = (GABARITS.parent / "static" / "finitions.js").read_text(encoding="utf-8")
+    assert 'h.classList.toggle("entete-defilee"' in js
+    assert "header.entete-defilee {" in _lire("base.html")
+    for nom in GABARITS.glob("*.html"):
+        assert ".entete-defilee" not in nom.read_text(encoding="utf-8") or nom.name == "base.html", nom.name
