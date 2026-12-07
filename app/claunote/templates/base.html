@@ -21,6 +21,9 @@
    iOS ne lit ce réglage qu'à l'ajout sur l'écran d'accueil : il faut supprimer l'appli et la rajouter. #}
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Claunote">
+{# Hors ligne (static/hors_ligne.js) : à qui sont les réponses de flashcards gardées sur l'appareil ; rien pendant
+   « Voir en tant que » (rien n'est fait au nom du compte regardé) #}
+{% if moi() and not voir_en_tant_que() %}<meta name="claunote-compte" content="{{ moi().id }}">{% endif %}
 {% block tete %}{% endblock %}
 <script src="{{ statique('htmx.min.js') }}" defer></script>
 {# Animations (Anime.js embarqué + static/animations.js). « entree » cache le contenu le temps qu'il monte en cascade ;
@@ -45,6 +48,7 @@
 <script src="{{ statique('haptique.js') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}
 <script src="{{ statique('geste.js') }}" defer></script>
+<script src="{{ statique('hors_ligne.js') }}" defer></script>
 <script>
   // Formules $…$ (spans .math, voir formules.py) : KaTeX, embarqué, chargé seulement sur les pages qui en ont,
   // et redessiné quand le contenu change (chat, rafraîchissement invisible, HTMX)
@@ -339,6 +343,14 @@
   .tout-voir { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
   .tout-voir button { margin: 0; }
   /* Sous l'en-tête (z-index 10) : le menu « ••• » et la feuille Plus passent devant le bandeau */
+  /* Page relue sans réseau (static/hors_ligne.js) */
+  .bandeau-hors-ligne { display: flex; gap: 10px; align-items: center; justify-content: space-between;
+    margin: 0 0 14px; padding: 8px 8px 8px 14px; border-radius: 14px; border: 1px solid var(--bord);
+    background: var(--accent-pale); color: var(--texte); font-size: .9rem; line-height: 1.35; }
+  .bandeau-hors-ligne button { margin: 0; padding: 5px 12px; font-size: .85rem; flex: none; }
+  .liste-gardee { list-style: none; padding: 0; margin: 0 0 18px; text-align: left; }
+  .liste-gardee li { border-top: 1px solid var(--bord); }
+  .liste-gardee a { display: block; padding: 10px 2px; overflow-wrap: anywhere; }
   .bandeau-apercu { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
     justify-content: space-between; border: 2px solid var(--accent, #f28c28); }
   .bandeau-apercu button { margin: 0; }
@@ -358,7 +370,8 @@
   .flashcard { min-height: 200px; display: flex; flex-direction: column; justify-content: center; text-align: center; font-size: 1.2rem; }
   .flashcard .verso { border-top: 1px dashed var(--bord); margin-top: 14px; padding-top: 14px; }
   .notes-carte { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  .flashcard:has(details:not([open])) + .notes-carte { display: none; }
+  /* « ~ » et pas « + » : static/gestes.js glisse l'aide « Retourne la carte, puis glisse » entre les deux */
+  .flashcard:has(details:not([open])) ~ .notes-carte { display: none; }
   .notes-carte form { margin: 0; }
   .notes-carte button { width: 100%; padding: 12px 6px; }
   .notes-carte .n0 { border-color: var(--alerte); color: var(--alerte); }

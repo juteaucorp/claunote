@@ -1,7 +1,14 @@
-// Claunote hors ligne : les pages déjà ouvertes (fiches, cours, quiz) restent lisibles sans réseau.
-const VERSION = "claunote-v9";
+// Claunote hors ligne (voir app/claunote/hors_ligne.py) : fiches, flashcards et notes lisibles sans réseau.
+//   page ouverte ─► gardée si le site dit X-Claunote-Hors-Ligne (jamais Réglages, Comptes, Sécurité…)
+//   appli ouverte ─► message { synchroniser } ─► /hors-ligne/paquet.json ─► fiches, campagnes, notes changées
+//   compte différent (X-Claunote-Compte), déconnexion, session expirée ─► tout ce qui est gardé est effacé
+const VERSION = "claunote-v10";
 const PAGES = "claunote-pages";
+const META = "claunote-meta";             // l'empreinte du compte à qui sont les pages gardées
+const CLE_COMPTE = "/__claunote/compte";
+const MANIFESTE = "/__claunote/manifeste"; // ce que le téléchargement a gardé (titres, versions), lu par /hors-ligne
 const BASE = ["/hors-ligne", "/static/logo.svg", "/static/icone-192.png", "/static/htmx.min.js", "/static/vendor/anime.min.js"];
+const PARALLELE = 3;
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));
@@ -9,13 +16,142 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((cles) => Promise.all(cles.filter((k) => k !== VERSION && k !== PAGES).map((k) => caches.delete(k))))
+    .then((cles) => Promise.all(cles.filter((k) => k !== VERSION && k !== PAGES && k !== META).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+
+// Une seule écriture à la fois : un effacement (changement de compte) ne croise jamais une page qu'on range
+let file = Promise.resolve();
+let generation = 0;   // change à chaque effacement : un téléchargement en cours s'arrête
+const enFile = (f) => (file = file.then(f, f).catch(() => {}));
+
+function effacer() {
+  generation += 1;
+  return caches.delete(PAGES);
+}
+
+// Les pages gardées sont à un seul compte : un autre compte (ou une première fois) = on repart de zéro
+async function memeCompte(rep) {
+  const e = rep.headers.get("X-Claunote-Compte");
+  if (!e) return true;
+  const meta = await caches.open(META);
+  const avant = await meta.match(CLE_COMPTE);
+  if (avant && (await avant.text()) === e) return true;
+  await effacer();
+  await meta.put(CLE_COMPTE, new Response(e));
+  return false;
+}
+
+function sansAncre(url) { const u = new URL(url); u.hash = ""; return u.href; }
+
+// La page est rangée avec l'heure où elle a été vue (affichée en haut quand on la relit sans réseau)
+async function ranger(url, rep) {
+  const entetes = new Headers(rep.headers);
+  entetes.set("X-Claunote-Garde-Le", new Date().toISOString());
+  const corps = await rep.blob();
+  await (await caches.open(PAGES)).put(sansAncre(url), new Response(corps, { status: 200, headers: entetes }));
+}
+
+const gardable = (rep) => rep.ok && !rep.redirected && rep.headers.get("X-Claunote-Hors-Ligne") === "1";
+const versConnexion = (rep) => rep.redirected && new URL(rep.url).pathname.startsWith("/connexion");
+
+function garder(url, rep) {
+  return enFile(async () => {
+    if (versConnexion(rep)) return effacer();   // déconnecté (ou « déconnecter partout ») : rien ne reste lisible
+    await memeCompte(rep);
+    if (gardable(rep)) await ranger(url, rep);
+  });
+}
+
+// Sans réseau : la page gardée, marquée « hors ligne » (base.html montre un bandeau avec l'heure de la version)
+async function marquer(rep) {
+  const le = (rep.headers.get("X-Claunote-Garde-Le") || "").replace(/[^0-9TZ:.\-]/g, "");
+  const texte = await rep.text();
+  const meta = `<meta name="claunote-hors-ligne" content="${le}">`;
+  const entetes = new Headers(rep.headers);
+  entetes.set("Content-Type", "text/html; charset=utf-8");
+  return new Response(texte.replace(/<head[^>]*>/i, (m) => m + meta), { status: 200, headers: entetes });
+}
+
+async function horsLigne(url) {
+  const pages = await caches.open(PAGES);
+  const u = new URL(url);
+  // Réviser les cartes sans réseau : la page qui sait le faire, avec le même paquet (?paquet=…)
+  const cle = u.pathname === "/cartes/session" ? new URL("/cartes/hors-ligne", u).href : sansAncre(url);
+  const gardee = await pages.match(cle, { ignoreVary: true });
+  if (gardee) return marquer(gardee);
+  return (await caches.match("/hors-ligne")) || new Response("Hors ligne", { status: 503 });
+}
+
+// Téléchargement de tout ce qui doit rester lisible : seulement ce qui a changé depuis la dernière fois
+let telechargement = null;
+async function telecharger() {
+  const gen = generation;
+  const r = await fetch("/hors-ligne/paquet.json", { credentials: "same-origin", cache: "no-store" });
+  if (versConnexion(r)) { await enFile(effacer); return; }
+  if (!r.ok || r.redirected) return;
+  await enFile(() => memeCompte(r));
+  const paquet = await r.json();
+  const pages = await caches.open(PAGES);
+  const ancien = await pages.match(MANIFESTE).then((m) => (m ? m.json() : null)).catch(() => null);
+  const avant = new Map(((ancien && ancien.pages) || []).map((p) => [p.url, p.v]));
+  const garde = [];
+  const aFaire = [];
+  for (const p of paquet.pages || []) {
+    const url = new URL(p.url, self.location.origin).href;
+    if (avant.get(p.url) === p.v && await pages.match(url)) garde.push(p);
+    else aFaire.push(p);
+  }
+  let i = 0;
+  const suivant = async () => {
+    while (i < aFaire.length && gen === generation) {
+      const p = aFaire[i++];
+      try {
+        const rep = await fetch(p.url, { credentials: "same-origin", headers: { "X-Claunote-Prechargement": "1" } });
+        if (versConnexion(rep)) { await enFile(effacer); return; }
+        if (gardable(rep) && gen === generation) {
+          await enFile(async () => { if (gen === generation && await memeCompte(rep)) await ranger(rep.url, rep); });
+          garde.push(p);
+        }
+      } catch (_) { if (avant.has(p.url) && await pages.match(new URL(p.url, self.location.origin).href)) garde.push({ ...p, v: avant.get(p.url) }); }
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLELE }, suivant));
+  if (gen !== generation) return;
+  // Ce qui n'existe plus (fiche supprimée, note archivée) part de l'appareil
+  const restent = new Set((paquet.pages || []).map((p) => p.url));
+  await enFile(async () => {
+    if (gen !== generation) return;
+    const c = await caches.open(PAGES);
+    for (const url of avant.keys()) if (!restent.has(url)) await c.delete(new URL(url, self.location.origin).href);
+  });
+  let cartes = (ancien && ancien.cartes) || 0;
+  if (paquet.cartes) {
+    try {
+      const rep = await fetch(paquet.cartes, { credentials: "same-origin", cache: "no-store" });
+      if (gardable(rep)) {
+        cartes = ((await rep.clone().json()).cartes || []).length;
+        await enFile(async () => { if (gen === generation && await memeCompte(rep)) await ranger(rep.url, rep); });
+      }
+    } catch (_) {}
+  }
+  if (gen !== generation) return;
+  await enFile(async () => {
+    if (gen !== generation) return;
+    await (await caches.open(PAGES)).put(MANIFESTE, new Response(JSON.stringify({ le: Date.now(), pages: garde, cartes }),
+                                                               { headers: { "Content-Type": "application/json" } }));
+  });
+}
 
 // Préchargement : la page enverra l'adresse dès que le doigt touche un onglet (~150 ms avant le clic)
 const precharges = new Map();
 self.addEventListener("message", (e) => {
+  if (e.data && e.data.synchroniser) {
+    if (!telechargement) telechargement = telecharger().catch(() => {}).finally(() => { telechargement = null; });
+    e.waitUntil(telechargement);
+    return;
+  }
+  if (e.data && e.data.effacer) { e.waitUntil(enFile(effacer)); return; }
   const url = e.data && e.data.precharger;
   if (typeof url !== "string" || precharges.has(url) || new URL(url).origin !== location.origin) return;
   precharges.set(url, fetch(url, { credentials: "same-origin" }).catch(() => null));
@@ -26,15 +162,16 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method === "POST" && url.pathname === "/deconnexion") {
-    e.waitUntil(caches.delete(PAGES));  // rien ne reste lisible après la déconnexion
+    e.waitUntil(enFile(effacer));  // rien ne reste lisible après la déconnexion
     return;
   }
-  if (req.method !== "GET") return;
+  if (req.method !== "GET" || url.origin !== location.origin) return;
   if (url.pathname.startsWith("/static/")) {
     // Fichiers fixes : le cache d'abord ; une adresse versionnée (?v=…) ne change jamais, elle est gardée pour
     // le hors ligne et les pages suivantes
     e.respondWith(caches.match(req).then((r) => r || fetch(req).then((rep) => {
-      if (rep.ok && url.searchParams.has("v")) {
+      // KaTeX (formules) : sans version, mais ne change jamais ; gardé pour les fiches relues sans réseau
+      if (rep.ok && (url.searchParams.has("v") || url.pathname.startsWith("/static/vendor/"))) {
         const copie = rep.clone();
         // Les versions d'avant du même fichier partent : sans ça, chaque mise à jour ajoutait ses scripts au cache
         // de l'iPhone (jamais vidé, VERSION ne change pas à chaque mise à jour)
@@ -46,7 +183,14 @@ self.addEventListener("fetch", (e) => {
     })));
     return;
   }
-  if (req.mode === "navigate" && url.origin === location.origin) {
+  if (url.pathname === "/cartes/hors-ligne.json") {
+    // Les flashcards : le réseau d'abord (état à jour), celles gardées sans réseau
+    e.respondWith(fetch(req).then((r) => { e.waitUntil(garder(req.url, r.clone())); return r; })
+      .catch(() => caches.open(PAGES).then((c) => c.match(sansAncre(req.url)))
+        .then((r) => r || new Response('{"cartes": null}', { status: 503, headers: { "Content-Type": "application/json" } }))));
+    return;
+  }
+  if (req.mode === "navigate") {
     // Pages : le réseau d'abord (ou la page déjà demandée au toucher du lien), la dernière version vue si le VPN est coupé
     const avance = precharges.get(req.url);
     precharges.delete(req.url);
@@ -54,12 +198,9 @@ self.addEventListener("fetch", (e) => {
       ? avance.then((r) => (r && r.ok && !r.redirected ? r : fetch(req)))
       : fetch(req);
     e.respondWith(reseau.then((r) => {
-      if (r.ok && !r.redirected && !url.pathname.startsWith("/connexion")) {
-        const copie = r.clone();
-        caches.open(PAGES).then((c) => c.put(req, copie));
-      }
+      e.waitUntil(garder(req.url, r.clone()));
       return r;
-    }).catch(() => caches.match(req).then((r) => r || caches.match("/hors-ligne"))));
+    }).catch(() => horsLigne(req.url)));
   }
 });
 

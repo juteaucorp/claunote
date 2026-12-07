@@ -25,7 +25,7 @@
 </div>
 <div class="notes-carte">
   {% for n, libelle in notes.items() %}
-  <form method="post" action="/cartes/{{ carte.id }}/noter">
+  <form method="post" action="/cartes/{{ carte.id }}/noter" data-carte="{{ carte.id }}">
     <input type="hidden" name="note" value="{{ n }}">
     {% if paquet %}<input type="hidden" name="paquet" value="{{ paquet }}">{% endif %}
     <button class="n{{ n }}" data-touche="{{ loop.index }}">{{ libelle }}<br>
@@ -49,6 +49,22 @@
     const reponse = document.getElementById("reponse");
     reponse.open = !reponse.open;
   });
+  // Réseau coupé pendant la séance (VPN, métro) : la réponse reste sur le téléphone et la séance continue sans
+  // réseau (/cartes/hors-ligne, static/hors_ligne.js), elle partira au retour du réseau
+  document.querySelectorAll(".notes-carte form").forEach((f) => f.addEventListener("submit", (e) => {
+    if (!window.HorsLigne || !HorsLigne.compte || !window.fetch) return;
+    e.preventDefault();
+    const suite = location.search;
+    fetch(f.action, { method: "POST", body: new FormData(f), credentials: "same-origin", redirect: "manual" })
+      .then((r) => {
+        if (r.type === "opaqueredirect" || r.ok) location.href = "/cartes/session" + suite;
+        else f.submit();   // refus du serveur : la page d'erreur habituelle
+      })
+      .catch(() => {
+        HorsLigne.ajouter(Number(f.dataset.carte), Number(f.querySelector("[name=note]").value));
+        location.href = "/cartes/hors-ligne" + suite;
+      });
+  }));
   document.addEventListener("keydown", (e) => {
     if (e.target.matches("input, textarea, select")) return;
     const reponse = document.getElementById("reponse");
