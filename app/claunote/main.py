@@ -30,7 +30,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (nombres, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
+from claunote import (nombres, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -156,6 +156,16 @@ async def _servir_compte(request: Request, call_next, compte: dict, droit: str |
     if request.headers.get("HX-Request") or request.method != "GET":
         return Response(texte, status_code=403)
     return templates.TemplateResponse(request, "refuse.html", {"droit": comptes.DROITS.get(droit)}, status_code=403)
+
+
+# Déclaré avant exiger_connexion, donc appelé APRÈS lui : le compte est déjà connu (voir mesure.py)
+@app.middleware("http")
+async def profiler_page(request: Request, call_next):
+    compte = getattr(request.state, "compte", None)
+    if not mesure.demande(request) or not comptes.est_admin(compte) \
+            or getattr(request.state, "session_id", None) != compte["id"]:   # pas en « Voir en tant que »
+        return await call_next(request)
+    return HTMLResponse(await mesure.mesurer(request, call_next), headers={"Cache-Control": "no-store"})
 
 
 @app.middleware("http")
@@ -472,7 +482,7 @@ def statique(chemin: str) -> str:
     v = _VERSIONS_STATIQUES.get(chemin)
     if v is None:
         try:
-            v = hashlib.sha1((Path(__file__).parent / "static" / chemin).read_bytes()).hexdigest()[:10]
+            v = hashlib.sha1((Path(__file__).parent / "static" / chemin).read_bytes(), usedforsecurity=False).hexdigest()[:10]
         except OSError:
             v = ""
         _VERSIONS_STATIQUES[chemin] = v
@@ -484,7 +494,7 @@ templates.env.globals["statique"] = statique
 templates.env.globals["pastille"] = nombres.pastille
 templates.env.filters["abrege"] = nombres.abrege
 # Empreinte du contenu d'une page : le rafraîchissement invisible ne touche à la page que si elle a changé
-templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode()).hexdigest()[:16]
+templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode(), usedforsecurity=False).hexdigest()[:16]
 templates.env.globals["nb_a_verifier"] = lambda: db.nb_a_verifier()
 templates.env.globals["nb_import_a_confirmer"] = lambda: db.nb_import_a_confirmer()
 templates.env.globals["nb_evaluations_proches"] = lambda: db.nb_evaluations_proches()

@@ -327,7 +327,7 @@ def id_stable(prefixe: str, matiere: str, le: dt.datetime, description: str = ""
     voyait des contrôles « nouveaux » (re-notifiés) et perdait le lien vers leur fiche (refaite)."""
     cle = f"{prefixe}{matiere}:{le.isoformat(timespec='minutes')}"
     if description:
-        cle += ":" + hashlib.sha1(description.encode()).hexdigest()[:10]
+        cle += ":" + hashlib.sha1(description.encode(), usedforsecurity=False).hexdigest()[:10]
     return cle
 
 

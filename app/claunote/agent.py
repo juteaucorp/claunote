@@ -501,7 +501,8 @@ def texte_office(chemin: Path) -> str:
                       key=lambda n: int(re.sub(r"\D", "", Path(n).stem) or 0))
         lignes = []
         for n in noms:
-            racine = ElementTree.fromstring(z.read(n))
+            # Sans danger : expat récent (≥ 2.4) bloque les entités en boucle, ElementTree ne charge aucune entité externe
+            racine = ElementTree.fromstring(z.read(n))   # nosec B314
             if len(noms) > 1:
                 lignes.append(f"\n--- {Path(n).stem} ---")
             for p in racine.iter(f"{{{ESPACES_XML[prefixe]}}}{nom}"):

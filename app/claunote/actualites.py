@@ -375,7 +375,7 @@ def _depart() -> dict:
 
 def _empreinte_depart() -> str:
     """Change quand la sélection de départ change : les comptes qui la suivent reçoivent les nouvelles sources."""
-    return hashlib.sha1(json.dumps([FLUX_DEFAUT, SUJETS_DEFAUT], ensure_ascii=False).encode()).hexdigest()[:8]
+    return hashlib.sha1(json.dumps([FLUX_DEFAUT, SUJETS_DEFAUT], ensure_ascii=False).encode(), usedforsecurity=False).hexdigest()[:8]
 
 
 def profil_defaut() -> dict:

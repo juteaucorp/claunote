@@ -1,10 +1,36 @@
 """Sans base de données : comptes et invitations en mémoire, au départ un seul compte (l'admin d'origine,
 comme une installation d'avant les comptes)."""
 import datetime as dt
+import os
 
 import pytest
 
 from claunote import comptes, db
+
+
+def _base_par_worker():
+    """Tests en parallèle (pytest-xdist, `-n auto`) : chaque worker a SA base jetable, sinon un worker
+    effacerait le schéma pendant qu'un autre s'en sert. Le nom vient de CLAUNOTE_TEST_DB + « _gw0 », « _gw1 »…
+    Lu ici, avant l'import des modules de test (ils lisent CLAUNOTE_TEST_DB à l'import)."""
+    url, worker = os.environ.get("CLAUNOTE_TEST_DB"), os.environ.get("PYTEST_XDIST_WORKER")
+    if not url or not worker:
+        return
+    import psycopg
+    from psycopg import sql
+    base, _, options = url.partition("?")
+    racine, _, nom = base.rpartition("/")
+    nom_worker = f"{nom}_{worker}"
+    with psycopg.connect(url, autocommit=True) as c:
+        # Le rôle sans privilège est commun à toutes les bases : créé une fois, sous verrou (pas de course)
+        c.execute("SELECT pg_advisory_lock(424242)")
+        c.execute("DO $$ BEGIN CREATE ROLE claunote_compte NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$")
+        if not c.execute("SELECT 1 FROM pg_database WHERE datname = %s", (nom_worker,)).fetchone():
+            c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(nom_worker)))
+        c.execute("SELECT pg_advisory_unlock(424242)")
+    os.environ["CLAUNOTE_TEST_DB"] = f"{racine}/{nom_worker}" + (f"?{options}" if options else "")
+
+
+_base_par_worker()
 
 
 class FauxComptes:
