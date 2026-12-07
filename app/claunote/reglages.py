@@ -19,6 +19,8 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from claunote import modeles
+
 CLE = Path(os.environ.get("CLAUNOTE_CLE") or "/secrets/claunote.key")
 JETON_TUNNEL = Path(os.environ.get("CLAUNOTE_JETON_TUNNEL") or "/tunnel/token")   # lu par cloudflared
 
@@ -285,7 +287,8 @@ def tester_claude(jeton: str) -> tuple[bool, str]:
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     env["CLAUDE_CODE_OAUTH_TOKEN"] = jeton
     try:
-        p = subprocess.run(["claude", "-p", "Réponds seulement : OK", "--model", "haiku", "--output-format", "text"],
+        p = subprocess.run(["claude", "-p", "Réponds seulement : OK", "--model", modeles.identifiant("haiku"),
+                            "--output-format", "text"],
                            cwd=tempfile.gettempdir(), env=env, capture_output=True, text=True, timeout=90)
     except FileNotFoundError:
         return False, "Claude Code n'est pas installé dans le conteneur (image à reconstruire)."
