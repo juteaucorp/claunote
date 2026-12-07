@@ -199,3 +199,36 @@ def test_redirection_avec_tabulation_refusee():
 def test_svg_joint_jamais_affiche(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(db, "piece_jointe", lambda i: {"id": 5, "nom": "schema.svg", "contenu": b"<svg/>", "taille": 6})
     assert client.get("/piece/5").headers["content-disposition"].startswith("attachment")
+
+
+def test_cle_de_sauvegarde_telechargee_avec_le_mot_de_passe(site, monkeypatch, tmp_path):
+    from claunote import reglages
+    cle = tmp_path / "secrets" / "claunote.key"
+    monkeypatch.setattr(reglages, "CLE", cle)
+    monkeypatch.setattr(db, "securite_journal", lambda g, limite, decalage: ([], 0))
+    monkeypatch.setattr(db, "securite_bilan", lambda: {"alertes_24h": 0, "attention_24h": 0, "alertes_7j": 0,
+                                                       "echecs_7j": 0, "ips_internet_7j": 0, "derniere_alerte": None})
+    assert "Pas encore de clé" in site.get("/securite").text
+    r = site.post("/securite/cle-sauvegarde", data={"mot_de_passe": "claunote"}, follow_redirects=False)
+    assert r.status_code == 303 and "erreur=" in r.headers["location"] and not cle.exists()   # jamais créée ici
+    cle.parent.mkdir()
+    cle.write_bytes(b"ABCDEFcle-du-site=\n")
+    page = site.get("/securite").text
+    assert "/securite/cle-sauvegarde" in page and "data-telechargement" in page
+    r = site.post("/securite/cle-sauvegarde", data={"mot_de_passe": "faux"}, follow_redirects=False)
+    assert r.status_code == 303 and "Mot+de+passe+incorrect" in r.headers["location"]
+    assert "connexion_echec" in _types(site) and "cle_telechargee" not in _types(site)
+    r = site.post("/securite/cle-sauvegarde", data={"mot_de_passe": "claunote"})
+    assert r.status_code == 200 and r.content == b"ABCDEFcle-du-site=\n"
+    assert r.headers["content-disposition"] == 'attachment; filename="claunote.key"'
+    assert "no-store" in r.headers["cache-control"]
+    assert "cle_telechargee" in _types(site) and site.alertes
+
+
+def test_cle_de_sauvegarde_refusee_aux_autres(anonyme, monkeypatch, tmp_path):  # noqa: F811
+    from claunote import reglages
+    cle = tmp_path / "claunote.key"
+    cle.write_bytes(b"secret")
+    monkeypatch.setattr(reglages, "CLE", cle)
+    r = anonyme.post("/securite/cle-sauvegarde", data={"mot_de_passe": "claunote"}, follow_redirects=False)
+    assert r.status_code in (303, 401) and b"secret" not in r.content

@@ -1620,7 +1620,7 @@ PAR_PAGE_SECURITE = 50
 
 
 @app.get("/securite", response_class=HTMLResponse)
-def page_securite(request: Request, gravite: str = "", page: int = 1, message: str = ""):
+def page_securite(request: Request, gravite: str = "", page: int = 1, message: str = "", erreur: str = ""):
     gravite = gravite if gravite in GRAVITES else ""
     page = max(page, 1)
     lignes, total = db.securite_journal(gravite or None, PAR_PAGE_SECURITE, (page - 1) * PAR_PAGE_SECURITE)
@@ -1628,11 +1628,45 @@ def page_securite(request: Request, gravite: str = "", page: int = 1, message: s
     return templates.TemplateResponse(request, "securite.html", {
         "lignes": lignes, "total": total, "page": page, "pages": max(1, -(-total // PAR_PAGE_SECURITE)),
         "gravite": gravite, "gravites": GRAVITES, "libelles": {k: v[1] for k, v in securite.TYPES.items()},
-        "bilan": db.securite_bilan(), "e": securite.etat(), "message": message,
+        "bilan": db.securite_bilan(), "e": securite.etat(), "message": message, "erreur": erreur[:300],
+        "cle_presente": reglages.CLE.is_file(),
         "alertes_actives": notifications.preferences(None).get("securite", True), "abonnes": len(db.abonnements()),
         "appareils": appareils.liste(), "par_tunnel": appareils.par_tunnel(request.headers),
         "cf": cloudflare.etat(), "cf_actif": cloudflare.actif(), "cf_seuil": cloudflare.PIC_MIN,
         "lien_page": lambda n: "/securite?" + urlencode({k: v for k, v in (("gravite", gravite), ("page", n)) if v})})
+
+
+@app.post("/securite/cle-sauvegarde")
+def telecharger_cle_sauvegarde(request: Request, mot_de_passe: str = Form("")):
+    """La clé du volume `secrets` (/secrets/claunote.key), à garder HORS de kDrive : sans elle, les sauvegardes
+    chiffrées de la base (et les jetons réglés sur le site) sont illisibles. Admin seul (préfixe /securite), mot de
+    passe retapé, jamais pendant « Voir en tant que », jamais en cache, noté au journal avec une alerte."""
+    if apercu_en_cours():
+        return _refus_apercu(request, apercu_en_cours())
+    compte = db.compte(moi()["id"])
+    limiteur = request.app.state.limiteur
+    ip = appareils.ip_client(request)
+    if limiteur.bloque(ip) or not auth.verifier_compte(compte, mot_de_passe):
+        limiteur.echec(ip)
+        securite.echec("connexion_echec", request, "mot de passe faux (téléchargement de la clé de sauvegarde)")
+        return _securite_erreur("Mot de passe incorrect : clé non téléchargée.")
+    try:
+        cle = reglages.CLE.read_bytes().strip() if reglages.CLE.is_file() else b""
+    except OSError as e:
+        return _securite_erreur(f"Clé illisible par le site ({e.strerror or e}).")
+    if not cle:
+        return _securite_erreur("Pas encore de clé : elle est créée au premier secret réglé sur le site "
+                                "ou à la première sauvegarde chiffrée.")
+    securite.noter("cle_telechargee", request, f"par {compte['identifiant']}", alerte=(
+        "La clé de sauvegarde vient d'être téléchargée depuis le site. Si ce n'est pas toi : change le mot de passe "
+        "et « Déconnecter partout » sur la page Sécurité."))
+    return Response(cle + b"\n", media_type="application/octet-stream", headers={
+        "Content-Disposition": 'attachment; filename="claunote.key"',
+        "Cache-Control": "no-store, max-age=0", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+
+def _securite_erreur(texte: str) -> RedirectResponse:
+    return RedirectResponse("/securite?" + urlencode({"erreur": texte}) + "#cle", status_code=303)
 
 
 @app.post("/securite/cloudflare")
