@@ -1,0 +1,71 @@
+{# Règles d'Apple (Human Interface Guidelines) appliquées sans changer la DA : contraste, tailles minimales, cibles au
+   doigt, Dynamic Type, Contraste augmenté. Inclus tout à la fin de la feuille de base.html (après les finitions), donc
+   ces règles passent après les anciennes. Commentaires en Jinja : un commentaire CSS partirait dans chaque page. #}
+  :root {
+    {# Fond plein derrière un texte blanc (bouton principal, pastilles, étape en cours…) : le terracotta clair #d97757
+       ne donnait que 3,1:1 avec du blanc (2,6:1 en sombre). #b5583a = même teinte, 4,75:1. --accent reste pour les
+       icônes, bordures et anneaux (aucun texte dessus). #}
+    --accent-plein: #b5583a; --accent-plein-survol: #9c4a2f; --sur-accent: #fff;
+    {# Indications des champs : 3,3:1 → 4,8:1 #}
+    --tertiaire: color-mix(in srgb, var(--doux) 95%, var(--fond-doux));
+  }
+
+  button.principal, a.bouton.principal { background-color: var(--accent-plein); border-color: var(--accent-plein); color: var(--sur-accent); }
+  button.principal:hover, a.bouton.principal:hover { background-color: var(--accent-plein-survol); border-color: var(--accent-plein-survol); color: var(--sur-accent); }
+  button.principal:disabled:hover { background-color: var(--accent-plein); border-color: var(--accent-plein); }
+  .badge { background: var(--accent-plein); color: var(--sur-accent); }
+  {# Compteur neutre (nombre de cours) : 4,3:1 → 5,6:1 #}
+  .compteur { color: color-mix(in srgb, var(--doux) 80%, var(--texte)); }
+
+  {# Taille minimale d'un texte sur iPhone : 11 pt. La barre d'onglets ne grossit pas avec la taille du texte, comme
+     celle d'iOS : tailles en px. #}
+  .badge { font-size: max(.6875rem, 11px); }
+  @media (max-width: 1000px) {
+    nav.onglets > a, nav.onglets summary { font-size: 11px; }
+    nav.onglets > a .badge, nav.onglets summary .badge { font-size: 11px; }
+    nav.onglets .compteur { font-size: 11px; line-height: 15px; }
+    .marque { font-size: 19px; }
+  }
+
+  {# Dynamic Type : sur iPhone et iPad, le texte suit Réglages → Luminosité et affichage → Taille du texte
+     (17 pt par défaut, comme les applis d'Apple). Le reste du site est en rem : tout suit. Rien ne change sur PC
+     (sur Mac, cette police système ferait 13 px). #}
+  @supports (font: -apple-system-body) {
+    @media (pointer: coarse) { html { font: -apple-system-body; } }
+  }
+
+  {# Cibles au doigt : 44 × 44 pt (Apple). Avec :where(), une règle plus précise (min-height: 0) garde la main. #}
+  @media (pointer: coarse) {
+    :where(button, a.bouton, select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden])) { min-height: 44px; }
+    .bouton-icone, .icone-entete { width: 44px; height: 44px; }
+    .pastilles a { padding: 6px 12px; }
+    .pop-alerte-fermer { width: 44px; height: 44px; top: 4px; right: 4px; }
+    :root { --haut-entete: calc(61px + env(safe-area-inset-top, 0px)); }
+  }
+
+  {# Contraste augmenté (Réglages → Accessibilité) : textes secondaires et bordures plus marqués, plus de verre #}
+  {% set contraste_clair %}--doux: #57534c; --bord: #c9c3b6; --accent-fonce: #8f4329; --alerte: #8f4329;
+    --accent-plein: #9c4a2f; --accent-plein-survol: #843e27; --verre: var(--carte); --verre-fort: var(--carte);{% endset %}
+  {% set contraste_sombre %}--doux: #c9c4ba; --bord: #5a574f; --accent-fonce: #f6bba4; --alerte: #f6bba4;
+    --accent-plein: #9c4a2f; --accent-plein-survol: #843e27; --verre: var(--carte); --verre-fort: var(--carte);{% endset %}
+  @media (prefers-contrast: more) {
+    :root { {{ contraste_clair }} }
+    :root[data-theme="sombre"] { {{ contraste_sombre }} }
+    .carte, button, input, select, textarea, nav.onglets { border-color: var(--bord); }
+    nav.onglets .actif { outline: 1.5px solid currentColor; outline-offset: -1.5px; }
+  }
+  @media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { {{ contraste_sombre }} } }
+
+  {# Moins d'animations : l'onglet ne s'enfonce plus au toucher #}
+  @media (prefers-reduced-motion: reduce) {
+    nav.onglets > a:active, nav.onglets summary:active { transform: none; }
+  }
+
+  {# Message court dans l'interface (au lieu d'une fenêtre d'alerte du navigateur) : window.signaler() #}
+  .signal { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 90; max-width: min(420px, calc(100vw - 32px));
+    transform: translate(-50%, 12px); opacity: 0; pointer-events: none; padding: 10px 16px; border-radius: 14px;
+    background: var(--texte); color: var(--fond); font-size: .92rem; line-height: 1.4; box-shadow: var(--elev-3);
+    transition: opacity .2s, transform .25s var(--courbe); }
+  .signal.visible { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 1000px) { .signal { bottom: calc(92px + env(safe-area-inset-bottom)); } }
+  @media (prefers-reduced-motion: reduce) { .signal { transition: opacity .2s; transform: translate(-50%, 0); } }

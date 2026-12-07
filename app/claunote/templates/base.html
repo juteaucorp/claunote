@@ -84,8 +84,8 @@
 <style>
   :root {
     --fond: #ffffff; --fond-doux: #faf9f5; --carte: #ffffff; --texte: #1f1e1d; --doux: #6f6b63;
-    --bord: #ebe7de; --accent: #d97757; --accent-fonce: #b5583a; --accent-pale: #fbeee8;
-    --alerte: #b5583a; --ok: #3f7d4e; --ombre: 0 1px 2px rgba(31, 30, 29, .06), 0 4px 14px rgba(31, 30, 29, .04);
+    --bord: #ebe7de; --accent: #d97757; --accent-fonce: #a95133; --accent-pale: #fbeee8;
+    --alerte: #a95133; --ok: #3f7d4e; --ombre: 0 1px 2px rgba(31, 30, 29, .06), 0 4px 14px rgba(31, 30, 29, .04);
     /* Liquid Glass (iOS 26) : verre dépoli, reflet en haut, ombre douce */
     --verre: rgba(255, 255, 255, .7); --verre-fort: rgba(255, 255, 255, .93); --verre-bord: rgba(255, 255, 255, .7);
     --verre-reflet: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 -1px 0 rgba(255, 255, 255, .25);
@@ -116,7 +116,7 @@
 {% if ap.style == 'vigie' %}{% include "_style_vigie.html" %}{% endif %}
   * { box-sizing: border-box; }
   html { background: var(--fond-doux); overscroll-behavior-y: none; }  /* l'en-tête ne descend plus quand on tire la page */
-  body { margin: 0; font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--texte); min-height: 100vh;
+  body { margin: 0; font: 1rem/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--texte); min-height: 100vh;
     overscroll-behavior-y: none; }
   /* Fond d'ambiance : calque fixe de la hauteur de l'écran, identique en haut et en bas de la page.
      (Un background-image s'arrêtait après le premier écran ; background-attachment: fixed saute sur iPhone.) */
@@ -164,7 +164,7 @@
     border-radius: 10px; background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
   .papillon-vol img { width: 100%; height: 100%; display: block; }
   .bulle-papillon { position: fixed; z-index: 82; padding: 6px 12px; border-radius: 999px; pointer-events: none;
-    background: var(--accent); color: var(--sur-accent, #fff); font-weight: 700; font-size: .85rem; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+    background: var(--accent-plein); color: var(--sur-accent, #fff); font-weight: 700; font-size: .85rem; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
   .marque .logo .visuellement-cache { clip-path: inset(50%); white-space: nowrap; }
   @keyframes roue { to { transform: rotate(360deg); } }
   @keyframes coche { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
@@ -176,7 +176,7 @@
   nav.haut a { color: var(--texte); text-decoration: none; padding: 6px 11px; border-radius: 999px; font-weight: 500; font-size: .95rem; }
   nav.haut a:hover { background: var(--bord); }
   nav.haut a.actif { background: var(--accent-pale); color: var(--accent-fonce); }
-  .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .75rem; line-height: 20px; text-align: center; font-weight: 600; }
+  .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--accent-plein); color: #fff; font-size: .75rem; line-height: 20px; text-align: center; font-weight: 600; }
   .outils { display: flex; gap: 8px; align-items: center; }
   /* PC : les pages moins fréquentes sont dans le menu Plus, comme sur le téléphone */
   .menu-plus { position: relative; margin: 0; }
@@ -280,7 +280,7 @@
   button { cursor: pointer; font-weight: 500; }
   a.bouton, .fin button, .actions button { white-space: nowrap; }
   button:hover { border-color: var(--accent); }
-  button.principal { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.principal { background: var(--accent-plein); color: #fff; border-color: var(--accent-plein); }
   button.principal:hover { background: var(--accent-fonce); border-color: var(--accent-fonce); }
   .recherche-entete input { width: 200px; border-radius: 999px; padding: 8px 14px; }
   .outils .loupe { display: none; }  /* .outils : sinon .bouton-icone (plus bas) la réaffiche à côté du champ */
@@ -378,7 +378,7 @@
   .notes-carte .n5 { border-color: var(--ok); color: var(--ok); }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   a.bouton { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--bord); border-radius: 10px; text-decoration: none; color: var(--texte); background: var(--carte); font-weight: 500; }
-  a.bouton.principal { background: var(--accent); color: #fff; border-color: var(--accent); }
+  a.bouton.principal { background: var(--accent-plein); color: #fff; border-color: var(--accent-plein); }
   .lignes { list-style: none; margin: 0; padding: 0; }
   .carte.lignes { padding: 4px 20px; margin-bottom: 12px; }
   .lignes > li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--bord); }
@@ -478,7 +478,7 @@
   .quai-matieres > .doux { width: 100%; font-size: .8rem; }
   .matiere-cible { padding: 8px 14px; border-radius: 999px; background: var(--carte); border: 1.5px solid var(--bord); font-weight: 600; transition: transform .15s, background .15s; }
   .matiere-cible.proposee { border-color: var(--accent); }
-  .matiere-cible.survol { background: var(--accent); border-color: var(--accent); color: var(--sur-accent, #fff); transform: scale(1.12); }
+  .matiere-cible.survol { background: var(--accent-plein); border-color: var(--accent-plein); color: var(--sur-accent, #fff); transform: scale(1.12); }
   .tirer { position: absolute; left: 0; right: 0; height: 52px; margin-top: -52px; display: flex; align-items: center; justify-content: center;
     opacity: 0; pointer-events: none; transition: opacity .15s; }
   /* Roue d'iPhone (UIRefreshControl) : 12 traits gris, un « dégradé » qui tourne par crans pendant l'actualisation */
@@ -558,6 +558,7 @@
     button.principal:hover::after, a.bouton.principal:hover::after { transition: none; }
   }
 {% include "_style_finitions.html" %}
+{% include "_style_apple.html" %}
 </style>
 </head>
 <body>
@@ -587,28 +588,28 @@
 {% set plus_n = attente + a_regler %}
 {% macro onglet_haut(cle) %}
 {% if cle == 'actualites' %}
-{% if peut('actualites') %}<a href="/actualites" id="maj-h-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}">Actualités{% if actus %}<span class="badge">{{ actus }}</span>{% endif %}</a>{% endif %}
+{% if peut('actualites') %}<a href="/actualites" id="maj-h-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}"{% if rubrique == 'actualites' %} aria-current="page"{% endif %}>Actualités{% if actus %}<span class="badge">{{ actus }}</span>{% endif %}</a>{% endif %}
 {% elif cle == 'cours' %}
-{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-h-cours" class="maj {{ 'actif' if rubrique == 'cours' }}" title="{{ nb_cours }} cours classés">Cours{% if nb_cours %}<span class="compteur">{{ nb_cours }}</span>{% endif %}</a>{% endif %}
+{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-h-cours" class="maj {{ 'actif' if rubrique == 'cours' }}"{% if rubrique == 'cours' %} aria-current="page"{% endif %} title="{{ nb_cours }} cours classés">Cours{% if nb_cours %}<span class="compteur">{{ nb_cours }}</span>{% endif %}</a>{% endif %}
 {% elif cle == 'reviser' %}
-{% if peut('reviser') %}<a href="/reviser" id="maj-h-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}">Réviser{% if cartes_dues %}<span class="badge">{{ cartes_dues }}</span>{% endif %}</a>{% endif %}
+{% if peut('reviser') %}<a href="/reviser" id="maj-h-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>Réviser{% if cartes_dues %}<span class="badge">{{ cartes_dues }}</span>{% endif %}</a>{% endif %}
 {% elif cle == 'agenda' %}
-{% if peut('agenda') %}<a href="/agenda" id="maj-h-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}" title="Pronote">Agenda{% if evals %}<span class="badge">{{ evals }}</span>{% endif %}</a>{% endif %}
+{% if peut('agenda') %}<a href="/agenda" id="maj-h-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %} title="Pronote">Agenda{% if evals %}<span class="badge">{{ evals }}</span>{% endif %}</a>{% endif %}
 {% elif cle == 'notes' %}
-{% if peut('notes') %}<a href="/notes" id="maj-h-notes" class="{{ 'actif' if rubrique == 'notes' }}">Notes</a>{% endif %}
+{% if peut('notes') %}<a href="/notes" id="maj-h-notes" class="{{ 'actif' if rubrique == 'notes' }}"{% if rubrique == 'notes' %} aria-current="page"{% endif %}>Notes</a>{% endif %}
 {% endif %}
 {% endmacro %}
 {% macro onglet_bas(cle) %}
 {% if cle == 'actualites' %}
-{% if peut('actualites') %}<a href="/actualites" id="maj-o-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}">{{ icone('actualites') }}Actualités{% if actus %}<span class="badge">{{ actus }}</span>{% endif %}</a>{% endif %}
+{% if peut('actualites') %}<a href="/actualites" id="maj-o-actus" class="maj {{ 'actif' if rubrique == 'actualites' }}"{% if rubrique == 'actualites' %} aria-current="page"{% endif %}>{{ icone('actualites') }}Actualités{% if actus %}<span class="badge">{{ actus }}</span>{% endif %}</a>{% endif %}
 {% elif cle == 'cours' %}
-{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-o-cours" class="maj {{ 'actif' if rubrique == 'cours' }}">{{ icone('cours') }}<span>Cours{% if nb_cours %} <span class="compteur">{{ nb_cours }}</span>{% endif %}</span></a>{% endif %}
+{% if peut('bibliotheque') %}<a href="/bibliotheque" id="maj-o-cours" class="maj {{ 'actif' if rubrique == 'cours' }}"{% if rubrique == 'cours' %} aria-current="page"{% endif %}>{{ icone('cours') }}<span>Cours{% if nb_cours %} <span class="compteur">{{ nb_cours }}</span>{% endif %}</span></a>{% endif %}
 {% elif cle == 'reviser' %}
-{% if peut('reviser') %}<a href="/reviser" id="maj-o-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}">{{ icone('reviser') }}Réviser{% if cartes_dues %}<span class="badge">{{ cartes_dues }}</span>{% endif %}</a>{% endif %}
+{% if peut('reviser') %}<a href="/reviser" id="maj-o-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>{{ icone('reviser') }}Réviser{% if cartes_dues %}<span class="badge">{{ cartes_dues }}</span>{% endif %}</a>{% endif %}
 {% elif cle == 'agenda' %}
-{% if peut('agenda') %}<a href="/agenda" id="maj-o-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}">{{ icone('agenda') }}Agenda{% if evals %}<span class="badge">{{ evals }}</span>{% endif %}</a>{% endif %}
+{% if peut('agenda') %}<a href="/agenda" id="maj-o-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %}>{{ icone('agenda') }}Agenda{% if evals %}<span class="badge">{{ evals }}</span>{% endif %}</a>{% endif %}
 {% elif cle == 'notes' %}
-{% if peut('notes') %}<a href="/notes" id="maj-o-notes" class="{{ 'actif' if rubrique == 'notes' }}">{{ icone('notes') }}Notes</a>{% endif %}
+{% if peut('notes') %}<a href="/notes" id="maj-o-notes" class="{{ 'actif' if rubrique == 'notes' }}"{% if rubrique == 'notes' %} aria-current="page"{% endif %}>{{ icone('notes') }}Notes</a>{% endif %}
 {% endif %}
 {% endmacro %}
 {# Téléphone : 4 onglets au plus en bas (les 4 premiers permis, dans l'ordre choisi) ; les suivants passent dans Plus #}
@@ -709,6 +710,19 @@
   <div id="contenu"{% if vivant %} data-vivant="{{ vivant }}" data-empreinte="{{ contenu_html|empreinte }}"{% endif %}>{{ contenu_html }}</div>
   {% if false %}{% block contenu %}{% endblock %}{% block vivant %}{% endblock %}{% endif %}
 </main>
+<div class="signal" id="signal" role="status" aria-live="polite"></div>
+<script>
+  // Message court dans l'interface, à la place d'une fenêtre d'alerte du navigateur (Apple : le retour d'information
+  // se fait dans l'interface, une alerte est réservée à ce qui demande une décision)
+  window.signaler = (texte) => {
+    const el = document.getElementById("signal");
+    if (!el) return;
+    el.textContent = texte;
+    el.classList.add("visible");
+    clearTimeout(window.signaler.minuterie);
+    window.signaler.minuterie = setTimeout(() => el.classList.remove("visible"), 3500);
+  };
+</script>
 <script>
   // iPhone : Safari ignore touch-action pour le pincement, on bloque donc ses gestes de zoom.
   // Exceptions : un pincement commencé sur une image ou un schéma (pour lire le détail),

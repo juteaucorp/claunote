@@ -51,7 +51,7 @@
   .etapes { list-style: none; counter-reset: etape; padding: 0; margin: 20px 0; }
   .etapes > li { counter-increment: etape; position: relative; padding-left: 60px; }
   .etapes > li::before { content: counter(etape); position: absolute; left: 16px; top: 15px; width: 30px; height: 30px; border-radius: 50%;
-    background: var(--accent); color: var(--sur-accent, #fff); font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    background: var(--accent-plein); color: var(--sur-accent, #fff); font-weight: 700; display: flex; align-items: center; justify-content: center; }
   .etapes p { margin: 8px 0; }
 </style>
 {% endblock %}
