@@ -221,7 +221,7 @@ def test_onglets_a_glisser(site, navigateur):
     page, erreurs = _connecter(contexte, site)
     page.goto(site + "/reglages/apparence")
     page.wait_for_load_state("networkidle")
-    lignes = page.locator("#ordre-rubriques tr[data-cle]")
+    lignes = page.locator("#ordre-rubriques li[data-cle]")
     if lignes.count() >= 2:
         premiere = lignes.nth(0).get_attribute("data-cle")
         source, cible = lignes.nth(0).locator(".glisser-rubrique"), lignes.nth(2)
@@ -346,5 +346,42 @@ def test_carte_des_notions(site, navigateur, monkeypatch):
     page.wait_for_timeout(100)
     assert page.locator("#graphe circle.efface").count() == 2   # Maths et NSI : ni « réseau » dans le titre ni dans la matière
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+@pytest.mark.parametrize("largeur", [390, 320])
+def test_apparence_iphone_au_doigt(site, navigateur, largeur):
+    """Réglages → Apparence sur iPhone : rien ne déborde, cases et ronds de 44 px au doigt, et une rubrique glissée
+    au doigt par sa poignée change de place (la ligne glissée garde sa forme : liste, plus un tableau)."""
+    contexte = navigateur.new_context(**{**IPHONE, "viewport": {"width": largeur, "height": 844}})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages/apparence")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate("document.documentElement.scrollWidth") <= largeur
+    petites = page.evaluate("""() => [...document.querySelectorAll('.navigation .case-cible, .navigation .glisser-rubrique')]
+      .map(e => e.getBoundingClientRect()).filter(r => r.height < 43.5).length""")
+    assert petites == 0, f"{petites} cibles de moins de 44 px"
+    lignes = page.locator("#ordre-rubriques li[data-cle]")
+    if lignes.count() >= 3:
+        premiere = lignes.nth(0).get_attribute("data-cle")
+        # La liste en haut de l'écran, loin de la barre d'onglets du bas (qui prendrait le doigt)
+        page.evaluate("window.scrollBy(0, document.getElementById('ordre-rubriques').getBoundingClientRect().top - 150)")
+        page.wait_for_timeout(200)
+        h = lignes.nth(0).locator(".glisser-rubrique").bounding_box()
+        cible = lignes.nth(2).bounding_box()
+        cdp = contexte.new_cdp_session(page)
+        x, y = h["x"] + h["width"] / 2, h["y"] + h["height"] / 2
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        etapes = 20
+        for i in range(1, etapes + 1):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [
+                {"x": x, "y": y + (cible["y"] + cible["height"] - y) * i / etapes}]})
+            page.wait_for_timeout(25)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_timeout(400)
+        assert lignes.nth(0).get_attribute("data-cle") != premiere, "glisser au doigt sans effet"
+        positions = [lignes.nth(i).locator("select").input_value() for i in range(lignes.count())]
+        assert positions == [str(i + 1) for i in range(lignes.count())]
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
