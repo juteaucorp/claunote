@@ -162,9 +162,27 @@ def test_retour_arriere_automatique_affiche(client, dossier):
     assert "Tout mettre à jour" in r.text   # on peut réessayer plus tard
 
 
-def test_vivant_sans_connexion(anonyme):
+def test_vivant_sans_connexion(anonyme, monkeypatch):
+    """Le service maj vérifie la santé après une mise à jour : site + base, sans compte."""
+    import contextlib
+    from claunote import db
+
+    class Conn:
+        def execute(self, sql):
+            assert sql == "SELECT 1"
+
+    monkeypatch.setattr(db, "connect", contextlib.contextmanager(lambda: (yield Conn())))
     r = anonyme.get("/vivant")
-    assert r.status_code == 200 and r.text == "ok"   # le service maj vérifie la santé après une mise à jour
+    assert r.status_code == 200 and r.text == "ok"
+
+    @contextlib.contextmanager
+    def en_panne():
+        raise OSError("base arrêtée")
+        yield
+
+    monkeypatch.setattr(db, "connect", en_panne)
+    r = anonyme.get("/vivant")
+    assert r.status_code == 503 and "arrêtée" not in r.text   # aucun détail d'erreur montré
 
 
 def test_action_sh_garde_de_quoi_revenir():
