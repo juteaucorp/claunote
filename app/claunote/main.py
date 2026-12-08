@@ -1148,7 +1148,7 @@ async def verrou_code(request: Request):
     form = await request.form()
     suite = _suite_sure(str(form.get("suite") or "/reglages"))
     json_ = "application/json" in (request.headers.get("accept") or "")
-    res = await run_in_threadpool(verrou.verifier, compte["id"], str(form.get("code") or "").strip())
+    res = await run_in_threadpool(verrou.verifier, compte["id"], str(form.get("totp") or form.get("code") or "").strip())
     if res["ok"]:
         r = JSONResponse({"suite": suite}) if json_ else RedirectResponse(suite, status_code=303)
         _cookie_verrou(request, r, verrou.ouvrir(compte["id"], request.cookies.get(verrou.COOKIE)))

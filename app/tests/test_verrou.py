@@ -169,3 +169,12 @@ def test_reinitialiser_seulement_sur_la_vm(monkeypatch, faux_comptes):
     assert verrou.etat(1) is None and alertes and alertes[0]
     with pytest.raises(SystemExit):
         totp.main(["inconnu"])
+
+
+def test_champ_detectable_par_les_gestionnaires_de_mots_de_passe(verrouille):
+    page = verrouille.get("/comptes", headers=NAV).text
+    assert page.count('autocomplete="one-time-code"') == 1 and 'name="totp"' in page and 'id="totp"' in page
+    assert 'autocomplete="username" value="admin"' in page and "data-chiffre" not in page   # plus de pavé
+    r = verrouille.post("/verrou/code", data={"totp": _maintenant(verrouille.secret), "suite": "/comptes"},
+                        headers={"Accept": "application/json"})
+    assert r.status_code == 200
