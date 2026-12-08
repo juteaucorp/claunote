@@ -84,7 +84,7 @@ def test_invitation_identifiant_et_mot_de_passe_verifies(client):
     assert r.status_code == 400 and "déjà pris" in r.text
     r = c.post("/invitation", data={"jeton": jeton, "identifiant": "camille", "mot_de_passe": "court",
                                     "confirmation": "court", "accepte": "1"})
-    assert r.status_code == 400 and "10 caractères" in r.text
+    assert r.status_code == 400 and "12 caractères" in r.text
     _, r = _creer(jeton)                                              # le jeton n'a pas été brûlé par les erreurs
     assert r.status_code == 303
 

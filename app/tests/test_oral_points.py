@@ -240,3 +240,13 @@ def test_le_jury_note_l_oral(monkeypatch):
     monkeypatch.setattr(w.agent, "forfait_autorise", lambda: False)
     w.corriger_oraux()
     assert vu["maj"][-1][1]["erreur"] == w.SANS_FORFAIT
+    # Sur demande, accepté par l'admin : noté ORAL_PAR_ACCORD fois, pas à l'infini (Recommencer → Rendre en boucle)
+    accepte = {**rendu, "validation": "acceptee"}
+    monkeypatch.setattr(db, "oraux_a_corriger", lambda: [accepte])
+    monkeypatch.setattr(w.revision, "corriger_oral", lambda rev, rep: {"note": 12, "questions": []})
+    w.corriger_oraux()
+    assert vu["maj"][-1][1]["statut"] == "corrige"
+    accepte["oral"] = {**accepte["oral"], "passages": [{"le": "x", "note": 8}] * w.ORAL_PAR_ACCORD}
+    monkeypatch.setattr(w.revision, "corriger_oral", lambda rev, rep: pytest.fail("pas de nouvel appel à Claude"))
+    w.corriger_oraux()
+    assert vu["maj"][-1][1]["erreur"] == w.ORAL_ACCORD_EPUISE

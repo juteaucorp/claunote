@@ -215,6 +215,16 @@
       <td class="n">{{ b.escalades }}</td><td class="n large">{{ b.minutes|int }}</td></tr>{% endfor %}
   </table>
   {% else %}<p>Aucun appel à Claude.</p>{% endif %}
+  {% if par_compte %}
+  <details><summary>Par compte</summary>
+    <p class="doux">Plafond : {{ plafond }} appels par jour et par compte, sauf l'admin et les demandes que tu as acceptées.</p>
+    <table class="notes">
+      <tr><th>Compte</th><th class="n">Appels</th></tr>
+      {% for c in par_compte %}<tr><td>{{ c.nom or ('Travail interne' if c.compte_id is none else 'Compte supprimé') }}</td>
+        <td class="n">{{ c.appels }}</td></tr>{% endfor %}
+    </table>
+  </details>
+  {% endif %}
   {% if appels %}
   <details><summary>Derniers appels</summary>
     <table class="notes">

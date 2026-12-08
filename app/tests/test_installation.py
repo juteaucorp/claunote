@@ -80,7 +80,7 @@ def test_installation_neuve_ouvre_l_assistant(client, base_reglages, monkeypatch
 def test_compte_admin_mot_de_passe_obligatoire_si_par_defaut(client, base_reglages, faux_comptes):
     faux_comptes.comptes[1]["mdp_defaut"] = True
     r = client.post("/installation/compte", data={"identifiant": "anto", "mot_de_passe": "", "contact": ""})
-    assert r.status_code == 400 and "au moins 10" in r.text
+    assert r.status_code == 400 and "au moins 12" in r.text
     r = client.post("/installation/compte", data={"identifiant": "anto", "mot_de_passe": "un-vrai-mot-de-passe",
                                                   "confirmation": "un-vrai-mot-de-passe", "contact": "moi@exemple.fr"},
                     follow_redirects=False)

@@ -48,7 +48,12 @@ ROLES = {"admin": "Admin", "invite": "Invité"}
 DUREE_JETON = 15 * 60
 CONDITIONS_VERSION = "2026-11-17"    # à changer quand les conditions changent : chacun les accepte de nouveau
 IDENTIFIANT = re.compile(r"^[a-z0-9][a-z0-9._-]{1,31}$")
-MDP_MIN = 10
+MDP_MIN = 12   # ANSSI/CNIL : 12 caractères au moins pour un mot de passe seul (les anciens restent valables)
+# Suites du clavier et mots de passe parmi les plus essayés : refusés même assez longs
+SUITES = ("0123456789" * 2, "abcdefghijklmnopqrstuvwxyz" * 2, "azertyuiopqsdfghjklmwxcvbn" * 2,
+          "qwertyuiopasdfghjklzxcvbnm" * 2)
+COURANTS = {"motdepasse", "password", "azerty", "qwerty", "soleil", "bonjour", "doudou", "chouchou", "marseille",
+            "loulou", "football", "iloveyou", "claunote", "admin", "lycee", "chevrollier", "pronote", "123456"}
 
 # Ce que demande chaque page. Pas dans la liste : tout compte connecté (Compte, Notifications, État,
 # ses propres appareils par Internet : /appareils/…).
@@ -315,12 +320,21 @@ def verifier_identifiant(identifiant: str) -> str | None:
     return None
 
 
+def trop_simple(mdp: str) -> bool:
+    """Trois caractères différents au plus, une suite du clavier, ou un mot courant entouré de chiffres/symboles."""
+    bas = mdp.lower()
+    if len(set(bas)) <= 3 or any(bas in s or bas in s[::-1] for s in SUITES):
+        return True
+    coeur = re.sub(r"[\d\W_]+", "", bas)
+    return coeur in COURANTS
+
+
 def verifier_mot_de_passe(mdp: str, confirmation: str, identifiant: str = "") -> str | None:
     if len(mdp) < MDP_MIN:
         return f"Le mot de passe doit faire au moins {MDP_MIN} caractères."
     if mdp != confirmation:
         return "Les deux mots de passe sont différents."
-    if mdp == auth.DEFAUT_MOT_DE_PASSE or (identifiant and identifiant.lower() in mdp.lower()):
+    if mdp == auth.DEFAUT_MOT_DE_PASSE or (identifiant and identifiant.lower() in mdp.lower()) or trop_simple(mdp):
         return "Choisis un mot de passe moins facile à deviner."
     return None
 

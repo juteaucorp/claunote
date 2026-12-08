@@ -731,13 +731,13 @@ def test_pwa(anonyme):
 
 def test_changer_mot_de_passe(client, faux_comptes):
     assert "Mot de passe par défaut" in client.get("/bibliotheque").text
-    r = client.post("/compte", data={"actuel": "faux", "nouveau": "nouveau-mdp", "confirmation": "nouveau-mdp"})
+    r = client.post("/compte", data={"actuel": "faux", "nouveau": "nouveau-mdp-2026", "confirmation": "nouveau-mdp-2026"})
     assert r.status_code == 400 and "actuel incorrect" in r.text
     r = client.post("/compte", data={"actuel": "claunote", "nouveau": "court", "confirmation": "court"})
-    assert "10 caractères" in r.text
-    r = client.post("/compte", data={"actuel": "claunote", "nouveau": "nouveau-mdp", "confirmation": "autre-mdp"})
+    assert "12 caractères" in r.text
+    r = client.post("/compte", data={"actuel": "claunote", "nouveau": "nouveau-mdp-2026", "confirmation": "autre-mdp-2026"})
     assert "différents" in r.text
-    r = client.post("/compte", data={"actuel": "claunote", "nouveau": "nouveau-mdp", "confirmation": "nouveau-mdp"})
+    r = client.post("/compte", data={"actuel": "claunote", "nouveau": "nouveau-mdp-2026", "confirmation": "nouveau-mdp-2026"})
     assert r.status_code == 200 and "Mot de passe changé" in r.text
     assert faux_comptes.comptes[1]["hash"].startswith("scrypt:") and not faux_comptes.comptes[1]["mdp_defaut"]
     # Cet appareil reste connecté, l'ancien mot de passe ne marche plus
@@ -745,7 +745,7 @@ def test_changer_mot_de_passe(client, faux_comptes):
     assert page.status_code == 200 and "Mot de passe par défaut" not in page.text
     client.post("/deconnexion")
     assert client.post("/connexion", data={"utilisateur": "admin", "mot_de_passe": "claunote"}).status_code == 401
-    r = client.post("/connexion", data={"utilisateur": "admin", "mot_de_passe": "nouveau-mdp"}, follow_redirects=False)
+    r = client.post("/connexion", data={"utilisateur": "admin", "mot_de_passe": "nouveau-mdp-2026"}, follow_redirects=False)
     assert r.status_code == 303
 
 

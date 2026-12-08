@@ -165,6 +165,39 @@ def test_note_overtype_et_formule(site, navigateur):
     contexte.close()
 
 
+NOTE_LONGUE = ("# Titre\n8. Le processus décisionnel est impacté, l'augmentation du nombre d'informations disponibles "
+               "améliore la phase d'intelligence en la rendant plus rapide et plus précise. La phase de choix évolue "
+               "aussi avec la possibilité d’ajouter une maintenance prédictive. De  manière générale, le processus "
+               "décisionnel devient collectif.\n- puce **gras** *ital* `code` [lien](http://a.b)\n> citation\nTexte")
+METRIQUES = ["font-family", "font-size", "letter-spacing", "word-spacing", "text-wrap-style", "white-space-collapse",
+             "text-wrap-mode", "word-break", "overflow-wrap", "hyphens", "tab-size", "text-indent", "text-transform"]
+
+
+@pytest.mark.parametrize("ecran", ["pc", "iphone"])
+def test_note_curseur_aligne(site, navigateur, ecran):
+    """Le curseur tombe là où on écrit (#198) : le texte mis en forme d'OverType passe à la ligne exactement comme
+    le champ invisible posé dessus. text-wrap: pretty sur les li (finitions) décalait les retours à la ligne."""
+    contexte = navigateur.new_context(**(IPHONE if ecran == "iphone" else {"viewport": {"width": 1100, "height": 800}}))
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/notes/nouvelle")
+    page.wait_for_load_state("networkidle")
+    page.locator("#texte-note").fill(NOTE_LONGUE)
+    page.wait_for_timeout(200)
+    ecarts = page.evaluate("""(props) => {
+      const champ = document.getElementById('texte-note'), apercu = document.querySelector('.overtype-preview');
+      const t = getComputedStyle(champ), o = [];
+      if (champ.clientWidth !== apercu.clientWidth) o.push(`largeur ${champ.clientWidth} ≠ ${apercu.clientWidth}`);
+      for (const e of [apercu, ...apercu.querySelectorAll('*')]) {
+        const c = getComputedStyle(e);
+        for (const k of props) if (c.getPropertyValue(k) !== t.getPropertyValue(k))
+          o.push(`${e.tagName}.${e.className} ${k}: ${c.getPropertyValue(k)} ≠ ${t.getPropertyValue(k)}`);
+      }
+      return o; }""", METRIQUES)
+    assert not ecarts, "\n".join(ecarts)
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
 def test_menus_restent_dans_l_ecran(site, navigateur):
     """Floating UI : le menu ••• de l'en-tête s'ouvre dans l'écran (PC)."""
     contexte = navigateur.new_context(viewport={"width": 1100, "height": 700})

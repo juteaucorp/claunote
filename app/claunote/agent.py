@@ -192,8 +192,10 @@ class SansForfait(ClaudeIndisponible):
     Ce n'est pas une panne : rien ne doit mettre Claude en pause pour les autres comptes."""
 
 
-# Faux le temps du travail d'un compte sans le droit « claude » (comptes.pour) : aucun `claude -p` ne part
-_forfait: contextvars.ContextVar[bool] = contextvars.ContextVar("forfait", default=True)
+# Fermé par défaut : seul un bloc qui dit pour qui il travaille ouvre le forfait (comptes.pour, selon le droit
+# « claude » du compte ; agent.forfait(True) pour le travail interne). Un fil, une requête ou une tâche qui l oublie
+# ne lance aucun `claude -p` : SansForfait, jamais l abonnement d Anto par accident.
+_forfait: contextvars.ContextVar[bool] = contextvars.ContextVar("forfait", default=False)
 
 
 @contextmanager
@@ -207,6 +209,10 @@ def forfait(autorise: bool):
 
 def forfait_autorise() -> bool:
     return _forfait.get()
+
+
+class PlafondAtteint(SansForfait):
+    """Ce compte a fait ses appels à Claude du jour (plafond.py) : il attend demain, les autres continuent."""
 
 
 class Interrompu(Exception):
@@ -348,6 +354,8 @@ def appeler_claude(prompt: str, cwd: Path, outils: list[str] | None = None,
     """
     if not _forfait.get():
         raise SansForfait("ce compte n'utilise pas le forfait Claude de l'admin (modèles locaux seulement)")
+    from claunote import plafond   # import tardif : plafond lit comptes et db, qui importent agent
+    plafond.verifier()
     prompt = profil.adapter(prompt, tache)   # son parcours et, pour une création, son profil (profil.py)
     cmd = ["claude", "-p", prompt, "--output-format", "json", "--model", modeles.identifiant(modele),
            "--settings", REGLAGES_CLAUDE, "--disallowedTools", ",".join(OUTILS_INTERDITS)]
