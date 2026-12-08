@@ -1136,7 +1136,8 @@ def test_campagne_plusieurs_annees_et_dates_d_epreuves(client, monkeypatch):
 
 def test_page_campagne(client, monkeypatch):
     import datetime as dt
-    jour = dt.date.today()
+    from claunote import pronote
+    jour = dt.datetime.now(pronote.PARIS).date()   # « aujourd'hui » de la page : heure de Paris, pas UTC (23 h-minuit)
     campagne = {"id": 9, "titre": "BTS blanc", "consigne": "Maths lundi", "debut": jour, "fin": jour + dt.timedelta(days=2),
                 "statut": "pret", "erreur": None, "faits": [f"{jour}:0"],
                 "programme": {"conseil": "Courage !", "jours": [{"date": jour.isoformat(), "titre": "Réseaux", "taches": [
