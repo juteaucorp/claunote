@@ -195,3 +195,83 @@ def sujet_precis(sujet: str | None, matieres: list[str]) -> str | None:
             s = s[len(m) + 3:].strip()
             break
     return s or None
+
+
+# ── Historique des versions (db.versions_note) ─────────────────────────────────────────────────────────────────
+
+RAISONS_VERSION = {"seance": "Fin d'une séance d'écriture", "point": "Pendant une longue séance",
+                   "gros_changement": "Avant un gros changement", "avant_retour": "Avant un retour en arrière"}
+MOT = re.compile(r"\w+", re.U)
+
+
+def _mots(texte: str) -> list[str]:
+    return MOT.findall(texte or "")
+
+
+def ecart_mots(avant: str, apres: str) -> tuple[int, int]:
+    """(mots ajoutés, mots retirés) pour passer de `avant` à `apres`. Par lignes d'abord, puis mot à mot dans
+    les seules lignes changées : rapide même sur une longue note avec beaucoup de versions."""
+    import difflib
+    a, b = (avant or "").splitlines(), (apres or "").splitlines()
+    plus = moins = 0
+    for op, a1, a2, b1, b2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        ma, mb = _mots("\n".join(a[a1:a2])), _mots("\n".join(b[b1:b2]))
+        for op2, x1, x2, y1, y2 in difflib.SequenceMatcher(None, ma, mb, autojunk=False).get_opcodes():
+            if op2 in ("replace", "delete"):
+                moins += x2 - x1
+            if op2 in ("replace", "insert"):
+                plus += y2 - y1
+    return plus, moins
+
+
+def avec_ecarts(versions: list[dict], actuelle: dict) -> list[dict]:
+    """La liste de l'historique (plus récente d'abord) : chaque version avec ce qu'elle a changé par rapport à la
+    précédente (mots ajoutés/retirés, titre changé), la note actuelle en tête."""
+    lignes = [{"actuelle": True, "id": None, "titre": actuelle["titre"], "contenu": actuelle["contenu"],
+               "le": actuelle["maj_le"], "raison": None}] + [dict(v) for v in versions]
+    for i, v in enumerate(lignes):
+        avant = lignes[i + 1] if i + 1 < len(lignes) else None
+        if avant is None:
+            v["plus"], v["moins"], v["titre_change"], v["premiere"] = len(_mots(v["contenu"])), 0, False, True
+        else:
+            v["plus"], v["moins"] = ecart_mots(avant["contenu"], v["contenu"])
+            v["titre_change"], v["premiere"] = (avant["titre"] or "") != (v["titre"] or ""), False
+        v["nb_mots"] = len(_mots(v["contenu"]))
+        v["libelle_raison"] = RAISONS_VERSION.get(v["raison"] or "", "")
+    return lignes
+
+
+def differences(avant: str, apres: str, contexte: int = 2) -> list[dict]:
+    """Les changements ligne à ligne de `avant` à `apres`, pour l'affichage : blocs {genre: 'pareil'|'retire'|
+    'ajoute'|'coupe', lignes}, avec quelques lignes de contexte autour et le reste replié."""
+    import difflib
+    a, b = (avant or "").splitlines(), (apres or "").splitlines()
+    blocs: list[dict] = []
+
+    def ajouter(genre, lignes):
+        if not lignes:
+            return
+        if blocs and blocs[-1]["genre"] == genre:
+            blocs[-1]["lignes"] += lignes
+        else:
+            blocs.append({"genre": genre, "lignes": list(lignes)})
+
+    ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    for k, (op, a1, a2, b1, b2) in enumerate(ops):
+        if op == "equal":
+            pareil = a[a1:a2]
+            debut, fin = k == 0, k == len(ops) - 1
+            garde_haut = 0 if debut else contexte
+            garde_bas = 0 if fin else contexte
+            if len(pareil) > garde_haut + garde_bas + 1:
+                ajouter("pareil", pareil[:garde_haut])
+                blocs.append({"genre": "coupe", "lignes": [], "n": len(pareil) - garde_haut - garde_bas})
+                ajouter("pareil", pareil[len(pareil) - garde_bas:] if garde_bas else [])
+            else:
+                ajouter("pareil", pareil)
+        else:
+            ajouter("retire", a[a1:a2])
+            ajouter("ajoute", b[b1:b2])
+    return blocs

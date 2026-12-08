@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}Version · {{ n|titre_note }}{% endblock %}
+{% block contenu %}
+{% set quand = v.le.astimezone(paris_tz) %}
+<p class="fil"><a href="/notes">Notes</a> › <a href="/notes/{{ n.id }}">{{ n|titre_note }}</a> ›
+  <a href="/notes/{{ n.id }}/historique">Historique</a></p>
+<h1>{{ jour_humain(quand) }} à {{ quand.strftime('%H:%M') }}</h1>
+<p class="doux">{{ v.titre or 'Sans titre' }}{% if (v.titre or '') != (n.titre or '') %} · <em>titre actuel : {{ n|titre_note }}</em>{% endif %}</p>
+
+<nav class="navigation-versions">
+  {% if plus_ancienne %}<a class="bouton" href="/notes/{{ n.id }}/historique/{{ plus_ancienne.id }}?vue={{ vue }}">{{ icone('retour', 18) }} Plus ancienne</a>{% else %}<span></span>{% endif %}
+  {% if plus_recente %}<a class="bouton" href="/notes/{{ n.id }}/historique/{{ plus_recente.id }}?vue={{ vue }}">Plus récente {{ icone('fleche', 18) }}</a>{% endif %}
+</nav>
+
+<div class="choix-vue" role="tablist">
+  <a role="tab" href="?vue=changements" {% if vue == 'changements' %}class="actif" aria-selected="true"{% endif %}>Ce qui change</a>
+  <a role="tab" href="?vue=texte" {% if vue == 'texte' %}class="actif" aria-selected="true"{% endif %}>Texte</a>
+</div>
+
+{% if vue == 'texte' %}
+<div class="carte transcription rendu-note">{{ rendu if v.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
+{% elif identique %}
+<div class="carte"><p><strong>Identique à la note actuelle.</strong></p></div>
+{% else %}
+<p class="doux petit">Si tu reviens à cette version :
+  {% if ecart[0] %}<span class="plus">{{ ecart[0] }} mot{{ 's' if ecart[0] > 1 }} {{ "reviennent" if ecart[0] > 1 else "revient" }}</span>{% endif %}{% if ecart[0] and ecart[1] %} · {% endif %}{% if ecart[1] %}<span class="moins">{{ ecart[1] }} mot{{ 's' if ecart[1] > 1 }} {{ "disparaissent" if ecart[1] > 1 else "disparaît" }}</span>{% endif %}{% if not ecart[0] and not ecart[1] %}seule la mise en forme change{% endif %}.
+  <span class="legende"><span class="plus">En vert</span> : ce qui revient. <span class="moins">En rouge</span> : ce qui disparaît.</span></p>
+<div class="carte diff-note">
+{%- for b in blocs %}
+  {%- if b.genre == 'coupe' %}<div class="coupe">··· {{ b.n }} ligne{{ 's' if b.n > 1 }} sans changement ···</div>
+  {%- else %}{% for l in b.lignes %}<div class="ligne {{ b.genre }}"><span class="signe" aria-hidden="true">{{ {'retire': '−', 'ajoute': '+', 'pareil': ' '}[b.genre] }}</span><span class="texte-ligne">{{ l if l else ' ' }}</span></div>{% endfor %}
+  {%- endif %}
+{%- endfor %}
+</div>
+{% endif %}
+
+{% if modifiable and not identique %}
+<div class="actions actions-version">
+  <form method="post" action="/notes/{{ n.id }}/historique/{{ v.id }}/retour"
+        onsubmit="return confirm('Remettre la note comme dans cette version ? La version actuelle reste dans l\'historique.')">
+    <button class="principal">{{ icone('historique', 18) }} Revenir à cette version</button></form>
+  <form method="post" action="/notes/{{ n.id }}/historique/{{ v.id }}/copie">
+    <button title="Une nouvelle note avec ce texte, sans toucher à la note actuelle">{{ icone('nouveau', 18) }} En faire une nouvelle note</button></form>
+</div>
+<p class="doux petit">Revenir en arrière ne perd rien : la version actuelle est gardée dans l'historique juste avant.</p>
+{% endif %}
+
+<style>
+  .navigation-versions { display: flex; justify-content: space-between; gap: 8px; margin: 10px 0; }
+  .navigation-versions .bouton { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+  .choix-vue { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--fond-doux); margin: 10px 0 14px; }
+  .choix-vue a { flex: 1; text-align: center; padding: 10px 8px; min-height: 44px; box-sizing: border-box; border-radius: 9px;
+    color: var(--doux); text-decoration: none; font-weight: 600; font-size: .92rem; }
+  .choix-vue a.actif { background: var(--carte); color: var(--accent-fonce); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+  .diff-note { padding: 8px 0; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; line-height: 1.5; }
+  .diff-note .ligne { display: flex; padding: 0 12px; white-space: pre-wrap; word-break: break-word; }
+  .diff-note .signe { flex: none; width: 1.4em; color: var(--doux); user-select: none; }
+  .diff-note .texte-ligne { flex: 1; min-width: 0; }
+  .diff-note .retire { background: color-mix(in srgb, var(--alerte) 14%, transparent); }
+  .diff-note .retire .signe { color: var(--alerte); }
+  .diff-note .ajoute { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .diff-note .ajoute .signe { color: var(--ok); }
+  .diff-note .coupe { padding: 4px 12px; color: var(--doux); font-family: inherit; font-size: .8rem; text-align: center; }
+  .plus { color: var(--ok); font-weight: 600; }
+  .moins { color: var(--alerte); font-weight: 600; }
+  .legende { display: block; margin-top: 2px; }
+  .petit { font-size: .85rem; }
+  .actions-version { margin-top: 16px; }
+  .actions-version button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+</style>
+{% endblock %}
