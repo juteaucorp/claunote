@@ -202,7 +202,8 @@ def peut_claude(compte_id: int | None) -> bool:
     """Le travail de ce compte peut-il passer par le forfait Claude de l'admin ?"""
     if compte_id is None:
         return True
-    return peut(trouver(compte_id), "claude")
+    k = trouver(compte_id)   # compte désactivé, expiré ou supprimé : plus rien sur le forfait de l'admin
+    return utilisable(k) and peut(k, "claude")
 
 
 @contextmanager
@@ -224,8 +225,9 @@ def migrer():
         return
     identifiant = (os.environ.get("CLAUNOTE_UTILISATEUR") or auth.DEFAUT_UTILISATEUR).strip().lower()
     mdp = db.etat_valeur("mot_de_passe") or os.environ.get("CLAUNOTE_MOT_DE_PASSE") or auth.DEFAUT_MOT_DE_PASSE
-    defaut = identifiant == auth.DEFAUT_UTILISATEUR and mdp == auth.DEFAUT_MOT_DE_PASSE
     hache = mdp if mdp.startswith("scrypt:") else auth.hacher(mdp)
+    # « claunote » reste le mot de passe par défaut même avec un autre identifiant, ou écrit haché dans le .env
+    defaut = auth.verifier_hash(auth.DEFAUT_MOT_DE_PASSE, hache)
     if identifiant != admin["identifiant"]:
         db.renommer_compte(1, identifiant)
     # L'admin d'avant a déjà accepté de fait : c'est son propre projet

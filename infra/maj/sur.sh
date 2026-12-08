@@ -1,0 +1,13 @@
+# Écriture dans le volume /maj sans jamais suivre un lien symbolique.
+# Le site écrit aussi dans ce volume (ses demandes) : s'il était piraté, il pourrait y poser un lien
+# « etat.json.tmp → script du dépôt » pour que ce service (root, avec le socket Docker) écrase un script qu'il
+# exécute ensuite. Ici, le contenu va dans un fichier créé à neuf (mktemp, jamais un lien existant), puis prend
+# la place de la cible par un renommage, qui remplace un lien au lieu de l'ouvrir.
+sur() {  # commande | sur /maj/fichier
+  _d=$(mktemp -d /maj/.ecriture.XXXXXX) || return 1
+  if cat > "$_d/f"; then
+    if [ -L "$1" ] || [ -d "$1" ]; then rm -rf "$1"; fi   # un lien est retiré lui-même, jamais sa cible
+    mv -f "$_d/f" "$1"
+  fi
+  rm -rf "$_d"
+}

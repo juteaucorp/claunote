@@ -30,7 +30,7 @@ import os
 import threading
 import time
 
-from claunote import appareils, db, journal
+from claunote import appareils, auth, db, journal
 
 FENETRE_ECHECS = 15 * 60
 PALIERS_ECHECS = (3, 10, 30, 100)
@@ -193,6 +193,7 @@ def alerter(type: str, titre: str, corps: str, evenement: int | None = None) -> 
 def bannie(ip: str, maintenant: float | None = None) -> int:
     """Secondes de ban restantes pour cette adresse (accès par Internet)."""
     maintenant = maintenant or time.time()
+    ip = auth.groupe_ip(ip)
     fin = _bannis.get(ip, 0)
     if fin and fin <= maintenant:
         _bannis.pop(ip, None)
@@ -207,25 +208,31 @@ def verrouille(maintenant: float | None = None) -> int:
 
 
 def bannir(ip: str, raison: str, request=None):
-    _bannis[ip] = time.time() + BAN_DUREE
+    _bannis[auth.groupe_ip(ip)] = time.time() + BAN_DUREE
     noter("banni", request, f"{ip} : {raison}", ip=ip, alerte=f"{ip} bannie 24 h : {raison}.")
 
 
-def echec(type: str, request, detail: str = ""):
-    """Mot de passe, Face ID ou code refusé : noté, compté, alerte et blocage au besoin."""
+def echec(type: str, request, detail: str = "", cible: str = ""):
+    """Mot de passe, Face ID ou code refusé : noté, compté, alerte et blocage au besoin.
+
+    Le verrou global (toutes les connexions par Internet fermées 30 min) ne compte que les échecs venus d'un
+    appareil approuvé : sans ça, un inconnu sans appareil envoyait 30 faux jetons de raccourci depuis quelques
+    adresses et fermait l'accès par Internet à tout le monde, sans fin. Lui reste banni par adresse (bloc /64)."""
     maintenant = time.time()
     ip = appareils.ip_client(request)
     internet = appareils.par_tunnel(request.headers)
+    avec_appareil = internet and bool(appareils.reconnu(request.cookies.get(appareils.COOKIE)))
+    cle_ip = auth.groupe_ip(ip)
     with _verrou_etat:
-        _echecs.append((maintenant, ip, internet))
+        _echecs.append((maintenant, ip, avec_appareil))
         _vider(_echecs, FENETRE_ECHECS, maintenant, lambda e: e[0])
         n = len(_echecs)
         n_internet = sum(1 for e in _echecs if e[2])
-        file_ip = _echecs_ip[ip]
-        file_ip.append(maintenant)
-        _vider(file_ip, BAN_FENETRE, maintenant)
+        file_ip = _echecs_ip[cle_ip]
+        file_ip.append((maintenant, auth._cible(cible)))
+        _vider(file_ip, BAN_FENETRE, maintenant, lambda e: e[0])
         n_ip = len(file_ip)
-        for vieille in [k for k, f in _echecs_ip.items() if not f or maintenant - f[-1] > BAN_FENETRE]:
+        for vieille in [k for k, f in _echecs_ip.items() if not f or maintenant - f[-1][0] > BAN_FENETRE]:
             _echecs_ip.pop(vieille, None)   # adresses sans échec depuis 24 h : oubliées (mémoire bornée)
         if n == 1:
             _paliers_faits["echecs"].clear()
@@ -249,7 +256,7 @@ def echec(type: str, request, detail: str = ""):
                      "Le VPN marche toujours.")
 
 
-def reussite(request, comment: str):
+def reussite(request, comment: str, cible: str = ""):
     """Connexion réussie : notée ; alerte si par Internet ou depuis une adresse jamais vue."""
     ip = appareils.ip_client(request)
     internet = appareils.par_tunnel(request.headers)
@@ -263,8 +270,13 @@ def reussite(request, comment: str):
           alerte=(f"Connexion par Internet ({detail}). Si ce n'est pas toi : Réglages → Sécurité → "
                   "« Déconnecter partout » et change le mot de passe.") if internet or nouvelle else False,
           titre="Connexion par Internet" if internet else "Connexion depuis une nouvelle adresse")
-    with _verrou_etat:
-        _echecs_ip.pop(ip, None)
+    with _verrou_etat:   # seuls les échecs sur CE compte sont oubliés (pas ceux tapés pour un autre)
+        cle_ip, cible = auth.groupe_ip(ip), auth._cible(cible)
+        reste = collections.deque(e for e in _echecs_ip.get(cle_ip, ()) if e[1] != cible)
+        if reste:
+            _echecs_ip[cle_ip] = reste
+        else:
+            _echecs_ip.pop(cle_ip, None)
 
 
 def debloquer(request=None):
@@ -319,7 +331,7 @@ def appareil_inconnu(request):
     ip = appareils.ip_client(request)
     cookie = request.cookies.get(appareils.COOKIE)
     with _verrou_etat:
-        hits = _inconnus_hits[ip]
+        hits = _inconnus_hits[auth.groupe_ip(ip)]
         hits.append(maintenant)
         _vider(hits, INSISTANCE_FENETRE, maintenant)
         insiste = len(hits) >= INSISTANCE
@@ -328,7 +340,7 @@ def appareil_inconnu(request):
             _inconnus[ip] = maintenant
         for vieux in [k for k, t in _inconnus.items() if maintenant - t > INCONNUS_FENETRE]:
             _inconnus.pop(vieux, None)
-            _inconnus_hits.pop(vieux, None)
+            _inconnus_hits.pop(auth.groupe_ip(vieux), None)
         n = len(_inconnus)
         palier = next((p for p in PALIERS_INCONNUS if n >= p and p not in _paliers_faits["inconnus"]), None)
         if palier:

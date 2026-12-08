@@ -140,6 +140,9 @@ def test_appels_ia_notes_par_compte(base):
     par_compte = {l["compte_id"]: l for l in db.bilan_ia_comptes(24)}
     assert par_compte[camille]["appels"] == 2 and par_compte[camille]["nom"] == "camille"
     assert par_compte[None]["appels"] == 1
+    # Page État d'un compte non admin : seulement ses appels (avant : l'activité et les erreurs de tous)
+    assert len(db.appels_ia(25, camille, tous=False)) == 2 and len(db.appels_ia(25)) == 3
+    assert [l["appels"] for l in db.bilan_ia(24, camille, tous=False)] == [2]
 
 
 def test_appels_du_jour_d_un_compte(base):

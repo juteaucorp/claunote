@@ -20,6 +20,14 @@ https://{$CLAUNOTE_HOTE} {
 	# Le site redémarre (mise à jour) : jusqu'à 5 s d'attente pour qu'il revienne avant de répondre
 	reverse_proxy web:8000 {
 		lb_try_duration 5s
+		# Par le VPN, une requête n'arrive jamais de Cloudflare : ses en-têtes cf-* sont retirés (sinon un client
+		# du VPN se faisait passer pour Internet et pouvait fermer les connexions par Internet ou bannir Caddy).
+		header_up -Cf-Connecting-Ip
+		header_up -Cf-Ray
+		header_up -Cf-Ipcountry
+		header_up -Cf-Visitor
+		# Vraie adresse du client, crue par le site seulement si la requête vient de Caddy (appareils.ip_client)
+		header_up X-Claunote-Client {remote_host}
 	}
 	# Le site ne répond toujours pas : page de maintenance de Claunote au lieu d'une page blanche
 	# (infra/maintenance/maintenance.html ; par Internet, c'est le Worker Cloudflare qui la sert)
@@ -36,4 +44,12 @@ https://{$CLAUNOTE_HOTE} {
 			status 503
 		}
 	}
+}
+
+# Certificat racine (public) pour la page /installer du site, sur le réseau Docker seulement (port non publié).
+# Le site ne voit que ce fichier : jamais les clés privées de l'autorité, qui restent dans le volume de Caddy.
+http://:8081 {
+	root * /data/caddy/pki/authorities/local
+	rewrite * /root.crt
+	file_server
 }

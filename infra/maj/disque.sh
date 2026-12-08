@@ -13,7 +13,7 @@ detail=$(docker system df -v --format json 2>/dev/null | jq -c '{Images: [(.Imag
   UniqueSize, Containers}], Volumes: [(.Volumes // [])[] | {Name, Size, Links}],
   BuildCache: ((.BuildCache // []) | length)}' 2>/dev/null)
 [ -n "$totaux" ] || exit 0
-jq -n --arg le "$(date -Iseconds)" --arg projet "$(basename "$DEPOT")" --argjson t "$totaux" \
-  --argjson d "${detail:-null}" '{le: $le, projet: $projet, totaux: $t, detail: $d}' > "$SORTIE.tmp" \
-  && mv "$SORTIE.tmp" "$SORTIE"
+. "$DEPOT/infra/maj/sur.sh"   # écritures dans /maj sans suivre de lien (voir sur.sh)
+sortie=$(jq -n --arg le "$(date -Iseconds)" --arg projet "$(basename "$DEPOT")" --argjson t "$totaux" \
+  --argjson d "${detail:-null}" '{le: $le, projet: $projet, totaux: $t, detail: $d}') && printf '%s\n' "$sortie" | sur "$SORTIE"
 exit 0

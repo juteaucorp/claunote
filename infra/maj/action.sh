@@ -3,6 +3,7 @@
 # et son détail sur la sortie (/maj/journal.log).
 action="$1"
 ETAT=/maj/etat.json
+. "$DEPOT/infra/maj/sur.sh"   # écritures dans /maj sans suivre de lien (voir sur.sh)
 PROPRIO=$(stat -c %u:%g "$DEPOT")   # propriétaire du dossier Claunote sur la VM
 # git tourne en root : il passe même si des fichiers de .git appartiennent à root (un ancien « sudo git pull »)
 # ou à un autre utilisateur. Ensuite, rendre() redonne tout au propriétaire du dossier.
@@ -34,8 +35,8 @@ rendre() {  # .git et les fichiers suivis par git (jamais .env) reviennent au pr
 maintenant() { date -Iseconds; }
 ecrire() {  # ecrire <filtre jq> [args jq...] : modifie l'état sans perdre le reste
   f="$1"; shift
-  jq "$@" "$f" "$ETAT" > "$ETAT.tmp" 2>/dev/null || jq -n "$@" "{} | $f" > "$ETAT.tmp"
-  mv "$ETAT.tmp" "$ETAT"
+  [ -L "$ETAT" ] && rm -f "$ETAT"   # jamais lire au travers d'un lien posé par un autre service
+  { jq "$@" "$f" "$ETAT" 2>/dev/null || jq -n "$@" "{} | $f"; } | sur "$ETAT"
 }
 fin() {  # fin <ok|erreur> <message>
   ecrire '.statut=$s | .message=$m | .fin=$t' --arg s "$1" --arg m "$2" --arg t "$(maintenant)"
@@ -98,6 +99,7 @@ etape() { echo "== $1 ($(duree))"; ecrire '.message=$m' --arg m "$1"; }
 # d'avant le git pull : un « git pull » fait à la main ou une mise à jour qui avait échoué ne laissent
 # plus l'ancien code tourner sous un « Mis à jour ».
 MARQUES=/maj/construit
+if [ -L "$MARQUES" ]; then rm -f "$MARQUES"; fi
 mkdir -p "$MARQUES"
 # Modèles locaux éteints depuis le site (page Analyses) : Ollama et lecture restent arrêtés, jamais reconstruits
 LOCAUX="ollama lecture"
@@ -117,7 +119,7 @@ a_jour() {  # a_jour <service> : vrai si ce qui tourne correspond au code actuel
 a_installer() {  # services dont la version en service est en retard sur le code de la VM
   for svc in $CONSTRUITS caddy; do a_jour "$svc" || printf '%s ' "$svc"; done
 }
-noter_installe() { for svc in $CONSTRUITS caddy; do git_ rev-parse HEAD > "$MARQUES/$svc"; done; }
+noter_installe() { for svc in $CONSTRUITS caddy; do git_ rev-parse HEAD | sur "$MARQUES/$svc"; done; }
 
 appliquer_locaux() {  # l'interrupteur du site : arrête les modèles locaux, ou les relance sur demande
   if locaux_eteints; then
@@ -129,7 +131,7 @@ appliquer_locaux() {  # l'interrupteur du site : arrête les modèles locaux, ou
     rm -f /maj/locaux_allumer
     echo "== modèles locaux rallumés depuis le site"
     if ! a_jour lecture; then   # le code a pu changer pendant qu'il était éteint
-      docker compose build lecture && git_ rev-parse HEAD > "$MARQUES/lecture"
+      docker compose build lecture && git_ rev-parse HEAD | sur "$MARQUES/lecture"
     fi
     docker compose up -d $LOCAUX
   fi
@@ -167,7 +169,7 @@ decrire() {  # version installée et nouveautés disponibles sur GitHub
 # Pendant l'action, la boucle du service ne signe plus sa présence (/maj/vu) : on la signe ici, dans un
 # fichier à part, toutes les 10 s. Sans ça, le site croyait le service arrêté au bout d'une minute et
 # proposait une commande à lancer à la main… en pleine mise à jour.
-( while :; do date -Iseconds > /maj/action-vu; sleep 10; done ) &
+( while :; do date -Iseconds | sur /maj/action-vu; sleep 10; done ) &
 BATTEMENT=$!
 EN_PAUSE=""   # services mis en pause pour la construction : toujours relancés à la sortie, même après un échec
 trap 'kill $BATTEMENT 2>/dev/null; rm -f /maj/action-vu; [ -n "$EN_PAUSE" ] && docker compose up -d $EN_PAUSE >/dev/null 2>&1' EXIT

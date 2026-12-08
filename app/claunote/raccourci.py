@@ -10,7 +10,8 @@ part ensuite par la feuille de partage vers le raccourci « Envoyer à Claunote 
 
 Le raccourci n'a ni session ni cookie d'appareil : son jeton en tient lieu. Un jeton par compte, créé sur la page
 /raccourci (montré une seule fois, la base n'en garde que l'empreinte), il ne sert qu'à déposer. « Retirer » le coupe,
-un nouveau remplace l'ancien, un compte désactivé ou sans le droit « Déposer » ne passe plus. Les jetons refusés
+un nouveau remplace l'ancien, un compte désactivé ou sans le droit « Déposer » ne passe plus (Siri et widget
+compris), et un nouveau mot de passe ou « Déconnecter » le compte le fait tomber. Les jetons refusés
 comptent comme des échecs de connexion (blocage, ban 24 h par Internet, alertes : securite.py).
 """
 import datetime as dt
@@ -44,12 +45,19 @@ def etat(compte_id: int) -> dict | None:
         return None
 
 
+def _lien_compte(compte_id: int) -> dict:
+    """Ce qui fait tomber le jeton : nouveau mot de passe, « Déconnecter » le compte, ou compte supprimé.
+    Un intrus qui a eu la session quelques minutes et créé un jeton ne garde pas l'accès après ça."""
+    k = db.compte(compte_id) or {}
+    return {"generation": int(k.get("generation") or 0), "mdp": _empreinte(k.get("hash") or "")[:16]}
+
+
 def creer(compte_id: int) -> str:
     """Nouveau jeton (remplace l'ancien) : « <compte>.<secret> », à coller une fois dans le raccourci."""
     secret = secrets.token_urlsafe(32)
     db.etat_ecrire(_cle(compte_id), json.dumps({
         "empreinte": _empreinte(secret), "cree_le": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "utilise_le": None, "nb": 0}))
+        "utilise_le": None, "nb": 0, **_lien_compte(compte_id)}))
     return f"{int(compte_id)}.{secret}"
 
 
@@ -74,6 +82,12 @@ def verifier(jeton: str) -> int | None:
     vu = etat(compte_id)
     if not vu or not hmac.compare_digest(vu.get("empreinte", ""), _empreinte(secret)):
         return None
+    lien = _lien_compte(compte_id)
+    if "generation" not in vu:   # jeton d'avant ce contrôle : rattaché au compte tel qu'il est maintenant
+        vu.update(lien)
+        db.etat_ecrire(_cle(compte_id), json.dumps(vu))
+    elif vu.get("generation") != lien["generation"] or vu.get("mdp") != lien["mdp"]:
+        return None   # mot de passe changé ou sessions du compte coupées depuis : jeton à recréer
     return compte_id
 
 

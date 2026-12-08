@@ -104,7 +104,7 @@
           {% for autre in autres %}<option value="{{ autre.id }}">{{ autre.nom or autre.identifiant }} (@{{ autre.identifiant }})</option>{% endfor %}
         </select><button>Déplacer</button></form>
       {% endif %}
-      <form method="post" action="/appareils/{{ a.id|urlencode }}/retirer" onsubmit="return confirm('Retirer {{ a.nom }} ? Il ne pourra plus ouvrir le site par Internet sans un nouveau code.')">
+      <form method="post" action="/appareils/{{ a.id|urlencode }}/retirer" onsubmit="return confirm(this.dataset.confirmer)" data-confirmer="Retirer {{ a.nom }} ? Il ne pourra plus ouvrir le site par Internet sans un nouveau code.">
         <input type="hidden" name="suite" value="comptes"><button class="lien-danger">Retirer</button></form>
       </span></li>
     {% endfor %}

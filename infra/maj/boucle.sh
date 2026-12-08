@@ -5,12 +5,21 @@
 cd "$DEPOT" || { echo "dépôt introuvable : $DEPOT"; exit 1; }
 derniere=0
 sante=0
+# Le site écrit aussi dans /maj : jamais de « > /maj/fichier » qui suivrait un lien posé là (voir infra/maj/sur.sh)
+signer() {   # /maj/vu : fichier créé à neuf puis renommé (un lien est remplacé, jamais suivi)
+  f=$(mktemp /maj/.vu.XXXXXX) && date -Iseconds > "$f" && mv -f "$f" /maj/vu
+}
 lancer() {
   cp "$DEPOT/infra/maj/action.sh" /tmp/action.sh  # copie : git pull peut réécrire le fichier pendant l'action
-  sh /tmp/action.sh "$1" > /maj/journal.log 2>&1
+  j=$(mktemp /maj/.journal.XXXXXX) || return
+  exec 3> "$j"                 # ouvert avant le renommage : on écrit dans CE fichier, quoi qu'il arrive au nom
+  [ -L /maj/journal.log ] && rm -f /maj/journal.log
+  mv -f "$j" /maj/journal.log
+  sh /tmp/action.sh "$1" >&3 2>&1
+  exec 3>&-
 }
 while true; do
-  date -Iseconds > /maj/vu
+  signer
   if [ -f /maj/demande ]; then
     action=$(head -c 40 /maj/demande | tr -cd 'a-z_')
     rm -f /maj/demande

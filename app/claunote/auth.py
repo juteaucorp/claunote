@@ -11,6 +11,7 @@ import base64
 import getpass
 import hashlib
 import hmac
+import ipaddress
 import os
 import secrets
 import time
@@ -38,25 +39,54 @@ def verifier_hash(mot_de_passe: str, hache: str) -> bool:
 
 
 class Limiteur:
-    """Blocage d'une adresse après trop d'échecs (mot de passe, code d'appareil, jeton d'invitation)."""
+    """Blocage d'une adresse après trop d'échecs (mot de passe, code d'appareil, jeton d'invitation).
+
+    Chaque échec garde sa « cible » (l'identifiant tapé, « raccourci », « invitation »…) : une réussite n'efface
+    que les échecs de SA cible. Sans ça, un invité tapait 4 mots de passe faux pour « admin », se connectait à
+    son propre compte (compteur remis à zéro) et recommençait sans fin. Une adresse IPv6 compte pour tout
+    son bloc /64 (une box en donne des milliards : changer d'adresse ne fait pas repartir de zéro)."""
 
     def __init__(self):
-        self._echecs: dict[str, list[float]] = {}
+        self._echecs: dict[str, list[tuple[float, str]]] = {}
 
     def bloque(self, ip: str) -> int:
         """Secondes de blocage restantes pour cette adresse (0 si libre)."""
-        recents = [t for t in self._echecs.get(ip, []) if time.time() - t < BLOCAGE]
+        ip = groupe_ip(ip)
+        recents = [e for e in self._echecs.get(ip, []) if time.time() - e[0] < BLOCAGE]
         if recents:
             self._echecs[ip] = recents
         else:   # adresse sans échec récent : oubliée (des milliers d'adresses par Internet ne remplissent pas la mémoire)
             self._echecs.pop(ip, None)
-        return int(BLOCAGE - (time.time() - recents[0])) + 1 if len(recents) >= ESSAIS_MAX else 0
+        return int(BLOCAGE - (time.time() - recents[0][0])) + 1 if len(recents) >= ESSAIS_MAX else 0
 
-    def echec(self, ip: str):
-        self._echecs.setdefault(ip, []).append(time.time())
+    def echec(self, ip: str, cible: str = ""):
+        self._echecs.setdefault(groupe_ip(ip), []).append((time.time(), _cible(cible)))
 
-    def reussite(self, ip: str):
-        self._echecs.pop(ip, None)
+    def reussite(self, ip: str, cible: str = ""):
+        """Réussite pour cette cible : seuls ses échecs sont oubliés (ceux visant un autre compte restent)."""
+        ip, cible = groupe_ip(ip), _cible(cible)
+        reste = [e for e in self._echecs.get(ip, []) if e[1] != cible]
+        if reste:
+            self._echecs[ip] = reste
+        else:
+            self._echecs.pop(ip, None)
+
+
+def _cible(cible: str) -> str:
+    return (cible or "").strip().lower()[:80]
+
+
+def groupe_ip(ip: str) -> str:
+    """Clé de comptage d'une adresse : elle-même en IPv4, son bloc /64 en IPv6."""
+    try:
+        adresse = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if adresse.version == 4:
+        return str(adresse)
+    if adresse.ipv4_mapped:   # « ::ffff:1.2.3.4 » : c'est l'IPv4
+        return str(adresse.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{adresse}/64", strict=False))
 
 
 # Empreinte calculée une fois : vérifier une connexion coûte toujours un scrypt, même identifiant inconnu

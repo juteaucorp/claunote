@@ -120,12 +120,20 @@ def test_appareil_inconnu_insistant_banni(site):
     assert site.get("/appareil", headers=CF).status_code == 200
 
 
-def test_ban_et_verrou_apres_trop_d_echecs(anonyme):  # noqa: F811
+def test_ban_et_verrou_apres_trop_d_echecs(anonyme, monkeypatch):  # noqa: F811
     for _ in range(securite.BAN_ECHECS):
         securite.echec("connexion_echec", Requete("203.0.113.50"))
     assert securite.bannie("203.0.113.50") and not securite.verrouille()
+    # sans appareil approuvé (faux jetons de raccourci depuis plein d'adresses) : bannis un par un, verrou jamais
     for i in range(securite.VERROU_ECHECS):
-        securite.echec("connexion_echec", Requete(f"198.51.100.{i}"))
+        securite.echec("raccourci_echec", Requete(f"192.0.2.{i}"))
+    assert not securite.verrouille()
+    # depuis des appareils approuvés : le verrou tombe
+    monkeypatch.setattr(securite.appareils, "reconnu", lambda cookie: {"id": "a", "nom": "x"} if cookie else None)
+    for i in range(securite.VERROU_ECHECS):
+        r = Requete(f"198.51.100.{i}")
+        r.cookies = {securite.appareils.COOKIE: "approuve"}
+        securite.echec("connexion_echec", r)
     assert securite.verrouille() > 0 and "verrou" in _types(anonyme)
     # les échecs par le VPN ne ferment rien
     securite.reinitialiser()
