@@ -385,3 +385,24 @@ def test_apparence_iphone_au_doigt(site, navigateur, largeur):
         assert positions == [str(i + 1) for i in range(lignes.count())]
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+@pytest.mark.parametrize("largeur", [390, 320])
+def test_saisons_et_icones_sur_iphone(site, navigateur, largeur):
+    """Réglages → Apparence : les 8 saisons et les icônes tiennent sur un iPhone, rien ne déborde ; la saison choisie
+    pose sa pastille sur le papillon sans le cacher."""
+    contexte = navigateur.new_context(**{**IPHONE, "viewport": {"width": largeur, "height": 844}})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages/apparence")
+    page.check("input[name=saison][value=hiver]")
+    with page.expect_navigation():
+        page.click(".apparence:not(.navigation) button.principal")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate("document.documentElement.scrollWidth") <= largeur
+    debordent = page.evaluate("""() => [...document.querySelectorAll('.choix.saisons .option, .choix.icones .option')]
+      .filter(e => e.scrollWidth > e.clientWidth + 1).length""")
+    assert debordent == 0
+    pastille = page.locator(".marque .saison[data-saison=hiver]")
+    assert pastille.is_visible()
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()

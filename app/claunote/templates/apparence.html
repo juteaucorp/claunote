@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
+{% import "_saison.html" as saison_tpl %}
 {% block titre %}Apparence{% endblock %}
 {% block contenu %}
 <p class="doux retour"><a href="/reglages">‹ Réglages</a></p>
@@ -31,6 +32,30 @@
   {% else %}
   <input type="hidden" name="style" value="claunote">
   {% endif %}
+
+  <fieldset>
+    <legend>Thème de saison</legend>
+    <div class="choix saisons">
+      {% for cle, nom in saisons.items() %}{% set montre = saison_du_jour if cle == 'auto' else cle %}
+      <label class="option"><input type="radio" name="saison" value="{{ cle }}" {{ 'checked' if ap.saison == cle }}>
+        {% if cle == 'aucune' %}<span class="embleme-saison aucune" aria-hidden="true"></span>
+        {% else %}<span class="embleme-saison" style="color: {{ saison_tpl.teintes[montre][0] }}" aria-hidden="true">{{ saison_tpl.embleme(montre) }}</span>{% endif %}
+        <span>{{ nom }}</span></label>
+      {% endfor %}
+    </div>
+    <p class="doux">Une petite pastille sur le papillon et une teinte légère du fond : <strong>les couleurs de Claunote ne changent pas</strong>. « Selon la date » passe tout seul de l'hiver au printemps, avec Noël et Halloween.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Icône de l'appli</legend>
+    <div class="choix icones">
+      {% for cle, (nom, fichier) in icones.items() %}{% if cle != 'vigie' or ap.vigie %}
+      <label class="option"><input type="radio" name="icone" value="{{ cle }}" {{ 'checked' if ap.icone == cle }}>
+        <img src="/static/{{ fichier }}-180.png" alt="" width="44" height="44" class="icone-appli"><span>{{ nom }}</span></label>
+      {% endif %}{% endfor %}
+    </div>
+    <p class="doux"><strong>Sur iPhone, l'icône ne change qu'à l'installation</strong> : après avoir enregistré, retire Claunote de l'écran d'accueil (appui long → Supprimer l'app), puis dans Safari : Partager → Sur l'écran d'accueil. Tes données restent sur ton compte.</p>
+  </fieldset>
 
   <button class="principal">Enregistrer</button>
 </form>
@@ -120,11 +145,20 @@
   .apercu-sombre { background: #232220; border-color: #6b6862 !important; }
   .apercu-auto { background: linear-gradient(135deg, #faf9f5 50%, #232220 50%); }
   .apparence > p.doux { margin-top: -6px; }
+  .apparence fieldset > p.doux { margin: 8px 0 0; font-size: .9rem; }
+  .apparence .embleme-saison { display: inline-flex; width: 30px; height: 30px; padding: 5px; border-radius: 50%; flex: none;
+    background: var(--carte); border: 1px solid var(--bord); box-sizing: border-box; }
+  .apparence .embleme-saison svg { width: 100%; height: 100%; }
+  .apparence .embleme-saison.aucune { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--bord) 5px 6px); }
+  .apparence .option img.icone-appli { border-radius: 22%; border: 1px solid var(--bord); }
   .navigation input { accent-color: var(--accent); }
   /* Téléphone : les 3 thèmes sur une ligne (au lieu de 2 + 1 orphelin) */
   @media (max-width: 520px) {
     .apparence .choix { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
     .apparence .option { flex-direction: column; gap: 6px; padding: 10px 6px; text-align: center; min-height: 44px; }
+    /* 8 saisons : deux lignes de 4 ; 4 icônes : une ligne */
+    .apparence .choix.saisons, .apparence .choix.icones { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+    .apparence .choix.saisons .option, .apparence .choix.icones .option { font-size: .82rem; line-height: 1.25; padding: 8px 2px; overflow-wrap: anywhere; }
   }
 </style>
 {% endblock %}

@@ -639,6 +639,7 @@ templates.env.globals["generations_actives"] = lambda: db.generations(moi()["id"
 templates.env.globals["voir_en_tant_que"] = apercu_en_cours   # « Voir en tant que » en cours (bandeau de base.html)
 templates.env.globals["apparence"] = lambda: apparence.lire(moi())   # thème et style du compte (base.html)
 templates.env.globals["rubriques"] = apparence.RUBRIQUES
+templates.env.globals["apparence_icone"] = apparence.icone_png
 templates.env.globals["mon_profil"] = lambda: profil.lire((moi() or {}).get("id"))   # préférences de révision
 templates.env.globals["peut"] = lambda droit: comptes.peut(moi(), droit)
 # Boutons Public / Privé : seulement s'il y a d'autres comptes, et sur ses propres éléments
@@ -2137,6 +2138,7 @@ def _sans_erreur(f, defaut=None):
 def page_apparence(request: Request, message: str = ""):
     return templates.TemplateResponse(request, "apparence.html", {
         "ap": apparence.lire(moi()), "modes": apparence.MODES, "styles": apparence.STYLES, "message": message,
+        "saisons": apparence.SAISONS, "icones": apparence.ICONES, "saison_du_jour": apparence.saison_du_jour(),
         "permises": [k for k, r in apparence.RUBRIQUES.items() if comptes.peut(moi(), r[2])]})
 
 
@@ -2158,9 +2160,10 @@ async def enregistrer_navigation(request: Request):
 
 
 @app.post("/reglages/apparence")
-def enregistrer_apparence(mode: str = Form("auto"), style: str = Form("claunote"), suite: str = Form("")):
+def enregistrer_apparence(mode: str = Form("auto"), style: str = Form("claunote"), suite: str = Form(""),
+                          saison: str | None = Form(None), icone: str | None = Form(None)):
     if moi():
-        apparence.enregistrer(moi(), mode, style)
+        apparence.enregistrer(moi(), mode, style, saison, icone)
     if suite == "/actualites/vigie":
         return RedirectResponse(suite, status_code=303)
     return RedirectResponse("/reglages/apparence?message=" + quote("Apparence enregistrée."), status_code=303)
@@ -4241,7 +4244,17 @@ STATIC = Path(__file__).parent / "static"
 
 @app.get("/manifest.webmanifest")
 def manifeste():
-    return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+    """Le manifeste, avec l'icône choisie par le compte (Réglages → Apparence). Propre à chacun : jamais gardé
+    en cache partagé (Cloudflare)."""
+    donnees = json.loads((STATIC / "manifest.webmanifest").read_text(encoding="utf-8"))
+    ap = _sans_erreur(lambda: apparence.lire(moi()), None)
+    if ap and ap.get("icone", "claunote") != "claunote":
+        for icone in donnees.get("icons", []):
+            if icone.get("type") == "image/png" and icone.get("sizes") in ("192x192", "512x512"):
+                icone["src"] = apparence.icone_png(ap, int(icone["sizes"].split("x")[0]))
+        donnees["icons"] = [i for i in donnees["icons"] if i.get("type") == "image/png"]   # pas le papillon SVG d'origine
+    return Response(json.dumps(donnees, ensure_ascii=False), media_type="application/manifest+json",
+                    headers={"Cache-Control": "private, no-cache"})
 
 
 @app.get("/sw.js")

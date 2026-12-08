@@ -1,0 +1,45 @@
+{# Thèmes de saison (Réglages → Apparence) : une pastille sur le papillon de l'en-tête et une teinte légère du fond
+   d'ambiance. Les couleurs de Claunote (accent, cartes, boutons, texte) ne changent pas. #}
+{% set teintes = {
+    'hiver': ('#5b8fc9', 'rgba(120, 170, 225, .20)', 'rgba(170, 205, 240, .22)', 'rgba(110, 160, 220, .14)'),
+    'printemps': ('#d1688f', 'rgba(232, 140, 175, .16)', 'rgba(150, 205, 140, .18)', 'rgba(200, 110, 150, .12)'),
+    'ete': ('#e0a21b', 'rgba(250, 200, 80, .20)', 'rgba(255, 170, 90, .18)', 'rgba(230, 170, 60, .12)'),
+    'automne': ('#c46a2b', 'rgba(205, 120, 50, .18)', 'rgba(180, 90, 40, .16)', 'rgba(190, 110, 50, .13)'),
+    'noel': ('#3f8a55', 'rgba(70, 150, 95, .16)', 'rgba(205, 70, 70, .14)', 'rgba(80, 160, 105, .12)'),
+    'halloween': ('#e07a1f', 'rgba(240, 130, 40, .18)', 'rgba(140, 90, 190, .16)', 'rgba(150, 100, 200, .14)'),
+} %}
+
+{% macro embleme(saison) -%}
+<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+{%- if saison == 'hiver' -%}
+  <path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M12 2l-2.5 2.5M12 2l2.5 2.5M12 22l-2.5-2.5M12 22l2.5-2.5"/>
+{%- elif saison == 'printemps' -%}
+  <g fill="currentColor" stroke="none"><circle cx="12" cy="6.5" r="3.6"/><circle cx="17.2" cy="10.3" r="3.6"/><circle cx="15.2" cy="16.4" r="3.6"/><circle cx="8.8" cy="16.4" r="3.6"/><circle cx="6.8" cy="10.3" r="3.6"/></g><circle cx="12" cy="12" r="2.6" fill="#fff" stroke="none"/>
+{%- elif saison == 'ete' -%}
+  <circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>
+{%- elif saison == 'automne' -%}
+  <path fill="currentColor" stroke="none" d="M20 3.5C11 3.5 4.5 8 4.5 14.5c0 1.6.5 3 1.3 4.1L4 20.5l1.2 1.1 1.8-1.9c1.1.8 2.5 1.3 4.1 1.3C17.5 21 20.5 13 20 3.5z"/><path d="M6.5 19.5C9.5 15 13 11.5 16.5 8" stroke="#fff" stroke-width="1.4"/>
+{%- elif saison == 'noel' -%}
+  <path fill="currentColor" stroke="none" d="M12 2.5l4 5.5h-2l4.5 5.5h-2.3L21 19H3l4.8-5.5H5.5L10 8H8z"/><rect x="10.5" y="19" width="3" height="3" rx=".6" fill="currentColor" stroke="none"/>
+{%- elif saison == 'halloween' -%}
+  <path fill="currentColor" stroke="none" d="M12 6.5c-1.4-.9-3.6-1-5.3 0C3.5 8.3 2.5 12 3.3 15.5c.8 3.4 3.4 5.5 6 5.3.9 0 1.8-.3 2.7-.8.9.5 1.8.8 2.7.8 2.6.2 5.2-1.9 6-5.3.8-3.5-.2-7.2-3.4-9-1.7-1-3.9-.9-5.3 0z"/><path d="M12 6.5c0-2 .8-3.3 2.3-4" stroke-width="2.2"/><path d="M8 12.5l1.6 1.4L11 12.5M13 12.5l1.4 1.4 1.6-1.4M8.5 17c2.3 1.3 4.7 1.3 7 0" stroke="#fff" stroke-width="1.4"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro style(saison) %}
+  /* Pastille de saison sur le logo (hors du logo : il coupe ce qui dépasse) */
+  .logo-cadre { position: relative; display: inline-flex; flex: none; }
+  .logo-cadre .saison { position: absolute; right: -6px; bottom: -6px; width: 20px; height: 20px; padding: 3px; border-radius: 50%;
+    background: var(--carte); border: 1px solid var(--bord); box-shadow: var(--ombre); color: var(--couleur-saison); pointer-events: none; }
+  .logo-cadre .saison svg { display: block; width: 100%; height: 100%; }
+  @media (max-width: 1000px) { .logo-cadre .saison { width: 18px; height: 18px; right: -5px; bottom: -5px; } }
+  {% set t = teintes[saison] %}
+  :root { --couleur-saison: {{ t[0] }};
+    --fond-ambiance: radial-gradient(120% 60% at 100% 0%, {{ t[1] }}, transparent 60%),
+      radial-gradient(90% 50% at 0% 100%, {{ t[2] }}, transparent 60%); }
+  {% set sombre_saison %}--fond-ambiance: radial-gradient(120% 60% at 100% 0%, {{ t[3] }}, transparent 60%),
+      radial-gradient(90% 50% at 0% 100%, rgba(224, 138, 109, .08), transparent 60%);{% endset %}
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { {{ sombre_saison }} } }
+  :root[data-theme="sombre"] { {{ sombre_saison }} }
+{% endmacro %}
