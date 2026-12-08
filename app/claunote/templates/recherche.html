@@ -1,49 +1,93 @@
 {% extends "base.html" %}
-{% block titre %}Recherche : {{ q }}{% endblock %}
+{% block titre %}Recherche{% if q %} : {{ q }}{% endif %}{% endblock %}
 {% block contenu %}
-<h1>Recherche</h1>
-<form action="/recherche" class="actions form-recherche"><input type="search" name="q" value="{{ q }}" placeholder="ex. suites géométriques, ou une question" aria-label="Recherche" enterkeyhint="search" {{ 'autofocus' if not q }}>
-  <button class="principal">Chercher</button>
-  <button formaction="/demander" formmethod="post">Demander à l'IA</button></form>
-{% if q %}<p class="doux">{{ total }} résultat{{ 's' if total > 1 }}{% if page > 1 or suivante %} · {{ debut + 1 }}–{{ debut + resultats|length }}{% endif %}{% if dans_notes %} · {{ dans_notes|length }} note{{ 's' if dans_notes|length > 1 }}{% endif %}{% if not resultats and not proches %} : essaie <strong>Demander à l'IA</strong>, elle lit tous tes documents.{% endif %}</p>{% endif %}
-{% if dans_notes %}
-<h2>Dans tes notes</h2>
-{% for n in dans_notes %}
-<div class="carte">
-  <a href="/notes/{{ n.id }}"><strong>📝 {{ n|titre_note }}</strong></a>
-  <div class="doux">{{ n.matiere or 'Sans matière' }}{% if n.niveau %} · {{ n.niveau }}{% endif %} · {{ n.maj_le|date_note }}</div>
+{% macro lien(cle, nom) %}<a href="/recherche?{{ ({'q': q, 'dans': cle} if cle else {'q': q})|urlencode }}" class="{{ 'actif' if dans == cle }}"{% if dans == cle %} aria-current="page"{% endif %}>{{ nom }}{% if cle in trouves %} <span class="nb">{{ (trouves[cle] ~ ('+' if trouves[cle] >= 40 and cle != 'cours' else '')) if trouves[cle] < 1000 else trouves[cle]|abrege }}</span>{% endif %}</a>{% endmacro %}
+{% macro sens(r) %}{% if r.par_sens %}<span class="pastille-sens" title="Trouvé par le sens, sans forcément les mêmes mots">≈ par le sens</span>{% endif %}{% endmacro %}
+{% macro partage(r) %}{% if r.compte_id and moi_id and r.compte_id != moi_id %}<span class="pastille-partage">🌐 {{ r.auteur or 'Partagé' }}</span>{% endif %}{% endmacro %}
+{% macro carte_cours(r) %}
+<div class="carte resultat">
+  <a href="/doc/{{ r.id }}"><strong>{{ r.titre or r.nom }}</strong></a>{{ sens(r) }}{{ partage(r) }}
+  <div class="doux">{{ r.niveau or '?' }} · {{ r.matiere or '?' }} · {{ r.type or '?' }}{% if r.statut == 'hors_cours' %} · hors cours{% endif %}</div>
+  {% if r.extrait %}<p>{{ r.extrait|surligner_md if r.par_sens else r.extrait|surligner }}</p>{% endif %}
+</div>
+{% endmacro %}
+{% macro carte_note(n) %}
+<div class="carte resultat">
+  <a href="{{ '/notes/' if not n.compte_id or n.compte_id == moi_id else '/partages/note/' }}{{ n.id }}"><strong>{{ n|titre_note }}</strong></a>{{ sens(n) }}{{ partage(n) }}
+  <div class="doux">Note · {{ n.matiere or 'Sans matière' }}{% if n.niveau %} · {{ n.niveau }}{% endif %} · {{ n.maj_le|date_note }}</div>
   {% if n.extrait %}<p>{{ n.extrait|surligner }}</p>{% endif %}
 </div>
-{% endfor %}
-{% if resultats %}<h2>Dans tes cours</h2>{% endif %}
-{% endif %}
-{% for r in resultats %}
-<div class="carte">
-  <a href="/doc/{{ r.id }}"><strong>{{ r.titre or r.nom }}</strong></a>
-  <div class="doux">{{ r.niveau or '?' }} · {{ r.matiere or '?' }} · {{ r.type or '?' }}</div>
-  <p>{{ r.extrait|surligner }}</p>
+{% endmacro %}
+{% macro carte_revision(r) %}
+<div class="carte resultat">
+  <a href="{{ '/revision/' if not r.compte_id or r.compte_id == moi_id else '/partages/revision/' }}{{ r.id }}"><strong>{{ r.sujet }}</strong></a>{{ sens(r) }}{{ partage(r) }}
+  <div class="doux">{{ genres.get(r.genre, r.genre) }}{% if r.matiere %} · {{ r.matiere }}{% endif %}{% if r.niveau %} · {{ r.niveau }}{% endif %} · {{ r.cree_le|date_note }}</div>
+  {% if r.extrait %}<p>{{ r.extrait|surligner }}</p>{% endif %}
 </div>
-{% endfor %}
-{% if page > 1 or suivante %}
-<nav class="pagination" aria-label="Pages">
-  {% if page > 1 %}<a class="bouton" href="/recherche?{{ {'q': q, 'page': page - 1}|urlencode }}">‹ Précédents</a>{% else %}<span></span>{% endif %}
-  {% if suivante %}<a class="bouton" href="/recherche?{{ {'q': q, 'page': page + 1}|urlencode }}">Résultats suivants ›</a>{% endif %}
-</nav>
-{% endif %}
-{% if proches %}
-<h2>Aussi en rapport</h2>
-{% for r in proches %}
-<div class="carte">
-  <a href="/doc/{{ r.id }}"><strong>{{ r.titre or r.nom }}</strong></a>
-  <div class="doux">{{ r.niveau or '?' }} · {{ r.matiere or '?' }} · {{ r.type or '?' }}{% if r.statut == 'hors_cours' %} · hors cours{% endif %}</div>
-  <p>{{ r.extrait|surligner_md }}</p>
+{% endmacro %}
+{% macro carte_article(a) %}
+<div class="carte resultat">
+  <a href="/actualites/{{ a.id }}/lire"><strong>{{ a.titre_ia or a.titre }}</strong></a>{{ sens(a) }}
+  <div class="doux">{{ a.source or 'Actualités' }} · {{ a.publie_le|date_note }}</div>
+  {% if a.extrait %}<p>{{ a.extrait|truncate(220) }}</p>{% endif %}
 </div>
-{% endfor %}
+{% endmacro %}
+{% set carte_de = {'notes': carte_note, 'revisions': carte_revision, 'actualites': carte_article} %}
+<h1>Recherche</h1>
+<form action="/recherche" class="actions form-recherche">
+  <input type="search" name="q" value="{{ q }}" placeholder="Un mot, une notion ou une question" aria-label="Recherche" enterkeyhint="search" {{ 'autofocus' if not q }}>
+  {% if dans %}<input type="hidden" name="dans" value="{{ dans }}">{% endif %}
+  <button class="principal">Chercher</button>
+  <button formaction="/demander" formmethod="post">Demander à l'IA</button></form>
+{% if not q %}
+<p class="doux">Une seule barre pour {{ rubriques_recherche|map('last')|map('lower')|join(', ') }} : par les mots, et par le sens (« comment marche un VLAN » trouve aussi ta note sur le trunk 802.1Q).</p>
+{% else %}
+{% if rubriques_recherche|length > 1 %}
+<nav class="puces rubriques_recherche-recherche" aria-label="Où chercher">{{ lien('', 'Tout') }}{% for cle, nom in rubriques_recherche %}{{ lien(cle, nom) }}{% endfor %}</nav>
+{% endif %}
+{% set rien = not resultats and not proches and not (sections.values()|select|list) %}
+{% if rien %}<p class="doux">Rien trouvé{% if dans %} dans {{ dict(rubriques_recherche)[dans]|lower }}{% endif %} : essaie d'autres mots, ou <strong>Demander à l'IA</strong>, elle lit tous tes documents.</p>{% endif %}
+
+{% if not dans %}
+  {% for cle, nom in rubriques_recherche %}
+    {% set liste = resultats if cle == 'cours' else sections.get(cle, []) %}
+    {% if liste %}
+    <section class="rubrique">
+      <div class="titre-rubrique"><h2>{{ nom }}</h2>
+        {% if trouves.get(cle, 0) > liste|length %}<a href="/recherche?{{ {'q': q, 'dans': cle}|urlencode }}">Voir {{ 'les ' ~ trouves[cle] if trouves[cle] < 40 or cle == 'cours' else 'tout' }} ›</a>{% endif %}</div>
+      {% for r in liste %}{{ carte_cours(r) if cle == 'cours' else carte_de[cle](r) }}{% endfor %}
+    </section>
+    {% endif %}
+  {% endfor %}
+{% elif dans == 'cours' %}
+  {% if resultats %}<p class="doux">{{ total }} cours contiennent tous les mots{% if page > 1 or suivante %} · {{ debut + 1 }}–{{ debut + resultats|length }}{% endif %}</p>{% endif %}
+  {% for r in resultats %}{{ carte_cours(r) }}{% endfor %}
+  {% if page > 1 or suivante %}
+  <nav class="pagination" aria-label="Pages">
+    {% if page > 1 %}<a class="bouton" href="/recherche?{{ {'q': q, 'dans': 'cours', 'page': page - 1}|urlencode }}">‹ Précédents</a>{% else %}<span></span>{% endif %}
+    {% if suivante %}<a class="bouton" href="/recherche?{{ {'q': q, 'dans': 'cours', 'page': page + 1}|urlencode }}">Résultats suivants ›</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% if proches %}<h2>Aussi en rapport</h2>{% for r in proches %}{{ carte_cours(r) }}{% endfor %}{% endif %}
+{% else %}
+  {% for r in sections.get(dans, []) %}{{ carte_de[dans](r) }}{% endfor %}
+  {% if trouves.get(dans, 0) >= 40 %}<p class="doux">Les 40 plus pertinents : précise ta recherche pour voir les autres.</p>{% endif %}
+{% endif %}
 {% endif %}
 <style>
   .pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
   .form-recherche { flex-wrap: wrap; }
-  .form-recherche input { flex: 1 1 260px; min-width: 0; }
-  @media (max-width: 640px) { .form-recherche button { flex: 1; } }
+  .form-recherche input[type=search] { flex: 1 1 260px; min-width: 0; }
+  @media (max-width: 640px) { .form-recherche input[type=search] { flex-basis: 100%; } .form-recherche button { flex: 1; } }
+  .puces { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+  .puces a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-size: .9rem; }
+  .puces a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
+  .puces .nb { font-size: .78rem; opacity: .75; font-variant-numeric: tabular-nums; }
+  .titre-rubrique { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .titre-rubrique a { font-size: .9rem; white-space: nowrap; }
+  .resultat strong { overflow-wrap: anywhere; }
+  .pastille-sens, .pastille-partage { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; font-size: .75rem; vertical-align: 1px; white-space: nowrap; }
+  .pastille-sens { background: var(--accent-pale); color: var(--accent-fonce); }
+  .pastille-partage { border: 1px solid var(--bord); color: var(--texte-doux, inherit); }
 </style>
 {% endblock %}

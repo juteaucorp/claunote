@@ -244,8 +244,13 @@ def test_page_du_cours_et_reviser_avec_ses_notes(client, carnet):
 
 def test_recherche_du_site_et_chat(client, carnet, monkeypatch):
     client.post("/notes", data={"titre": "Trunk", "contenu": "le trunk transporte les VLAN"}, headers=AUTO)
+    # Recherche globale : rubrique Notes (les mots, ici ceux du faux carnet)
+    monkeypatch.setattr(db, "global_mots", lambda genre, q, limite=40:
+                        [n["id"] for n in db.chercher_notes(q, None)] if genre == "note" else [])
+    monkeypatch.setattr(db, "global_lignes", lambda genre, ids, q="":
+                        {n["id"]: {**n, "compte_id": 1} for n in db.chercher_notes(q, None) if n["id"] in ids})
     r = client.get("/recherche?q=trunk")
-    assert "Dans tes notes" in r.text and 'href="/notes/1"' in r.text and "<b>trunk</b>" in r.text
+    assert "<h2>Notes</h2>" in r.text and 'href="/notes/1"' in r.text and "<b>trunk</b>" in r.text
     # Chat : la note en tête des passages, son repère mène à la note
     monkeypatch.setattr(db, "chercher_passages", lambda *a, **k: [])
     monkeypatch.setattr(db, "cours_pour_question", lambda *a, **k: [])

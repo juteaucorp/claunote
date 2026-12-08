@@ -1972,9 +1972,11 @@ def test_recherche_sans_limite_par_pages(client, monkeypatch):
     docs = [{**DOC, "id": i, "titre": f"VLAN {i}", "extrait": "x"} for i in range(1, 46)]
     monkeypatch.setattr(db, "recherche", lambda q, limite=30, decalage=0: docs[decalage:decalage + limite])
     monkeypatch.setattr(db, "recherche_total", lambda q: len(docs))
-    r = client.get("/recherche", params={"q": "vlan"}).text
-    assert "45 résultats · 1–30" in r and "VLAN 30" in r and "VLAN 31<" not in r and "page=2" in r
-    r = client.get("/recherche", params={"q": "vlan", "page": 2}).text
+    r = client.get("/recherche", params={"q": "vlan"}).text            # « Tout » : les meilleurs, et le lien vers la suite
+    assert "VLAN 4<" in r and "VLAN 5<" not in r and "Voir les 45" in r and "dans=cours" in r
+    r = client.get("/recherche", params={"q": "vlan", "dans": "cours"}).text
+    assert "45 cours contiennent tous les mots · 1–30" in r and "VLAN 30" in r and "VLAN 31<" not in r and "page=2" in r
+    r = client.get("/recherche", params={"q": "vlan", "dans": "cours", "page": 2}).text
     assert "31–45" in r and "VLAN 45" in r and "Résultats suivants" not in r and "Précédents" in r
 
 
@@ -2007,3 +2009,42 @@ def test_profil_de_page_pour_l_admin_seulement(client, faux_comptes):
     client.post("/connexion", data={"utilisateur": "camille", "mot_de_passe": "motdepasse-camille"})
     r = client.get("/bibliotheque?profil=1")
     assert r.status_code == 200 and "pyinstrument" not in r.text.lower()
+
+
+def test_recherche_globale_une_barre_pour_tout(client, monkeypatch):
+    """Une barre : cours, notes, révisions et Actualités ; « ≈ par le sens » quand les mots ne suffisaient pas ;
+    le public d'un autre compte mène à sa page partagée ; une rubrique ouverte montre tous ses résultats."""
+    from claunote import recherche as rg
+    monkeypatch.setattr(rg, "vecteur", lambda q: [0.1] * 768)
+    monkeypatch.setattr(db, "global_mots", lambda genre, q, limite=40: {"note": [7], "revision": [3]}[genre])
+    monkeypatch.setattr(db, "global_sens", lambda genre, v, limite=20: {"note": [(8, 0.2), (7, 0.3)], "revision": [],
+                                                                         "article": [(11, 0.1), (12, 0.9)]}[genre])
+    monkeypatch.setattr(db, "articles", lambda *a, **k: ([], 0))
+    maintenant = main.dt.datetime.now(main.dt.timezone.utc)
+    lignes = {
+        "note": {7: {"id": 7, "titre": "VLAN", "contenu": "", "niveau": "BTS2", "matiere": "Réseaux", "maj_le": maintenant,
+                     "compte_id": 1, "auteur": "admin", "extrait": "le <b>trunk</b>"},
+                 8: {"id": 8, "titre": "802.1Q", "contenu": "", "niveau": None, "matiere": None, "maj_le": maintenant,
+                     "compte_id": 2, "auteur": "camille", "extrait": "étiquette"}},
+        "revision": {3: {"id": 3, "genre": "fiche", "sujet": "Trunk et VLAN", "matiere": "Réseaux", "niveau": "BTS2",
+                         "cree_le": maintenant, "compte_id": 1, "extrait": None}},
+        "article": {11: {"id": 11, "titre": "Faille dans les switchs", "titre_ia": "", "source": "Numerama",
+                         "publie_le": maintenant, "extrait": "VLAN hopping"}}}
+    monkeypatch.setattr(db, "global_lignes", lambda genre, ids, q="": {i: lignes[genre][i] for i in ids if i in lignes[genre]})
+    t = client.get("/recherche", params={"q": "trunk"}).text
+    for rubrique in ("Cours", "Notes", "Révisions", "Actualités"):
+        assert f"<h2>{rubrique}</h2>" in t
+    assert 'href="/notes/7"' in t and 'href="/partages/note/8"' in t and "🌐 camille" in t
+    assert 'href="/revision/3"' in t and 'href="/actualites/11/lire"' in t and "/actualites/12/" not in t   # trop loin
+    assert t.count("≈ par le sens") == 2                         # la note 8 et l'article 11 (la note 7 a les mots)
+    assert "dans=notes" in t and "<b>trunk</b>" in t
+    t = client.get("/recherche", params={"q": "trunk", "dans": "notes"}).text
+    assert 'href="/notes/7"' in t and "<h2>Cours</h2>" not in t and 'aria-current="page">Notes' in t
+    assert client.get("/recherche", params={"q": "trunk", "dans": "pirate"}).status_code == 200   # rubrique inconnue = Tout
+
+
+def test_recherche_fusion_mots_et_sens():
+    from claunote import recherche as rg
+    ordre = rg.fusion([1, 2], [(3, 0.1), (1, 0.2), (4, 0.7)])
+    assert ordre[0] == (1, False) and (3, True) in ordre and 4 not in [i for i, _ in ordre]   # 4 : trop loin
+    assert len(rg.fusion([], [(i, 0.1) for i in range(30)])) == rg.SENS_MAX

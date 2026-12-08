@@ -1685,9 +1685,10 @@ def lire_inbox(kd: KDrive) -> list[dict]:
 def indexer_si_calme():
     """Rien d'urgent : on indexe les passages (recherche, chat) ; sur la VM, sans Claude ni kDrive."""
     if not ETAT["reste"] and not ARRET.is_set():
-        n = etape("index des documents", lambda: (index.indexer(20, arrete), index.vectoriser(128, arrete)))
+        n = etape("index des documents", lambda: (index.indexer(20, arrete), index.vectoriser(128, arrete),
+                                                  index.vectoriser_global(96, arrete)))
         # Lots pleins : il reste de l'index à faire, le worker ne s'endort pas 5 min entre deux tours
-        ETAT["index_en_retard"] = bool(n) and (n[0] >= 20 or n[1] >= 128)
+        ETAT["index_en_retard"] = bool(n) and (n[0] >= 20 or n[1] >= 128 or n[2] >= 96)
 
 
 _disque = {"vu": float("-inf")}
