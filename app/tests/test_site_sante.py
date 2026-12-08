@@ -38,22 +38,23 @@ def test_page_etat_sante_et_sauvegardes(client, monkeypatch):
     client.etat["restauration_test"] = json.dumps({
         "le": "2026-12-07T04:00:00+01:00", "ok": True, "dernier_ok": "2026-12-07T04:00:00+01:00",
         "sauvegarde": "claunote-2026-12-07.dump.chiffre", "duree": 42, "tables": 48, "lignes": {"comptes": 2}})
-    page = client.get("/etat").text
+    page = client.get("/etat/ressources").text
     assert 'id="sante"' in page and "23 %" in page and "4 cœurs" in page and "18.2 Go" in page
     assert "2.5 s" in page and "<code>/actualites</code>" in page and "redémarre en boucle" in page
     assert 'class="moy"' in page and "<title>" in page                    # courbes avec infobulles
-    assert 'id="sauvegardes"' in page and "2026-12-07 à 03:00" in page and "12.4 Mo" in page
+    page = client.get("/etat/sauvegardes").text
+    assert "<h1>Sauvegardes</h1>" in page and "2026-12-07 à 03:00" in page and "12.4 Mo" in page
     assert "réussi" in page and "48 tables, 2 comptes" in page and 'hx-post="/etat/restauration"' in page
 
     client.etat["restauration_test"] = json.dumps({"le": "2026-12-07T04:00:00+01:00", "ok": False,
                                                    "erreur": "mauvaise clé", "dernier_ok": None})
-    page = client.get("/etat").text
+    page = client.get("/etat/sauvegardes").text
     assert "raté" in page and "mauvaise clé" in page
 
     r = client.post("/etat/restauration")
     assert "Test lancé" in r.text and client.etat["restauration_demandee"] == "1"
     assert any(j["type"] == "restauration_demandee" for j in client.journal)
-    assert "Test demandé" in client.get("/etat").text
+    assert "Test demandé" in client.get("/etat/sauvegardes").text
 
 
 def test_restauration_hors_kdrive_seul_et_conteneurs_absents(client, monkeypatch):
@@ -61,8 +62,8 @@ def test_restauration_hors_kdrive_seul_et_conteneurs_absents(client, monkeypatch
     v["conteneurs"] = {"le": None, "frais": False, "liste": []}
     monkeypatch.setattr(sante, "vue", lambda: v)
     monkeypatch.setattr(kdrive_seul, "actif", lambda: False)
-    page = client.get("/etat").text
-    assert "docker compose up -d --build maj" in page and "qu'en stockage « kDrive seul »" in page
+    assert "docker compose up -d --build maj" in client.get("/etat/ressources").text
+    assert "qu'en stockage « kDrive seul »" in client.get("/etat/sauvegardes").text
     assert "rien à tester" in client.post("/etat/restauration").text and "restauration_demandee" not in client.etat
 
 

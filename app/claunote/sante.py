@@ -179,7 +179,7 @@ def _alerter(genre: str, titre: str, corps: str, maintenant: float | None = None
     if maintenant - _alertes.get(genre, -1e12) < ESPACE_ALERTES:
         return False
     _alertes[genre] = maintenant
-    db.notifier_compte(None, f"sante:{genre}:{int(maintenant)}", titre, corps, "/etat#sante")
+    db.notifier_compte(None, f"sante:{genre}:{int(maintenant)}", titre, corps, "/etat/ressources#sante")
     return True
 
 

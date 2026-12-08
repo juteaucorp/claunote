@@ -218,12 +218,12 @@ def _prevenir(e: dict):
                                                f"{e.get('tables')} tables, {e.get('lignes')}")
         db.notifier_compte(None, f"restauration:{jour}:ok", "✅ Sauvegarde vérifiée",
                            f"La sauvegarde du {e.get('jour')} a été restaurée sans erreur dans une base de test.",
-                           "/etat#sauvegardes")
+                           "/etat/sauvegardes")
     else:
         securite.noter("restauration_echec", None, e["erreur"] or "")
         db.notifier_compte(None, f"restauration:{jour}:echec", "⚠️ Test de restauration raté",
                            f"{e['erreur']}. Nouvel essai demain ; détail sur État → Sauvegardes.",
-                           "/etat#sauvegardes")
+                           "/etat/sauvegardes")
 
 
 def entretien(kd, etudes_id: int, log=print, arret=None) -> None:

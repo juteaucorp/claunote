@@ -31,8 +31,8 @@ def _camille(faux_comptes, droits=("bibliotheque",)):
 
 def test_voir_en_tant_que(client, faux_comptes):
     i = _camille(faux_comptes)
-    assert "/comptes/2/apercu" in client.get("/comptes").text
-    assert "/comptes/1/apercu" not in client.get("/comptes").text                # pas pour soi
+    assert "/comptes/2/apercu" in client.get("/comptes/2").text
+    assert "/comptes/1/apercu" not in client.get("/comptes/1").text                # pas pour soi
     r = client.post(f"/comptes/{i}/apercu", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/bibliotheque"     # sa première page
     assert apercu.COOKIE in client.cookies
@@ -53,7 +53,7 @@ def test_voir_en_tant_que(client, faux_comptes):
     assert len(debut) == 1 and "« admin » voit le site comme « camille »" in debut[0]["detail"]
     # Retour à son compte
     r = client.post("/apercu/quitter", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == f"/comptes#compte-{i}"
+    assert r.status_code == 303 and r.headers["location"] == f"/comptes/{i}"
     assert apercu.COOKIE not in client.cookies
     assert client.get("/comptes").status_code == 200
     assert "ne voit plus le site comme « camille »" in [j for j in client.journal if j["type"] == "apercu"][-1]["detail"]

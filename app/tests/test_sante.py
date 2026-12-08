@@ -70,7 +70,7 @@ def test_alertes_actualites_memoire_cpu_conteneur_espacees(monkeypatch):
     lente = {"n": 2, "moyenne_ms": 3400, "max_ms": 5100}
     assert sante.verifier(calme, lente, sans_conteneur, 0) == ["actualites"]
     assert notifs[0][0] is None and notifs[0][1] == "🐢 Actualités lente" and "3,4 s" in notifs[0][2] and "5,1 s" in notifs[0][2]
-    assert notifs[0][3] == "/etat#sante"
+    assert notifs[0][3] == "/etat/ressources#sante"
     assert sante.verifier(calme, lente, sans_conteneur, 3600) == []          # pas deux fois en 6 h
     assert sante.verifier(calme, lente, sans_conteneur, 7 * 3600) == ["actualites"]
     pleine = [{"cpu": 99, "ram_pct": 95}] * 15

@@ -181,8 +181,9 @@ def test_admin_envoie_une_notification_de_test_aux_comptes_choisis(client, faux_
     invite, _ = _creer(_inviter(client))
     _creer(_inviter(client), identifiant="lea")
     monkeypatch.setattr(db, "nb_appareils_par_compte", lambda: {2: 2, 3: 1})
-    page = client.get("/comptes").text
-    assert "Envoyer une notification de test" in page and "2 appareils" in page and "aucun appareil abonné" in page
+    page = client.get("/comptes/2").text
+    assert "Envoyer une notification de test" in page and "2 appareils abonnés" in page
+    assert "aucun appareil abonné" in client.get("/comptes/1").text
     envois = []
 
     def faux_envoi(titre, corps, url, tag="", compte_id=None):
@@ -356,9 +357,9 @@ def test_forfait_claude_a_trois_niveaux(client, monkeypatch):
     assert comptes.niveau_forfait({"role": "admin", "droits": []}) == "autonomie"
     assert comptes.niveau_forfait({"role": "invite", "droits": ["claude_demande"]}) == "demande"
     assert comptes.niveau_forfait({"role": "invite", "droits": []}) == "aucun"
-    page = client.get("/comptes").text
-    assert "En autonomie" in page and "Sur demande" in page and 'name="forfait"' in page
-    assert 'value="claude"' not in page and 'value="claude_demande"' not in page   # plus des cases à cocher
+    for page in (client.get("/comptes/inviter").text, client.get("/comptes/1").text):
+        assert "En autonomie" in page and "Sur demande" in page and 'name="forfait"' in page
+        assert 'value="claude"' not in page and 'value="claude_demande"' not in page   # plus des cases à cocher
     client.post("/comptes/inviter", data={"role": "invite", "droits": ["bibliotheque", "reviser"], "forfait": "aucun"})
     invite, _ = _creer(_inviter(client, ["bibliotheque", "reviser"]), "dominique")
     k = db.compte_par_identifiant("dominique")
@@ -427,8 +428,9 @@ def test_admin_voit_la_derniere_connexion_et_activite(client, faux_comptes):
     assert r.status_code == 303
     k = faux_comptes.comptes[2]
     assert k["connecte_le"] and k["vu_le"] and k["connexion_appareil"] == "iPhone · Safari · VPN"
-    page = client.get("/comptes").text
-    assert "Actif maintenant : <strong>" in page and "Dernière connexion" in page and "Dernière activité" in page
+    assert "Actif maintenant" in client.get("/comptes").text
+    page = client.get("/comptes/2").text
+    assert "Actif maintenant</dt>" in page and "Dernière connexion" in page and "Dernière activité" in page
     assert "iPhone · Safari · VPN" in page and "● en ligne" in page
     # l'activité est notée au plus une fois par minute, sans repasser par le mot de passe
     avant = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
@@ -438,7 +440,7 @@ def test_admin_voit_la_derniere_connexion_et_activite(client, faux_comptes):
     main.connexions._dernier_ecrit.clear()
     invite.get("/")
     assert k["vu_le"] > avant and k["connecte_le"] == avant   # activité, pas une nouvelle connexion
-    page = client.get("/comptes").text
+    page = client.get("/comptes/2").text
     assert "01/01/2026 01:00" in page   # heure de Paris
 
 
@@ -450,10 +452,10 @@ def test_resume_montre_la_derniere_activite_pas_le_vieux_mot_de_passe(client, fa
     faux_comptes.comptes[2].update(connecte_le=maintenant - dt.timedelta(days=8), connexion_appareil="Mac · Safari · VPN",
                                    vu_le=maintenant - dt.timedelta(hours=3), vu_appareil="iPhone · appli · par Internet (iPhone de Camille)")
     page = client.get("/comptes").text
-    resume = page.split('id="compte-2"')[1].split("</summary>")[0]
-    assert "Vu : <strong>" in resume and "il y a 3 h" in resume and "iPhone de Camille" in resume
+    resume = page.split('id="compte-2"')[1].split("</a>")[0]
+    assert "Vu il y a 3 h" in resume and "iPhone de Camille" in resume
     assert "il y a 8 jours" not in resume and "● en ligne" not in resume
-    assert "il y a 8 jours" in page   # la vraie dernière connexion reste dans le détail
+    assert "il y a 8 jours" in client.get("/comptes/2").text   # la vraie dernière connexion reste dans le détail
 
 
 def test_derniere_fois_prend_le_plus_recent():
@@ -474,7 +476,8 @@ def test_activite_notee_chaque_minute():
 def test_compte_jamais_connecte(client, faux_comptes):
     _creer(_inviter(client))
     faux_comptes.comptes[2].update(connecte_le=None, vu_le=None, connexion_appareil=None, vu_appareil=None)
-    page = client.get("/comptes").text
+    assert "Jamais connecté" in client.get("/comptes").text
+    page = client.get("/comptes/2").text
     assert "<strong>Jamais connecté</strong>" in page and "ne s'est encore jamais connecté" in page
 
 

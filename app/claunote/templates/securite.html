@@ -80,20 +80,6 @@
   {% endif %}
 </div>
 
-<form method="post" action="/securite/cle-sauvegarde" class="carte" id="cle" autocomplete="off" data-telechargement>
-  <strong>Clé de sauvegarde</strong>
-  <p class="doux">Elle déchiffre les <strong>sauvegardes de la base sur kDrive</strong> et les jetons réglés sur le site.
-    <strong>Sans elle, les sauvegardes sont illisibles.</strong> Garde-la <strong>hors de kDrive</strong>
-    (gestionnaire de mots de passe, clé USB). Pour restaurer :
-    <code>python -m claunote.reglages dechiffrer claunote-AAAA-MM-JJ.dump.chiffre base.dump</code>
-    avec ce fichier dans le volume <code>secrets</code>.</p>
-  {% if cle_presente %}
-  <label>Ton mot de passe, pour confirmer
-    <input type="password" name="mot_de_passe" required autocomplete="current-password"></label>
-  <button class="principal">{{ icone('document', 18) }}Télécharger claunote.key</button>
-  {% else %}<p class="doux">Pas encore de clé : elle est créée au premier secret réglé sur le site ou à la première sauvegarde chiffrée.</p>{% endif %}
-</form>
-
 <form method="post" action="/securite/deconnecter-partout" class="carte"
       onsubmit="return confirm('Déconnecter tous les autres appareils ? Ils devront retaper le mot de passe (ou Face ID).')">
   <strong>Quelque chose de louche ?</strong>

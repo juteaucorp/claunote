@@ -1179,10 +1179,13 @@ def test_bandeau_et_page_etat(client, monkeypatch):
     page = client.get("/etat").text
     assert "Limite d'usage atteinte" in page and "12</strong> fichiers à analyser" in page
     assert "Épreuve blanche" in page and "Opus" in page and "Limite de ton forfait" not in page
-    # Onglets de Serveur (État · Analyses · Mise à jour), retour vers Réglages, et le disque ici (plus dans Comptes)
+    # Onglets de Serveur (État · Ressources · Sauvegardes · Analyses · Mise à jour, #200), retour vers Réglages ;
+    # le disque est sur Ressources (plus sur État, ni dans Comptes)
     assert 'href="/reglages">‹ Réglages' in page
     onglets = page.split('class="onglets-page"')[1].split("</nav>")[0]
-    assert all(u in onglets for u in ('"/etat"', '"/analyses"', '"/mise-a-jour"'))
+    assert all(u in onglets for u in ('"/etat"', '"/etat/ressources"', '"/etat/sauvegardes"', '"/analyses"', '"/mise-a-jour"'))
+    assert 'id="disque"' not in page and 'id="sante"' not in page
+    page = client.get("/etat/ressources").text
     assert 'id="disque"' in page and 'hx-post="/etat/nettoyer"' in page
 
     # Worker muet depuis 10 min : on le dit, avec la commande pour le relancer

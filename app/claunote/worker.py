@@ -1693,7 +1693,7 @@ def surveiller_disque():
     if disque.a_signaler(e):
         log(e["phrase"])
         db.notifier(f"disque:{e['niveau']}:{dt.date.today()}", "💽 Disque de la VM presque plein"
-                    if e["niveau"] == "critique" else "💽 Peu de place sur le disque", e["phrase"], "/etat")
+                    if e["niveau"] == "critique" else "💽 Peu de place sur le disque", e["phrase"], "/etat/ressources")
 
 
 CACHE_TEMPORAIRE = 86400        # téléchargement ou fusion en cours : toujours effacé à la fin, sauf plantage
