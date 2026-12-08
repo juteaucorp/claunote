@@ -16,6 +16,9 @@ configuration du site. Les comptes non admin ne voient jamais cet écran.
                                                                              ▼
                                                       5 min sans action : la page se recharge → code redemandé
 
+    Onglets d'une même rubrique (Serveur : État → Ressources → Mise à jour ; Comptes → Demandes…) : pas de nouveau
+    code pendant la fenêtre. Autre rubrique, ou arrivée depuis ailleurs (Réglages, lien) : code redemandé.
+
 Réinitialiser (téléphone perdu, nouvelle appli) : seulement sur la VM, `docker compose exec web python -m claunote.totp`.
 Erreurs : 5 d'affilée = bloqué 15 min (alerte) ; 10 d'affilée = le compte est déconnecté partout (alerte).
 """
@@ -193,14 +196,31 @@ def ouvrir(compte_id: int, jeton: str | None = None) -> str:
     return jeton
 
 
-def entrer(jeton: str | None, compte_id: int, chemin: str) -> bool:
-    """Ouverture d'une page d'admin : consomme le ticket (une seule page par code)."""
+# Rubriques de l'administration : passer d'un onglet à l'autre DANS une rubrique ne redemande pas le code
+# (État → Ressources → Mise à jour…), entrer dans une autre rubrique si.
+RUBRIQUES = {"comptes": ("/comptes", "/demandes"), "securite": ("/securite",),
+             "serveur": ("/etat", "/analyses", "/mise-a-jour"),
+             "configuration": ("/installation", "/reglages/installation")}
+
+
+def rubrique(chemin: str | None) -> str | None:
+    return next((r for r, prefixes in RUBRIQUES.items() if chemin and _sous(chemin, prefixes)), None)
+
+
+def entrer(jeton: str | None, compte_id: int, chemin: str, depuis: str | None = None) -> bool:
+    """Ouverture d'une page d'admin : avec le ticket du code (une seule page), ou depuis une page de la MÊME
+    rubrique déjà ouverte avec le code, pendant la fenêtre (lien venu de cette page : en-tête Referer)."""
     maintenant = time.time()
     with _verrou:
         o = _ouvertures.get(jeton or "")
-        if not o or o["compte"] != compte_id or o["ticket"] < maintenant:
+        if not o or o["compte"] != compte_id:
             return False
-        o["ticket"], o["fenetre"] = 0, maintenant + FENETRE
+        if o["ticket"] >= maintenant:
+            o["ticket"] = 0
+        elif not (o["fenetre"] >= maintenant and rubrique(chemin) and rubrique(depuis) == rubrique(chemin)
+                  and any(rubrique(p) == rubrique(chemin) for p in o.get("pages", ()))):
+            return False
+        o["fenetre"] = maintenant + FENETRE
         o.setdefault("pages", set()).add(chemin)
     return True
 
