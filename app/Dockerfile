@@ -17,7 +17,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Sécurité (ANSSI, « pas de root dans le conteneur ») : le site et le worker tournent sous un compte sans droits,
 # claunote (uid 10001). Piraté, le site ne peut ni modifier son propre code (il appartient à root) ni toucher au
 # système de l'image. Les volumes lui sont donnés au démarrage par le service « permissions » (docker-compose.yml).
-RUN useradd --uid 10001 --user-group --create-home --shell /usr/sbin/nologin claunote
+# Groupe 0 et umask 002 : ses fichiers restent utilisables par l'ancienne version (root sans privilèges) si une mise
+# à jour revient en arrière toute seule (#211). Le groupe 0 ne donne aucun droit système.
+RUN useradd --uid 10001 --gid 0 --no-user-group --create-home --shell /usr/sbin/nologin claunote
 # Claude Code : l'agent IA, authentifié par CLAUDE_CODE_OAUTH_TOKEN (forfait Pro). Installé pour claunote (dans son
 # dossier personnel), qui s'en sert et peut le mettre à jour
 USER claunote
@@ -34,4 +36,4 @@ COPY claunote ./claunote
 RUN python -m compileall -q claunote
 USER claunote
 # Pas d'en-tête « server: uvicorn » : rien qui renseigne un curieux sur ce qui tourne
-CMD ["uvicorn", "claunote.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+CMD ["sh", "-c", "umask 002 && exec uvicorn claunote.main:app --host 0.0.0.0 --port 8000 --no-server-header"]

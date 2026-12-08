@@ -36,7 +36,7 @@ services:
     restart: "no"
     logging: *journaux
     <<: *durci
-    cap_add: [CHOWN, DAC_READ_SEARCH]   # changer le propriétaire, entrer dans tous les dossiers ; rien d'autre
+    cap_add: [CHOWN, DAC_READ_SEARCH, FOWNER]   # propriétaire, entrer partout, droits du groupe ; rien d'autre
     read_only: true
     network_mode: none
     pids_limit: 64
@@ -161,7 +161,7 @@ services:
     restart: unless-stopped
     logging: *journaux
     cpu_shares: 512    # priorité : le site et la base passent avant le travail de fond (1024 par défaut)
-    command: python -m claunote.worker
+    command: ["sh", "-c", "umask 002 && exec python -m claunote.worker"]   # umask : voir app/Dockerfile
     <<: *durci   # utilisateur claunote, comme le site
     pids_limit: 1024
     networks: [base, services, sortie]

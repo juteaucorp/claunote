@@ -58,7 +58,7 @@ def test_ancre_durci():
 def test_privileges_rendus_au_strict_minimum():
     caps = {n: re.search(r"^    cap_add: \[([^\]]*)\]", b, re.M) for n, b in SERVICES.items()}
     caps = {n: {c.strip() for c in m.group(1).split(",")} for n, m in caps.items() if m}
-    assert caps == {"permissions": {"CHOWN", "DAC_READ_SEARCH"},
+    assert caps == {"permissions": {"CHOWN", "DAC_READ_SEARCH", "FOWNER"},
                     "db": {"CHOWN", "DAC_READ_SEARCH", "FOWNER", "SETGID", "SETUID"},
                     "caddy": {"NET_BIND_SERVICE"}}
 
@@ -92,17 +92,22 @@ def test_permissions_avant_les_services_sans_root():
         assert "permissions: {condition: service_completed_successfully}" in SERVICES[nom], nom
     script = (RACINE / "infra" / "permissions.sh").read_text()
     assert "chown -h" in script and "-xdev" in script   # jamais au travers d'un lien ni sur un autre disque
+    assert script.count("chmod") == 2 and script.count("! -type l") == 0 and "-type d" in script and "-type f" in script
+    # groupe 0 + umask 002 : l'ancienne version (root sans privilèges) relit ces fichiers après un retour arrière
+    assert '-exec chown -h "$u:0"' in script
+    assert "umask 002" in SERVICES["worker"]
     for chemin in ("/cache", "/secrets", "/jeton", "/maj", "/tunnel", "/fichiers"):
         assert chemin in script and f":{chemin}" in SERVICES["permissions"]
 
 
 def test_images_sans_root():
     app = (RACINE / "app" / "Dockerfile").read_text()
-    assert "useradd --uid 10001" in app and app.rstrip().splitlines()[-1].startswith("CMD")
+    assert "useradd --uid 10001 --gid 0" in app and app.rstrip().splitlines()[-1].startswith("CMD")
+    assert "umask 002 && exec uvicorn" in app
     assert [l for l in app.splitlines() if l.startswith("USER ")][-1] == "USER claunote"
     assert "/root/.local" not in app
     lecture = (RACINE / "lecture" / "Dockerfile").read_text()
-    assert "useradd --uid 10002" in lecture
+    assert "useradd --uid 10002 --gid 0" in lecture
     assert [l for l in lecture.splitlines() if l.startswith("USER ")][-1] == "USER lecture"
     pronote = (RACINE / "pronote" / "Dockerfile").read_text()
     assert [l for l in pronote.splitlines() if l.startswith("USER ")][-1] == "USER node"
