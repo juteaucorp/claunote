@@ -199,6 +199,10 @@ def forfait_autorise() -> bool:
     return _forfait.get()
 
 
+class PlafondAtteint(SansForfait):
+    """Ce compte a fait ses appels à Claude du jour (plafond.py) : il attend demain, les autres continuent."""
+
+
 class Interrompu(Exception):
     """Analyse arrêtée depuis le site (bouton « Arrêter ») : le document reste dans la file, sans erreur."""
 
@@ -338,6 +342,8 @@ def appeler_claude(prompt: str, cwd: Path, outils: list[str] | None = None,
     """
     if not _forfait.get():
         raise SansForfait("ce compte n'utilise pas le forfait Claude de l'admin (modèles locaux seulement)")
+    from claunote import plafond   # import tardif : plafond lit comptes et db, qui importent agent
+    plafond.verifier()
     prompt = profil.adapter(prompt, tache)   # son parcours et, pour une création, son profil (profil.py)
     cmd = ["claude", "-p", prompt, "--output-format", "json", "--model", modeles.identifiant(modele),
            "--settings", REGLAGES_CLAUDE, "--disallowedTools", ",".join(OUTILS_INTERDITS)]

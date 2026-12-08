@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
-from claunote import (actualites, agent, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, restauration, sante, local, modeles,
+from claunote import (actualites, agent, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
@@ -1478,11 +1478,14 @@ def revisions_en_attente(kd: KDrive):
             log(f"campagne : « {campagne['titre']} »")
             if attend_opus("programme"):
                 continue
+            accord = not agent.forfait_autorise()   # passée par la page Demandes : hors plafond du compte
             try:
-                with agent.forfait(True), partages_du_compte(campagne.get("compte_id")):
+                with agent.forfait(True), plafond.accord(accord), partages_du_compte(campagne.get("compte_id")):
                     traiter_campagne(campagne)   # forfait du compte, ou accord de l'admin
             except agent.OpusEnPause as e:
                 opus_en_pause(e)
+            except agent.PlafondAtteint as e:   # ce compte attend demain, les autres continuent
+                log(f"campagne {campagne['id']} : {e}")
             except (LimiteAtteinte, ClaudeIndisponible, KDriveIndisponible, Interrompu):
                 raise
             except Exception as e:
@@ -1508,11 +1511,14 @@ def revisions_en_attente(kd: KDrive):
                     log(f"révision « {rev['sujet']} » : demande envoyée à l'admin")
                 continue
             log(f"révision : {rev['genre']} « {rev['sujet']} »")
+            accord = not agent.forfait_autorise()   # passée par la page Demandes : hors plafond du compte
             try:
-                with agent.forfait(True), partages_du_compte(rev.get("compte_id")):
+                with agent.forfait(True), plafond.accord(accord), partages_du_compte(rev.get("compte_id")):
                     traiter_revision(kd, rev)   # forfait du compte, ou accord de l'admin
             except agent.OpusEnPause as e:
                 opus_en_pause(e)
+            except agent.PlafondAtteint as e:   # ce compte attend demain, les autres continuent
+                log(f"révision {rev['id']} : {e}")
             except (LimiteAtteinte, ClaudeIndisponible, KDriveIndisponible, Interrompu):
                 raise
             except Exception as e:
@@ -1553,9 +1559,13 @@ def corriger_oraux():
             quoi = f"Oral blanc « {rev['sujet']} »"
             activite(f"{quoi} : le jury note")
             log(f"{quoi} : correction")
+            accord = not agent.forfait_autorise()
             try:
-                with agent.forfait(True):
+                with agent.forfait(True), plafond.accord(accord):
                     correction = revision.corriger_oral(rev, oral.get("reponses") or {})
+            except agent.PlafondAtteint as e:   # l'oral reste « à corriger » : noté demain
+                log(f"oral {rev['id']} : {e}")
+                continue
             except ErreurAgent as e:
                 db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": f"Le jury n'a pas pu noter : {e}"})
                 continue
@@ -1615,6 +1625,10 @@ def referentiels_en_attente():
                 ref, modele = formations.chercher(niveau, f["nom"], db.matieres_par_annee(), db.titres_par_matiere(5))
             except ErreurAgent as e:
                 db.maj_formation(compte_id, niveau, statut="erreur", erreur=f"Référentiel introuvable : {e}")
+                continue
+            except agent.PlafondAtteint as e:   # ce compte attend demain
+                db.maj_formation(compte_id, niveau, statut="a_chercher")
+                log(f"référentiel {niveau} : {e}")
                 continue
             except (LimiteAtteinte, ClaudeIndisponible):
                 db.maj_formation(compte_id, niveau, statut="a_chercher")   # repris au retour de Claude

@@ -140,3 +140,14 @@ def test_appels_ia_notes_par_compte(base):
     par_compte = {l["compte_id"]: l for l in db.bilan_ia_comptes(24)}
     assert par_compte[camille]["appels"] == 2 and par_compte[camille]["nom"] == "camille"
     assert par_compte[None]["appels"] == 1
+
+
+def test_appels_du_jour_d_un_compte(base):
+    import datetime as dt
+    camille = db.creer_compte("camille", "h", "invite", ["reviser"])
+    with db.pour_compte(camille):
+        for _ in range(3):
+            db.journal_ia(tache="fiche", modele="opus", resultat="ok")
+    hier = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
+    assert db.appels_ia_depuis(camille, hier) == 3
+    assert db.appels_ia_depuis(camille, dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=1)) == 0

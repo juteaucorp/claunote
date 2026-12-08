@@ -296,6 +296,7 @@ CREATE INDEX IF NOT EXISTS appels_ia_le ON appels_ia (le);
 DELETE FROM appels_ia WHERE le < now() - interval '180 days';
 -- Qui a consommé le forfait (NULL : travail interne du site ou du worker) : traçabilité, page État
 ALTER TABLE appels_ia ADD COLUMN IF NOT EXISTS compte_id INT;
+CREATE INDEX IF NOT EXISTS appels_ia_compte_le ON appels_ia (compte_id, le);
 CREATE TABLE IF NOT EXISTS notifications (
     id           SERIAL PRIMARY KEY,
     cle          TEXT UNIQUE NOT NULL,                 -- empêche d'envoyer deux fois la même chose
@@ -2814,6 +2815,13 @@ def bilan_ia(heures: int = 24):
                       coalesce(sum(jetons_sortie), 0) AS jetons_sortie
                FROM appels_ia WHERE le > now() - make_interval(hours => %s)
                GROUP BY modele ORDER BY appels DESC""", (heures,)).fetchall()
+
+
+def appels_ia_depuis(compte_id: int, depuis) -> int:
+    """Appels à Claude lancés pour ce compte depuis `depuis` (plafond.py)."""
+    with connect() as c:
+        return c.execute("SELECT count(*) AS n FROM appels_ia WHERE compte_id = %s AND le >= %s",
+                         (compte_id, depuis)).fetchone()["n"]
 
 
 def bilan_ia_comptes(heures: int = 24):
