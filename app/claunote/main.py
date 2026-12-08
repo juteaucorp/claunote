@@ -232,6 +232,10 @@ def _sous_verrou(request: Request, compte: dict) -> bool:
     chemin = request.url.path
     if not verrou.ACTIF or not comptes.est_admin(compte) or not verrou.protege(chemin):
         return False
+    if verrou.page_du_compte(chemin):
+        # Mon compte : sous cadenas dès qu'il y a de quoi l'ouvrir (code 2FA ou Face ID), sinon on ne pourrait
+        # plus y configurer le code
+        return verrou.actif(compte["id"]) or bool(db.cles_du_compte(compte["id"]))
     # Installation neuve : l'assistant passe avant (le code s'y choisit justement)
     return not (installation.a_faire() and (chemin == "/installation" or chemin.startswith("/installation/")))
 
@@ -265,7 +269,7 @@ def _verrou_admin(request: Request, compte: dict) -> Response | None:
     return RedirectResponse(retour, status_code=303)
 
 
-VERROU_NOMS = (("/comptes", "Comptes"), ("/demandes", "Demandes IA"), ("/securite", "Sécurité"),
+VERROU_NOMS = (("/compte", "Mon compte"), ("/comptes", "Comptes"), ("/demandes", "Demandes IA"), ("/securite", "Sécurité"),
                ("/etat", "Serveur"), ("/analyses", "Serveur"), ("/mise-a-jour", "Serveur"),
                ("/installation", "Configuration du site"), ("/reglages/installation", "Configuration du site"))
 

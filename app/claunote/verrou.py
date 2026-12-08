@@ -42,6 +42,8 @@ PAGES = ("/comptes", "/demandes", "/securite", "/etat", "/analyses", "/mise-a-jo
          "/reglages/installation")
 # Hors des pages d'admin mais qui donneraient la clé : ajouter une clé Face ID à un compte admin
 ACTIONS = ("/cles/inscription",)
+# Mon compte (mot de passe, appareils, code 2FA…) : admin seulement, une fois le code ou Face ID en place
+COMPTE = ("/compte",)
 COMMANDE = "docker compose exec web python -m claunote.totp"
 PAS = 30                    # un code toutes les 30 s (RFC 6238)
 DERIVE = 1                  # pas d'avance ou de retard tolérés (horloge du téléphone)
@@ -56,7 +58,11 @@ def _sous(chemin: str, prefixes) -> bool:
 
 
 def protege(chemin: str) -> bool:
-    return _sous(chemin, PAGES) or _sous(chemin, ACTIONS)
+    return _sous(chemin, PAGES) or _sous(chemin, ACTIONS) or _sous(chemin, COMPTE)
+
+
+def page_du_compte(chemin: str) -> bool:
+    return _sous(chemin, COMPTE)
 
 
 def navigation(request) -> bool:

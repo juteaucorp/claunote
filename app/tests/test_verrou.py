@@ -195,3 +195,20 @@ def test_cadenas_seulement_pour_les_admins(verrouille, monkeypatch):
     monkeypatch.setattr(verrou, "ACTIF", True)
     assert "cadenas-bloc\"" not in invite.get("/compte").text and "/verrou/fermer" not in invite.get("/compte").text
 
+
+
+def test_mon_compte_sous_cadenas_pour_l_admin(verrouille, monkeypatch):
+    assert 'id="verrou"' in verrouille.get("/compte", headers=NAV).text           # fermé : code redemandé
+    assert verrouille.post("/compte", data={}, follow_redirects=False).status_code in (303, 403)
+    assert _bon(verrouille, "/compte").status_code == 200
+    page = verrouille.get("/compte", headers=NAV).text
+    assert 'id="double-auth"' in page and 'id="verrou"' not in page
+    # Sans code ni Face ID : Mon compte reste ouvert, sinon impossible d'y configurer le code
+    verrou.oublier()
+    db.totp_effacer(1)
+    assert 'id="double-auth"' in verrouille.get("/compte", headers=NAV).text
+    # Invité : jamais de cadenas sur son compte
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    invite, _ = _creer(_inviter(verrouille))
+    monkeypatch.setattr(verrou, "ACTIF", True)
+    assert 'id="verrou"' not in invite.get("/compte", headers=NAV).text

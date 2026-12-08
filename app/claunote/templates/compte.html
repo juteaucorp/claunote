@@ -10,7 +10,7 @@
 <div class="carte double-auth" id="double-auth" style="max-width: 560px">
   <strong>Double authentification</strong>
   {% if double_auth == 'actif' %}
-  <p class="ligne-icone"><span class="pastille-ok">Active</span> <span class="doux">Le cadenas en haut à droite s'ouvre 2 min avec Face ID / Touch ID ou le code de ton appli 2FA.</span></p>
+  <p class="ligne-icone"><span class="pastille-ok">Active</span> <span class="doux">Le cadenas en haut à droite s'ouvre 2 min avec Face ID / Touch ID ou le code de ton appli 2FA (administration et Mon compte).</span></p>
   <p class="doux">Téléphone perdu ou nouvelle appli : réinitialisation <strong>seulement sur la VM</strong>, jamais depuis le site :</p>
   <pre><code>{{ commande_totp }}{% if utilisateur != 'admin' %} {{ utilisateur }}{% endif %}</code></pre>
   {% elif double_auth == 'a_confirmer' and totp_qr %}
