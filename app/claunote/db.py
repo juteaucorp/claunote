@@ -292,7 +292,10 @@ CREATE TABLE IF NOT EXISTS appels_ia (
     detail         TEXT
 );
 CREATE INDEX IF NOT EXISTS appels_ia_le ON appels_ia (le);
-DELETE FROM appels_ia WHERE le < now() - interval '60 days';
+-- 6 mois, comme le journal de sécurité (durée de conservation des traces recommandée par l'ANSSI et la CNIL)
+DELETE FROM appels_ia WHERE le < now() - interval '180 days';
+-- Qui a consommé le forfait (NULL : travail interne du site ou du worker) : traçabilité, page État
+ALTER TABLE appels_ia ADD COLUMN IF NOT EXISTS compte_id INT;
 CREATE TABLE IF NOT EXISTS notifications (
     id           SERIAL PRIMARY KEY,
     cle          TEXT UNIQUE NOT NULL,                 -- empêche d'envoyer deux fois la même chose
@@ -2791,9 +2794,9 @@ def lot_compris(lot: str, compte_id: int | None = None):
 def journal_ia(tache: str, modele: str, resultat: str, duree: float = 0, jetons_entree: int = 0,
                jetons_sortie: int = 0, detail: str | None = None):
     with connect() as c:
-        c.execute("INSERT INTO appels_ia (tache, modele, resultat, duree, jetons_entree, jetons_sortie, detail) "
-                  "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                  (tache or "?", modele, resultat, duree, jetons_entree, jetons_sortie, detail))
+        c.execute("INSERT INTO appels_ia (tache, modele, resultat, duree, jetons_entree, jetons_sortie, detail, "
+                  "compte_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                  (tache or "?", modele, resultat, duree, jetons_entree, jetons_sortie, detail, compte_actuel()))
 
 
 def appels_ia(limite: int = 25):
@@ -2811,6 +2814,17 @@ def bilan_ia(heures: int = 24):
                       coalesce(sum(jetons_sortie), 0) AS jetons_sortie
                FROM appels_ia WHERE le > now() - make_interval(hours => %s)
                GROUP BY modele ORDER BY appels DESC""", (heures,)).fetchall()
+
+
+def bilan_ia_comptes(heures: int = 24):
+    """Appels à Claude par compte sur les dernières heures (page État) : qui consomme le forfait."""
+    with connect() as c:
+        return c.execute(
+            """SELECT a.compte_id, coalesce(k.nom, k.identifiant) AS nom, count(*) AS appels,
+                      coalesce(sum(a.jetons_sortie), 0) AS jetons_sortie
+               FROM appels_ia a LEFT JOIN comptes k ON k.id = a.compte_id
+               WHERE a.le > now() - make_interval(hours => %s)
+               GROUP BY a.compte_id, k.nom, k.identifiant ORDER BY appels DESC""", (heures,)).fetchall()
 
 
 def file_attente() -> dict:

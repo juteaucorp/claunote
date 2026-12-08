@@ -1,3 +1,4 @@
+import contextvars
 import json
 import subprocess
 from datetime import date
@@ -391,8 +392,9 @@ def test_interrompre_une_analyse(monkeypatch, tmp_path):
     monkeypatch.setenv("PATH", f"{tmp_path}:{agent.os.environ['PATH']}")
     monkeypatch.setattr(agent, "ENV_FORFAIT", dict(agent.os.environ))
     erreurs = []
-    fil = threading.Thread(target=lambda: erreurs.append(pytest.raises(agent.Interrompu, agent.appeler_claude,
-                                                                       "x", tmp_path, tache="scan")))
+    ctx = contextvars.copy_context()   # le fil garde le droit au forfait du test (fermé par défaut dans un fil neuf)
+    fil = threading.Thread(target=lambda: ctx.run(lambda: erreurs.append(pytest.raises(
+        agent.Interrompu, agent.appeler_claude, "x", tmp_path, tache="scan"))))
     fil.start()
     for _ in range(50):
         if agent._processus:

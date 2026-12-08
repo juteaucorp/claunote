@@ -1296,7 +1296,8 @@ def sonder_claude():
     SONDE.update(le=_iso(maintenant), resultat="en_cours", message="")
     activite("Test de Claude demandé depuis le site")
     try:
-        agent.sonder()
+        with agent.forfait(True):   # travail interne : « Réponds OK », sans texte d'un compte
+            agent.sonder()
     except LimiteAtteinte as e:
         SONDE.update(resultat="limite", message=str(e)[:300])
         if not e.reprise and CLAUDE.etat == "limite" and CLAUDE.jusqu_a > maintenant:
@@ -1526,6 +1527,12 @@ def revisions_en_attente(kd: KDrive):
                         db.maj_revision(rev["id"], "erreur", erreur=erreur)
 
 
+# Compte « sur demande » : l'oral accepté par l'admin peut être noté ORAL_PAR_ACCORD fois, pas plus
+ORAL_PAR_ACCORD = 3
+ORAL_ACCORD_EPUISE = (f"L'admin a accepté cet oral pour {ORAL_PAR_ACCORD} passages, déjà notés. Pour le repasser "
+                      "avec le jury, crée un nouvel oral (nouvelle demande à l'admin).")
+
+
 def corriger_oraux():
     """Oraux blancs rendus : le jury (l'IA) note chaque réponse dictée, puis l'élève est prévenu.
 
@@ -1538,6 +1545,10 @@ def corriger_oraux():
         with comptes.pour(rev.get("compte_id")):
             if not agent.forfait_autorise() and not demandes_ia.accordee(rev):
                 db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": SANS_FORFAIT})
+                continue
+            if not agent.forfait_autorise() and len(oral.get("passages") or []) >= ORAL_PAR_ACCORD:
+                # Un seul oui de l'admin ne vaut pas des corrections à l'infini (Recommencer → Rendre en boucle)
+                db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": ORAL_ACCORD_EPUISE})
                 continue
             quoi = f"Oral blanc « {rev['sujet']} »"
             activite(f"{quoi} : le jury note")

@@ -180,8 +180,10 @@ class SansForfait(ClaudeIndisponible):
     Ce n'est pas une panne : rien ne doit mettre Claude en pause pour les autres comptes."""
 
 
-# Faux le temps du travail d'un compte sans le droit « claude » (comptes.pour) : aucun `claude -p` ne part
-_forfait: contextvars.ContextVar[bool] = contextvars.ContextVar("forfait", default=True)
+# Fermé par défaut : seul un bloc qui dit pour qui il travaille ouvre le forfait (comptes.pour, selon le droit
+# « claude » du compte ; agent.forfait(True) pour le travail interne). Un fil, une requête ou une tâche qui l oublie
+# ne lance aucun `claude -p` : SansForfait, jamais l abonnement d Anto par accident.
+_forfait: contextvars.ContextVar[bool] = contextvars.ContextVar("forfait", default=False)
 
 
 @contextmanager

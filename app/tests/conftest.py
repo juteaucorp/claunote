@@ -127,3 +127,13 @@ def memoires_vides():
     actualites._COURS.clear()   # « Revoir ton cours » gardé 10 min par notion
     connexions._dernier_ecrit.clear()   # dernière activité : écrite au plus toutes les 5 min par compte
     yield
+
+
+@pytest.fixture(autouse=True)
+def forfait_de_l_admin():
+    """En production, le forfait est fermé hors d'un bloc qui dit pour qui on travaille (comptes.pour). Les tests
+    unitaires appellent l'agent ou le worker directement : comme l'admin. test_forfait_ferme.py vérifie le défaut."""
+    from claunote import agent
+    jeton = agent._forfait.set(True)
+    yield
+    agent._forfait.reset(jeton)
