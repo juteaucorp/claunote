@@ -4674,7 +4674,16 @@ def _agenda(request: Request, erreur: str | None = None, message: str | None = N
                 "notes": db.notes_recentes(15), "synchro": db.etat_valeur(pronote.cle("pronote_synchro")),
                 "erreurs_synchro": db.etat_valeur(pronote.cle("pronote_erreurs")), "paris": pronote.PARIS}
         ctx |= _emploi_du_temps(evaluations)
+        ctx["a_venir"] = _a_venir(evaluations, ctx["devoirs"])
     return templates.TemplateResponse(request, "agenda.html", ctx)
+
+
+def _a_venir(evaluations: list[dict], devoirs: list[dict]) -> list[tuple]:
+    """Évaluations et devoirs sur une seule frise, regroupés par jour : [(date, [événements])], le plus proche d'abord."""
+    par_jour: dict = {}
+    for e in sorted(evaluations + devoirs, key=lambda e: (e["le"], e.get("genre") != "evaluation")):
+        par_jour.setdefault(e["le"].astimezone(pronote.PARIS).date(), []).append(e)
+    return list(par_jour.items())
 
 
 def _emploi_du_temps(evaluations: list[dict]) -> dict:

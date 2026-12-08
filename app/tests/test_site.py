@@ -526,11 +526,13 @@ def test_agenda_connexion_qr(agenda):
 def test_agenda_connecte(agenda):
     FauxPronote.etat_ = {"connecte": True, "nom": "MARTIN Camille", "classe": "BTS SIO 2"}
     r = agenda.get("/agenda")
-    assert "Évaluations à venir" in r.text and "tes cours : Réseaux" in r.text
+    assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours : Réseaux" in r.text
+    # Refonte : évaluations et devoirs sur une seule frise, compte Pronote replié en bas
+    assert r.text.index("Évaluation de Sisr") < r.text.index("Lire le dossier 4") < r.text.index('id="pronote"')
     assert "pas de cours classés pour cette matière" in r.text  # anglais
     assert "Test &lt;b&gt;unit 4&lt;/b&gt;" in r.text
     assert "15,5/20" in r.text and "coef 2" in r.text and "ven. 23/10 à 14 h 00" in r.text
-    assert 'class="carte evenement fait"' in r.text
+    assert '<li class="fait">' in r.text
     assert '<a href="/doc/12">Les VLAN</a>' in r.text and "classé" in r.text
     assert 'href="https://www.netacad.com/pt"' in r.text and "javascript:" not in r.text
     assert "en analyse…" in r.text
@@ -557,6 +559,8 @@ def test_agenda_emploi_du_temps(agenda, monkeypatch):
     assert "À revoir avant tes cours de demain" in r.text and 'href="/cartes/session?paquet=7"' in r.text
     # Jour en entreprise : mallette dessinée (plus d'émoji 💼 collé au nom du jour, illisible sur l'onglet choisi)
     assert "💼" not in r.text and r.text.count('class="edt-marque"><svg') == 1 and "en entreprise\"" in r.text
+    # Journée en entreprise = un seul bloc ; carte Aujourd'hui avec le jour suivant
+    assert r.text.count('class="edt-bloc-entreprise"') == 1 and 'aria-label="Aujourd\'hui"' in r.text
 
 
 def test_agenda_service_absent(agenda, monkeypatch):
