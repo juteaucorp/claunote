@@ -5,6 +5,8 @@
 <article class="juridique">
 <h1>Tes données</h1>
 <p class="doux">Ce que Claunote garde sur toi, où, pour combien de temps, et qui peut le voir. Version {{ version }}.</p>
+{% if compte and not sans_nav %}<p class="carte accent"><strong>Tout récupérer :</strong> tes cours, notes, fiches,
+  flashcards et campagnes en un zip, formats ouverts. <a href="/compte#export">Télécharger toutes mes données</a></p>{% endif %}
 
 <div class="carte schema" aria-label="Où vont tes données">
 <pre>
