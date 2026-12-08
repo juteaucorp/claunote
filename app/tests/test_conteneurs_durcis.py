@@ -92,7 +92,7 @@ def test_permissions_avant_les_services_sans_root():
         assert "permissions: {condition: service_completed_successfully}" in SERVICES[nom], nom
     script = (RACINE / "infra" / "permissions.sh").read_text()
     assert "chown -h" in script and "-xdev" in script   # jamais au travers d'un lien ni sur un autre disque
-    assert script.count("chmod") == 2 and script.count("! -type l") == 0 and "-type d" in script and "-type f" in script
+    assert "-type d ! -perm -070 -exec chmod" in script and "-type f ! -perm -060 -exec chmod" in script
     # groupe 0 + umask 002 : l'ancienne version (root sans privilèges) relit ces fichiers après un retour arrière
     assert '-exec chown -h "$u:0"' in script
     assert "umask 002" in SERVICES["worker"]
