@@ -194,6 +194,9 @@
   .boite-overtype { border: 1px solid var(--bord); border-radius: 14px; overflow: hidden; background: var(--carte); }
   .boite-overtype:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-pale); }
   .boite-overtype textarea { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  /* Le texte mis en forme doit passer à la ligne EXACTEMENT comme le champ invisible posé dessus, sinon le curseur
+     tombe au milieu d'un mot (#198) : pas de « text-wrap: pretty/balance » (finitions, sur li/h1-h3) ici. */
+  .boite-overtype, .boite-overtype * { text-wrap-style: auto !important; }
   .rendu-note { min-height: 30vh; }
   .rendu-note li.tache { list-style: none; margin-left: -1.3em; }
   .rendu-note li.tache input { margin-right: 6px; }
