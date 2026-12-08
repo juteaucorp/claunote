@@ -130,3 +130,48 @@ def vecteur_question(question: str) -> list[float] | None:
     while len(_questions) > QUESTIONS_GARDEES:
         _questions.pop(next(iter(_questions)))
     return v[0]
+
+
+# --- Recherche globale : le sens des notes, des révisions et des articles récents --------------------------------
+#
+#     notes (2 min après la dernière frappe) ─┐
+#     révisions prêtes                         ├─► modèle d'embeddings local ─► sens_notes / sens_revisions / sens_articles
+#     articles du dernier mois ────────────────┘   (même article dans un fil en miroir : vecteur recopié, pas recalculé)
+
+GENRES_SENS = ("note", "revision", "article")
+_articles = {"apres": None, "purge": 0.0}   # dernier article vu depuis le démarrage, dernier ménage des vieux vecteurs
+
+
+def vectoriser_global(limite: int = 96, arret=lambda: False) -> int:
+    """Calcule le sens qui manque pour la recherche globale ; renvoie combien d'éléments ont été traités.
+    Comme les passages : seulement si la VM n'est pas saturée et si le modèle d'embeddings est là."""
+    import time
+    if _refus["dimension"] or not db.vecteurs_possibles() or not db.sens_global_possible():
+        return 0
+    if time.monotonic() - _articles["purge"] > 6 * 3600:
+        _articles["purge"] = time.monotonic()
+        db.sens_articles_purger()
+    n = 0
+    for genre in GENRES_SENS:
+        while n < limite and not arret() and not ressources.sature():
+            if genre == "article" and _articles["apres"] is None:
+                _articles["apres"] = db.sens_articles_debut()
+            lot = db.sens_a_calculer(genre, LOT_VECTEURS, _articles["apres"] or 0)
+            if not lot:
+                break
+            connus = db.sens_articles_connus([l["empreinte"] for l in lot]) if genre == "article" else {}
+            # Un texte une seule fois, même présent plusieurs fois dans le lot (articles en miroir)
+            a_calculer = list({l["empreinte"]: l for l in lot if l["empreinte"] not in connus}.values())
+            calcules = local.vecteurs([l["texte"] for l in a_calculer]) if a_calculer else []
+            if calcules is None:          # modèle absent ou éteint : on reprendra plus tard
+                return n
+            par_empreinte = {**connus, **{l["empreinte"]: v for l, v in zip(a_calculer, calcules)}}
+            try:
+                db.sens_poser(genre, lot, [par_empreinte[l["empreinte"]] for l in lot])
+            except Exception:
+                _refus["dimension"] = True   # vecteurs d'une autre taille (OLLAMA_EMBED changé) : les mots seulement
+                return n
+            if genre == "article":
+                _articles["apres"] = lot[-1]["id"]
+            n += len(lot)
+    return n
