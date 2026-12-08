@@ -280,7 +280,7 @@ def _invite(client, faux_comptes, droits):
 
 def test_droit_notes(client, carnet, faux_comptes):
     assert "notes" in comptes.DROITS and "notes" in comptes.DROITS_INVITE and "notes" in comptes.DROITS_CASES
-    assert "Prendre ses notes par matière" in client.get("/comptes").text   # case dans Comptes et invitations
+    assert "Prendre ses notes par matière" in client.get("/comptes/inviter").text   # case dans Comptes et invitations
     _invite(client, faux_comptes, ["bibliotheque"])
     assert client.get("/notes").status_code == 403
     assert client.get("/partages/note/3").status_code == 403

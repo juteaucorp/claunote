@@ -575,6 +575,7 @@ templates.env.globals["est_admin"] = lambda: comptes.est_admin(moi())
 templates.env.globals["paris_tz"] = pronote.PARIS
 templates.env.globals["contact"] = (os.environ.get("CLAUNOTE_CONTACT") or "").strip()   # mentions légales
 templates.env.globals["disque_admin"] = lambda: disque.etat() if comptes.est_admin(moi()) else None
+templates.env.globals["disque_alerte"] = lambda: (disque.etat() or {}).get("niveau") in ("attention", "critique")
 templates.env.globals["nb_mises_a_jour"] = maj.disponibles
 templates.env.globals["nb_actualites"] = lambda: db.nb_actualites_nouvelles()
 
@@ -916,7 +917,7 @@ def retirer_appareil(request: Request, ident: str, suite: str = Form("")):
     k = comptes.trouver(a["compte_id"]) or {}
     securite.noter("appareil_retire", request, f"« {a['nom']} » de @{k.get('identifiant', '?')}")
     if suite == "comptes" and comptes.est_admin(moi()):
-        return _retour_comptes(f"« {a['nom']} » ne peut plus ouvrir le site par Internet.")
+        return _retour_comptes(f"« {a['nom']} » ne peut plus ouvrir le site par Internet.", a["compte_id"])
     return RedirectResponse("/compte#appareils", status_code=303)
 
 
@@ -1335,16 +1336,53 @@ async def installation_enregistrer(request: Request, etape: str):
 
 # --- Comptes : invitations, droits, données de chacun (voir comptes.py) --------------------
 
+# Trois pages (#200, « menu Comptes trop bordélique ») :
+#   /comptes          la liste d'abord (une ligne par compte, comme Réglages) + bouton Inviter
+#   /comptes/inviter  le formulaire d'invitation (modèles de droits) + les jetons en cours
+#   /comptes/{id}     un compte : En bref · Accès · Appareils · Sécurité du compte (actions risquées en bas)
+
+def _contexte_comptes(**plus) -> dict:
+    return {"droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES}, "forfaits": comptes.FORFAIT,
+            "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
+            "maintenant": dt.datetime.now(dt.timezone.utc), **plus}
+
+
 def _page_comptes(request: Request, statut: int = 200, **plus):
     tous = db.comptes()
-    return templates.TemplateResponse(request, "comptes.html", {
-        "comptes": [k for k in tous if not k.get("supprime_le")],
-        "supprimes": [k for k in tous if k.get("supprime_le")], "invitations": db.invitations_recentes(15), "droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES},
-        "droits_invite": comptes.DROITS_INVITE, "forfaits": comptes.FORFAIT, "forfait_invite": comptes.FORFAIT_INVITE,
-        "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
-        "maintenant": dt.datetime.now(dt.timezone.utc), "disque": disque.etat(),
-        "appareils": db.nb_appareils_par_compte(), "appareils_internet": appareils.par_compte(),
-        "tunnel": appareils.actif(), **plus}, status_code=statut)
+    return templates.TemplateResponse(request, "comptes.html", _contexte_comptes(
+        comptes=[k for k in tous if not k.get("supprime_le")], supprimes=[k for k in tous if k.get("supprime_le")],
+        appareils_internet=appareils.par_compte(), **plus), status_code=statut)
+
+
+# Modèles d'invitation : un choix au lieu de 8 cases (les cases restent sous « Personnaliser »)
+MODELES_INVITATION = {
+    "tout": ("Tout", "Toutes les rubriques, l'IA sur demande", comptes.DROITS_INVITE),
+    "reviser": ("Réviser", "Ses cours, ses notes et les révisions, l'IA sur demande",
+                ["bibliotheque", "deposer", "reviser", "notes", "claude_demande"]),
+    "lecture": ("Lecture seule", "Voir les cours et les actualités, sans IA", ["bibliotheque", "actualites"]),
+}
+
+
+def _page_inviter(request: Request, statut: int = 200, **plus):
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    jetons = db.invitations_recentes(15)
+    return templates.TemplateResponse(request, "comptes_inviter.html", _contexte_comptes(
+        droits_invite=comptes.DROITS_INVITE, forfait_invite=comptes.FORFAIT_INVITE,
+        modeles={m: (nom, aide, [d for d in dr if d in comptes.DROITS_CASES], comptes.niveau_forfait({"droits": dr}))
+                 for m, (nom, aide, dr) in MODELES_INVITATION.items()},
+        en_cours=[i for i in jetons if not i["utilise_le"] and i["expire_le"] > maintenant],
+        passes=[i for i in jetons if i["utilise_le"] or i["expire_le"] <= maintenant], **plus), status_code=statut)
+
+
+def _page_compte(request: Request, compte_id: int, statut: int = 200, **plus):
+    k = next((c for c in db.comptes() if c["id"] == compte_id and not c.get("supprime_le")), None)
+    if not k:
+        raise HTTPException(404, "compte inconnu")
+    tous = [c for c in db.comptes() if not c.get("supprime_le")]
+    return templates.TemplateResponse(request, "comptes_fiche.html", _contexte_comptes(
+        k=k, autres=[c for c in tous if c["id"] != compte_id and c["actif"]], plusieurs=len(tous) > 1,
+        ses_appareils=appareils.par_compte().get(compte_id, []), abonnes=db.nb_appareils_par_compte().get(compte_id, 0),
+        tunnel=appareils.actif(), **plus), status_code=statut)
 
 
 def _lien_jeton(request: Request, jeton: str) -> str:
@@ -1356,18 +1394,28 @@ def page_comptes(request: Request, message: str = ""):
     return _page_comptes(request, message=message)
 
 
+@app.get("/comptes/inviter", response_class=HTMLResponse)
+def page_inviter(request: Request, message: str = ""):
+    return _page_inviter(request, message=message)
+
+
+@app.get("/comptes/{compte_id}", response_class=HTMLResponse)
+def page_compte(request: Request, compte_id: int, message: str = ""):
+    return _page_compte(request, compte_id, message=message)
+
+
 @app.post("/comptes/inviter", response_class=HTMLResponse)
 def inviter(request: Request, role: str = Form("invite"), droits: list[str] = Form([]), note: str = Form(""),
             forfait: str = Form(comptes.FORFAIT_INVITE), appareil: str = Form("")):
     appareil = " ".join(appareil.split())[:60]
     if not appareil:
-        return _page_comptes(request, 400, erreur="Donne le nom de l'appareil de la personne (ex. « iPhone de Camille ») : "
+        return _page_inviter(request, 400, erreur="Donne le nom de l'appareil de la personne (ex. « iPhone de Camille ») : "
                                                   "le lien d'invitation l'autorise à ouvrir le site par Internet.")
     jeton, fin = comptes.inviter(moi()["id"], role, comptes.avec_forfait(droits, forfait), note, appareil)
     securite.noter("invitation", request, f"jeton créé ({comptes.ROLES.get(role, role)}, valable "
                    f"{comptes.DUREE_JETON // 60} min, appareil « {appareil} »)"
                    f"{' : ' + note.strip()[:60] if note.strip() else ''}")
-    return _page_comptes(request, jeton={"valeur": jeton, "lien": _lien_jeton(request, jeton), "fin": fin,
+    return _page_inviter(request, jeton={"valeur": jeton, "lien": _lien_jeton(request, jeton), "fin": fin,
                                          "genre": "compte", "appareil": appareil})
 
 
@@ -1380,7 +1428,7 @@ def notification_test_comptes(request: Request, comptes_: list[int] = Form([], a
     """L'admin envoie une notification de test aux comptes choisis (sur tous leurs appareils abonnés)."""
     choisis = [k for k in db.comptes() if k["id"] in set(comptes_)]
     if not choisis:
-        return _page_comptes(request, 400, erreur="Coche au moins un compte pour envoyer la notification de test.")
+        return _page_comptes(request, 400, erreur="Choisis au moins un compte pour envoyer la notification de test.")
     corps = " ".join(texte.split())[:200] or TEXTE_TEST
     resultats = []
     for k in choisis:
@@ -1395,7 +1443,8 @@ def notification_test_comptes(request: Request, comptes_: list[int] = Form([], a
         else:
             resultats.append(f"{nom} : aucun appareil abonné")
     securite.noter("notification_test", request, f"vers {', '.join('@' + k['identifiant'] for k in choisis)}")
-    return _retour_comptes("Notification de test : " + " ; ".join(resultats) + ".")
+    return _retour_comptes("Notification de test : " + " ; ".join(resultats) + ".",
+                           choisis[0]["id"] if len(choisis) == 1 else None)
 
 
 def _cible(compte_id: int, supprime: bool = False) -> dict:
@@ -1407,8 +1456,10 @@ def _cible(compte_id: int, supprime: bool = False) -> dict:
     return compte
 
 
-def _retour_comptes(message: str) -> RedirectResponse:
-    return RedirectResponse("/comptes?" + urlencode({"message": message}), status_code=303)
+def _retour_comptes(message: str, compte_id: int | None = None) -> RedirectResponse:
+    """Retour à la liste, ou à la page du compte concerné."""
+    return RedirectResponse(f"/comptes{'/' + str(compte_id) if compte_id else ''}?" + urlencode({"message": message}),
+                            status_code=303)
 
 
 @app.post("/comptes/{compte_id}/modifier", response_class=HTMLResponse)
@@ -1420,14 +1471,14 @@ def modifier_compte(request: Request, compte_id: int, role: str = Form("invite")
     actif_ = actif == "1"
     perd_admin = cible["role"] == "admin" and (role != "admin" or not actif_)
     if perd_admin and (compte_id == moi()["id"] or db.nb_admins_actifs(sauf=compte_id) == 0):
-        return _page_comptes(request, 400, erreur="Il faut toujours au moins un admin actif, et tu ne peux pas "
-                                                  "te retirer tes propres droits d'admin.")
+        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif, et tu ne peux "
+                                                             "pas te retirer tes propres droits d'admin.")
     if compte_id == 1 and role != "admin":
-        return _page_comptes(request, 400, erreur="Le compte d'origine reste admin.")
+        return _page_compte(request, compte_id, 400, erreur="Le compte d'origine reste admin.")
     try:
         fin = dt.datetime.combine(dt.date.fromisoformat(expire_le), dt.time(23, 59), pronote.PARIS) if expire_le else None
     except ValueError:
-        return _page_comptes(request, 400, erreur="Date de fin d'accès illisible.")
+        return _page_compte(request, compte_id, 400, erreur="Date de fin d'accès illisible.")
     droits_ = comptes.avec_forfait(droits, forfait)
     db.maj_compte(compte_id, role=role, droits=droits_, actif=actif_, expire_le=fin, nom=nom.strip()[:60] or None,
                   **({"tout_voir": False} if role != "admin" else {}))
@@ -1437,7 +1488,15 @@ def modifier_compte(request: Request, compte_id: int, role: str = Form("invite")
     securite.noter("compte_modifie", request, f"« {cible['identifiant']} » : {comptes.ROLES[role]}, "
                    f"{'actif' if actif_ else 'désactivé'}, droits {', '.join(droits_) or 'aucun'}"
                    + (f", jusqu'au {expire_le}" if expire_le else ""))
-    return _retour_comptes(f"Compte « {cible['identifiant']} » enregistré.")
+    return _retour_comptes(f"Compte « {cible['identifiant']} » enregistré.", compte_id)
+
+
+@app.post("/comptes/{compte_id}/acces", response_class=HTMLResponse)
+def acces_compte(request: Request, compte_id: int, actif: str = Form(""), expire_le: str = Form("")):
+    """Carte « Sécurité du compte » : actif ou non, fin d'accès ; rôle, droits et forfait ne bougent pas."""
+    k = _cible(compte_id)
+    return modifier_compte(request, compte_id, role=k["role"], droits=list(k.get("droits") or []), actif=actif,
+                           expire_le=expire_le, nom=k.get("nom") or "", forfait=comptes.niveau_forfait(k))
 
 
 @app.post("/comptes/{compte_id}/deconnecter")
@@ -1448,7 +1507,7 @@ def deconnecter_compte(request: Request, compte_id: int):
     securite.noter("compte_deconnecte", request, f"« {cible['identifiant']} » déconnecté partout")
     if compte_id == moi()["id"]:
         return RedirectResponse("/connexion", status_code=303)
-    return _retour_comptes(f"« {cible['identifiant']} » est déconnecté de tous ses appareils.")
+    return _retour_comptes(f"« {cible['identifiant']} » est déconnecté de tous ses appareils.", compte_id)
 
 
 @app.post("/comptes/{compte_id}/apercu")
@@ -1456,7 +1515,7 @@ def voir_en_tant_que(request: Request, compte_id: int):
     """Admin : regarder le site comme ce compte le voit (lecture seule, 1 h, bandeau pour revenir). Voir apercu.py."""
     cible = _cible(compte_id)
     if compte_id == moi()["id"]:
-        return _retour_comptes("C'est ton propre compte : rien à voir de plus.")
+        return _retour_comptes("C'est ton propre compte : rien à voir de plus.", compte_id)
     securite.noter("apercu", request, f"début : « {moi()['identifiant']} » voit le site comme "
                                       f"« {cible['identifiant']} » (lecture seule, 1 h)")
     r = RedirectResponse(_premiere_page(cible), status_code=303)
@@ -1473,7 +1532,7 @@ def quitter_apercu(request: Request):
     if vu:
         securite.noter("apercu", request, f"fin : « {vu['admin']['identifiant']} » ne voit plus le site comme "
                                           f"« {vu['compte']['identifiant']} »")
-        suite = f"/comptes#compte-{vu['compte']['id']}"
+        suite = f"/comptes/{vu['compte']['id']}"
     r = RedirectResponse(suite, status_code=303)
     r.delete_cookie(apercu.COOKIE)
     return r
@@ -1485,7 +1544,7 @@ def code_appareil_pour(request: Request, compte_id: int):
     cible = _cible(compte_id)
     code = appareils.nouveau_code(compte_id, par_admin=True)
     securite.noter("code_cree", request, f"code valable 15 min pour @{cible['identifiant']} (par l'admin)")
-    return _page_comptes(request, code_appareil={"valeur": code, "pour": cible["identifiant"], "compte_id": compte_id})
+    return _page_compte(request, compte_id, code_appareil={"valeur": code, "pour": cible["identifiant"], "compte_id": compte_id})
 
 
 @app.post("/comptes/appareils/{ident}/deplacer")
@@ -1499,7 +1558,7 @@ def deplacer_appareil(request: Request, ident: str, compte: int = Form(...)):
     appareils.deplacer(ident, compte)
     securite.noter("appareil_deplace", request, f"« {avant['nom']} » de @{de.get('identifiant', '?')} "
                    f"vers @{cible['identifiant']}")
-    return _retour_comptes(f"« {avant['nom']} » est maintenant l'appareil par défaut de @{cible['identifiant']}.")
+    return _retour_comptes(f"« {avant['nom']} » est maintenant l'appareil par défaut de @{cible['identifiant']}.", compte)
 
 
 @app.post("/comptes/{compte_id}/mot-de-passe", response_class=HTMLResponse)
@@ -1507,19 +1566,19 @@ def lien_mot_de_passe(request: Request, compte_id: int):
     cible = _cible(compte_id)
     jeton, fin = comptes.lien_mot_de_passe(moi()["id"], compte_id)
     securite.noter("lien_mot_de_passe", request, f"pour « {cible['identifiant']} », valable {comptes.DUREE_JETON // 60} min")
-    return _page_comptes(request, jeton={"valeur": jeton, "lien": _lien_jeton(request, jeton), "fin": fin,
-                                         "genre": "mot_de_passe", "pour": cible["identifiant"]})
+    return _page_compte(request, compte_id, jeton={"valeur": jeton, "lien": _lien_jeton(request, jeton), "fin": fin,
+                                                    "genre": "mot_de_passe", "pour": cible["identifiant"]})
 
 
 @app.post("/comptes/{compte_id}/supprimer", response_class=HTMLResponse)
 def supprimer_compte(request: Request, compte_id: int, confirmation: str = Form("")):
     cible = _cible(compte_id)
     if compte_id in (1, moi()["id"]):
-        return _page_comptes(request, 400, erreur="Ni ton propre compte ni le compte d'origine ne peuvent être supprimés.")
+        return _page_compte(request, compte_id, 400, erreur="Ni ton propre compte ni le compte d'origine ne peuvent être supprimés.")
     if confirmation.strip().lower() != cible["identifiant"]:
-        return _page_comptes(request, 400, erreur=f"Pour supprimer, tape exactement « {cible['identifiant']} ».")
+        return _page_compte(request, compte_id, 400, erreur=f"Pour supprimer, tape exactement « {cible['identifiant']} ».")
     if cible["role"] == "admin" and db.nb_admins_actifs(sauf=compte_id) == 0:
-        return _page_comptes(request, 400, erreur="Il faut toujours au moins un admin actif.")
+        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif.")
     db.fermer_compte(compte_id)
     comptes.oublier(compte_id)
     appareils.retirer_du_compte(compte_id)
@@ -1546,7 +1605,8 @@ def effacer_compte(request: Request, compte_id: int, confirmation: str = Form(""
 def annuler_invitation(request: Request, invitation_id: int):
     db.annuler_invitation(invitation_id)
     securite.noter("invitation_annulee", request, f"jeton n° {invitation_id}")
-    return _retour_comptes("Jeton annulé : il ne marche plus.")
+    return RedirectResponse("/comptes/inviter?" + urlencode({"message": "Jeton annulé : il ne marche plus."}),
+                            status_code=303)
 
 
 @app.post("/comptes/tout-voir")
@@ -1725,7 +1785,6 @@ def page_securite(request: Request, gravite: str = "", page: int = 1, message: s
         "lignes": lignes, "total": total, "page": page, "pages": max(1, -(-total // PAR_PAGE_SECURITE)),
         "gravite": gravite, "gravites": GRAVITES, "libelles": {k: v[1] for k, v in securite.TYPES.items()},
         "bilan": db.securite_bilan(), "e": securite.etat(), "message": message, "erreur": erreur[:300],
-        "cle_presente": reglages.CLE.is_file(),
         "alertes_actives": notifications.preferences(None).get("securite", True), "abonnes": len(db.abonnements()),
         "appareils": appareils.liste(), "par_tunnel": appareils.par_tunnel(request.headers),
         "cf": cloudflare.etat(), "cf_actif": cloudflare.actif(), "cf_seuil": cloudflare.PIC_MIN,
@@ -1762,7 +1821,8 @@ def telecharger_cle_sauvegarde(request: Request, mot_de_passe: str = Form("")):
 
 
 def _securite_erreur(texte: str) -> RedirectResponse:
-    return RedirectResponse("/securite?" + urlencode({"erreur": texte}) + "#cle", status_code=303)
+    """La clé de sauvegarde est sur Serveur → Sauvegardes (#200) : l'erreur y revient."""
+    return RedirectResponse("/etat/sauvegardes?" + urlencode({"erreur": texte}) + "#cle", status_code=303)
 
 
 @app.post("/securite/cloudflare")
@@ -4788,10 +4848,23 @@ def page_etat(request: Request):
         "indispo": indispo, "bilan": db.bilan_ia(24), "appels": db.appels_ia(25),
         "par_compte": _sans_erreur(lambda: db.bilan_ia_comptes(24)) if comptes.est_admin(moi()) else None, "plafond": plafond.plafond(), "libelles": modeles.LIBELLES,
         "maximum": modeles.maximum(), "sonde_demandee": db.etat_valeur("claude_sonde") is not None,
-        "sonde": {**(s.get("sonde") or {}), "le": _instant((s.get("sonde") or {}).get("le"))},
-        "disque": (d := _sans_erreur(disque.etat)),
-        "paris": pronote.PARIS, "repartition": disque.repartition(utilise_go=(d or {}).get("utilise_go")) if comptes.est_admin(moi()) else None,
-        **(_sante_et_sauvegardes() if comptes.est_admin(moi()) else {})})
+        "sonde": {**(s.get("sonde") or {}), "le": _instant((s.get("sonde") or {}).get("le"))}, "paris": pronote.PARIS})
+
+
+# Serveur en onglets (#200) : État (ce qui tourne) · Ressources (disque, santé) · Sauvegardes (+ clé) · Analyses · MAJ
+@app.get("/etat/ressources", response_class=HTMLResponse)
+def page_ressources(request: Request):
+    d = _sans_erreur(disque.etat)
+    return templates.TemplateResponse(request, "etat_ressources.html", {
+        "heure": _heure_fr, "paris": pronote.PARIS, "disque": d,
+        "repartition": disque.repartition(utilise_go=(d or {}).get("utilise_go")), **_sante_et_sauvegardes()})
+
+
+@app.get("/etat/sauvegardes", response_class=HTMLResponse)
+def page_sauvegardes(request: Request, erreur: str = ""):
+    return templates.TemplateResponse(request, "etat_sauvegardes.html", {
+        "heure": _heure_fr, "paris": pronote.PARIS, "erreur": erreur[:300], "cle_presente": reglages.CLE.is_file(),
+        **_sante_et_sauvegardes()})
 
 
 def _sante_et_sauvegardes() -> dict:

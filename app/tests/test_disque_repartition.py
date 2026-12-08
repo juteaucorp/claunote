@@ -53,7 +53,7 @@ def test_page_etat_affiche_la_repartition(client, monkeypatch, tmp_path):
     monkeypatch.setattr(disque, "REPARTITION_FICHIER", f)
     monkeypatch.setattr(disque, "etat", lambda *a, **k: {"total_go": 58.8, "libre_go": 15.5, "utilise_go": 43.3,
                                                       "part_libre": 0.26, "niveau": "ok", "phrase": "16 Go libres"})
-    page = client.get("/etat").text
+    page = client.get("/etat/ressources").text
     assert 'class="jauge-repartition"' in page and "Cache de construction" in page
     assert "Base de données" in page and "Go libérables" in page and "Système et autres" in page
 
@@ -62,4 +62,4 @@ def test_page_etat_sans_mesure(client, monkeypatch, tmp_path):
     monkeypatch.setattr(disque, "REPARTITION_FICHIER", tmp_path / "rien.json")
     monkeypatch.setattr(disque, "etat", lambda *a, **k: {"total_go": 58.8, "libre_go": 15.5, "utilise_go": 43.3,
                                                       "part_libre": 0.26, "niveau": "ok", "phrase": "16 Go libres"})
-    assert "pas encore mesurée" in client.get("/etat").text
+    assert "pas encore mesurée" in client.get("/etat/ressources").text

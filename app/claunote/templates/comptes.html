@@ -4,229 +4,74 @@
 {% block contenu %}
 {% from "_onglets.html" import onglets %}
 {{ onglets('comptes', 'comptes') }}
-<h1>Comptes</h1>
-<p class="doux">Chaque compte a <strong>ses propres données</strong> (cours, fiches, cartes, questions). Une personne ne
-  peut créer son compte qu'avec un <strong>jeton que tu lui donnes</strong>, valable {{ duree_min }} min et une seule fois.</p>
+{# La liste d'abord : une ligne par compte (comme Réglages), tout le détail sur la page du compte #}
+<div class="titre-comptes">
+  <h1>Comptes <span class="doux">({{ comptes|length }})</span></h1>
+  <a href="/comptes/inviter" class="bouton principal">{{ icone('nouveau', 18) }}Inviter</a>
+</div>
 {% if message %}<p class="carte accent">{{ message }}</p>{% endif %}
 {% if erreur %}<p class="carte alerte">{{ erreur }}</p>{% endif %}
 
-{% if jeton %}
-<div class="carte accent jeton" style="max-width: 640px">
-  <strong>{% if jeton.genre == 'mot_de_passe' %}Lien de nouveau mot de passe pour « {{ jeton.pour }} »{% else %}Jeton d'invitation{% endif %}</strong>
-  <p class="doux">Affiché <strong>une seule fois</strong>. Valable jusqu'à {{ jeton.fin|paris }} ({{ duree_min }} min), pour un seul usage.
-    Envoie-le par un canal sûr (en main propre, message privé).</p>
-  {% if jeton.appareil %}<p>Ouvert par Internet, ce lien <strong>approuve aussi l'appareil « {{ jeton.appareil }} »</strong>
-    (celui qui crée le compte), relié à ce compte. Pas besoin de VPN.</p>{% endif %}
-  <p class="valeur"><code id="valeur-jeton">{{ jeton.valeur }}</code></p>
-  <p class="lien"><input readonly value="{{ jeton.lien }}" id="lien-jeton" aria-label="Lien" onclick="this.select()"></p>
-  <div class="actions"><button type="button" class="principal" onclick="navigator.clipboard.writeText(document.getElementById('lien-jeton').value).then(() => this.textContent = 'Lien copié')">Copier le lien</button></div>
+<div class="carte liste-comptes">
+  {% for k in comptes %}
+  {% set dernier = derniere_fois(k) %}
+  {% set nb_app = appareils_internet.get(k.id, [])|length %}
+  <a href="/comptes/{{ k.id }}" class="ligne-compte" id="compte-{{ k.id }}">
+    <span class="avatar {{ 'admin' if k.role == 'admin' }}">{{ (k.nom or k.identifiant)[:1]|upper }}</span>
+    <span class="texte">
+      <strong>{{ k.nom or k.identifiant }}</strong> <span class="doux">@{{ k.identifiant }}</span>
+      {% if k.id == moi().id %}<span class="doux">(toi)</span>{% endif %}
+      <span class="etiquette {{ 'admin' if k.role == 'admin' }}">{{ roles[k.role] }}</span>
+      {% if not k.actif %}<span class="etiquette eteint">désactivé</span>{% endif %}
+      {% if en_ligne(k.vu_le) %}<span class="etiquette en-ligne">● en ligne</span>{% endif %}
+      <small>{% if dernier %}{{ 'Actif maintenant' if en_ligne(k.vu_le) else 'Vu ' ~ (dernier.quand|depuis) }}{% if dernier.appareil %} · {{ dernier.appareil }}{% endif %}{% else %}Jamais connecté{% endif %}
+        · {{ nb_app }} appareil{{ 's' if nb_app > 1 }}{% if k.expire_le %} · jusqu'au {{ k.expire_le|paris }}{% endif %}</small>
+    </span>
+    <span class="chevron">{{ icone('fleche', 16) }}</span>
+  </a>
+  {% endfor %}
 </div>
-{% endif %}
-
-{% if code_appareil %}
-<div class="carte accent jeton" style="max-width: 640px" id="code-appareil">
-  <strong>Code d'appareil pour @{{ code_appareil.pour }}</strong>
-  <p class="valeur"><code>{{ code_appareil.valeur }}</code></p>
-  <p class="doux">À taper sur le nouvel appareil, à l'adresse Internet du site : il sera relié à ce compte.
-    Valable 15 min, une seule fois ; il remplace le code précédent de ce compte. Dans l'appli iPhone, à taper <em>dans l'appli</em>.</p>
-</div>
-{% endif %}
-
-<div class="carte" style="max-width: 640px" id="inviter">
-  <strong>Inviter quelqu'un</strong>
-  <form method="post" action="/comptes/inviter">
-    <p><label>Pour qui (note pour toi, facultatif)<br><input name="note" maxlength="120" placeholder="ex. Camille, BTS SIO"></label></p>
-    <p><label>Nom de son appareil<br><input name="appareil" maxlength="60" required placeholder="ex. iPhone de Camille"></label>
-      <br><span class="doux">Le lien l'autorise à ouvrir le site <strong>par Internet, sans VPN</strong>. Il pourra ajouter
-        d'autres appareils ensuite (Réglages → Compte).</span></p>
-    <p><label>Rôle<br><select name="role">{% for r, nom in roles.items() %}<option value="{{ r }}" {{ 'selected' if r == 'invite' }}>{{ nom }}</option>{% endfor %}</select></label></p>
-    <fieldset class="droits"><legend>Droits</legend>
-      {% for d, (nom, aide) in droits.items() %}
-      <label><input type="checkbox" name="droits" value="{{ d }}" {{ 'checked' if d in droits_invite }}> <span><strong>{{ nom }}</strong><br><span class="doux">{{ aide }}</span></span></label>
-      {% endfor %}
-    </fieldset>
-    <fieldset class="droits"><legend>Forfait Claude (ton abonnement)</legend>
-      {% for f, (nom, aide) in forfaits.items() %}
-      <label><input type="radio" name="forfait" value="{{ f }}" {{ 'checked' if f == forfait_invite }}> <span><strong>{{ nom }}</strong><br><span class="doux">{{ aide }}</span></span></label>
-      {% endfor %}
-    </fieldset>
-    <p class="doux">Un admin a tous les droits, y compris « Tout voir » et le forfait en autonomie.</p>
-    <button class="principal">Créer un jeton ({{ duree_min }} min)</button>
-  </form>
-</div>
-
-<details class="carte" style="max-width: 640px" id="notif-test">
-  <summary><strong>Envoyer une notification de test</strong>
-    <br><span class="doux">À un ou plusieurs comptes, sur tous leurs appareils abonnés (même pendant leurs heures de silence).</span></summary>
-  <form method="post" action="/comptes/notification-test">
-    <fieldset class="droits"><legend>À qui</legend>
-      {% for k in comptes if k.actif %}
-      {% set n = appareils.get(k.id, 0) %}
-      <label><input type="checkbox" name="comptes" value="{{ k.id }}" {{ 'disabled' if not n }}> <span><strong>{{ k.nom or k.identifiant }}</strong>
-        <span class="doux">@{{ k.identifiant }}{% if k.id == moi().id %} (toi){% endif %} · {% if n %}{{ n }} appareil{{ 's' if n > 1 }}{% else %}aucun appareil abonné{% endif %}</span></span></label>
-      {% endfor %}
-    </fieldset>
-    <p><label>Message (facultatif)<br><input name="texte" maxlength="200" placeholder="Notification de test envoyée par l'admin 🔔"></label></p>
-    <button class="principal">Envoyer le test</button>
-  </form>
-</details>
-
-<h2>Comptes ({{ comptes|length }})</h2>
-{% for k in comptes %}
-<details class="carte compte" id="compte-{{ k.id }}" {{ 'open' if comptes|length <= 2 and k.id != moi().id }}>
-  <summary><strong>{{ k.nom or k.identifiant }}</strong> <span class="doux">@{{ k.identifiant }}</span>
-    <span class="etiquette {{ 'admin' if k.role == 'admin' }}">{{ roles[k.role] }}</span>
-    {% if not k.actif %}<span class="etiquette eteint">désactivé</span>{% endif %}
-    {% if k.expire_le %}<span class="etiquette">jusqu'au {{ k.expire_le|paris }}</span>{% endif %}
-    {% if k.id == moi().id %}<span class="doux">(toi)</span>{% endif %}
-    {% if en_ligne(k.vu_le) %}<span class="etiquette en-ligne">● en ligne</span>{% endif %}
-    {% set ses_appareils = appareils_internet.get(k.id, []) %}
-    {# Une connexion dure 30 jours : la date utile est la dernière fois que le site a été ouvert (activité), pas le dernier mot de passe tapé #}
-    {% set dernier = derniere_fois(k) %}
-    <br><span class="derniere-connexion">{% if dernier %}{{ 'Actif maintenant' if en_ligne(k.vu_le) else 'Vu' }} : <strong>{{ dernier.quand|paris }}</strong> <span class="doux">({{ dernier.quand|depuis }}){% if dernier.appareil %} · {{ dernier.appareil }}{% endif %}</span>{% else %}<strong>Jamais connecté</strong>{% endif %}</span>
-    <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s)
-      · {% if ses_appareils %}{{ ses_appareils|length }} appareil{{ 's' if ses_appareils|length > 1 }} par Internet{% else %}aucun appareil par Internet{% endif %}</span></summary>
-  <div class="connexion-compte">
-    <strong>Connexion</strong>
-    {% if k.connecte_le or k.vu_le %}
-    <dl>
-      <dt>Dernière connexion</dt>
-      <dd>{% if k.connecte_le %}{{ k.connecte_le|paris }} <span class="doux">({{ k.connecte_le|depuis }})</span>{% if k.connexion_appareil %}<br><span class="doux">{{ k.connexion_appareil }}</span>{% endif %}{% else %}<span class="doux">pas encore enregistrée</span>{% endif %}</dd>
-      <dt>Dernière activité</dt>
-      <dd>{% if k.vu_le %}{{ k.vu_le|paris }} <span class="doux">({{ k.vu_le|depuis }})</span>{% if k.vu_appareil %}<br><span class="doux">{{ k.vu_appareil }}</span>{% endif %}{% else %}<span class="doux">pas encore enregistrée</span>{% endif %}</dd>
-    </dl>
-    <p class="doux">Une connexion dure 30 jours : la dernière connexion est le dernier mot de passe (ou lien) utilisé, la dernière activité dit quand le site a vraiment été ouvert (à la minute près, heure de Paris).</p>
-    {% else %}<p class="doux">Ce compte ne s'est encore jamais connecté.</p>{% endif %}
-  </div>
-  <div class="appareils-compte" id="appareils-{{ k.id }}">
-    <strong>Appareils par Internet</strong>{% if not tunnel %} <span class="doux">(contrôle coupé : CLAUNOTE_TUNNEL_APPAREILS=0)</span>{% endif %}
-    {% if ses_appareils %}
-    <ul class="jetons">
-      {% for a in ses_appareils %}
-      <li><span><strong>{{ a.nom }}</strong>
-        {% if k.role != 'admin' %}<span class="etiquette">{{ 'par défaut' if appareil_par_defaut(a) else 'emplacement libre' }}</span>{% endif %}
-        <br><span class="doux">{% if a.origine == 'invitation' %}lien d'invitation · {% endif %}ajouté {{ a.cree|paris }}{% if a.vu %} · vu {{ a.vu|paris }}{% endif %}</span></span>
-        <span class="actions-appareil">
-        {% if comptes|length > 1 %}
-        <form method="post" action="/comptes/appareils/{{ a.id|urlencode }}/deplacer">
-          <select name="compte" aria-label="Déplacer {{ a.nom }} vers" required>
-            <option value="" selected disabled>Déplacer vers…</option>
-            {% for autre in comptes if autre.id != k.id and autre.actif %}<option value="{{ autre.id }}">{{ autre.nom or autre.identifiant }} (@{{ autre.identifiant }})</option>{% endfor %}
-          </select><button>Déplacer</button></form>
-        {% endif %}
-        <form method="post" action="/appareils/{{ a.id|urlencode }}/retirer" onsubmit="return confirm('Retirer {{ a.nom }} ? Il ne pourra plus ouvrir le site par Internet sans un nouveau code.')">
-          <input type="hidden" name="suite" value="comptes"><button class="lien-danger">Retirer</button></form>
-        </span></li>
-      {% endfor %}
-    </ul>
-    {% else %}<p class="doux">Aucun : hors VPN, ce compte ne peut pas ouvrir le site.</p>{% endif %}
-    <form method="post" action="/comptes/{{ k.id }}/appareil-code"><button title="Code de 15 min à taper sur le nouvel appareil : ce sera un appareil par défaut, que la personne ne peut pas retirer">Code pour un nouvel appareil (par défaut)</button></form>
-    {% if k.role != 'admin' %}<p class="doux">La personne ne retire pas ses appareils par défaut ; elle gère elle-même <strong>un</strong> appareil en plus (emplacement libre).</p>{% endif %}
-  </div>
-  <form method="post" action="/comptes/{{ k.id }}/modifier">
-    <p><label>Nom affiché<br><input name="nom" value="{{ k.nom or '' }}" maxlength="60"></label></p>
-    <p><label>Rôle<br><select name="role" {{ 'disabled' if k.id == 1 }}>{% for r, nom in roles.items() %}<option value="{{ r }}" {{ 'selected' if r == k.role }}>{{ nom }}</option>{% endfor %}</select></label>
-      {% if k.id == 1 %}<input type="hidden" name="role" value="admin"><br><span class="doux">Compte d'origine : toujours admin.</span>{% endif %}</p>
-    <fieldset class="droits" {{ 'disabled' if k.role == 'admin' }}><legend>Droits{% if k.role == 'admin' %} (un admin les a tous){% endif %}</legend>
-      {% for d, (nom, aide) in droits.items() %}
-      <label><input type="checkbox" name="droits" value="{{ d }}" {{ 'checked' if d in (k.droits or []) or k.role == 'admin' }}> <strong>{{ nom }}</strong></label>
-      {% endfor %}
-    </fieldset>
-    {% set niv = niveau_forfait(k) %}
-    <fieldset class="droits forfait" {{ 'disabled' if k.role == 'admin' }}><legend>Forfait Claude</legend>
-      {% for f, (nom, aide) in forfaits.items() %}
-      <label title="{{ aide }}"><input type="radio" name="forfait" value="{{ f }}" {{ 'checked' if f == niv }}> <strong>{{ nom }}</strong></label>
-      {% endfor %}
-    </fieldset>
-    <p><label><input type="checkbox" name="actif" value="1" {{ 'checked' if k.actif }}> Compte actif (décoché : il ne peut plus se connecter)</label></p>
-    <p><label>Fin d'accès (facultatif)<br><input type="date" name="expire_le" value="{{ k.expire_le.astimezone(paris_tz).date().isoformat() if k.expire_le else '' }}"></label></p>
-    <button class="principal">Enregistrer</button>
-  </form>
-  {% if k.id != moi().id %}
-  <form method="post" action="/comptes/{{ k.id }}/apercu" class="apercu-compte">
-    <button title="Le site tel que ce compte le voit : ses droits, son forfait, ses cours et les cours partagés, son fil d'Actualités. Lecture seule, 1 h, noté dans Sécurité.">👁 Voir en tant que {{ k.nom or k.identifiant }}</button>
-    <span class="doux">Pour vérifier ses droits : tu vois ce qu'il voit, <strong>sans rien pouvoir faire à sa place</strong>.</span>
-  </form>
-  {% endif %}
-  <div class="actions">
-    <form method="post" action="/comptes/{{ k.id }}/deconnecter"><button>Déconnecter partout</button></form>
-    <form method="post" action="/comptes/{{ k.id }}/mot-de-passe"><button title="La personne choisit elle-même son nouveau mot de passe">Lien de nouveau mot de passe</button></form>
-  </div>
-  {% if k.id != 1 and k.id != moi().id %}
-  <form method="post" action="/comptes/{{ k.id }}/supprimer" class="supprimer">
-    <p class="doux">Supprimer le compte : il ne peut plus se connecter. <strong>Ses données restent sur le site</strong>
-      (documents, fiches, notes, contenus publics) : elles ne s'effacent que si la personne le demande.</p>
-    <input name="confirmation" placeholder="tape {{ k.identifiant }} pour confirmer" autocomplete="off" autocapitalize="none">
-    <button class="lien-danger">Supprimer</button>
-  </form>
-  {% endif %}
-</details>
-{% endfor %}
 
 {% if supprimes %}
-<h2>Comptes supprimés ({{ supprimes|length }})</h2>
-<p class="doux">Ils ne peuvent plus se connecter. Leurs données restent ; ce qu'ils avaient rendu public reste partagé.
-  <strong>Efface-les seulement si la personne te le demande.</strong></p>
-{% for k in supprimes %}
-<details class="carte compte" id="compte-{{ k.id }}">
-  <summary><strong>{{ k.nom or k.identifiant }}</strong> <span class="doux">@{{ k.identifiant }}</span>
-    <span class="etiquette eteint">supprimé le {{ k.supprime_le|paris }}</span>
-    <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s) gardés</span></summary>
-  <form method="post" action="/comptes/{{ k.id }}/effacer" class="supprimer">
-    <p class="doux">À la demande de la personne : efface <strong>toutes ses données sur le site</strong> (documents, fiches,
-      cartes, notes, questions). Ses fichiers restent dans kDrive (Etudes/comptes/{{ k.identifiant }}) : à toi de les effacer si besoin.</p>
-    <input name="confirmation" placeholder="tape effacer {{ k.identifiant }}" autocomplete="off" autocapitalize="none">
+<details class="carte supprimes">
+  <summary><strong>Comptes supprimés ({{ supprimes|length }})</strong>
+    <br><span class="doux">Ils ne peuvent plus se connecter ; leurs données restent.</span></summary>
+  <p class="doux"><strong>Efface leurs données seulement si la personne te le demande.</strong> Ce qu'ils avaient rendu public reste partagé.</p>
+  {% for k in supprimes %}
+  <form method="post" action="/comptes/{{ k.id }}/effacer" class="supprimer" id="compte-{{ k.id }}">
+    <p><strong>{{ k.nom or k.identifiant }}</strong> <span class="doux">@{{ k.identifiant }}</span>
+      <span class="etiquette eteint">supprimé le {{ k.supprime_le|paris }}</span>
+      <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s) gardés. Effacer : toutes ses données
+        sur le site ; ses fichiers restent dans kDrive (Etudes/comptes/{{ k.identifiant }}).</span></p>
+    <input name="confirmation" placeholder="tape effacer {{ k.identifiant }}" autocomplete="off" autocapitalize="none" aria-label="Confirmation">
     <button class="lien-danger">Effacer ses données</button>
   </form>
+  {% endfor %}
 </details>
-{% endfor %}
 {% endif %}
 
-<h2>Jetons récents</h2>
-<div class="carte">
-  {% if invitations %}
-  <ul class="jetons">
-    {% for i in invitations %}
-    <li><span>{% if i.genre == 'mot_de_passe' %}Nouveau mot de passe{% if i.pour %} pour @{{ i.pour }}{% endif %}{% else %}Invitation {{ roles.get(i.role, i.role) }}{% if i.note %} : {{ i.note }}{% endif %}{% if i.appareil %} · appareil « {{ i.appareil }} »{% endif %}{% endif %}
-      <br><span class="doux">créé {{ i.cree_le|paris }} ·
-      {% if i.utilise_le %}utilisé {{ i.utilise_le|paris }}{% if i.utilise_par_identifiant %} par @{{ i.utilise_par_identifiant }}{% endif %}
-      {% elif i.expire_le <= maintenant %}expiré{% else %}valable jusqu'à {{ i.expire_le|paris }}{% endif %}</span></span>
-      {% if not i.utilise_le and i.expire_le > maintenant %}<form method="post" action="/comptes/invitations/{{ i.id }}/annuler"><button class="lien-danger">Annuler</button></form>{% endif %}</li>
-    {% endfor %}
-  </ul>
-  {% else %}<p class="doux">Aucun jeton pour l'instant.</p>{% endif %}
-</div>
-
 <style>
-  .jeton .valeur code { font-size: clamp(.85rem, 3.6vw, 1.1rem); white-space: nowrap; }
-  .jeton .lien input { width: 100%; }
-  .droits { border: 1px solid var(--bord); border-radius: 12px; padding: 8px 12px; margin: 0 0 12px; display: grid; gap: 8px; }
-  .droits label { display: flex; gap: 8px; align-items: flex-start; }
-  .droits.forfait { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-  .droits input, .compte input[type=checkbox], .compte input[type=radio] { width: auto; flex: none; margin-top: 4px; }
-  .compte summary { cursor: pointer; line-height: 1.6; }
-  .compte form { margin: 12px 0 0; }
-  .compte .actions form { margin: 0; }
-  .etiquette { display: inline-block; font-size: .78rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--bord); margin-left: 4px; }
+  .titre-comptes { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 640px; }
+  .titre-comptes h1 { margin-bottom: 12px; }
+  .titre-comptes h1 .doux { font-size: .6em; font-weight: 400; }
+  .titre-comptes .bouton { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .liste-comptes { padding: 2px 0; max-width: 640px; }
+  .ligne-compte { display: flex; align-items: center; gap: 12px; padding: 11px 16px; color: var(--texte); text-decoration: none; }
+  .ligne-compte + .ligne-compte { border-top: 1px solid var(--bord); }
+  a.ligne-compte:hover { background: var(--fond-doux); }
+  .ligne-compte .avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center;
+    justify-content: center; font-weight: 600; background: var(--fond-doux); color: var(--texte); border: 1px solid var(--bord); }
+  .ligne-compte .avatar.admin { background: var(--accent-pale); color: var(--accent-fonce); border-color: var(--accent); }
+  .ligne-compte .texte { flex: 1; min-width: 0; line-height: 1.5; }
+  .ligne-compte small { display: block; color: var(--doux); font-size: .84rem; line-height: 1.3; overflow-wrap: anywhere; }
+  .ligne-compte .chevron { color: var(--doux); display: inline-flex; }
+  .etiquette { display: inline-block; font-size: .78rem; padding: 0 8px; border-radius: 999px; border: 1px solid var(--bord); margin-left: 2px; }
   .etiquette.admin { border-color: var(--accent); color: var(--accent-fonce); background: var(--accent-pale); }
   .etiquette.eteint { color: var(--alerte); border-color: var(--alerte); }
-  .supprimer { border-top: 1px solid var(--bord); padding-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .supprimer p { flex-basis: 100%; margin: 0; }
-  .jetons { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-  .jetons li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
-  .jetons form { margin: 0; }
-  .appareils-compte { border-top: 1px solid var(--bord); margin-top: 12px; padding-top: 10px; }
-  .appareils-compte .jetons { margin: 8px 0; }
   .etiquette.en-ligne { color: var(--ok); border-color: var(--ok); }
-  .derniere-connexion { font-size: .92rem; color: var(--texte); font-weight: 400; }
-  .connexion-compte { border-top: 1px solid var(--bord); margin-top: 12px; padding-top: 10px; }
-  .connexion-compte dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0; }
-  .connexion-compte dt { color: var(--doux); }
-  .connexion-compte dd { margin: 0; overflow-wrap: anywhere; }
-  .connexion-compte p { margin: 4px 0 0; font-size: .85rem; }
-  @media (max-width: 480px) { .connexion-compte dl { grid-template-columns: 1fr; gap: 2px; } .connexion-compte dd { margin-bottom: 6px; } }
-  .actions-appareil { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
-  .actions-appareil form { display: flex; gap: 6px; align-items: center; }
-  .actions-appareil select { width: auto; max-width: 180px; }
+  .supprimes { max-width: 640px; margin-top: 14px; }
+  .supprimes summary { cursor: pointer; line-height: 1.5; }
+  .supprimer { border-top: 1px solid var(--bord); padding-top: 10px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .supprimer p { flex-basis: 100%; margin: 0; }
 </style>
 {% endblock %}

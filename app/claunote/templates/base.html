@@ -734,7 +734,7 @@
     <input type="hidden" name="suite" value="{{ chemin }}"><span class="ligne-icone">{{ icone('oeil', 18) }} <span><strong>Tout voir</strong> : tu vois et modifies les données <strong>de tous les comptes</strong>.</span></span>
     <button>Revenir à mes données</button></form>{% endif %}
   {% if est_admin() and installation_a_faire() and not chemin.startswith('/installation') %}<p class="carte accent">L'installation n'est pas finie. <a href="/installation">Continuer l'assistant</a></p>{% endif %}
-  {% set dq = disque_admin() %}{% if dq and dq.niveau in ('attention', 'critique') and not chemin.startswith('/etat') %}<p class="carte alerte ligne-icone">{{ icone('disque', 18) }} <span>{{ dq.phrase }}</span> <a href="/etat">Détails</a></p>{% endif %}
+  {% set dq = disque_admin() %}{% if dq and dq.niveau in ('attention', 'critique') and not chemin.startswith('/etat') %}<p class="carte alerte ligne-icone">{{ icone('disque', 18) }} <span>{{ dq.phrase }}</span> <a href="/etat/ressources">Détails</a></p>{% endif %}
   {# Alerte urgente pas encore vue : pop-up au centre (script plus bas) ; jamais sur Actualités ni en « Voir en tant que » #}
   {% set alerte_pop = alerte_urgente() if peut('actualites') and rubrique != 'actualites' and not vu else None %}
   <script type="application/json" id="maj-alerte-urgente" class="maj">{{ alerte_pop|tojson }}</script>

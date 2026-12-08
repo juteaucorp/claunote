@@ -208,15 +208,17 @@ def test_cle_de_sauvegarde_telechargee_avec_le_mot_de_passe(site, monkeypatch, t
     monkeypatch.setattr(db, "securite_journal", lambda g, limite, decalage: ([], 0))
     monkeypatch.setattr(db, "securite_bilan", lambda: {"alertes_24h": 0, "attention_24h": 0, "alertes_7j": 0,
                                                        "echecs_7j": 0, "ips_internet_7j": 0, "derniere_alerte": None})
-    assert "Pas encore de clé" in site.get("/securite").text
+    assert "Pas encore de clé" in site.get("/etat/sauvegardes").text   # la clé est rangée avec les sauvegardes (#200)
+    assert "/securite/cle-sauvegarde" not in site.get("/securite").text
     r = site.post("/securite/cle-sauvegarde", data={"mot_de_passe": "claunote"}, follow_redirects=False)
     assert r.status_code == 303 and "erreur=" in r.headers["location"] and not cle.exists()   # jamais créée ici
     cle.parent.mkdir()
     cle.write_bytes(b"ABCDEFcle-du-site=\n")
-    page = site.get("/securite").text
+    page = site.get("/etat/sauvegardes").text
     assert "/securite/cle-sauvegarde" in page and "data-telechargement" in page
     r = site.post("/securite/cle-sauvegarde", data={"mot_de_passe": "faux"}, follow_redirects=False)
     assert r.status_code == 303 and "Mot+de+passe+incorrect" in r.headers["location"]
+    assert r.headers["location"].startswith("/etat/sauvegardes?")
     assert "connexion_echec" in _types(site) and "cle_telechargee" not in _types(site)
     r = site.post("/securite/cle-sauvegarde", data={"mot_de_passe": "claunote"})
     assert r.status_code == 200 and r.content == b"ABCDEFcle-du-site=\n"

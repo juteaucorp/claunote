@@ -142,7 +142,7 @@ def test_le_lien_d_invitation_approuve_l_appareil(site, faux_comptes):
     assert invite.get("/compte", headers=CF, follow_redirects=False).status_code == 200   # appareil + session
     assert any("iPhone de Camille" in corps and "@camille" in corps for _, corps in site.alertes)
     # l'admin voit l'appareil sous le compte, avec « Retirer »
-    page = site.get("/comptes").text
+    page = site.get("/comptes/2").text
     assert "iPhone de Camille" in page and "1 appareil par Internet" in page
 
 
@@ -183,7 +183,7 @@ def test_un_invite_ne_retire_que_ses_appareils(site, faux_comptes):
     sien = next(a["id"] for a in appareils.liste() if a["compte_id"] == 2)
     # l'admin, lui, retire l'appareil de n'importe qui depuis la page Comptes
     r = site.post(f"/appareils/{sien}/retirer", data={"suite": "comptes"}, follow_redirects=False)
-    assert r.headers["location"].startswith("/comptes?")
+    assert r.headers["location"].startswith("/comptes/2?")   # retour sur la page du compte
     assert invite.get("/compte", headers=CF, follow_redirects=False).headers["location"].startswith("/appareil")
 
 
@@ -237,11 +237,11 @@ def test_admin_deplace_un_appareil_vers_un_compte(site, faux_comptes):
     ident = valeur.split(".")[0]
     assert appareils.reconnu(valeur)["compte_id"] == 1
     r = site.post(f"/comptes/appareils/{ident}/deplacer", data={"compte": "2"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/comptes?")
+    assert r.status_code == 303 and r.headers["location"].startswith("/comptes/2?")
     a = appareils.reconnu(valeur)
     assert a["compte_id"] == 2 and appareils.par_defaut(a)
     assert site.post(f"/comptes/appareils/{ident}/deplacer", data={"compte": "99"}).status_code == 404
-    assert "Déplacer vers" in site.get("/comptes").text
+    assert "Déplacer vers" in site.get("/comptes/2").text
 
 
 def test_invite_ne_retire_pas_son_appareil_par_defaut_et_n_a_qu_un_emplacement(site, faux_comptes):

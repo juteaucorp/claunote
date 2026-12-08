@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block titre %}Inviter quelqu'un{% endblock %}
+{% block contenu %}
+<a class="retour-reglages" href="/comptes">‹ Comptes</a>
+<h1>Inviter quelqu'un</h1>
+<p class="doux">Tu crées un <strong>jeton valable {{ duree_min }} min, une seule fois</strong>. Avec lui, la personne crée son compte, qui a <strong>ses propres données</strong>.</p>
+{% if message %}<p class="carte accent">{{ message }}</p>{% endif %}
+{% if erreur %}<p class="carte alerte">{{ erreur }}</p>{% endif %}
+
+{% if jeton %}
+<div class="carte accent jeton">
+  <strong>Jeton d'invitation</strong>
+  <p class="doux">Affiché <strong>une seule fois</strong>. Valable jusqu'à {{ jeton.fin|paris }}. Envoie-le par un canal sûr (en main propre, message privé).</p>
+  {% if jeton.appareil %}<p>Ouvert par Internet, ce lien <strong>approuve aussi l'appareil « {{ jeton.appareil }} »</strong>, relié au nouveau compte. Pas besoin de VPN.</p>{% endif %}
+  <p class="valeur"><code id="valeur-jeton">{{ jeton.valeur }}</code></p>
+  <p class="lien"><input readonly value="{{ jeton.lien }}" id="lien-jeton" aria-label="Lien" onclick="this.select()"></p>
+  <div class="actions"><button type="button" class="principal" onclick="navigator.clipboard.writeText(document.getElementById('lien-jeton').value).then(() => this.textContent = 'Lien copié')">Copier le lien</button></div>
+</div>
+{% endif %}
+
+<form method="post" action="/comptes/inviter" class="carte" id="inviter">
+  <p><label>Nom de son appareil<br><input name="appareil" maxlength="60" required placeholder="ex. iPhone de Camille"></label>
+    <br><span class="doux">Le lien l'autorise à ouvrir le site <strong>par Internet, sans VPN</strong>.</span></p>
+  <p><label>Pour qui <span class="doux">(note pour toi, facultatif)</span><br><input name="note" maxlength="120" placeholder="ex. Camille, BTS SIO"></label></p>
+  <p><label>Rôle<br><select name="role">{% for r, nom in roles.items() %}<option value="{{ r }}" {{ 'selected' if r == 'invite' }}>{{ nom }}</option>{% endfor %}</select></label>
+    <br><span class="doux">Un admin a tous les droits, y compris « Tout voir » et le forfait en autonomie.</span></p>
+
+  <fieldset class="droits modeles"><legend>Ce qu'il peut faire</legend>
+    {% for m, (nom, aide, ses_droits, forfait) in modeles.items() %}
+    <label><input type="radio" name="modele" value="{{ m }}" {{ 'checked' if loop.first }}
+                  data-droits="{{ ses_droits|join(' ') }}" data-forfait="{{ forfait }}">
+      <span><strong>{{ nom }}</strong><br><span class="doux">{{ aide }}</span></span></label>
+    {% endfor %}
+  </fieldset>
+
+  <details class="personnaliser">
+    <summary>Personnaliser les droits et le forfait Claude</summary>
+    <fieldset class="droits"><legend>Droits</legend>
+      {% for d, (nom, aide) in droits.items() %}
+      <label><input type="checkbox" name="droits" value="{{ d }}" {{ 'checked' if d in droits_invite }}> <span><strong>{{ nom }}</strong><br><span class="doux">{{ aide }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+    <fieldset class="droits"><legend>Forfait Claude (ton abonnement)</legend>
+      {% for f, (nom, aide) in forfaits.items() %}
+      <label><input type="radio" name="forfait" value="{{ f }}" {{ 'checked' if f == forfait_invite }}> <span><strong>{{ nom }}</strong><br><span class="doux">{{ aide }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+  </details>
+  <button class="principal">Créer le jeton ({{ duree_min }} min)</button>
+</form>
+
+<h2>Jetons en cours</h2>
+<div class="carte">
+  {% if en_cours %}
+  <ul class="jetons">
+    {% for i in en_cours %}
+    <li><span>{% if i.genre == 'mot_de_passe' %}Nouveau mot de passe{% if i.pour %} pour @{{ i.pour }}{% endif %}{% else %}Invitation {{ roles.get(i.role, i.role) }}{% if i.note %} : {{ i.note }}{% endif %}{% if i.appareil %} · « {{ i.appareil }} »{% endif %}{% endif %}
+      <br><span class="doux">valable jusqu'à {{ i.expire_le|paris }}</span></span>
+      <form method="post" action="/comptes/invitations/{{ i.id }}/annuler"><button class="lien-danger">Annuler</button></form></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="doux">Aucun jeton en cours.</p>{% endif %}
+  {% if passes %}
+  <details class="historique">
+    <summary>Jetons passés ({{ passes|length }})</summary>
+    <ul class="jetons">
+      {% for i in passes %}
+      <li><span>{% if i.genre == 'mot_de_passe' %}Nouveau mot de passe{% if i.pour %} pour @{{ i.pour }}{% endif %}{% else %}Invitation {{ roles.get(i.role, i.role) }}{% if i.note %} : {{ i.note }}{% endif %}{% endif %}
+        <br><span class="doux">créé {{ i.cree_le|paris }} ·
+        {% if i.utilise_le %}utilisé {{ i.utilise_le|paris }}{% if i.utilise_par_identifiant %} par @{{ i.utilise_par_identifiant }}{% endif %}{% else %}expiré{% endif %}</span></span></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
+
+<script>
+  // Un modèle coche les droits et le forfait correspondants (les cases restent modifiables sous « Personnaliser »)
+  document.querySelectorAll('input[name=modele]').forEach(r => r.addEventListener('change', () => {
+    const droits = r.dataset.droits.split(' ');
+    document.querySelectorAll('input[name=droits]').forEach(c => { c.checked = droits.includes(c.value); });
+    document.querySelectorAll('input[name=forfait]').forEach(c => { c.checked = c.value === r.dataset.forfait; });
+  }));
+</script>
+<style>
+  #inviter, .jeton, .carte:has(.jetons), h2 { max-width: 640px; }
+  .jeton .valeur code { font-size: clamp(.85rem, 3.6vw, 1.1rem); white-space: nowrap; }
+  .jeton .lien input { width: 100%; }
+  .droits { border: 1px solid var(--bord); border-radius: 12px; padding: 8px 12px; margin: 0 0 12px; display: grid; gap: 8px; }
+  .droits label { display: flex; gap: 8px; align-items: flex-start; }
+  .droits input { width: auto; flex: none; margin-top: 4px; }
+  .personnaliser { margin: 0 0 14px; }
+  .personnaliser summary, .historique summary { cursor: pointer; color: var(--accent-fonce); font-weight: 500; margin-bottom: 10px; }
+  .historique { margin-top: 12px; border-top: 1px solid var(--bord); padding-top: 10px; }
+  .jetons { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .jetons li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+  .jetons form { margin: 0; }
+  .retour-reglages { display: inline-block; margin: 0 0 8px; font-weight: 500; text-decoration: none; }
+</style>
+{% endblock %}

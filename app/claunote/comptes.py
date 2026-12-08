@@ -61,7 +61,7 @@ COURANTS = {"motdepasse", "password", "azerty", "qwerty", "soleil", "bonjour", "
 PAGES = [
     ("/comptes", "admin"), ("/demandes", "admin"), ("/securite", "admin"), ("/mise-a-jour", "admin"),
     ("/analyses", "admin"), ("/inbox", "admin"), ("/scan", "admin"),
-    ("/claude/reessayer", "admin"), ("/etat/nettoyer", "admin"), ("/etat/restauration", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
+    ("/claude/reessayer", "admin"), ("/etat/nettoyer", "admin"), ("/etat/restauration", "admin"), ("/etat/ressources", "admin"), ("/etat/sauvegardes", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
     ("/deposer", "deposer"), ("/raccourci", "deposer"),
     ("/import", "organiser"),   # chacun trie ses propres dépôts (fichiers inutiles, scans, documents personnels)
     ("/a-verifier", "organiser"), ("/organiser", "organiser"), ("/hors-cours", "bibliotheque"),
