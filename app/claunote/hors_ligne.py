@@ -16,7 +16,7 @@ import hashlib
 import hmac
 import re
 
-from claunote import comptes, db, revision
+from claunote import comptes, db, memoire, revision
 
 # Pages qu'on peut lire sans réseau : du contenu d'études, jamais un réglage, un journal ou un jeton
 # (« / » renvoie vers le premier onglet : sans réseau, sw.js montre /hors-ligne et ce qui est gardé)
@@ -116,5 +116,6 @@ def synchroniser(revues: list, maintenant: dt.datetime | None = None) -> dict:
             ignorees += 1
             continue
         db.maj_carte(carte_id, note, revision.repetition(carte, note, quand), quand)
+        memoire.essayer(memoire.apres_carte, carte_id)
         appliquees += 1
     return {"appliquees": appliquees, "ignorees": ignorees}

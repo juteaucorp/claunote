@@ -32,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, plafond,
-                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
+                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
@@ -2235,6 +2235,62 @@ def enregistrer_profil(formation: str = Form(""), alternance: str = Form(""), en
                             status_code=303)
 
 
+# --- Ma mémoire IA (memoire.py) : ce que l'IA retient de toi, à voir, corriger, effacer ------------------------
+
+def _mon_id() -> int:
+    return (moi() or {}).get("id") or 1
+
+
+@app.get("/reglages/memoire", response_class=HTMLResponse)
+def page_memoire(request: Request, message: str = ""):
+    compte_id = _mon_id()
+    souvenirs = memoire.liste(compte_id)
+    par_genre = {g: [s for s in souvenirs if s["genre"] == g] for g in memoire.GENRES}
+    return templates.TemplateResponse(request, "memoire.html", {
+        "message": message, "reglage": memoire.reglage(compte_id), "par_genre": par_genre, "nb": len(souvenirs),
+        "genres": memoire.GENRES, "pluriels": memoire.PLURIELS, "sources": memoire.SOURCES, "texte_max": memoire.TEXTE_MAX,
+        "lus": {s["id"] for s in memoire.choisir(souvenirs)}, "bloc": memoire.bloc(compte_id)})
+
+
+def _retour_memoire(message: str):
+    return RedirectResponse("/reglages/memoire?message=" + quote(message), status_code=303)
+
+
+@app.post("/reglages/memoire/ajouter")
+def memoire_ajouter(texte: str = Form(""), genre: str = Form("preference")):
+    if not memoire.active(_mon_id()):
+        return _retour_memoire("Mémoire coupée : rallume-la pour ajouter quelque chose.")
+    ok = memoire.ajouter(_mon_id(), texte[:1000], genre)
+    return _retour_memoire("C'est retenu : l'IA en tient compte dès maintenant." if ok else "Rien à retenir.")
+
+
+@app.post("/reglages/memoire/{souvenir_id}/oublier")
+def memoire_oublier(souvenir_id: int):
+    memoire.oublier(_mon_id(), souvenir_id)
+    return _retour_memoire("Oublié : l'IA ne le lira plus et ne le réapprendra pas.")
+
+
+@app.post("/reglages/memoire/{souvenir_id}/epingler")
+def memoire_epingler(souvenir_id: int, oui: str = Form("1")):
+    memoire.epingler(_mon_id(), souvenir_id, oui == "1")
+    return _retour_memoire("Épinglé : toujours lu par l'IA." if oui == "1" else "Désépinglé.")
+
+
+@app.post("/reglages/memoire/activer")
+def memoire_activer(active: str = Form("1")):
+    memoire.regler(_mon_id(), active=active == "1")
+    return _retour_memoire("Mémoire allumée : l'IA apprend de tes révisions." if active == "1"
+                           else "Mémoire coupée : l'IA n'apprend plus rien et ne lit plus ce qu'elle sait.")
+
+
+@app.post("/reglages/memoire/effacer")
+def memoire_effacer(confirmer: str = Form("")):
+    if confirmer != "oui":
+        raise HTTPException(400, "confirmation manquante")
+    n = memoire.tout_effacer(_mon_id())
+    return _retour_memoire(f"Mémoire effacée ({n} élément{'s' if n > 1 else ''}) : rien d'avant ne sera réappris.")
+
+
 def _resume_serveur() -> dict:
     """Une ligne pour l'entrée « Serveur » des Réglages : le plus urgent d'abord (panne, pause, disque, mise à jour)."""
     panne = _sans_erreur(bandeau_service)
@@ -2259,7 +2315,9 @@ def page_reglages(request: Request):
     moi_ = getattr(request.state, "compte", None) or {}
     admin = comptes.est_admin(moi_)
     ctx = {"abonnes": len(_sans_erreur(db.abonnements, []) or []), "admin": admin,
-           "profil_rempli": _sans_erreur(lambda: profil.rempli(profil.lire(moi_.get("id") or 1)), 0)}
+           "profil_rempli": _sans_erreur(lambda: profil.rempli(profil.lire(moi_.get("id") or 1)), 0),
+           "nb_souvenirs": len(_sans_erreur(lambda: memoire.liste(moi_.get("id") or 1), []) or []),
+           "memoire_active": _sans_erreur(lambda: memoire.active(moi_.get("id") or 1), True)}
     if admin:
         ctx.update({
             "nb_comptes": len(_sans_erreur(db.comptes, []) or []),
@@ -3352,6 +3410,14 @@ async def revision_faite(request: Request, rev_id: int):
         except ValueError:
             raise HTTPException(400, "score invalide")
     db.marquer_fait(rev_id, fait, score)
+    if score and f.get("ratees") is not None:   # quiz corrigé : questions ratées → sa mémoire (memoire.py)
+        try:
+            ratees = [int(x) for x in str(f["ratees"]).split(",") if x.strip()][:200]
+        except ValueError:
+            ratees = []
+        rev = db.revision(rev_id)
+        if rev and rev["genre"] == "quiz":
+            memoire.essayer(memoire.apres_quiz, rev, ratees, (moi() or {}).get("id"))
     if request.headers.get("HX-Request"):
         return HTMLResponse("", headers={"HX-Refresh": "true"})
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
@@ -3829,6 +3895,7 @@ def poser_question(request: Request, question_: str = Form("", alias="question")
         niveau, _, matiere = portee.partition("|")
         conv = db.conversation(db.creer_conversation(question.titre(q), niveau, matiere))
     eleve_id = db.ajouter_message(conv["id"], "eleve", q)
+    memoire.essayer(memoire.apres_question, q, (moi() or {}).get("id"))   # « retiens que… », « plus simple »
     reponse_id = _lancer_reponse(conv, q, mode)
     if nouvelle or not request.headers.get("HX-Request"):
         url = f"/demander/{conv['id']}"
@@ -4246,6 +4313,7 @@ def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(
     if carte is None or note not in revision.NOTES:
         raise HTTPException(400, "carte ou note invalide")
     db.maj_carte(carte_id, note, revision.repetition(carte, note))
+    memoire.essayer(memoire.apres_carte, carte_id, (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
     return RedirectResponse("/cartes/session" + (f"?paquet={paquet}" if paquet else ""), status_code=303)
 
 
