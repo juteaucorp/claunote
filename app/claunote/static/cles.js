@@ -60,4 +60,16 @@
     }
     return await poster("/cles/connexion", { cle: enJson(cle), suite });
   };
+
+  // Code admin (verrou.py) : Face ID / Touch ID avant d'ouvrir une page d'administration
+  window.verrouCle = async (suite) => {
+    const o = await poster("/verrou/cle/options");
+    o.challenge = depuis64(o.challenge);
+    (o.allowCredentials || []).forEach((c) => { c.id = depuis64(c.id); });
+    let cle;
+    try { cle = await navigator.credentials.get({ publicKey: o }); } catch (e) {
+      throw new Error(e && e.name === "NotAllowedError" ? "Annulé, ou cet appareil n'a pas de clé de ton compte : tape ton code." : message(e));
+    }
+    return await poster("/verrou/cle", { cle: enJson(cle), suite });
+  };
 })();

@@ -914,6 +914,19 @@ CREATE TABLE IF NOT EXISTS sante_pages (
 );
 CREATE INDEX IF NOT EXISTS sante_pages_le ON sante_pages (le);
 REVOKE ALL ON sante_mesures, sante_pages FROM claunote_compte;
+-- Double authentification des admins (verrou.py) : code d'une appli 2FA (TOTP), demandé avec Face ID à chaque
+-- ouverture d'une page d'administration. Configurée une fois (QR code, Réglages → Compte) ; ensuite, seulement
+-- réinitialisée sur la VM (python -m claunote.totp), jamais depuis le site.
+CREATE TABLE IF NOT EXISTS totp_admin (
+    compte_id     INT PRIMARY KEY REFERENCES comptes(id) ON DELETE CASCADE,
+    secret        TEXT NOT NULL,                       -- chiffré (clé du volume secrets, comme les réglages)
+    actif         BOOLEAN NOT NULL DEFAULT false,      -- false : QR code affiché, pas encore confirmé par un code
+    dernier_pas   BIGINT NOT NULL DEFAULT 0,           -- dernier code accepté (pas de 30 s) : jamais deux fois
+    echecs        INT NOT NULL DEFAULT 0,              -- erreurs d'affilée (remis à 0 par un bon code)
+    bloque_jusqu  TIMESTAMPTZ,
+    change_le     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+REVOKE ALL ON totp_admin FROM claunote_compte;
 """
 
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
@@ -2180,6 +2193,62 @@ def cle_utilisee(cle_id: str, compteur: int):
 def supprimer_cle(cle_id: str):
     with connect() as c:
         c.execute("DELETE FROM cles_acces WHERE id = %s", (cle_id,))
+
+
+def cles_du_compte(compte_id: int):
+    """Clés Face ID d'un compte précis (en propriétaire : « Tout voir » ne doit pas y mêler celles des autres)."""
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM cles_acces WHERE compte_id = %s ORDER BY cree_le", (compte_id,)).fetchall()
+
+
+# --- Double authentification des admins (verrou.py) ------------------------------
+
+def totp_admin(compte_id: int):
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM totp_admin WHERE compte_id = %s", (compte_id,)).fetchone()
+
+
+def totp_preparer(compte_id: int, secret: str) -> bool:
+    """Nouveau secret à scanner ; refusé (False) si la double authentification est déjà active."""
+    with sans_compte(), connect() as c:
+        r = c.execute("INSERT INTO totp_admin (compte_id, secret) VALUES (%s, %s) ON CONFLICT (compte_id) DO UPDATE "
+                      "SET secret = EXCLUDED.secret, change_le = now(), echecs = 0 WHERE NOT totp_admin.actif "
+                      "RETURNING compte_id", (compte_id, secret)).fetchone()
+        return bool(r)
+
+
+def totp_activer(compte_id: int, pas: int) -> bool:
+    with sans_compte(), connect() as c:
+        r = c.execute("UPDATE totp_admin SET actif = true, dernier_pas = %s, echecs = 0, bloque_jusqu = NULL, "
+                      "change_le = now() WHERE compte_id = %s AND NOT actif RETURNING compte_id",
+                      (pas, compte_id)).fetchone()
+        return bool(r)
+
+
+def totp_reussite(compte_id: int, pas: int) -> bool:
+    """Code accepté une seule fois : False si ce pas (ou un plus récent) a déjà servi."""
+    with sans_compte(), connect() as c:
+        r = c.execute("UPDATE totp_admin SET dernier_pas = %s, echecs = 0, bloque_jusqu = NULL "
+                      "WHERE compte_id = %s AND dernier_pas < %s RETURNING compte_id", (pas, compte_id, pas)).fetchone()
+        return bool(r)
+
+
+def totp_echec(compte_id: int) -> int:
+    """+1 erreur ; renvoie le nombre d'erreurs d'affilée."""
+    with sans_compte(), connect() as c:
+        r = c.execute("UPDATE totp_admin SET echecs = echecs + 1 WHERE compte_id = %s RETURNING echecs",
+                      (compte_id,)).fetchone()
+        return r["echecs"] if r else 0
+
+
+def totp_bloquer(compte_id: int, bloque_jusqu):
+    with sans_compte(), connect() as c:
+        c.execute("UPDATE totp_admin SET bloque_jusqu = %s WHERE compte_id = %s", (bloque_jusqu, compte_id))
+
+
+def totp_effacer(compte_id: int):
+    with sans_compte(), connect() as c:
+        c.execute("DELETE FROM totp_admin WHERE compte_id = %s", (compte_id,))
 
 
 # --- Progression ------------------------------------------------------------

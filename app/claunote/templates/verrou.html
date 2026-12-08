@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block titre %}Code admin{% endblock %}
+{% block contenu %}
+{# Double authentification à chaque ouverture d'une page d'administration (verrou.py) : Face ID / Touch ID d'abord, sinon le code #}
+<div class="verrou" id="verrou" data-suite="{{ suite }}" data-bloque="{{ bloque }}">
+  <div class="verrou-icone" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>
+  </div>
+  <h1>Code admin</h1>
+  <p class="verrou-pour">Pour ouvrir <strong>{{ nom }}</strong></p>
+
+  {% if face_id %}
+  <button type="button" class="verrou-faceid" id="verrou-faceid" hidden>
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 16a3.5 3.5 0 0 0 5 0"/></svg>
+    <span>Face ID ou Touch ID</span>
+  </button>
+  {% endif %}
+
+  {% if a_un_code %}
+  <form method="post" action="/verrou/code" id="verrou-form" class="verrou-form">
+    <input type="hidden" name="suite" value="{{ suite }}">
+    {% if face_id %}<p class="verrou-ou" hidden>ou le code de ton appli 2FA</p>{% endif %}
+    <div class="verrou-points" aria-hidden="true">{% for _ in range(6) %}<span></span>{% endfor %}</div>
+    <p class="verrou-message{{ ' erreur' if erreur or bloque }}" id="verrou-message" role="status" aria-live="polite">
+      {%- if erreur %}{{ erreur }}{% elif bloque %}Code bloqué après trop d'erreurs : réessaie dans {{ (bloque + 59) // 60 }} min.{% endif -%}
+    </p>
+    {# Sans JavaScript : un champ classique (caché dès que le clavier ci-dessous est prêt) #}
+    <div class="verrou-saisie" id="verrou-saisie">
+      <label>Code à 6 chiffres<br><input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+        autocomplete="one-time-code" required></label>
+      <button class="principal">Valider</button>
+    </div>
+    <div class="verrou-clavier" id="verrou-clavier" hidden>
+      {% for chiffre, lettres in [('1', ''), ('2', 'ABC'), ('3', 'DEF'), ('4', 'GHI'), ('5', 'JKL'), ('6', 'MNO'), ('7', 'PQRS'), ('8', 'TUV'), ('9', 'WXYZ')] %}
+      <button type="button" data-chiffre="{{ chiffre }}" aria-label="{{ chiffre }}">{{ chiffre }}<small aria-hidden="true">{{ lettres or '&nbsp;'|safe }}</small></button>
+      {% endfor %}
+      <span></span>
+      <button type="button" data-chiffre="0" aria-label="0">0<small aria-hidden="true">&nbsp;</small></button>
+      <button type="button" class="verrou-effacer" data-effacer aria-label="Effacer un chiffre">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z"/><path d="m12 9.5 5 5M17 9.5l-5 5"/></svg>
+      </button>
+    </div>
+  </form>
+  {% elif not face_id %}
+  <div class="carte verrou-sans-code">
+    <p><strong>Double authentification pas encore configurée.</strong> À faire une seule fois : un QR code à scanner
+      avec ton appli 2FA (Google Authenticator, Authy, Mots de passe d'Apple…).</p>
+    <a class="bouton principal" href="/compte#double-auth">Configurer dans Mon compte</a>
+  </div>
+  {% else %}
+  <p class="verrou-message erreur" id="verrou-message" role="status" aria-live="polite">{{ erreur or '' }}</p>
+  {% endif %}
+
+  <p class="verrou-aide">{% if a_un_code %}Le code à 6 chiffres de ton appli 2FA (il change toutes les 30 s). {% endif %}Demandé à chaque
+    ouverture d'une page d'administration, au cas où ton PC resterait déverrouillé.
+    {% if a_un_code %}Téléphone perdu : réinitialisation sur la VM, <code>{{ commande }}</code>.{% endif %}</p>
+  <a class="verrou-annuler" href="/reglages">Annuler</a>
+</div>
+
+<script src="{{ statique('cles.js') }}"></script>
+<script>
+(() => {
+  const racine = document.getElementById("verrou"), suite = racine.dataset.suite;
+  const message = document.getElementById("verrou-message");
+  const dire = (texte, erreur) => { if (!message) return; message.textContent = texte || ""; message.classList.toggle("erreur", !!erreur); };
+  const ouvrir = (url) => { racine.classList.add("ouvert"); setTimeout(() => location.replace(url), 220); };
+
+  // Face ID / Touch ID d'abord (clés de CE compte seulement)
+  const bouton = document.getElementById("verrou-faceid");
+  if (bouton && window.clesPossibles && clesPossibles()) {
+    bouton.hidden = false;
+    const ou = racine.querySelector(".verrou-ou");
+    if (ou) ou.hidden = false;
+    bouton.addEventListener("click", async () => {
+      bouton.disabled = true;
+      dire("");
+      try { ouvrir((await verrouCle(suite)).suite); }
+      catch (e) { dire(e.message, true); bouton.disabled = false; }
+    });
+  }
+
+  const form = document.getElementById("verrou-form");
+  if (!form) return;
+  const clavier = document.getElementById("verrou-clavier"), points = [...racine.querySelectorAll(".verrou-points span")];
+  document.getElementById("verrou-saisie").hidden = true;
+  clavier.hidden = false;
+  let code = "", envoi = false, bloque = parseInt(racine.dataset.bloque || "0", 10);
+  const dessiner = () => points.forEach((p, i) => p.classList.toggle("plein", i < code.length));
+  const secouer = () => {
+    const p = racine.querySelector(".verrou-points");
+    p.classList.remove("secoue"); void p.offsetWidth; p.classList.add("secoue");
+    if (window.haptique) haptique(true);
+  };
+  const bloquer = (secondes) => {
+    bloque = secondes;
+    clavier.classList.toggle("bloque", bloque > 0);
+    clavier.querySelectorAll("button").forEach((b) => { b.disabled = bloque > 0; });
+    if (bloque <= 0) return;
+    const fin = Date.now() + bloque * 1000;
+    const tic = () => {
+      const reste = Math.ceil((fin - Date.now()) / 1000);
+      if (reste <= 0) { bloquer(0); dire("Tu peux réessayer."); return; }
+      dire(`Code bloqué après trop d'erreurs : réessaie dans ${Math.floor(reste / 60)} min ${String(reste % 60).padStart(2, "0")} s.`, true);
+      setTimeout(tic, 1000);
+    };
+    tic();
+  };
+  const envoyer = async () => {
+    envoi = true;
+    try {
+      const r = await fetch("/verrou/code", { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
+                                              body: new URLSearchParams({ code, suite }) });
+      const d = await r.json().catch(() => ({ erreur: `erreur ${r.status}` }));
+      if (r.ok) { points.forEach((p) => p.classList.add("bon")); ouvrir(d.suite); return; }
+      code = ""; dessiner(); secouer();
+      if (d.suite) { setTimeout(() => location.replace(d.suite), 1500); }
+      if (d.bloque) bloquer(d.bloque); else dire(d.erreur, true);
+    } catch (e) { code = ""; dessiner(); dire("Pas de réseau : réessaie.", true); }
+    envoi = false;
+  };
+  const taper = (c) => {
+    if (envoi || bloque > 0 || code.length >= 6) return;
+    code += c; dessiner();
+    if (code.length === 6) setTimeout(envoyer, 120);   // le 6e point s'affiche avant l'envoi
+  };
+  const effacer = () => { if (!envoi && code) { code = code.slice(0, -1); dessiner(); } };
+  clavier.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.chiffre) taper(b.dataset.chiffre); else effacer();
+  });
+  // Au clavier de l'ordinateur aussi
+  document.addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^[0-9]$/.test(e.key)) { taper(e.key); e.preventDefault(); }
+    else if (e.key === "Backspace") { effacer(); e.preventDefault(); }
+  });
+  form.addEventListener("submit", (e) => e.preventDefault());
+  bloquer(bloque);
+})();
+</script>
+<style>
+  .verrou { max-width: 340px; margin: 4vh auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; }
+  .verrou-icone { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center;
+    background: var(--accent-pale); color: var(--accent-fonce); margin-bottom: 14px; }
+  .verrou h1 { margin: 0; font-size: 1.5rem; letter-spacing: -.01em; }
+  .verrou-pour { margin: 4px 0 20px; color: var(--doux); }
+  .verrou-faceid { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 54px;
+    margin: 0 0 6px; border-radius: 16px; font-weight: 600; font-size: 1.05rem; cursor: pointer;
+    background: var(--accent-plein); color: #fff; border: 1px solid var(--accent-plein); }
+  .verrou-faceid:hover { background: var(--accent-fonce); border-color: var(--accent-fonce); }
+  .verrou-faceid:disabled { opacity: .6; }
+  .verrou-form { width: 100%; display: flex; flex-direction: column; align-items: center; }
+  .verrou-ou { margin: 14px 0 0; color: var(--doux); font-size: .9rem; }
+  .verrou-points { display: flex; gap: 18px; margin: 18px 0 6px; }
+  .verrou-points span { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--texte); transition: background .12s, border-color .12s, transform .12s; }
+  .verrou-points span.plein { background: var(--texte); transform: scale(1.06); }
+  .verrou-points span.bon { background: #2f9e5b; border-color: #2f9e5b; }
+  .verrou-points.secoue { animation: verrou-secoue .42s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes verrou-secoue { 10%, 90% { transform: translateX(-2px); } 20%, 80% { transform: translateX(5px); }
+    30%, 50%, 70% { transform: translateX(-9px); } 40%, 60% { transform: translateX(9px); } }
+  .verrou-message { min-height: 2.6em; margin: 6px 0 4px; font-size: .9rem; color: var(--doux); }
+  .verrou-message.erreur { color: var(--alerte); font-weight: 600; }
+  .verrou-saisie { width: 100%; text-align: left; }
+  .verrou-saisie input { width: 100%; letter-spacing: .4em; font-size: 1.3rem; text-align: center; }
+  .verrou-saisie button { width: 100%; margin-top: 8px; }
+  .verrou-clavier { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px 24px; justify-content: center; margin: 4px 0 8px; }
+  .verrou-clavier[hidden] { display: none; }
+  .verrou-clavier button { width: 76px; height: 76px; border-radius: 50%; margin: 0; padding: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font-size: 2rem; font-weight: 400; line-height: 1; cursor: pointer;
+    background: var(--carte); color: var(--texte); border: 1px solid var(--bord); box-shadow: var(--ombre);
+    font-variant-numeric: tabular-nums; transition: background .08s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .verrou-clavier button small { font-size: .6rem; font-weight: 600; letter-spacing: .16em; margin-top: 2px; color: var(--doux); }
+  .verrou-clavier button:active { background: var(--accent-pale); }
+  .verrou-clavier .verrou-effacer { background: transparent; border-color: transparent; box-shadow: none; color: var(--doux); }
+  .verrou-clavier.bloque button { opacity: .35; cursor: not-allowed; }
+  .verrou-sans-code { text-align: left; width: 100%; }
+  .verrou-sans-code .bouton { display: flex; justify-content: center; min-height: 44px; align-items: center; margin-top: 10px; }
+  .verrou-sans-code pre { white-space: pre-wrap; word-break: break-all; margin: 8px 0; }
+  .verrou-aide { margin: 18px 0 6px; font-size: .8rem; color: var(--doux); }
+  .verrou-aide code { word-break: break-all; }
+  .verrou-annuler { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-weight: 600; }
+  .verrou.ouvert .verrou-icone { transform: scale(1.08); transition: transform .2s; }
+  /* Téléphone : tout tient entre l'en-tête et la barre d'onglets (Face ID, points, clavier) */
+  @media (max-height: 820px) {
+    .verrou { margin-top: 0; }
+    .verrou-icone { width: 44px; height: 44px; border-radius: 13px; margin-bottom: 6px; }
+    .verrou-icone svg { width: 24px; height: 24px; }
+    .verrou h1 { font-size: 1.25rem; }
+    .verrou-pour { margin: 2px 0 10px; font-size: .95rem; }
+    .verrou-faceid { min-height: 48px; }
+    .verrou-ou { margin-top: 8px; }
+    .verrou-points { margin: 10px 0 2px; }
+    .verrou-message { min-height: 1.4em; margin: 4px 0; }
+    .verrou-clavier { grid-template-columns: repeat(3, 68px); gap: 10px 26px; }
+    .verrou-clavier button { width: 68px; height: 68px; font-size: 1.75rem; }
+  }
+  @media (max-height: 720px) {
+    .verrou-icone { display: none; }
+    .verrou-ou { margin-top: 4px; font-size: .85rem; }
+    .verrou-points { margin-top: 6px; }
+    .verrou-clavier { grid-template-columns: repeat(3, 62px); gap: 8px 28px; }
+    .verrou-clavier button { width: 62px; height: 62px; font-size: 1.6rem; }
+    .verrou-clavier button small { font-size: .55rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .verrou-points.secoue { animation: none; } .verrou-points span { transition: none; } }
+</style>
+{% endblock %}

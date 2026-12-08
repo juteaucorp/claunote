@@ -105,10 +105,12 @@ def verifier_inscription(jeton: str | None, reponse: dict, host: str, origine: s
             "compteur": v.sign_count, "rp_id": hote(host)}
 
 
-def options_connexion(host: str) -> tuple[str, str]:
+def options_connexion(host: str, permises: list[str] | None = None) -> tuple[str, str]:
+    """`permises` : seulement ces clés (code admin : celles du compte), sinon n'importe quelle clé du site."""
     jeton, defi = _nouveau_defi()
     options = webauthn.generate_authentication_options(
-        rp_id=hote(host), challenge=defi, user_verification=UserVerificationRequirement.REQUIRED)
+        rp_id=hote(host), challenge=defi, user_verification=UserVerificationRequirement.REQUIRED,
+        allow_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(i)) for i in permises or []])
     return jeton, webauthn.options_to_json(options)
 
 

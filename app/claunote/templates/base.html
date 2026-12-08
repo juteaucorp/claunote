@@ -747,6 +747,23 @@
   {% if false %}{% block contenu %}{% endblock %}{% block vivant %}{% endblock %}{% endif %}
 </main>
 <div class="signal" id="signal" role="status" aria-live="polite"></div>
+{% if request.state.verrou_fenetre %}
+<script>
+  // Page d'administration ouverte avec le code admin (verrou.py) : après 5 min sans action, elle se recharge, donc
+  // l'écran du code revient (PC resté déverrouillé). Retour arrière depuis le cache : pareil.
+  (() => {
+    const DUREE = {{ request.state.verrou_fenetre * 1000 }};
+    let derniere = Date.now(), minuterie;
+    const recharger = () => location.reload();
+    const armer = () => { derniere = Date.now(); clearTimeout(minuterie); minuterie = setTimeout(recharger, DUREE); };
+    armer();
+    document.addEventListener("htmx:afterRequest", armer);
+    addEventListener("submit", armer);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - derniere > DUREE) recharger(); });
+    addEventListener("pageshow", (e) => { if (e.persisted) recharger(); });
+  })();
+</script>
+{% endif %}
 <script>
   // Message court dans l'interface, à la place d'une fenêtre d'alerte du navigateur (Apple : le retour d'information
   // se fait dans l'interface, une alerte est réservée à ce qui demande une décision)

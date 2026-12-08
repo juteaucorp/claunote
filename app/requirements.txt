@@ -30,3 +30,5 @@ trafilatura==2.4.0
 orjson==3.13.0
 # Journaux lisibles et filtrables par compte et par tâche (voir journal.py)
 structlog==26.1.0
+# Double authentification des admins : QR code de l'appli 2FA (voir verrou.py)
+segno==1.6.6
