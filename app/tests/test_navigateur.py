@@ -224,6 +224,9 @@ def test_onglets_a_glisser(site, navigateur):
     lignes = page.locator("#ordre-rubriques li[data-cle]")
     if lignes.count() >= 2:
         premiere = lignes.nth(0).get_attribute("data-cle")
+        # La liste dans l'écran (la page est plus longue depuis les saisons et icônes) : la souris glisse sur du visible
+        page.evaluate("window.scrollBy(0, document.getElementById('ordre-rubriques').getBoundingClientRect().top - 150)")
+        page.wait_for_timeout(200)
         source, cible = lignes.nth(0).locator(".glisser-rubrique"), lignes.nth(2)
         sb, cb = source.bounding_box(), cible.bounding_box()
         page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
