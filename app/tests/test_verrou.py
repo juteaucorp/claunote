@@ -178,3 +178,20 @@ def test_champ_detectable_par_les_gestionnaires_de_mots_de_passe(verrouille):
     r = verrouille.post("/verrou/code", data={"totp": _maintenant(verrouille.secret), "suite": "/comptes"},
                         headers={"Accept": "application/json"})
     assert r.status_code == 200
+
+
+def test_onglets_d_une_meme_rubrique_sans_nouveau_code(verrouille, monkeypatch):
+    monkeypatch.setattr(db, "bilan_ia", lambda *a, **k: [])
+    _bon(verrouille, "/etat")
+    assert 'id="verrou"' not in verrouille.get("/etat", headers=NAV).text
+    depuis = lambda chemin: {**NAV, "Referer": f"http://testserver{chemin}"}
+    for chemin, venu in (("/etat/ressources", "/etat"), ("/etat/sauvegardes", "/etat/ressources"),
+                         ("/analyses", "/etat/sauvegardes")):
+        assert 'id="verrou"' not in verrouille.get(chemin, headers=depuis(venu)).text, chemin
+    # Autre rubrique, ou arrivée depuis Réglages : code redemandé
+    assert 'id="verrou"' in verrouille.get("/securite", headers=depuis("/etat")).text
+    assert 'id="verrou"' in verrouille.get("/etat/ressources", headers=depuis("/reglages")).text
+    assert 'id="verrou"' in verrouille.get("/etat/ressources", headers=NAV).text
+    # Fenêtre passée (5 min sans action) : même dans la rubrique
+    monkeypatch.setattr(time, "time", lambda vrai=time.time: vrai() + verrou.FENETRE + 1)
+    assert 'id="verrou"' in verrouille.get("/etat/ressources", headers=depuis("/etat")).text

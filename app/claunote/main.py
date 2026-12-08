@@ -250,7 +250,9 @@ def _verrou_admin(request: Request, compte: dict) -> Response | None:
         return None
     jeton = request.cookies.get(verrou.COOKIE)
     if verrou.navigation(request):
-        if verrou.entrer(jeton, compte["id"], request.url.path):
+        ref = urlsplit(request.headers.get("referer") or "")
+        depuis = ref.path if ref.netloc == request.headers.get("host") else None
+        if verrou.entrer(jeton, compte["id"], request.url.path, depuis):
             request.state.verrou_fenetre = verrou.FENETRE   # base.html recharge la page après 5 min sans action
             return None
         suite = request.url.path + (f"?{request.url.query}" if request.url.query else "")
