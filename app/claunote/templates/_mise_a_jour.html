@@ -26,6 +26,15 @@
   <p class="carte {{ 'ok-maj' if e.statut == 'ok' else 'alerte' }}">{{ e.message }}
     {% if e.fin %}<span class="doux">({{ heure(e.fin) }})</span>{% endif %}</p>
 {% endif %}
+{% if e.retour and not e.en_cours %}
+  <div class="carte accent retour-maj">
+    <strong>Retour arrière automatique {{ heure(e.retour.le) if e.retour.le }}</strong>
+    <p>La version <code>{{ e.retour.de }}</code> ne démarrait pas ({{ e.retour.raison }}) : Claunote est revenu tout seul
+      à la version <code>{{ e.retour.vers }}</code>, sans rien perdre.</p>
+    <p class="doux">Les nouveautés restent proposées ci-dessous. Le journal montre les derniers messages des services
+      au moment de la panne ; réessaie plus tard, une fois la nouvelle version corrigée sur GitHub.</p>
+  </div>
+{% endif %}
 {% if not e.en_cours and 'GITHUB_TOKEN' in (e.message or '') %}
   <div class="carte accent">
     <strong>Dépôt privé : donne un jeton GitHub au service maj</strong>
@@ -74,7 +83,9 @@
             title="Redémarre le site et le worker, sans changer de version">Redémarrer</button>
   </div>
   <p class="doux"><strong>Tout mettre à jour</strong> = <code>git pull</code>, puis reconstruction et redémarrage
-    de tous les services. Si la construction échoue, l'ancienne version continue de tourner.</p>
+    de tous les services. Si la construction échoue, l'ancienne version continue de tourner. <strong>Si la nouvelle
+    version ne démarre pas</strong> (site muet, service qui redémarre en boucle), Claunote revient tout seul à la
+    version d'avant en une minute.</p>
 </form>
 
 {% if journal %}

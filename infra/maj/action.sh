@@ -166,6 +166,80 @@ decrire() {  # version installée et nouveautés disponibles sur GitHub
   rendre   # fetch et status ont pu écrire dans .git en root
 }
 
+# Retour arrière automatique. Avant de construire, l'image en service de chaque service reconstruit est gardée
+# sous un autre nom (claunote-precedent/<service>:avant, aucune copie : un simple nom de plus). Après le
+# redémarrage, la santé est vérifiée ; si la nouvelle version ne démarre pas, le code revient au commit d'avant
+# et chaque service reprend son ancienne image, sans rien reconstruire (une minute au lieu de dix).
+#
+#   git pull ─▶ garder images ─▶ build ─▶ up -d ─▶ santé OK ? ── oui ─▶ noter, élaguer, « Mis à jour »
+#                                                      └── non ─▶ git reset --keep <avant> + anciennes images + up -d
+SAUVES=""   # « service=image » gardés pour un retour arrière
+garder_images() {  # garder_images <services…>
+  for svc in "$@"; do
+    c=$(docker compose ps -aq "$svc" 2>/dev/null | head -1)
+    [ -n "$c" ] || continue   # pas de conteneur (service jamais lancé) : rien à garder
+    nom=$(docker inspect -f '{{.Config.Image}}' "$c" 2>/dev/null) || continue
+    id=$(docker inspect -f '{{.Image}}' "$c" 2>/dev/null) || continue
+    if docker tag "$id" "claunote-precedent/$svc:avant" 2>/dev/null; then SAUVES="$SAUVES $svc=$nom"; fi
+  done
+}
+oublier_images() {  # le nom en plus seulement : l'image part ensuite avec les autres anciennes (elaguer)
+  for p in $SAUVES; do docker rmi "claunote-precedent/${p%%=*}:avant" > /dev/null 2>&1; done
+  SAUVES=""
+}
+# Services sans lesquels Claunote ne marche pas (Ollama et lecture peuvent être éteints depuis le site)
+CRITIQUES="web worker pronote"
+etat_de() {  # « running 0 » : état du conteneur et nombre de redémarrages automatiques
+  c=$(docker compose ps -aq "$1" 2>/dev/null | head -1)
+  [ -n "$c" ] && docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$c" 2>/dev/null
+}
+site_repond() {  # /vivant : le site répond et joint la base (demandé de l'intérieur du conteneur web)
+  docker compose exec -T web python -c \
+    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/vivant', timeout=5)" > /dev/null 2>&1
+}
+sante_ok() {  # vrai si le site répond et que rien ne redémarre en boucle ; sinon $panne dit pourquoi
+  panne=""
+  t=$(date +%s)
+  until site_repond; do   # le démarrage (mise à jour de la base) peut prendre un moment
+    if [ $(( $(date +%s) - t )) -ge "${ATTENTE_SANTE:-300}" ]; then
+      panne="le site ne répond pas au bout de $(duree $t)"; return 1
+    fi
+    sleep 5
+  done
+  vus=$(for s in $CRITIQUES; do echo "$s $(etat_de "$s")"; done)
+  sleep "${OBSERVATION_SANTE:-45}"   # un service qui plante au démarrage redémarre plusieurs fois pendant ce temps
+  for s in $CRITIQUES; do
+    e=$(etat_de "$s")
+    case "$e" in running*) ;; *) panne="$s ne tourne pas (${e:-aucun conteneur})"; return 1 ;; esac
+    [ "$s $e" = "$(echo "$vus" | grep "^$s ")" ] || { panne="$s redémarre en boucle"; return 1; }
+  done
+  site_repond || { panne="le site ne répond plus"; return 1; }
+}
+revenir() {  # revenir <commit d'avant> <commit refusé> : appelé quand la nouvelle version ne démarre pas
+  pourquoi="$panne"
+  if [ "$1" = "$2" ] && [ -z "$SAUVES" ]; then   # ni code ni image neufs : rien à défaire, la panne vient d'ailleurs
+    docker compose logs --no-color --tail=30 $CRITIQUES 2>&1 | tail -90
+    fin erreur "Après le redémarrage, $pourquoi. Aucune version neuve installée, donc pas de retour arrière : voir le journal."
+  fi
+  etape "La nouvelle version ne démarre pas ($pourquoi) : retour à la version d'avant…"
+  echo "== derniers messages des services (pour comprendre la panne) :"
+  docker compose logs --no-color --tail=30 $CRITIQUES 2>&1 | tail -90
+  # --keep : revient au commit d'avant sans jamais effacer une modification faite à la main sur la VM
+  git_ reset --keep "$1"; code=$?; rendre
+  for p in $SAUVES; do docker tag "claunote-precedent/${p%%=*}:avant" "${p#*=}"; done
+  docker compose up -d --no-build --remove-orphans $(services)
+  if [ -n "$relancer" ]; then docker compose restart $relancer; fi
+  ecrire '.retour={de: $de, vers: $vers, raison: $r, le: $t}' --arg de "$(echo "$2" | cut -c1-7)" \
+    --arg vers "$(echo "$1" | cut -c1-7)" --arg r "$pourquoi" --arg t "$(maintenant)"
+  decrire
+  [ $code = 0 ] || fin erreur "La nouvelle version ne démarrait pas ($pourquoi). Anciennes images remises, mais le code n'a pas pu revenir en arrière sur la VM (modification à la main ? voir le journal)."
+  if sante_ok; then
+    oublier_images
+    fin erreur "Retour arrière automatique : la nouvelle version ne démarrait pas ($pourquoi). La version $(echo "$1" | cut -c1-7) tourne de nouveau, rien n'est perdu."
+  fi
+  fin erreur "La nouvelle version ne démarrait pas et l'ancienne non plus après le retour arrière ($panne) : voir le journal."
+}
+
 # Pendant l'action, la boucle du service ne signe plus sa présence (/maj/vu) : on la signe ici, dans un
 # fichier à part, toutes les 10 s. Sans ça, le site croyait le service arrêté au bout d'une minute et
 # proposait une commande à lancer à la main… en pleine mise à jour.
@@ -204,10 +278,11 @@ case "$action" in
       fi
       # Construire d'abord : le site reste en ligne pendant la construction, coupé seulement au redémarrage.
       # Un service à la fois : plusieurs constructions en parallèle multiplient la mémoire utilisée.
+      garder_images $construire   # pour revenir en une minute si la nouvelle version ne démarre pas
       t=$(date +%s)
       for svc in $construire; do
         etape "Construction de $svc…"
-        docker compose build "$svc" || fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."
+        docker compose build "$svc" || { oublier_images; fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."; }
       done
       echo "== construit en $(duree $t)"
     else
@@ -216,9 +291,18 @@ case "$action" in
     etape "Redémarrage des services modifiés…"
     t=$(date +%s)
     # up -d ne recrée que les conteneurs dont l'image ou la configuration a changé
-    docker compose up -d --remove-orphans $(services) || fin erreur "Échec du redémarrage (voir le journal)."
-    if [ -n "$relancer" ]; then docker compose restart $relancer || fin erreur "Échec du redémarrage de $relancer."; fi
+    if ! docker compose up -d --remove-orphans $(services); then
+      panne="échec du redémarrage"; revenir "$avant" "$apres"
+    fi
+    if [ -n "$relancer" ] && ! docker compose restart $relancer; then
+      panne="échec du redémarrage de $relancer"; revenir "$avant" "$apres"
+    fi
     echo "== redémarré en $(duree $t)"
+    etape "Vérification que la nouvelle version démarre bien…"
+    sante_ok || revenir "$avant" "$apres"
+    echo "== santé OK : le site répond, $CRITIQUES tournent sans redémarrer"
+    oublier_images
+    ecrire '.retour=null'
     noter_installe   # seulement ici : une étape ratée plus haut sera refaite à la prochaine mise à jour
     # Anciennes images (toutes celles qu'aucun conteneur n'utilise) et cache de construction : rendus à chaque
     # mise à jour, sans attendre « Libérer de la place ». Chaque construction du service lecture laisse ~2 Go
