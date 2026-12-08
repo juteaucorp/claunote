@@ -1,0 +1,51 @@
+"""Connexions vers Internet seulement, adresse vérifiée AU MOMENT de se connecter (pas de « DNS rebinding »).
+
+Les flux RSS, le lien iCal, les pages « Lire ici » et les vignettes viennent d'adresses tapées par les comptes ou
+écrites par des sites tiers. Vérifier le nom avant la requête (hook httpx) ne suffit pas : un nom piégé peut
+répondre une adresse publique à la vérification, puis 127.0.0.1 ou 192.168.x.x une milliseconde plus tard, quand
+httpx se connecte (DNS rebinding). Ici la résolution et la vérification se font dans la connexion elle-même :
+
+    httpx ──► BackendInternet.connect_tcp(nom, port)
+                 ├─ getaddrinfo(nom) ──► toutes les adresses publiques ? non ──► ConnectError (rien n'est envoyé)
+                 └─ oui ──► connexion à CETTE adresse (TLS vérifié avec le nom, comme avant)
+
+Passer par un proxy (HTTPS_PROXY, jamais sur la VM) : c'est le proxy qui se connecte, le hook reste la garde.
+"""
+import ipaddress
+import socket
+
+import httpcore
+import httpx
+
+
+def adresse_publique(adresse: str) -> bool:
+    try:
+        return ipaddress.ip_address(adresse.split("%")[0]).is_global
+    except ValueError:
+        return False
+
+
+class BackendInternet(httpcore.SyncBackend):
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except OSError as e:
+            raise httpcore.ConnectError(f"{host} introuvable ({e})") from e
+        adresses = list(dict.fromkeys(i[4][0] for i in infos))
+        if not adresses or not all(adresse_publique(a) for a in adresses):
+            raise httpcore.ConnectError(f"adresse du réseau local refusée ({host}) : seulement des sites sur Internet")
+        erreur = None
+        for adresse in adresses:
+            try:
+                return super().connect_tcp(adresse, port, timeout=timeout, local_address=local_address,
+                                           socket_options=socket_options)
+            except httpcore.ConnectError as e:
+                erreur = e
+        raise erreur
+
+
+def transport() -> httpx.HTTPTransport:
+    """Transport httpx qui ne se connecte qu'à des adresses publiques, vérifiées à la connexion."""
+    t = httpx.HTTPTransport()
+    t._pool._network_backend = BackendInternet()   # httpcore n'expose pas l'option par httpx : testé (test_reseau)
+    return t

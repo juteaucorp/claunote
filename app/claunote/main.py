@@ -321,6 +321,61 @@ async def anti_csrf(request: Request, call_next):
     return await call_next(request)
 
 
+# Pages ouvertes sans connexion (connexion, invitation, code d'appareil…) : de petits formulaires. Sans cette borne,
+# n'importe qui (par Internet : jusqu'à 100 Mo par Cloudflare) faisait lire un corps énorme au site avant tout contrôle.
+# Les raccourcis iOS (jeton vérifié avant de lire le corps) ont leurs propres bornes, dans leurs routes.
+CORPS_PUBLIC_MAX = 1024 * 1024
+SANS_BORNE_PUBLIQUE = frozenset({"/raccourci/envoi", "/raccourci/note", "/raccourci/jour"})
+
+
+def _corps_public_refuse(request: Request) -> Response | None:
+    if request.method in METHODES_SURES or not _public(request.url.path) or request.url.path in SANS_BORNE_PUBLIQUE:
+        return None
+    longueur = request.headers.get("content-length")
+    if longueur is None:
+        return Response("taille du formulaire requise", status_code=411) \
+            if "chunked" in request.headers.get("transfer-encoding", "").lower() else None
+    try:
+        trop = int(longueur) > CORPS_PUBLIC_MAX
+    except ValueError:
+        trop = True
+    return Response("formulaire trop gros", status_code=413) if trop else None
+
+
+@app.middleware("http")
+async def borne_corps_public(request: Request, call_next):
+    return _corps_public_refuse(request) or await call_next(request)
+
+
+def _longueur_annoncee(request: Request) -> int:
+    """Content-Length annoncé (0 s'il manque ; illisible : compté comme énorme, pas une erreur 500)."""
+    try:
+        return max(0, int(request.headers.get("content-length") or 0))
+    except ValueError:
+        return 1 << 62
+
+
+class CorpsTropGros(HTTPException):
+    def __init__(self, texte: str):
+        super().__init__(413, texte)
+
+
+def borner_corps(request: Request, maximum: int, texte: str):
+    """Le corps de CETTE requête ne sera pas lu au-delà de `maximum` octets, même sans Content-Length (envoi
+    « chunked ») : request.form() et request.body() lèvent alors une erreur 413 au lieu de tout écrire sur le disque."""
+    recevoir, lu = request._receive, 0
+
+    async def borne():
+        nonlocal lu
+        message = await recevoir()
+        if message.get("type") == "http.request":
+            lu += len(message.get("body") or b"")
+            if lu > maximum:
+                raise CorpsTropGros(texte)
+        return message
+    request._receive = borne
+
+
 # Pas de script ni d'image venus d'ailleurs, pas d'envoi de données ailleurs, pas d'affichage dans un autre site
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob: https:; "
@@ -2128,10 +2183,11 @@ async def raccourci_envoi(request: Request, nom: str = ""):
                                 "jeton absent" if not jeton else f"jeton refusé ({jeton[:4]}…)")
     if not comptes.peut(compte, "deposer"):
         return _refus_raccourci(request, "Ton compte n'a pas le droit « Déposer ».", 403)
-    if int(request.headers.get("content-length") or 0) > SCAN_MAX:
+    if _longueur_annoncee(request) > SCAN_MAX:
         return _refus_raccourci(request, "Fichier trop gros (200 Mo au plus).", 413)
     fichiers: list[FichierRecu] = []
     if (request.headers.get("content-type") or "").lower().startswith("multipart/form-data"):
+        borner_corps(request, SCAN_MAX + 1024 * 1024, "Fichier trop gros (200 Mo au plus).")
         formulaire = await request.form(max_files=100)
         fichiers = [f for _, f in formulaire.multi_items() if isinstance(f, FichierRecu)]
     else:   # « Corps de la requête : Fichier » : le fichier lui-même
@@ -2218,8 +2274,9 @@ async def raccourci_note(request: Request):
         return refus
     if not comptes.peut(compte, "notes"):
         return _refus_raccourci(request, "Ton compte n'a pas le droit « Notes ».", 403)
-    if int(request.headers.get("content-length") or 0) > 100_000:
+    if _longueur_annoncee(request) > 100_000:
         return _refus_raccourci(request, "Texte trop long.", 413)
+    borner_corps(request, 100_000, "Texte trop long.")
     genre = (request.headers.get("content-type") or "").lower()
     if genre.startswith(("multipart/form-data", "application/x-www-form-urlencoded")):   # « Formulaire » de Raccourcis
         champ = (await request.form(max_files=0)).get("texte")

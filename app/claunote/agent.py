@@ -11,6 +11,7 @@ Les échecs sont triés pour que le worker sache quoi faire :
   sans marquer le document en erreur ; ClaudeDeconnecte : jeton refusé ou expiré ;
 - ErreurAgent : le document lui-même pose problème (illisible, réponse invalide).
 """
+import contextlib
 import contextvars
 import json
 import os
@@ -130,10 +131,21 @@ LECTURES_INTERDITES = ("//proc/**", "//sys/**", "//secrets/**", "//fichiers/**",
                        "//maj/**", "//etc/**", "//root/**", "//home/**", "//srv/**", "//var/**", "//run/**",
                        "//dev/**", "//opt/**", "//mnt/**", "//data/**", "//jeton/**", "//cache/kdrive/**", "//cache/morceaux/**",
                        "~/**")
-OUTILS_INTERDITS = ("Bash", "Edit", "Write", "NotebookEdit")
+# Ni écriture ni exécution, ni sous-agents ou flux de travail (qui auraient leurs propres permissions)
+OUTILS_INTERDITS = ("Bash", "Edit", "Write", "NotebookEdit", "Agent", "Task", "Workflow", "Skill", "ScheduleWakeup")
 REGLAGES_CLAUDE = json.dumps({"permissions": {
     "deny": [*OUTILS_INTERDITS, *(f"{outil}({chemin})" for outil in ("Read", "Grep", "Glob")
                                   for chemin in LECTURES_INTERDITES)]}})
+
+
+# « Read » tout court autorise la lecture de N'IMPORTE QUEL fichier non interdit (vérifié avec la CLI 2.1 : /tmp/<autre
+# travail> passait, donc les cours d'un autre compte analysés en même temps, sur une injection dans un document).
+# « Read(./**) » : seulement le dossier de travail de CET appel (ses fichiers à lui) ; ailleurs, la lecture est refusée.
+LECTURE_DOSSIER = "Read(./**)"
+
+
+def outils_permis(outils: list[str]) -> list[str]:
+    return [LECTURE_DOSSIER if o == "Read" else o for o in outils]
 
 
 def rafraichir_env():
@@ -350,7 +362,25 @@ def appeler_claude(prompt: str, cwd: Path, outils: list[str] | None = None,
     if modele == "opus" and not modeles.obligatoire(tache):
         cmd += ["--fallback-model", modeles.identifiant("sonnet")]  # Opus surchargé : Sonnet prend le relais (sauf création de contenu)
     if outils:
-        cmd += ["--allowedTools", ",".join(outils)]
+        cmd += ["--allowedTools", ",".join(outils_permis(outils))]
+    with _dossier_prive(cwd) as cwd:
+        return _appeler(cmd, cwd, entree, timeout, modele, tache)
+
+
+@contextlib.contextmanager
+def _dossier_prive(cwd: Path | None):
+    """Claude lit sans demander tout ce qui est SOUS son dossier de travail. /tmp lui-même (Actualités, sonde) lui
+    ouvrait les dossiers temporaires des autres travaux en cours (pièces jointes, cours d'autres comptes) : un
+    article piégé pouvait les lui faire recopier. Dans ce cas, un dossier vide rien qu'à cet appel."""
+    racines = {Path(tempfile.gettempdir()).resolve(), Path("/").resolve()}
+    if cwd is not None and Path(cwd).resolve() not in racines:   # aucun dossier : pas celui du site (/app) non plus
+        yield cwd
+        return
+    with tempfile.TemporaryDirectory(prefix="claude-") as vide:
+        yield Path(vide)
+
+
+def _appeler(cmd: list[str], cwd: Path, entree: str | None, timeout: int, modele: str, tache: str) -> str:
     for attente in (*ATTENTES_PANNE, None):
         debut = time.monotonic()
         try:

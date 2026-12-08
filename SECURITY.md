@@ -10,3 +10,11 @@ Rappels pour ceux qui l'installent :
 - n'expose jamais le port 8000 directement sur Internet : VPN, ou Cloudflare Tunnel avec appareils approuvés
   (voir `docs/cloudflare-tunnel.md`) ;
 - ne commite jamais ton `.env` (il est dans `.gitignore`).
+
+Ce que Claunote fait de son côté (pour ceux qui relisent le code) :
+
+- `claude -p` ne lit que **son dossier de travail** (`Read(./**)`), sans les secrets de `.env`, sans écrire ni
+  exécuter (voir `app/claunote/agent.py`) : un document piégé ne peut pas lui faire lire les fichiers d'un autre compte ;
+- flux RSS, lien iCal, pages « Lire ici » et vignettes : **jamais le réseau local**, adresse vérifiée au moment de
+  la connexion, redirections comprises (`app/claunote/reseau.py`, contre le « DNS rebinding ») ;
+- pages ouvertes sans connexion : formulaires de 1 Mo au plus.
