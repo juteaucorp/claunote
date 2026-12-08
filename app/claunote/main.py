@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx
 import markdown
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -31,7 +31,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia, plafond,
+from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
@@ -516,7 +516,7 @@ async def chronometrer(request: Request, call_next):
 # la réponse finale. Déjà compressé (Caddy reçoit Content-Encoding) ou petit (< 1 Ko) : rien ne change.
 # PDF et fichiers téléchargés exclus : peu compressibles, et la lecture par morceaux (Range) des PDF doit rester
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5,
-                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf", "application/octet-stream"))
+                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf", "application/octet-stream", "application/zip"))
 
 
 @app.exception_handler(KDriveIndisponible)
@@ -1044,8 +1044,8 @@ def retirer_appareil(request: Request, ident: str, suite: str = Form("")):
 
 
 @app.get("/compte", response_class=HTMLResponse)
-def page_compte(request: Request):
-    return templates.TemplateResponse(request, "compte.html", _contexte_compte(request))
+def page_compte(request: Request, erreur_export: str = ""):
+    return templates.TemplateResponse(request, "compte.html", _contexte_compte(request, erreur_export=erreur_export[:200]))
 
 
 # --- Face ID / Touch ID (clés d'accès, voir cles.py) ---------------------------
@@ -1251,6 +1251,47 @@ def changer_mot_de_passe(request: Request, actuel: str = Form(...), nouveau: str
         request, message="Mot de passe changé. Les autres appareils devront se reconnecter."))
     _cookie_session(request, r, compte)
     return r
+
+
+@app.post("/compte/export")
+def exporter_donnees(request: Request, mot_de_passe: str = Form(""), originaux: str = Form("")):
+    """Toutes SES données en un zip (formats ouverts, voir export.py) : pour ne jamais être captif. Mot de passe
+    retapé (et cadenas pour un admin : préfixe /compte), jamais pendant « Voir en tant que », jamais en cache,
+    noté au journal de sécurité avec une notification : un PC resté ouvert ne doit pas vider un compte en silence."""
+    if apercu_en_cours():
+        return _refus_apercu(request, apercu_en_cours())
+    compte = db.compte(moi()["id"])
+    limiteur = request.app.state.limiteur
+    ip = appareils.ip_client(request)
+    if limiteur.bloque(ip) or not auth.verifier_compte(compte, mot_de_passe):
+        limiteur.echec(ip)
+        securite.echec("connexion_echec", request, "mot de passe faux (export des données)")
+        return RedirectResponse("/compte?" + urlencode({"erreur_export": "Mot de passe incorrect : rien n'a été exporté."})
+                                + "#export", status_code=303)
+    donnees = export.collecter(compte["id"])
+    avec_originaux = bool(originaux)
+    kd = None
+    if avec_originaux:
+        try:
+            kd = KDrive.from_env()
+        except (KeyError, OSError):   # stockage pas réglé : l'export part sans les originaux (noté dans LISEZMOI)
+            kd = None
+    alerte = ("Toutes les données de ton compte viennent d'être téléchargées. Si ce n'est pas toi : change le mot "
+              "de passe et déconnecte tes autres appareils.")
+    detail = f"par {compte['identifiant']}" + (" (avec les fichiers d'origine)" if avec_originaux else "")
+    # Admin : l'alerte de sécurité arrive sur ses appareils. Autre compte : noté au journal, et la notification
+    # va sur SES appareils à lui (pas une alerte chez l'admin pour une demande normale)
+    securite.noter("export_donnees", request, detail, alerte=alerte if comptes.est_admin(compte) else False)
+    if not comptes.est_admin(compte):
+        threading.Thread(target=lambda: notifications.envoyer_a_tous(
+            "🔒 Tes données ont été téléchargées", alerte, "/compte", "export-donnees", compte_id=compte["id"]),
+            daemon=True).start()
+    nom = export.nom_dossier(donnees) + ".zip"
+    return StreamingResponse(
+        export.flux_zip(donnees, kd, avec_originaux, lire_piece=kdrive_seul.contenu_piece),
+        media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="{nom}"',
+            "Cache-Control": "no-store, max-age=0", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
 # --- Installation : assistant pas à pas, puis Réglages → Configuration du site (installation.py, reglages.py) -------
