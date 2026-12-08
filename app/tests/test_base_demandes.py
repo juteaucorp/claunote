@@ -128,3 +128,15 @@ def test_passages_des_autres_matieres_selon_la_visibilite(base):
     with db.pour_compte(camille), db.partages():
         assert db.chercher_passages("trunk", sauf_matieres=["Réseau"]) == []          # « secret » est privé
         assert [p["titre"] for p in db.chercher_passages("trunk", sauf_matieres=["Maths"])] == ["vlan"]
+
+
+def test_appels_ia_notes_par_compte(base):
+    """Traçabilité : chaque appel à Claude garde le compte pour qui il a été fait (page État, admin)."""
+    camille = db.creer_compte("camille", "h", "invite", ["reviser"])
+    with db.pour_compte(camille):
+        db.journal_ia(tache="fiche", modele="opus", resultat="ok")
+        db.journal_ia(tache="fiche", modele="opus", resultat="ok")
+    db.journal_ia(tache="sonde", modele="haiku", resultat="ok")   # travail interne : sans compte
+    par_compte = {l["compte_id"]: l for l in db.bilan_ia_comptes(24)}
+    assert par_compte[camille]["appels"] == 2 and par_compte[camille]["nom"] == "camille"
+    assert par_compte[None]["appels"] == 1

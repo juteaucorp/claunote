@@ -4728,7 +4728,8 @@ def page_etat(request: Request):
         modeles.marquer_indisponible(m, indispo[m]["jusqu_a"], indispo[m]["raison"])
     return templates.TemplateResponse(request, "etat.html", {
         "s": s, "heure": _heure_fr, "file": db.file_attente(), "taches": modeles.tableau(), "noms": modeles.NOMS,
-        "indispo": indispo, "bilan": db.bilan_ia(24), "appels": db.appels_ia(25), "libelles": modeles.LIBELLES,
+        "indispo": indispo, "bilan": db.bilan_ia(24), "appels": db.appels_ia(25),
+        "par_compte": _sans_erreur(lambda: db.bilan_ia_comptes(24)) if comptes.est_admin(moi()) else None, "libelles": modeles.LIBELLES,
         "maximum": modeles.maximum(), "sonde_demandee": db.etat_valeur("claude_sonde") is not None,
         "sonde": {**(s.get("sonde") or {}), "le": _instant((s.get("sonde") or {}).get("le"))},
         "disque": (d := _sans_erreur(disque.etat)),
