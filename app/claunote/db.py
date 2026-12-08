@@ -890,6 +890,58 @@ DROP TRIGGER IF EXISTS corbeille_kdrive ON notes;
 CREATE TRIGGER corbeille_kdrive AFTER DELETE ON notes FOR EACH ROW EXECUTE FUNCTION claunote_corbeille_kdrive();
 """
 
+# Historique des notes (notes.py, page /notes/{id}/historique) : l'état d'une note est gardé AVANT chaque changement
+# qui compte, par la base elle-même (rien ne peut l'oublier : éditeur, extraits d'articles, retour en arrière…).
+# L'enregistrement automatique écrit toutes les quelques secondes : on ne garde pas chaque frappe mais la fin de
+# chaque séance d'écriture (reprise après 5 min de pause), un point toutes les 20 min d'une longue séance, et l'état
+# d'avant tout gros changement (collage, grand effacement) ou d'avant un retour en arrière. Aucun plafond de nombre :
+# le worker éclaircit seulement les vieilles versions (db.eclaircir_versions_notes).
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS notes_versions (
+    id        BIGSERIAL PRIMARY KEY,
+    note_id   INT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    compte_id INT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    titre     TEXT NOT NULL DEFAULT '',
+    contenu   TEXT NOT NULL DEFAULT '',
+    le        TIMESTAMPTZ NOT NULL,                      -- date de cet état (maj_le de la note à ce moment-là)
+    garde_le  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    raison    TEXT NOT NULL DEFAULT 'seance'             -- seance | point | gros_changement | avant_retour
+);
+CREATE INDEX IF NOT EXISTS notes_versions_note ON notes_versions (note_id, le DESC);
+GRANT SELECT ON notes_versions TO claunote_compte;
+ALTER TABLE notes_versions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS par_compte ON notes_versions;
+CREATE POLICY par_compte ON notes_versions FOR SELECT USING (compte_id = claunote_compte() OR claunote_tout());
+CREATE OR REPLACE FUNCTION claunote_version_note() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public AS $$
+DECLARE derniere TIMESTAMPTZ; raison TEXT := nullif(current_setting('claunote.version_raison', true), '');
+BEGIN
+    IF NEW.titre IS NOT DISTINCT FROM OLD.titre AND NEW.contenu IS NOT DISTINCT FROM OLD.contenu THEN
+        RETURN NEW;
+    END IF;
+    IF btrim(OLD.titre) = '' AND btrim(OLD.contenu) = '' THEN
+        RETURN NEW;                                      -- note encore vide : rien à garder
+    END IF;
+    SELECT max(garde_le) INTO derniere FROM notes_versions WHERE note_id = OLD.id;
+    IF raison IS NULL THEN
+        IF clock_timestamp() - OLD.maj_le >= interval '5 minutes' THEN
+            raison := 'seance';                          -- reprise après une pause : la fin de la séance d'avant
+        ELSIF abs(length(NEW.contenu) - length(OLD.contenu)) > greatest(300, length(OLD.contenu) / 3) THEN
+            raison := 'gros_changement';                 -- gros collage ou grand effacement d'un coup
+        ELSIF clock_timestamp() - coalesce(derniere, OLD.cree_le) >= interval '20 minutes' THEN
+            raison := 'point';                           -- longue séance : un point toutes les 20 min
+        END IF;
+    END IF;
+    IF raison IS NOT NULL THEN
+        INSERT INTO notes_versions (note_id, compte_id, titre, contenu, le, raison)
+        VALUES (OLD.id, OLD.compte_id, OLD.titre, OLD.contenu, OLD.maj_le, raison);
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS version ON notes;
+CREATE TRIGGER version BEFORE UPDATE OF titre, contenu ON notes FOR EACH ROW EXECUTE FUNCTION claunote_version_note();
+"""
+
 # Santé de la VM (sante.py) : une mesure par minute (worker) et les temps de réponse des pages (site), par fenêtre
 # de 5 min et par page ; 14 jours gardés. Lus et écrits seulement par le travail interne, jamais au nom d'un compte.
 SCHEMA += """
@@ -967,6 +1019,31 @@ DO $$ BEGIN
 EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'pgvector indisponible : recherche globale par les mots seulement (%)', SQLERRM;
 END $$;
+"""
+
+# Mémoire perso de l'IA (memoire.py) : ce que Claunote retient de chaque élève. Privée : seul son compte la lit,
+# même « Tout voir » de l'admin ne la montre pas (pas de claunote_tout() dans la règle).
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS souvenirs (
+    id         SERIAL PRIMARY KEY,
+    compte_id  INT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    cle        TEXT NOT NULL,                  -- d'où il vient : carte:12, quiz:5:3, style:simple, moi:<empreinte>…
+    genre      TEXT NOT NULL,                  -- difficulte, erreur, preference, acquis
+    texte      TEXT NOT NULL DEFAULT '',
+    matiere    TEXT,
+    source     TEXT NOT NULL,                  -- cartes, quiz, oral, copie, question, moi
+    poids      INT NOT NULL DEFAULT 1,         -- combien de fois c'est revenu
+    epingle    BOOLEAN NOT NULL DEFAULT false,
+    oublie     BOOLEAN NOT NULL DEFAULT false, -- effacé par l'élève : texte vidé, ne revient pas
+    cree_le    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    maj_le     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (compte_id, cle)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON souvenirs TO claunote_compte;
+GRANT USAGE, SELECT, UPDATE ON SEQUENCE souvenirs_id_seq TO claunote_compte;
+ALTER TABLE souvenirs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS par_compte ON souvenirs;
+CREATE POLICY par_compte ON souvenirs USING (compte_id = claunote_compte()) WITH CHECK (compte_id = claunote_compte());
 """
 
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
@@ -4587,6 +4664,45 @@ def supprimer_note(note_id: int) -> bool:
         return c.execute(f"DELETE FROM notes WHERE id = %s AND {_A_L_AUTEUR}", (note_id,)).rowcount == 1
 
 
+def versions_note(note_id: int) -> list[dict]:
+    """Les versions gardées d'une note, de la plus récente à la plus ancienne (lisibles par son auteur, et par
+    l'admin en « Tout voir », comme la note)."""
+    with connect() as c:
+        return c.execute("SELECT id, titre, contenu, le, raison FROM notes_versions WHERE note_id = %s "
+                         "ORDER BY le DESC, id DESC", (note_id,)).fetchall()
+
+
+def version_note(note_id: int, version_id: int):
+    with connect() as c:
+        return c.execute("SELECT id, titre, contenu, le, raison FROM notes_versions WHERE id = %s AND note_id = %s",
+                         (version_id, note_id)).fetchone()
+
+
+def revenir_version_note(note_id: int, version_id: int):
+    """Remet SA note dans l'état d'une version. L'état actuel est gardé avant (on peut revenir du retour).
+    Renvoie la nouvelle date de modification, None si la note ou la version n'est pas à lui."""
+    with connect() as c, c.transaction():   # set_config(…, true) ne vaut que pour cette transaction
+        c.execute("SELECT set_config('claunote.version_raison', 'avant_retour', true)")
+        r = c.execute(f"UPDATE notes n SET titre = v.titre, contenu = v.contenu, maj_le = clock_timestamp() "
+                      f"FROM notes_versions v WHERE n.id = %s AND v.id = %s AND v.note_id = n.id "
+                      f"AND n.{_A_L_AUTEUR} RETURNING n.maj_le", (note_id, version_id)).fetchone()
+    return r["maj_le"] if r else None
+
+
+def eclaircir_versions_notes(maintenant: dt.datetime | None = None) -> int:
+    """Éclaircit les vieilles versions, sans plafond de nombre : tout est gardé pendant 7 jours, puis la dernière
+    version de chaque jour jusqu'à 3 mois, puis la dernière de chaque semaine. Renvoie le nombre effacé."""
+    with connect() as c:
+        return c.execute("""
+            DELETE FROM notes_versions WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, row_number() OVER (PARTITION BY note_id,
+                        date_trunc(CASE WHEN le < %(t)s - interval '3 months' THEN 'week' ELSE 'day' END,
+                                   le AT TIME ZONE 'Europe/Paris') ORDER BY le DESC, id DESC) AS rang
+                    FROM notes_versions WHERE le < %(t)s - interval '7 days') x
+                WHERE rang > 1)""", {"t": maintenant or dt.datetime.now(dt.timezone.utc)}).rowcount
+
+
 TRIS_NOTES = {"modifiee": "n.maj_le DESC, n.id DESC", "creee": "n.cree_le DESC, n.id DESC",
               "titre": "lower(coalesce(nullif(n.titre, ''), ltrim(n.contenu, E'# \\t\\n-*>'))), n.id"}
 
@@ -5066,3 +5182,94 @@ def global_lignes(genre: str, ids: list[int], q: str = "") -> dict[int, dict]:
             mon = (_compte.get() or (None,))[0]   # ses articles seulement, comme global_sens (pas en « Tout voir »)
             lignes = [_editeur(l) for l in _articles_par_ids(c, ids).values() if mon is None or l["compte_id"] == mon]
     return {l["id"]: l for l in lignes}
+
+
+# --- Mémoire perso de l'IA (memoire.py) ------------------------------------------------------------------------
+
+def souvenir_retenir(compte_id: int, cle: str, genre: str, texte: str, source: str, matiere: str | None,
+                     poids: int, ajouter: bool):
+    """Un souvenir effacé par l'élève (oublie) n'est jamais réécrit."""
+    with connect() as c:
+        c.execute(
+            """INSERT INTO souvenirs (compte_id, cle, genre, texte, source, matiere, poids)
+               VALUES (%(c)s, %(cle)s, %(g)s, %(t)s, %(s)s, %(m)s, %(p)s)
+               ON CONFLICT (compte_id, cle) DO UPDATE SET genre = EXCLUDED.genre, texte = EXCLUDED.texte,
+                   matiere = coalesce(EXCLUDED.matiere, souvenirs.matiere), maj_le = now(),
+                   poids = CASE WHEN %(a)s THEN souvenirs.poids + EXCLUDED.poids ELSE EXCLUDED.poids END
+               WHERE NOT souvenirs.oublie""",
+            {"c": compte_id, "cle": cle, "g": genre, "t": texte, "s": source, "m": matiere, "p": poids, "a": ajouter})
+
+
+def souvenirs_elaguer(compte_id: int, garder: int):
+    """Au-delà de `garder`, les moins utiles partent (jamais les épinglés ni ceux écrits par l'élève)."""
+    with connect() as c:
+        c.execute(
+            """DELETE FROM souvenirs WHERE id IN (
+                   SELECT id FROM souvenirs WHERE compte_id = %s AND NOT oublie AND NOT epingle AND source <> 'moi'
+                   ORDER BY poids DESC, maj_le DESC OFFSET %s)""", (compte_id, garder))
+
+
+def souvenirs(compte_id: int) -> list[dict]:
+    with connect() as c:
+        return c.execute("SELECT * FROM souvenirs WHERE compte_id = %s AND NOT oublie "
+                         "ORDER BY epingle DESC, poids DESC, maj_le DESC", (compte_id,)).fetchall()
+
+
+def souvenir_regle(compte_id: int, cle: str):
+    with connect() as c:
+        c.execute("DELETE FROM souvenirs WHERE compte_id = %s AND cle = %s AND NOT oublie AND NOT epingle",
+                  (compte_id, cle))
+
+
+def souvenirs_regles_prefixe(compte_id: int, prefixe: str):
+    with connect() as c:
+        c.execute("DELETE FROM souvenirs WHERE compte_id = %s AND starts_with(cle, %s) AND NOT oublie AND NOT epingle",
+                  (compte_id, prefixe))
+
+
+def souvenir_oublier(compte_id: int, souvenir_id: int) -> bool:
+    """Ce qu'il a écrit lui-même part vraiment ; un souvenir appris garde seulement sa clé pour ne pas revenir."""
+    with connect() as c:
+        r = c.execute("DELETE FROM souvenirs WHERE id = %s AND compte_id = %s AND source = 'moi'",
+                      (souvenir_id, compte_id))
+        if r.rowcount:
+            return True
+        r = c.execute("UPDATE souvenirs SET oublie = true, texte = '', matiere = NULL, epingle = false, maj_le = now() "
+                      "WHERE id = %s AND compte_id = %s", (souvenir_id, compte_id))
+        return r.rowcount > 0
+
+
+def souvenir_epingler(compte_id: int, souvenir_id: int, oui: bool) -> bool:
+    with connect() as c:
+        return c.execute("UPDATE souvenirs SET epingle = %s WHERE id = %s AND compte_id = %s AND NOT oublie",
+                         (bool(oui), souvenir_id, compte_id)).rowcount > 0
+
+
+def souvenirs_effacer(compte_id: int) -> int:
+    with connect() as c:
+        return c.execute("DELETE FROM souvenirs WHERE compte_id = %s", (compte_id,)).rowcount
+
+
+def carte_pour_memoire(carte_id: int, compte_id: int, depuis: dt.datetime) -> dict | None:
+    """Recto/verso, matière, « À revoir » des 45 derniers jours et les 3 dernières notes (la plus récente d'abord)."""
+    with connect() as c:
+        return c.execute(
+            """SELECT k.recto, k.verso, r.matiere,
+                      (SELECT count(*) FROM revues_cartes v WHERE v.carte_id = k.id AND v.note = 0
+                          AND v.le > greatest(now() - interval '45 days', %s)) AS oublis,
+                      (SELECT array_agg(note ORDER BY le DESC) FROM (SELECT note, le FROM revues_cartes v
+                          WHERE v.carte_id = k.id AND v.le > %s ORDER BY le DESC LIMIT 3) d) AS dernieres
+               FROM cartes k JOIN revisions r ON r.id = k.revision_id
+               WHERE k.id = %s AND k.compte_id = %s""", (depuis, depuis, carte_id, compte_id)).fetchone()
+
+
+def scores_quiz_matiere(compte_id: int, matiere: str, depuis: dt.datetime) -> dict:
+    """Moyenne des 5 derniers quiz notés de la matière : {"n", "taux"}."""
+    with connect() as c:
+        lignes = c.execute(
+            """SELECT (score->>'bonnes')::int AS bonnes, (score->>'total')::int AS total FROM revisions
+               WHERE compte_id = %s AND genre = 'quiz' AND matiere = %s AND score IS NOT NULL
+                 AND (score->>'total')::int > 0 AND coalesce(fait_le, cree_le) > %s
+               ORDER BY coalesce(fait_le, cree_le) DESC LIMIT 5""", (compte_id, matiere, depuis)).fetchall()
+    total = sum(r["total"] for r in lignes)
+    return {"n": len(lignes), "taux": (sum(r["bonnes"] for r in lignes) / total) if total else 0.0}

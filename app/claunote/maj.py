@@ -68,6 +68,8 @@ def etat() -> dict:
         e[cle] = _instant(e.get(cle))
     if e.get("version"):
         e["version"]["le"] = _instant(e["version"].get("le"))
+    if isinstance(e.get("retour"), dict):   # retour arrière automatique après une mise à jour (infra/maj/action.sh)
+        e["retour"]["le"] = _instant(e["retour"].get("le"))
     for n in e.get("nouveautes") or []:
         n["le"] = _instant(n.get("le"))
     e["en_attente"] = (DOSSIER / "demande").exists()

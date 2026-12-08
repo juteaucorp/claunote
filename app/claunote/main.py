@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx
 import markdown
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -32,8 +32,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
-from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia, plafond,
-                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
+from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, plafond,
+                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
@@ -79,7 +79,7 @@ app = FastAPI(title="Claunote", lifespan=lifespan, docs_url=None, redoc_url=None
 # et « /appareils/…/retirer », qui doivent rester réservés au compte), plus les fichiers statiques.
 PUBLIC = frozenset({"/appareil", "/connexion", "/cles/connexion", "/cles/connexion/options", "/manifest.webmanifest",
                     "/sw.js", "/hors-ligne", "/installer", "/certificat.crt", "/invitation", "/conditions",
-                    "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note"})
+                    "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note", "/vivant"})
 # Connecté mais conditions d'utilisation pas encore acceptées (ou changées) : seulement ces pages
 AVANT_CONDITIONS = frozenset({"/conditions", "/tes-donnees", "/deconnexion"})
 _moi: contextvars.ContextVar[dict | None] = contextvars.ContextVar("moi", default=None)
@@ -517,7 +517,7 @@ async def chronometrer(request: Request, call_next):
 # la réponse finale. Déjà compressé (Caddy reçoit Content-Encoding) ou petit (< 1 Ko) : rien ne change.
 # PDF et fichiers téléchargés exclus : peu compressibles, et la lecture par morceaux (Range) des PDF doit rester
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5,
-                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf", "application/octet-stream"))
+                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf", "application/octet-stream", "application/zip"))
 
 
 @app.exception_handler(KDriveIndisponible)
@@ -1045,8 +1045,8 @@ def retirer_appareil(request: Request, ident: str, suite: str = Form("")):
 
 
 @app.get("/compte", response_class=HTMLResponse)
-def page_compte(request: Request):
-    return templates.TemplateResponse(request, "compte.html", _contexte_compte(request))
+def page_compte(request: Request, erreur_export: str = ""):
+    return templates.TemplateResponse(request, "compte.html", _contexte_compte(request, erreur_export=erreur_export[:200]))
 
 
 # --- Face ID / Touch ID (clés d'accès, voir cles.py) ---------------------------
@@ -1252,6 +1252,47 @@ def changer_mot_de_passe(request: Request, actuel: str = Form(...), nouveau: str
         request, message="Mot de passe changé. Les autres appareils devront se reconnecter."))
     _cookie_session(request, r, compte)
     return r
+
+
+@app.post("/compte/export")
+def exporter_donnees(request: Request, mot_de_passe: str = Form(""), originaux: str = Form("")):
+    """Toutes SES données en un zip (formats ouverts, voir export.py) : pour ne jamais être captif. Mot de passe
+    retapé (et cadenas pour un admin : préfixe /compte), jamais pendant « Voir en tant que », jamais en cache,
+    noté au journal de sécurité avec une notification : un PC resté ouvert ne doit pas vider un compte en silence."""
+    if apercu_en_cours():
+        return _refus_apercu(request, apercu_en_cours())
+    compte = db.compte(moi()["id"])
+    limiteur = request.app.state.limiteur
+    ip = appareils.ip_client(request)
+    if limiteur.bloque(ip) or not auth.verifier_compte(compte, mot_de_passe):
+        limiteur.echec(ip)
+        securite.echec("connexion_echec", request, "mot de passe faux (export des données)")
+        return RedirectResponse("/compte?" + urlencode({"erreur_export": "Mot de passe incorrect : rien n'a été exporté."})
+                                + "#export", status_code=303)
+    donnees = export.collecter(compte["id"])
+    avec_originaux = bool(originaux)
+    kd = None
+    if avec_originaux:
+        try:
+            kd = KDrive.from_env()
+        except (KeyError, OSError):   # stockage pas réglé : l'export part sans les originaux (noté dans LISEZMOI)
+            kd = None
+    alerte = ("Toutes les données de ton compte viennent d'être téléchargées. Si ce n'est pas toi : change le mot "
+              "de passe et déconnecte tes autres appareils.")
+    detail = f"par {compte['identifiant']}" + (" (avec les fichiers d'origine)" if avec_originaux else "")
+    # Admin : l'alerte de sécurité arrive sur ses appareils. Autre compte : noté au journal, et la notification
+    # va sur SES appareils à lui (pas une alerte chez l'admin pour une demande normale)
+    securite.noter("export_donnees", request, detail, alerte=alerte if comptes.est_admin(compte) else False)
+    if not comptes.est_admin(compte):
+        threading.Thread(target=lambda: notifications.envoyer_a_tous(
+            "🔒 Tes données ont été téléchargées", alerte, "/compte", "export-donnees", compte_id=compte["id"]),
+            daemon=True).start()
+    nom = export.nom_dossier(donnees) + ".zip"
+    return StreamingResponse(
+        export.flux_zip(donnees, kd, avec_originaux, lire_piece=kdrive_seul.contenu_piece),
+        media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="{nom}"',
+            "Cache-Control": "no-store, max-age=0", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
 # --- Installation : assistant pas à pas, puis Réglages → Configuration du site (installation.py, reglages.py) -------
@@ -2195,6 +2236,62 @@ def enregistrer_profil(formation: str = Form(""), alternance: str = Form(""), en
                             status_code=303)
 
 
+# --- Ma mémoire IA (memoire.py) : ce que l'IA retient de toi, à voir, corriger, effacer ------------------------
+
+def _mon_id() -> int:
+    return (moi() or {}).get("id") or 1
+
+
+@app.get("/reglages/memoire", response_class=HTMLResponse)
+def page_memoire(request: Request, message: str = ""):
+    compte_id = _mon_id()
+    souvenirs = memoire.liste(compte_id)
+    par_genre = {g: [s for s in souvenirs if s["genre"] == g] for g in memoire.GENRES}
+    return templates.TemplateResponse(request, "memoire.html", {
+        "message": message, "reglage": memoire.reglage(compte_id), "par_genre": par_genre, "nb": len(souvenirs),
+        "genres": memoire.GENRES, "pluriels": memoire.PLURIELS, "sources": memoire.SOURCES, "texte_max": memoire.TEXTE_MAX,
+        "lus": {s["id"] for s in memoire.choisir(souvenirs)}, "bloc": memoire.bloc(compte_id)})
+
+
+def _retour_memoire(message: str):
+    return RedirectResponse("/reglages/memoire?message=" + quote(message), status_code=303)
+
+
+@app.post("/reglages/memoire/ajouter")
+def memoire_ajouter(texte: str = Form(""), genre: str = Form("preference")):
+    if not memoire.active(_mon_id()):
+        return _retour_memoire("Mémoire coupée : rallume-la pour ajouter quelque chose.")
+    ok = memoire.ajouter(_mon_id(), texte[:1000], genre)
+    return _retour_memoire("C'est retenu : l'IA en tient compte dès maintenant." if ok else "Rien à retenir.")
+
+
+@app.post("/reglages/memoire/{souvenir_id}/oublier")
+def memoire_oublier(souvenir_id: int):
+    memoire.oublier(_mon_id(), souvenir_id)
+    return _retour_memoire("Oublié : l'IA ne le lira plus et ne le réapprendra pas.")
+
+
+@app.post("/reglages/memoire/{souvenir_id}/epingler")
+def memoire_epingler(souvenir_id: int, oui: str = Form("1")):
+    memoire.epingler(_mon_id(), souvenir_id, oui == "1")
+    return _retour_memoire("Épinglé : toujours lu par l'IA." if oui == "1" else "Désépinglé.")
+
+
+@app.post("/reglages/memoire/activer")
+def memoire_activer(active: str = Form("1")):
+    memoire.regler(_mon_id(), active=active == "1")
+    return _retour_memoire("Mémoire allumée : l'IA apprend de tes révisions." if active == "1"
+                           else "Mémoire coupée : l'IA n'apprend plus rien et ne lit plus ce qu'elle sait.")
+
+
+@app.post("/reglages/memoire/effacer")
+def memoire_effacer(confirmer: str = Form("")):
+    if confirmer != "oui":
+        raise HTTPException(400, "confirmation manquante")
+    n = memoire.tout_effacer(_mon_id())
+    return _retour_memoire(f"Mémoire effacée ({n} élément{'s' if n > 1 else ''}) : rien d'avant ne sera réappris.")
+
+
 def _resume_serveur() -> dict:
     """Une ligne pour l'entrée « Serveur » des Réglages : le plus urgent d'abord (panne, pause, disque, mise à jour)."""
     panne = _sans_erreur(bandeau_service)
@@ -2219,7 +2316,9 @@ def page_reglages(request: Request):
     moi_ = getattr(request.state, "compte", None) or {}
     admin = comptes.est_admin(moi_)
     ctx = {"abonnes": len(_sans_erreur(db.abonnements, []) or []), "admin": admin,
-           "profil_rempli": _sans_erreur(lambda: profil.rempli(profil.lire(moi_.get("id") or 1)), 0)}
+           "profil_rempli": _sans_erreur(lambda: profil.rempli(profil.lire(moi_.get("id") or 1)), 0),
+           "nb_souvenirs": len(_sans_erreur(lambda: memoire.liste(moi_.get("id") or 1), []) or []),
+           "memoire_active": _sans_erreur(lambda: memoire.active(moi_.get("id") or 1), True)}
     if admin:
         ctx.update({
             "nb_comptes": len(_sans_erreur(db.comptes, []) or []),
@@ -3335,6 +3434,14 @@ async def revision_faite(request: Request, rev_id: int):
         except ValueError:
             raise HTTPException(400, "score invalide")
     db.marquer_fait(rev_id, fait, score)
+    if score and f.get("ratees") is not None:   # quiz corrigé : questions ratées → sa mémoire (memoire.py)
+        try:
+            ratees = [int(x) for x in str(f["ratees"]).split(",") if x.strip()][:200]
+        except ValueError:
+            ratees = []
+        rev = db.revision(rev_id)
+        if rev and rev["genre"] == "quiz":
+            memoire.essayer(memoire.apres_quiz, rev, ratees, (moi() or {}).get("id"))
     if request.headers.get("HX-Request"):
         return HTMLResponse("", headers={"HX-Refresh": "true"})
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
@@ -3812,6 +3919,7 @@ def poser_question(request: Request, question_: str = Form("", alias="question")
         niveau, _, matiere = portee.partition("|")
         conv = db.conversation(db.creer_conversation(question.titre(q), niveau, matiere))
     eleve_id = db.ajouter_message(conv["id"], "eleve", q)
+    memoire.essayer(memoire.apres_question, q, (moi() or {}).get("id"))   # « retiens que… », « plus simple »
     reponse_id = _lancer_reponse(conv, q, mode)
     if nouvelle or not request.headers.get("HX-Request"):
         url = f"/demander/{conv['id']}"
@@ -4229,6 +4337,7 @@ def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(
     if carte is None or note not in revision.NOTES:
         raise HTTPException(400, "carte ou note invalide")
     db.maj_carte(carte_id, note, revision.repetition(carte, note))
+    memoire.essayer(memoire.apres_carte, carte_id, (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
     return RedirectResponse("/cartes/session" + (f"?paquet={paquet}" if paquet else ""), status_code=303)
 
 
@@ -4261,6 +4370,18 @@ def export_anki(paquet: int | None = None):
 # --- PWA (appli installable) -------------------------------------------------
 
 STATIC = Path(__file__).parent / "static"
+
+
+@app.get("/vivant")
+def vivant():
+    """Le site répond et joint la base : vérifié par le service maj juste après une mise à jour (sinon, retour
+    automatique à la version d'avant). Rien d'autre n'est dit : ni version, ni détail d'erreur."""
+    try:
+        with db.connect() as c:
+            c.execute("SELECT 1")
+    except Exception:
+        return Response("base injoignable", status_code=503, media_type="text/plain")
+    return Response("ok", media_type="text/plain")
 
 
 @app.get("/manifest.webmanifest")
@@ -5232,6 +5353,26 @@ def date_note(d: dt.datetime | None) -> str:
 templates.env.filters["date_note"] = date_note
 
 
+_JOURS_LONGS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_MOIS_LONGS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+               "novembre", "décembre")
+
+
+def jour_humain(d: dt.datetime) -> str:
+    """« Aujourd'hui », « Hier », « lundi 7 décembre » (avec l'année si ce n'est pas celle-ci)."""
+    d = d.astimezone(pronote.PARIS)
+    auj = dt.datetime.now(pronote.PARIS).date()
+    if d.date() == auj:
+        return "Aujourd'hui"
+    if (auj - d.date()).days == 1:
+        return "Hier"
+    texte = f"{_JOURS_LONGS[d.weekday()]} {d.day} {_MOIS_LONGS[d.month - 1]}"
+    return texte if d.year == auj.year else f"{texte} {d.year}"
+
+
+templates.env.globals["jour_humain"] = jour_humain
+
+
 def rendu_note(texte: str | None, cochables: bool = False) -> Markup:
     return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))
 
@@ -5516,6 +5657,66 @@ def lier_note(note_id: int, document_id: str = Form(""), suite: str = Form("")):
         raise HTTPException(404, "cours introuvable")
     db.lier_note(note_id, cours["id"] if cours else None, *((cours["niveau"], cours["matiere"]) if cours else ()))
     return RedirectResponse(_suite_sure(suite) if suite else f"/notes/{note_id}", status_code=303)
+
+
+def _note_lisible_historique(note_id: int) -> dict:
+    """L'historique se lit comme la note elle-même (son auteur, l'admin en « Tout voir ») ; jamais partagé."""
+    n = db.note(note_id)
+    if n is None:
+        raise HTTPException(404)
+    return n
+
+
+@app.get("/notes/{note_id}/historique", response_class=HTMLResponse)
+def historique_note(request: Request, note_id: int):
+    """Les versions gardées d'une note (fin de chaque séance d'écriture, avant un gros changement…)."""
+    n = _note_lisible_historique(note_id)
+    lignes = notes.avec_ecarts(db.versions_note(note_id), n)
+    modifiable = _a_l_auteur(n) and not apercu_en_cours()
+    return templates.TemplateResponse(request, "note_historique.html", {"n": n, "lignes": lignes,
+                                                                        "modifiable": modifiable})
+
+
+@app.get("/notes/{note_id}/historique/{version_id}", response_class=HTMLResponse)
+def version_de_note(request: Request, note_id: int, version_id: int, vue: str = "changements"):
+    """Une version : ce qui a changé depuis (par rapport à la note actuelle), ou son texte mis en forme."""
+    n = _note_lisible_historique(note_id)
+    v = db.version_note(note_id, version_id)
+    if v is None:
+        raise HTTPException(404)
+    toutes = db.versions_note(note_id)
+    rang = next((i for i, x in enumerate(toutes) if x["id"] == v["id"]), 0)
+    plus_recente = toutes[rang - 1] if rang > 0 else None
+    plus_ancienne = toutes[rang + 1] if rang + 1 < len(toutes) else None
+    identique = v["contenu"] == n["contenu"] and (v["titre"] or "") == (n["titre"] or "")
+    return templates.TemplateResponse(request, "note_version.html", {
+        "n": n, "v": v, "vue": "texte" if vue == "texte" else "changements",
+        # Lu comme « si je reviens à cette version » : de la note actuelle vers la version
+        "blocs": notes.differences(n["contenu"], v["contenu"]), "identique": identique,
+        "ecart": notes.ecart_mots(n["contenu"], v["contenu"]),
+        "rendu": rendu_note(v["contenu"]), "plus_recente": plus_recente, "plus_ancienne": plus_ancienne,
+        "modifiable": _a_l_auteur(n) and not apercu_en_cours()})
+
+
+@app.post("/notes/{note_id}/historique/{version_id}/retour")
+def revenir_a_version(note_id: int, version_id: int):
+    """Remet la note comme dans cette version ; l'état actuel est gardé dans l'historique avant (réversible)."""
+    _note_a_moi(note_id)
+    if db.revenir_version_note(note_id, version_id) is None:
+        raise HTTPException(404)
+    return RedirectResponse(f"/notes/{note_id}?retour=1", status_code=303)
+
+
+@app.post("/notes/{note_id}/historique/{version_id}/copie")
+def copie_de_version(note_id: int, version_id: int):
+    """Une nouvelle note avec le texte de cette version, sans toucher à la note actuelle."""
+    n = _note_a_moi(note_id)
+    v = db.version_note(note_id, version_id)
+    if v is None:
+        raise HTTPException(404)
+    titre = f"{v['titre'] or notes.titre_affiche(n)} (version du {v['le'].astimezone(pronote.PARIS):%d/%m})"
+    copie = db.creer_note(titre[:notes.TITRE_MAX], v["contenu"], n["niveau"], n["matiere"], n["document_id"])
+    return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
 
 
 @app.post("/notes/{note_id}/{action}")

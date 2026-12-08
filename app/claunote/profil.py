@@ -168,7 +168,9 @@ def adapter(prompt: str, tache: str | None = None, compte_id: int | None = None)
             for a in ANCIENS:
                 prompt = prompt.replace(a, p)
         if tache in TACHES:
-            prompt = bloc(compte_id) + prompt
+            # Sa mémoire (memoire.py) : ce que Claunote a retenu de lui au fil des révisions, puis son profil
+            from claunote import memoire
+            prompt = bloc(compte_id) + memoire.bloc(compte_id, prompt) + prompt
     except Exception:   # le profil ne doit jamais empêcher une fiche
         pass
     return prompt
