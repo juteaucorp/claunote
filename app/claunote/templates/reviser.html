@@ -45,10 +45,17 @@
   <a href="/reviser/nouvelle">tout régler moi-même</a> ·
   <a href="/campagne/nouvelle">campagne sur mesure</a> ·
   <a href="/progression">ma progression</a> ·
-  <a href="/cartes">mes flashcards</a></p>
+  <a href="/cartes">mes flashcards</a>{% if partage_possible() %} ·
+  <a href="/duels">duel contre un autre compte</a>{% endif %}</p>
 {% endif %}
 
 {# 2. Ce qui est à faire maintenant : contrôles qui arrivent, programme du jour, flashcards dues #}
+{% set duels_a_jouer = nb_duels_a_jouer() %}
+{% if duels_a_jouer %}
+<a class="carte accent carte-duel" href="/duels">{{ icone('duel', 22) }} <span><strong>{{ duels_a_jouer }} duel{{ 's' if duels_a_jouer > 1 }} à jouer</strong>
+  <span class="doux">Un défi t'attend : ouvre-le pour jouer.</span></span></a>
+<style>.carte-duel { display: flex; gap: 12px; align-items: center; text-decoration: none; color: var(--texte); } .carte-duel span { display: grid; } .carte-duel svg { color: var(--g-quiz); flex: none; }</style>
+{% endif %}
 {% set dues = nb_cartes_a_revoir() %}
 {% if evaluations or du_jour or dues %}
 <h2>À faire maintenant</h2>

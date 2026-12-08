@@ -49,6 +49,7 @@
   <a class="bouton" href="/revision/{{ rev.id }}/pdf" target="_blank">{{ icone('pdf', 18) }}<span>PDF</span></a>
   <a class="bouton" href="#" data-partager data-pdf="/revision/{{ rev.id }}/pdf" data-nom="{{ nom_pdf }}" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager</span></a>
   {% endif %}
+  {% if rev.genre == 'quiz' and partage_possible() %}<a class="bouton" href="/duels?quiz={{ rev.id }}">{{ icone('duel', 18) }}<span>Défier quelqu'un</span></a>{% endif %}
   {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="#modifier">{{ icone('relancer', 18) }}<span>Modifier</span></a>{% endif %}
   {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="/revision/{{ rev.id }}/carte-mentale">{{ icone('carte_mentale', 18) }}<span>Carte mentale</span></a>{% endif %}
   {% if rev.genre not in ('quiz', 'oral') %}

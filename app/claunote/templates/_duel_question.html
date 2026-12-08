@@ -1,0 +1,9 @@
+{# Question en cours d'un duel (sans la bonne réponse : envoyée seulement une fois la question fermée) #}
+<fieldset class="carte question" data-i="{{ i }}">
+  <legend><span class="num-q">{{ i + 1 }}</span> <span>{{ q.question|maths }} <span class="doux sur-n">{{ i + 1 }}/{{ n }}</span></span></legend>
+  {% if q.schema %}{{ q.schema|schema }}{% endif %}
+  {% for c in q.choix %}
+  <button type="button" class="choix-q choix-duel" data-choix="{{ loop.index0 }}"><span class="lettre">{{ 'ABCDEFGH'[loop.index0] }}</span><span>{{ c|maths }}</span><span class="qui"></span></button>
+  {% endfor %}
+  <div class="explication-duel doux" hidden></div>
+</fieldset>

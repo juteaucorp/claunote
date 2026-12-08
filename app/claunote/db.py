@@ -979,6 +979,27 @@ CREATE TABLE IF NOT EXISTS totp_admin (
     change_le     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 REVOKE ALL ON totp_admin FROM claunote_compte;
+-- Mode duel (duel.py) : quiz en temps réel entre deux comptes. Les questions sont COPIÉES depuis le quiz (l'adversaire
+-- ne lit rien d'autre du compte qui défie). Lu et écrit seulement par le site sans compte (db.sans_compte), avec la
+-- vérification explicite des deux joueurs : jamais au nom d'un compte, donc hors de la row-level security.
+CREATE TABLE IF NOT EXISTS duels (
+    id             SERIAL PRIMARY KEY,
+    createur_id    INT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    adversaire_id  INT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    revision_id    INT REFERENCES revisions(id) ON DELETE SET NULL,
+    sujet          TEXT NOT NULL,
+    questions      JSONB NOT NULL,                  -- [{question, choix, reponse, explication, schema?}]
+    duree          INT NOT NULL,                    -- secondes par question
+    statut         TEXT NOT NULL DEFAULT 'invite',  -- invite, pret, en_cours, fini, refuse, annule, expire
+    debut_ms       BIGINT,                          -- départ du décompte (epoch, ms)
+    reponses       JSONB NOT NULL DEFAULT '{}',     -- {"<compte>": {"<question>": {"choix": n, "le": epoch ms}}}
+    presence       JSONB NOT NULL DEFAULT '{}',     -- {"<compte>": epoch ms de la dernière visite de la page}
+    cree_le        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    fini_le        TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS duels_createur ON duels (createur_id, cree_le DESC);
+CREATE INDEX IF NOT EXISTS duels_adversaire ON duels (adversaire_id, cree_le DESC);
+REVOKE ALL ON duels FROM claunote_compte;
 """
 
 # Recherche globale (recherche.py) : une barre pour les cours, les notes, les révisions et les Actualités, par les
@@ -4996,6 +5017,76 @@ def sante_purger(jours: int = 14) -> int:
         n = c.execute("DELETE FROM sante_mesures WHERE le < now() - make_interval(days => %s)", (jours,)).rowcount
         return n + c.execute("DELETE FROM sante_pages WHERE le < now() - make_interval(days => %s)",
                              (jours,)).rowcount
+
+
+# --- Mode duel (duel.py) : toujours sans compte, chaque fonction vérifie que le compte est l'un des deux joueurs ---
+
+_DUEL = """SELECT d.*, coalesce(nullif(a.nom, ''), a.identifiant) AS createur_nom,
+                  coalesce(nullif(b.nom, ''), b.identifiant) AS adversaire_nom
+           FROM duels d JOIN comptes a ON a.id = d.createur_id JOIN comptes b ON b.id = d.adversaire_id"""
+
+
+def creer_duel(createur_id: int, adversaire_id: int, revision_id: int | None, sujet: str, questions: list[dict],
+               duree: int) -> int:
+    with sans_compte(), connect() as c:
+        return c.execute("INSERT INTO duels (createur_id, adversaire_id, revision_id, sujet, questions, duree) "
+                         "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                         (createur_id, adversaire_id, revision_id, sujet, Jsonb(questions), duree)).fetchone()["id"]
+
+
+def duel(duel_id: int, compte_id: int):
+    """Le duel s'il oppose ce compte, sinon None (même identifiant exact)."""
+    with sans_compte(), connect() as c:
+        return c.execute(f"{_DUEL} WHERE d.id = %s AND %s IN (d.createur_id, d.adversaire_id)",
+                         (duel_id, compte_id)).fetchone()
+
+
+def duels_du_compte(compte_id: int, limite: int = 30):
+    with sans_compte(), connect() as c:
+        return c.execute(f"{_DUEL} WHERE %s IN (d.createur_id, d.adversaire_id) ORDER BY d.cree_le DESC, d.id DESC "
+                         "LIMIT %s", (compte_id, limite)).fetchall()
+
+
+def nb_duels_a_jouer(compte_id: int) -> int:
+    """Défis reçus pas encore acceptés, et duels prêts ou en cours (pastille, carte sur Réviser)."""
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT count(*) AS n FROM duels WHERE (adversaire_id = %s AND statut = 'invite') "
+                         "OR (%s IN (createur_id, adversaire_id) AND statut IN ('pret', 'en_cours'))",
+                         (compte_id, compte_id)).fetchone()["n"]
+
+
+def changer_statut_duel(duel_id: int, avant: tuple[str, ...], apres: str, debut_ms: int | None = None) -> bool:
+    """Passe le duel d'un des statuts « avant » à « apres » (rien si un autre l'a déjà changé)."""
+    with sans_compte(), connect() as c:
+        return c.execute(
+            "UPDATE duels SET statut = %s, debut_ms = coalesce(%s, debut_ms), "
+            "fini_le = CASE WHEN %s IN ('fini', 'refuse', 'annule', 'expire') THEN now() ELSE fini_le END "
+            "WHERE id = %s AND statut = ANY(%s) RETURNING id",
+            (apres, debut_ms, apres, duel_id, list(avant))).fetchone() is not None
+
+
+def noter_presence_duel(duel_id: int, compte_id: int, le_ms: int):
+    with sans_compte(), connect() as c:
+        c.execute("UPDATE duels SET presence = presence || jsonb_build_object(%s::text, %s::bigint) WHERE id = %s",
+                  (str(compte_id), le_ms, duel_id))
+
+
+def repondre_duel(duel_id: int, compte_id: int, i: int, choix: int, le_ms: int) -> bool:
+    """Une seule réponse par question et par joueur : la première compte."""
+    j, q = str(compte_id), str(i)
+    with sans_compte(), connect() as c:
+        return c.execute(
+            "UPDATE duels SET reponses = reponses || jsonb_build_object(%s::text, "
+            "  coalesce(reponses -> %s, '{}') || jsonb_build_object(%s::text, jsonb_build_object('choix', %s::int, 'le', %s::bigint))) "
+            "WHERE id = %s AND statut = 'en_cours' AND NOT coalesce((reponses -> %s) ? %s, false) RETURNING id",
+            (j, j, q, choix, le_ms, duel_id, j, q)).fetchone() is not None
+
+
+def expirer_duels(avant_secondes: int) -> int:
+    """Défis restés sans suite (pas acceptés, ou acceptés sans que les deux se retrouvent)."""
+    with sans_compte(), connect() as c:
+        return c.execute("UPDATE duels SET statut = 'expire', fini_le = now() WHERE statut IN ('invite', 'pret') "
+                         "AND cree_le < now() - make_interval(secs => %s)", (avant_secondes,)).rowcount
 
 
 # --- Recherche globale (recherche.py) ------------------------------------------
