@@ -1,0 +1,141 @@
+"""Durcissement des conteneurs (recommandations ANSSI pour Docker) : verrouillé ici pour qu'une modification de
+docker-compose.yml ou d'un Dockerfile ne le défasse pas sans qu'on le voie."""
+import datetime as dt
+import json
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from claunote import maj, sante
+
+RACINE = Path(__file__).resolve().parents[2]
+COMPOSE = (RACINE / "docker-compose.yml").read_text(encoding="utf-8")
+
+
+def _blocs(section: str) -> dict[str, str]:
+    """Blocs de 2e niveau d'une section du fichier (services:, networks:), sans bibliothèque YAML."""
+    corps = re.search(rf"^{section}:\n(.*?)(?=^\S)", COMPOSE + "\nfin:", re.S | re.M).group(1)
+    morceaux = re.split(r"^  ([\w-]+):[^\n]*\n", corps, flags=re.M)
+    return dict(zip(morceaux[1::2], morceaux[2::2]))
+
+
+SERVICES = _blocs("services")
+RESEAUX = _blocs("networks")
+
+
+def _reseaux(bloc: str) -> set[str]:
+    m = re.search(r"^    networks: \[([^\]]*)\]", bloc, re.M)
+    return {r.strip() for r in m.group(1).split(",")} if m else set()
+
+
+def test_tous_les_services_sont_connus():
+    assert set(SERVICES) == {"permissions", "db", "web", "caddy", "cloudflared", "worker", "ollama", "lecture",
+                             "pronote", "maj"}
+
+
+@pytest.mark.parametrize("nom", [n for n in SERVICES if n != "maj"])
+def test_aucun_privilege_systeme(nom):
+    bloc = SERVICES[nom]
+    assert "<<: *durci" in bloc, f"{nom} : cap_drop ALL + no-new-privileges (ancre x-durci) manquants"
+    assert "privileged" not in bloc and "network_mode: host" not in bloc
+    assert "docker.sock" not in bloc
+
+
+@pytest.mark.parametrize("nom", list(SERVICES))
+def test_processus_bornes_et_personne_ne_gagne_de_droits(nom):
+    bloc = SERVICES[nom]
+    assert re.search(r"^    pids_limit: \d+", bloc, re.M), f"{nom} : pids_limit manquant"
+    assert "no-new-privileges" in bloc or "<<: *durci" in bloc
+
+
+def test_ancre_durci():
+    assert re.search(r"^x-durci: &durci\n  cap_drop: \[ALL\]\n  security_opt: \[no-new-privileges:true\]",
+                     COMPOSE, re.M)
+
+
+def test_privileges_rendus_au_strict_minimum():
+    caps = {n: re.search(r"^    cap_add: \[([^\]]*)\]", b, re.M) for n, b in SERVICES.items()}
+    caps = {n: {c.strip() for c in m.group(1).split(",")} for n, m in caps.items() if m}
+    assert caps == {"permissions": {"CHOWN", "DAC_READ_SEARCH"},
+                    "db": {"CHOWN", "DAC_READ_SEARCH", "FOWNER", "SETGID", "SETUID"},
+                    "caddy": {"NET_BIND_SERVICE"}}
+
+
+def test_disque_en_lecture_seule_la_ou_rien_n_y_ecrit():
+    for nom in ("permissions", "caddy", "cloudflared", "pronote"):
+        assert "read_only: true" in SERVICES[nom], nom
+
+
+def test_reseaux_separes():
+    assert "internal: true" in RESEAUX["base"] and "internal: true" in RESEAUX["services"]
+    assert "internal" not in RESEAUX["exposition"] and "internal" not in RESEAUX["sortie"]
+    # Pas d'enable_icc=false sur « sortie » : le DNS de Docker y rendrait parfois l'adresse de Pronote sur ce réseau,
+    # et le worker ne le joindrait plus (vérifié sur un vrai Docker)
+    assert "enable_icc" not in COMPOSE
+    attendus = {
+        "db": {"base"},                                  # jamais Internet, seulement le site et le worker
+        "caddy": {"exposition"}, "cloudflared": {"exposition"},   # ne voient que le site
+        "web": {"exposition", "base", "services"},
+        "worker": {"base", "services", "sortie"},
+        "pronote": {"services", "sortie"}, "ollama": {"services", "sortie"}, "lecture": {"services", "sortie"},
+        "maj": {"sortie"},
+    }
+    assert {n: _reseaux(SERVICES[n]) for n in attendus} == attendus
+    assert "network_mode: none" in SERVICES["permissions"]
+    assert all(_reseaux(b) or "network_mode" in b for b in SERVICES.values())   # plus de réseau « default »
+
+
+def test_permissions_avant_les_services_sans_root():
+    for nom in ("web", "worker", "lecture"):
+        assert "permissions: {condition: service_completed_successfully}" in SERVICES[nom], nom
+    script = (RACINE / "infra" / "permissions.sh").read_text()
+    assert "chown -h" in script and "-xdev" in script   # jamais au travers d'un lien ni sur un autre disque
+    for chemin in ("/cache", "/secrets", "/jeton", "/maj", "/tunnel", "/fichiers"):
+        assert chemin in script and f":{chemin}" in SERVICES["permissions"]
+
+
+def test_images_sans_root():
+    app = (RACINE / "app" / "Dockerfile").read_text()
+    assert "useradd --uid 10001" in app and app.rstrip().splitlines()[-1].startswith("CMD")
+    assert [l for l in app.splitlines() if l.startswith("USER ")][-1] == "USER claunote"
+    assert "/root/.local" not in app
+    lecture = (RACINE / "lecture" / "Dockerfile").read_text()
+    assert "useradd --uid 10002" in lecture
+    assert [l for l in lecture.splitlines() if l.startswith("USER ")][-1] == "USER lecture"
+    pronote = (RACINE / "pronote" / "Dockerfile").read_text()
+    assert [l for l in pronote.splitlines() if l.startswith("USER ")][-1] == "USER node"
+
+
+def test_fichiers_du_service_maj_lisibles_par_le_site():
+    boucle = (RACINE / "infra" / "maj" / "boucle.sh").read_text()
+    assert 'chmod 644 "$f"' in boucle and 'chmod 644 "$j"' in boucle
+    assert "chmod 644 /proc/self/fd/1" in (RACINE / "infra" / "maj" / "action.sh").read_text()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lit tout : impossible de simuler un fichier illisible")
+def test_vu_illisible_lu_par_sa_date(tmp_path, monkeypatch):
+    """Ancien boucle.sh : /maj/vu créé en 600 par root, illisible pour le site qui ne tourne plus en root."""
+    monkeypatch.setattr(maj, "DOSSIER", tmp_path)
+    vu = tmp_path / "vu"
+    vu.write_text("pas lisible")
+    vu.chmod(0)
+    try:
+        assert maj.present()   # date du fichier : à l'instant
+        ancien = (dt.datetime.now() - dt.timedelta(minutes=10)).timestamp()
+        os.utime(vu, (ancien, ancien))
+        assert not maj.present()
+    finally:
+        vu.chmod(0o644)
+
+
+def test_tache_permissions_cachee_de_la_sante(tmp_path):
+    f = tmp_path / "conteneurs.json"
+    f.write_text(json.dumps({"le": "2026-12-08T09:00:00+01:00", "ps": [
+        {"Name": "claunote-permissions-1", "Service": "permissions", "State": "exited", "ExitCode": 0},
+        {"Name": "claunote-web-1", "Service": "web", "State": "running", "ExitCode": 0}], "stats": []}))
+    assert [c["service"] for c in sante.conteneurs(f)["liste"]] == ["web"]
+    f.write_text(json.dumps({"le": "x", "ps": [
+        {"Name": "claunote-permissions-1", "Service": "permissions", "State": "exited", "ExitCode": 1}], "stats": []}))
+    assert "code 1" in sante.conteneurs(f)["liste"][0]["probleme"]   # un échec, lui, se voit

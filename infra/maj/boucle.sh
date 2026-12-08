@@ -7,11 +7,13 @@ derniere=0
 sante=0
 # Le site écrit aussi dans /maj : jamais de « > /maj/fichier » qui suivrait un lien posé là (voir infra/maj/sur.sh)
 signer() {   # /maj/vu : fichier créé à neuf puis renommé (un lien est remplacé, jamais suivi)
-  f=$(mktemp /maj/.vu.XXXXXX) && date -Iseconds > "$f" && mv -f "$f" /maj/vu
+  # lisible par le site (mktemp crée en 600 ; le site ne tourne plus en root)
+  f=$(mktemp /maj/.vu.XXXXXX) && date -Iseconds > "$f" && chmod 644 "$f" && mv -f "$f" /maj/vu
 }
 lancer() {
   cp "$DEPOT/infra/maj/action.sh" /tmp/action.sh  # copie : git pull peut réécrire le fichier pendant l'action
   j=$(mktemp /maj/.journal.XXXXXX) || return
+  chmod 644 "$j"               # lisible par le site, qui ne tourne plus en root
   exec 3> "$j"                 # ouvert avant le renommage : on écrit dans CE fichier, quoi qu'il arrive au nom
   [ -L /maj/journal.log ] && rm -f /maj/journal.log
   mv -f "$j" /maj/journal.log
