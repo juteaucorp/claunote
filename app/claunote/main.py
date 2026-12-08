@@ -33,7 +33,7 @@ from starlette.datastructures import FormData, UploadFile as FichierRecu
 from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
-                      stockage_local, turnstile, version)
+                      stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
 from claunote.kdrive import KDrive, KDriveIndisponible
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # orjson (voir jsonrapide.py)
@@ -202,7 +202,10 @@ async def exiger_connexion(request: Request, call_next):
             with comptes.pour(compte["id"], comptes.tout_voir(compte, chemin)), \
                     (db.partages() if comptes.lit_les_partages(compte, chemin, request.method) else nullcontext()), \
                     (db.lecture_seule() if vu else nullcontext()):
-                r = await _servir_compte(request, call_next, compte, droit)
+                bloque_ = None if vu else _verrou_admin(request, compte)
+                r = bloque_ or await _servir_compte(request, call_next, compte, droit)
+                if not vu and _sous_verrou(request, compte):
+                    r.headers["Cache-Control"] = "no-store"   # ni cache ni retour arrière qui remontre la page
             # Hors ligne (hors_ligne.py) : sw.js vide ce qu'il garde si le compte change ; il ne garde que ces pages,
             # et jamais pendant « Voir en tant que »
             r.headers[hors_ligne.ENTETE_COMPTE] = hors_ligne.empreinte_compte(request.app.state.secret, request.state.session_id)
@@ -220,6 +223,65 @@ async def exiger_connexion(request: Request, call_next):
         return Response("connexion requise", status_code=401)
     suite = chemin + (f"?{request.url.query}" if request.url.query else "")
     return RedirectResponse(f"/connexion?{urlencode({'suite': suite})}", status_code=303)
+
+
+# --- Code admin à chaque ouverture d'une page d'administration (verrou.py) -------------
+
+def _sous_verrou(request: Request, compte: dict) -> bool:
+    chemin = request.url.path
+    if not verrou.ACTIF or not comptes.est_admin(compte) or not verrou.protege(chemin):
+        return False
+    # Installation neuve : l'assistant passe avant (le code s'y choisit justement)
+    return not (installation.a_faire() and (chemin == "/installation" or chemin.startswith("/installation/")))
+
+
+def _retour_verrou(request: Request) -> str:
+    """Page à rouvrir après le code : celle d'où vient le bouton (même site), sinon l'adresse demandée."""
+    ref = urlsplit(request.headers.get("referer") or "")
+    if ref.netloc == request.headers.get("host") and ref.path:
+        return _suite_sure(ref.path + (f"?{ref.query}" if ref.query else ""))
+    return _suite_sure(request.url.path)
+
+
+def _verrou_admin(request: Request, compte: dict) -> Response | None:
+    """None : la requête passe. Sinon l'écran du code (ouverture de page) ou un refus (action après 5 min)."""
+    if not _sous_verrou(request, compte):
+        return None
+    jeton = request.cookies.get(verrou.COOKIE)
+    if verrou.navigation(request):
+        if verrou.entrer(jeton, compte["id"], request.url.path):
+            request.state.verrou_fenetre = verrou.FENETRE   # base.html recharge la page après 5 min sans action
+            return None
+        suite = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        return _page_verrou(request, compte, suite)
+    if verrou.agir(jeton, compte["id"], request.url.path, request.method):
+        return None
+    retour = f"/verrou?{urlencode({'suite': _retour_verrou(request)})}"
+    texte = "Code admin redemandé (5 min sans action) : la page se recharge."
+    if request.headers.get("HX-Request"):
+        return Response(texte, status_code=403, headers={"HX-Redirect": retour})
+    if request.method == "GET" or (request.headers.get("content-type") or "").startswith("application/json"):
+        return JSONResponse({"erreur": "Confirme d'abord avec Face ID ou ton code admin.", "verrou": retour},
+                            status_code=403)
+    return RedirectResponse(retour, status_code=303)
+
+
+VERROU_NOMS = (("/comptes", "Comptes"), ("/demandes", "Demandes IA"), ("/securite", "Sécurité"),
+               ("/etat", "Serveur"), ("/analyses", "Serveur"), ("/mise-a-jour", "Serveur"),
+               ("/installation", "Configuration du site"), ("/reglages/installation", "Configuration du site"))
+
+
+def _page_verrou(request: Request, compte: dict, suite: str, statut: int = 200, erreur: str | None = None):
+    chemin = urlsplit(suite).path
+    nom = next((n for p, n in VERROU_NOMS if chemin == p or chemin.startswith(p + "/")), "l'administration")
+    face_id = not cles.possible(request.headers.get("host", ""), _https(request)) \
+        and bool(db.cles_du_compte(compte["id"]))
+    r = templates.TemplateResponse(request, "verrou.html", {
+        "suite": suite, "nom": nom, "face_id": face_id, "a_un_code": verrou.actif(compte["id"]),
+        "bloque": verrou.bloque(compte["id"]), "commande": verrou.COMMANDE, "identifiant": compte["identifiant"],
+        "erreur": erreur}, status_code=statut)
+    r.headers["Cache-Control"] = "no-store"
+    return r
 
 
 def _appareil_valable(request: Request) -> dict | None:
@@ -842,7 +904,54 @@ def _contexte_compte(request: Request, **plus) -> dict:
             "hote": cles.hote(host), "appareils": appareils.du_compte(moi()["id"]),
             "code_expire": appareils.code_en_cours(moi()["id"]), "perso_max": appareils.PERSO_MAX,
             "par_tunnel": appareils.par_tunnel(request.headers), "droits_noms": {d: v[0] for d, v in comptes.DROITS.items()},
-            "appareil_ici": appareils.reconnu(request.cookies.get(appareils.COOKIE)), **plus}
+            "appareil_ici": appareils.reconnu(request.cookies.get(appareils.COOKIE)), **_double_auth(), **plus}
+
+
+def _double_auth() -> dict:
+    """Carte « Double authentification » de la page Compte (admins seulement, voir verrou.py)."""
+    compte = moi()
+    if not comptes.est_admin(compte) or apercu_en_cours():
+        return {"double_auth": None}
+    etat_ = verrou.etat(compte["id"])
+    plus: dict = {"double_auth": etat_ or "aucune", "commande_totp": verrou.COMMANDE}
+    if etat_ == "a_confirmer":
+        try:
+            secret = verrou.secret_a_confirmer(compte["id"])
+        except reglages.CleIndisponible:
+            secret = None
+        if secret:
+            plus.update(totp_secret=" ".join(secret[i:i + 4] for i in range(0, len(secret), 4)),
+                        totp_qr=verrou.qr_svg(verrou.lien(secret, compte["identifiant"])))
+    return plus
+
+
+@app.post("/compte/double-auth")
+def double_auth_preparer(request: Request):
+    """Nouveau QR code à scanner. Refusé une fois la double authentification active : seulement sur la VM."""
+    if not comptes.est_admin(moi()):
+        raise HTTPException(403, "Réservé à l'admin.")
+    try:
+        if verrou.preparer(moi()["id"]) is None:
+            raise HTTPException(403, f"Déjà configurée : réinitialisation seulement sur la VM ({verrou.COMMANDE}).")
+    except reglages.CleIndisponible as e:
+        return templates.TemplateResponse(request, "compte.html", _contexte_compte(request, erreur_2fa=str(e)),
+                                          status_code=400)
+    return RedirectResponse("/compte#double-auth", status_code=303)
+
+
+@app.post("/compte/double-auth/confirmer", response_class=HTMLResponse)
+def double_auth_confirmer(request: Request, code: str = Form("")):
+    compte = moi()
+    if not comptes.est_admin(compte):
+        raise HTTPException(403, "Réservé à l'admin.")
+    if not verrou.confirmer(compte["id"], code.strip().replace(" ", "")):
+        return templates.TemplateResponse(request, "compte.html", _contexte_compte(
+            request, erreur_2fa="Code refusé : tape le code à 6 chiffres affiché par l'appli (l'heure du téléphone "
+                                "doit être juste)."), status_code=400)
+    securite.noter("code_admin", request, f"double authentification de {compte['identifiant']} configurée",
+                   alerte=f"Double authentification de {compte['identifiant']} configurée sur le site. "
+                          "Si ce n'est pas toi : réinitialise-la sur la VM.")
+    return RedirectResponse("/compte?double_auth=ok#double-auth", status_code=303)
 
 
 # --- Appareils approuvés pour l'accès par Internet (Cloudflare Tunnel) -------
@@ -1002,6 +1111,95 @@ async def cles_connexion(request: Request):
     securite.reussite(request, f"Face ID « {cle.get('nom') or 'clé'} »")
     r = JSONResponse({"suite": _suite_sure(str(corps.get("suite") or "/"))})
     _cookie_session(request, r, compte)
+    r.delete_cookie(COOKIE_DEFI)
+    return r
+
+
+# --- Écran du code admin (verrou.py) ------------------------------------------------
+
+def _cookie_verrou(request: Request, r: Response, jeton: str):
+    r.set_cookie(verrou.COOKIE, jeton, httponly=True, samesite="strict", secure=_https(request), path="/")
+
+
+@app.get("/verrou", response_class=HTMLResponse)
+def page_verrou(request: Request, suite: str = "/reglages"):
+    compte = moi()
+    if not comptes.est_admin(compte) or apercu_en_cours():
+        return RedirectResponse("/", status_code=303)
+    return _page_verrou(request, compte, _suite_sure(suite))
+
+
+@app.post("/verrou/code")
+async def verrou_code(request: Request):
+    compte = moi()
+    if not comptes.est_admin(compte):
+        raise HTTPException(403, "Réservé à l'admin.")
+    form = await request.form()
+    suite = _suite_sure(str(form.get("suite") or "/reglages"))
+    json_ = "application/json" in (request.headers.get("accept") or "")
+    res = await run_in_threadpool(verrou.verifier, compte["id"], str(form.get("code") or "").strip())
+    if res["ok"]:
+        r = JSONResponse({"suite": suite}) if json_ else RedirectResponse(suite, status_code=303)
+        _cookie_verrou(request, r, verrou.ouvrir(compte["id"], request.cookies.get(verrou.COOKIE)))
+        return r
+    if res.get("sans_code"):
+        erreur = "Double authentification pas encore configurée : Réglages → Compte."
+    elif not res["tente"]:
+        erreur = f"Code bloqué après trop d'erreurs : réessaie dans {(res['bloque'] + 59) // 60} min."
+    else:
+        securite.echec("code_admin_echec", request, f"{compte['identifiant']} : {res['echecs']} erreur(s) d'affilée")
+        if res["deconnecte"]:
+            db.deconnecter_compte(compte["id"])
+            comptes.oublier(compte["id"])
+            securite.noter("code_admin_bloque", request, f"{compte['identifiant']} : {res['echecs']} erreurs, déconnecté",
+                           alerte=f"{res['echecs']} mauvais codes admin d'affilée sur {compte['identifiant']} : "
+                                  "compte déconnecté de tous ses appareils. Si ce n'est pas toi, change ton mot de passe.")
+            erreur = "Trop d'erreurs : ce compte est déconnecté de tous ses appareils."
+            suite = "/connexion"
+        elif res["bloque"]:
+            securite.noter("code_admin_bloque", request, f"{compte['identifiant']} : {res['echecs']} erreurs",
+                           alerte=f"{verrou.ESSAIS} mauvais codes admin d'affilée sur {compte['identifiant']} : "
+                                  f"code bloqué {verrou.BLOCAGE // 60} min. Si ce n'est pas toi, quelqu'un est devant ton PC.")
+            erreur = f"Code bloqué {verrou.BLOCAGE // 60} min après {verrou.ESSAIS} erreurs."
+        else:
+            erreur = f"Code incorrect · encore {res['restant']} essai{'s' if res['restant'] > 1 else ''} avant blocage."
+    if json_:
+        return JSONResponse({"erreur": erreur, "bloque": res["bloque"], "restant": res["restant"],
+                             **({"suite": suite} if res.get("deconnecte") else {})}, status_code=400)
+    return _page_verrou(request, compte, suite, statut=400, erreur=erreur)   # repli sans JavaScript
+
+
+@app.post("/verrou/cle/options")
+def verrou_cle_options(request: Request):
+    compte = moi()
+    host = request.headers.get("host", "")
+    if not comptes.est_admin(compte) or cles.possible(host, _https(request)):
+        raise HTTPException(400, "Face ID indisponible ici")
+    ids = [k["id"] for k in db.cles_du_compte(compte["id"])]
+    if not ids:
+        raise HTTPException(400, "Aucun appareil Face ID sur ce compte")
+    return _reponse_options(*cles.options_connexion(host, ids))
+
+
+@app.post("/verrou/cle")
+async def verrou_cle(request: Request):
+    compte = moi()
+    if not comptes.est_admin(compte):
+        raise HTTPException(403, "Réservé à l'admin.")
+    corps = cles.lire(await request.body())
+    reponse = corps.get("cle") or {}
+    try:
+        cle = db.cle_acces(cles.identifiant(reponse))
+        if cle is None or cle.get("compte_id") != compte["id"]:
+            raise cles.CleRefusee("cet appareil n'est pas une clé Face ID de ton compte")
+        compteur = cles.verifier_connexion(request.cookies.get(COOKIE_DEFI), reponse, cle,
+                                           request.headers.get("host", ""), _origine(request))
+    except cles.CleRefusee as e:
+        securite.echec("code_admin_echec", request, f"{compte['identifiant']} : Face ID refusé ({str(e)[:150]})")
+        return JSONResponse({"erreur": str(e)}, status_code=400)
+    db.cle_utilisee(cle["id"], compteur)
+    r = JSONResponse({"suite": _suite_sure(str(corps.get("suite") or "/reglages"))})
+    _cookie_verrou(request, r, verrou.ouvrir(compte["id"], request.cookies.get(verrou.COOKIE)))
     r.delete_cookie(COOKIE_DEFI)
     return r
 

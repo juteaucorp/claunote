@@ -137,3 +137,51 @@ def forfait_de_l_admin():
     jeton = agent._forfait.set(True)
     yield
     agent._forfait.reset(jeton)
+
+
+@pytest.fixture(autouse=True)
+def sans_code_admin(monkeypatch, request):
+    """Double authentification à chaque page d'administration (verrou.py) : coupée ici, testée dans test_verrou.py.
+    Base en mémoire pour totp_admin."""
+    import datetime as _dt
+    from claunote import verrou
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    verrou.oublier()
+    if request.node.fspath.basename.startswith("test_base_"):   # vraie base : vraies requêtes
+        yield
+        return
+    totp: dict[int, dict] = {}
+
+    def preparer(i, secret):
+        if totp.get(i, {}).get("actif"):
+            return False
+        totp[i] = {"compte_id": i, "secret": secret, "actif": False, "dernier_pas": 0, "echecs": 0, "bloque_jusqu": None,
+                   "change_le": _dt.datetime.now(_dt.timezone.utc)}
+        return True
+
+    def activer(i, pas):
+        if i not in totp or totp[i]["actif"]:
+            return False
+        totp[i].update(actif=True, dernier_pas=pas, echecs=0)
+        return True
+
+    def reussite(i, pas):
+        if totp[i]["dernier_pas"] >= pas:
+            return False
+        totp[i].update(dernier_pas=pas, echecs=0, bloque_jusqu=None)
+        return True
+
+    def echec(i):
+        totp[i]["echecs"] += 1
+        return totp[i]["echecs"]
+    monkeypatch.setattr(db, "totp_admin", lambda i: dict(totp[i]) if i in totp else None)
+    monkeypatch.setattr(db, "totp_preparer", preparer)
+    monkeypatch.setattr(db, "totp_activer", activer)
+    monkeypatch.setattr(db, "totp_reussite", reussite)
+    monkeypatch.setattr(db, "totp_echec", echec)
+    monkeypatch.setattr(db, "totp_bloquer", lambda i, fin: totp[i].update(bloque_jusqu=fin))
+    monkeypatch.setattr(db, "totp_effacer", lambda i: totp.pop(i, None))
+    monkeypatch.setattr(db, "cles_du_compte", lambda i: [])
+    verrou.oublier()
+    yield
+    verrou.oublier()
