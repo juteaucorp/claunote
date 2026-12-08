@@ -78,7 +78,7 @@ app = FastAPI(title="Claunote", lifespan=lifespan, docs_url=None, redoc_url=None
 # et « /appareils/…/retirer », qui doivent rester réservés au compte), plus les fichiers statiques.
 PUBLIC = frozenset({"/appareil", "/connexion", "/cles/connexion", "/cles/connexion/options", "/manifest.webmanifest",
                     "/sw.js", "/hors-ligne", "/installer", "/certificat.crt", "/invitation", "/conditions",
-                    "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note"})
+                    "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note", "/vivant"})
 # Connecté mais conditions d'utilisation pas encore acceptées (ou changées) : seulement ces pages
 AVANT_CONDITIONS = frozenset({"/conditions", "/tes-donnees", "/deconnexion"})
 _moi: contextvars.ContextVar[dict | None] = contextvars.ContextVar("moi", default=None)
@@ -4237,6 +4237,18 @@ def export_anki(paquet: int | None = None):
 # --- PWA (appli installable) -------------------------------------------------
 
 STATIC = Path(__file__).parent / "static"
+
+
+@app.get("/vivant")
+def vivant():
+    """Le site répond et joint la base : vérifié par le service maj juste après une mise à jour (sinon, retour
+    automatique à la version d'avant). Rien d'autre n'est dit : ni version, ni détail d'erreur."""
+    try:
+        with db.connect() as c:
+            c.execute("SELECT 1")
+    except Exception:
+        return Response("base injoignable", status_code=503, media_type="text/plain")
+    return Response("ok", media_type="text/plain")
 
 
 @app.get("/manifest.webmanifest")

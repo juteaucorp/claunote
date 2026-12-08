@@ -147,3 +147,31 @@ def test_conso_triee_par_processeur(dossier):
         {"nom": "web", "cpu": "1.5%", "mem": "120MiB"}, {"nom": "ollama", "cpu": "312.0%", "mem": "2.1GiB"}]}))
     lignes, le = maj.conso()
     assert [c["nom"] for c in lignes] == ["ollama", "web"] and le.hour == 18
+
+
+def test_retour_arriere_automatique_affiche(client, dossier):
+    (dossier / "etat.json").write_text(json.dumps({
+        "action": "mettre_a_jour", "statut": "erreur", "retard": 1,
+        "message": "Retour arrière automatique : la nouvelle version ne démarrait pas (web redémarre en boucle).",
+        "retour": {"de": "def5678", "vers": "abc1234", "raison": "web redémarre en boucle",
+                   "le": "2026-12-08T20:00:00+00:00"},
+        "version": {"id": "abc1234", "le": "2026-12-08T10:00:00+00:00", "titre": "Ancienne"},
+        "nouveautes": [{"id": "def5678", "le": "2026-12-08T19:00:00+00:00", "titre": "Nouvelle"}]}))
+    r = client.get("/mise-a-jour")
+    assert "Retour arrière automatique" in r.text and "def5678" in r.text and "web redémarre en boucle" in r.text
+    assert "Tout mettre à jour" in r.text   # on peut réessayer plus tard
+
+
+def test_vivant_sans_connexion(anonyme):
+    r = anonyme.get("/vivant")
+    assert r.status_code == 200 and r.text == "ok"   # le service maj vérifie la santé après une mise à jour
+
+
+def test_action_sh_garde_de_quoi_revenir():
+    """Le retour arrière ne marche que si l'image d'avant est gardée AVANT la construction et la santé vérifiée
+    AVANT de noter la version comme installée (sinon la prochaine mise à jour croirait tout à jour)."""
+    from pathlib import Path
+    s = (Path(__file__).parents[2] / "infra/maj/action.sh").read_text()
+    bloc = s[s.index("  mettre_a_jour)"):s.index("  redemarrer)")]
+    assert bloc.index("garder_images") < bloc.index('docker compose build "$svc"')
+    assert bloc.index("sante_ok || revenir") < bloc.index("noter_installe") < bloc.index("elaguer")
