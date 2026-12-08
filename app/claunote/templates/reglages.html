@@ -18,6 +18,7 @@
 <div class="carte liste-reglages">
   {{ ligne('/compte', 'compte', 'Mon compte', 'Mot de passe par défaut : à changer' if mdp_par_defaut() else 'Mot de passe, Face ID' + (', appareils par Internet' if admin else ''), alerte=mdp_par_defaut()) }}
   {{ ligne('/reglages/profil', 'etudiant', 'Mon profil', (profil_rempli ~ ' info' ~ ('s' if profil_rempli > 1 else '') ~ " lue" ~ ('s' if profil_rempli > 1 else '') ~ " par l'IA") if profil_rempli else "Ta formation, ta façon d'apprendre : l'IA s'adapte") }}
+  {{ ligne('/reglages/memoire', 'memoire', 'Ma mémoire IA', ('Coupée' if not memoire_active else (nb_souvenirs ~ ' chose' ~ ('s' if nb_souvenirs > 1 else '') ~ ' retenue' ~ ('s' if nb_souvenirs > 1 else '')) if nb_souvenirs else "Ce que l'IA retient de toi d'une révision à l'autre")) }}
   {{ ligne('/reglages/apparence', 'etoile', 'Apparence', 'Style Vigie · sombre' if apparence().style == 'vigie' else {'auto': 'Auto', 'clair': 'Clair', 'sombre': 'Sombre'}[apparence().mode]) }}
   {{ ligne('/notifications', 'cloche', 'Notifications', (abonnes ~ ' appareil' ~ ('s' if abonnes > 1 else '') ~ ' abonné' ~ ('s' if abonnes > 1 else '')) if abonnes else 'Aucun appareil abonné') }}
   {{ ligne('/tes-donnees', 'document', 'Mes données', 'Tout télécharger en zip, ce qui est gardé') }}

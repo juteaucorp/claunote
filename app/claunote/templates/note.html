@@ -7,6 +7,11 @@
   {% if src.matiere %}<a href="/notes?m={{ ((src.niveau or '') ~ '|' ~ src.matiere)|urlencode }}">{{ src.matiere }}{% if src.niveau %} · {{ src.niveau }}{% endif %}</a>{% else %}Sans matière{% endif %}
   {% if n and n.archive_le %} · <strong>archivée</strong>{% endif %}</p>
 
+{% if n and request.query_params.get('retour') %}
+<p class="carte bandeau-retour" role="status">{{ icone('historique', 18) }} Note remise comme dans la version choisie.
+  L'ancienne version actuelle reste dans l'<a href="/notes/{{ n.id }}/historique">historique</a>.</p>
+<style>.bandeau-retour { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--accent-pale); border-color: transparent; }</style>
+{% endif %}
 {% if lecture %}
 {# Lecture seule : note d'un autre compte vue avec « Tout voir », ou « Voir en tant que » #}
 <h1>{{ n|titre_note }}</h1>
@@ -138,6 +143,7 @@
     {% if peut('reviser') %}<a class="bouton" href="/demander?{{ {'niveau': n.niveau or '', 'matiere': n.matiere or ''}|urlencode }}">Poser une question</a>{% endif %}
     <a class="bouton" href="/notes/{{ n.id }}/pdf" target="_blank" rel="noopener">{{ icone('pdf', 18) }} PDF</a>
     <a class="bouton" href="/notes/{{ n.id }}/telecharger" title="Le texte de la note, à ouvrir dans un autre éditeur (Obsidian, Notion…)">Texte (.md)</a>
+    <a class="bouton" href="/notes/{{ n.id }}/historique" title="Les versions précédentes de la note, pour voir ce qui a changé ou y revenir">{{ icone('historique', 18) }} Historique</a>
   </div>
   {% if partage_possible() and a_moi_note and not n.archive_le %}{% from "_visibilite.html" import visibilite with context %}
   {{ visibilite('/notes/' ~ n.id ~ '/visibilite', n.public, none, 'cette note') }}{% endif %}
@@ -151,7 +157,8 @@
   </div>
   {% else %}
   <div class="actions"><a class="bouton" href="/notes/{{ n.id }}/pdf" target="_blank" rel="noopener">{{ icone('pdf', 18) }} PDF</a>
-    <a class="bouton" href="/notes/{{ n.id }}/telecharger">Texte (.md)</a></div>
+    <a class="bouton" href="/notes/{{ n.id }}/telecharger">Texte (.md)</a>
+    {% if a_moi_note or est_admin() %}<a class="bouton" href="/notes/{{ n.id }}/historique">{{ icone('historique', 18) }} Historique</a>{% endif %}</div>
   {% endif %}
 </section>
 {% endif %}

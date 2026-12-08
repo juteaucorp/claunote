@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block titre %}Ma mémoire IA{% endblock %}
+{% from "_icones.html" import icone %}
+{% block contenu %}
+<p class="doux retour"><a href="/reglages">‹ Réglages</a></p>
+<h1>Ma mémoire IA</h1>
+<p class="doux">Ce que Claunote retient de toi <strong>d'une révision à l'autre</strong> : les flashcards que tu oublies, les questions de quiz ratées, ce que le jury de l'oral et tes copies corrigées disent de revoir, ce que tu lui demandes de retenir. <strong>L'IA le lit avant chaque fiche, quiz, flashcard, épreuve et question</strong> pour insister là où tu bloques. Ce qui est réglé s'efface tout seul.</p>
+{% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
+
+<form method="post" action="/reglages/memoire/activer" class="carte memoire-interrupteur">
+  <input type="hidden" name="active" value="{{ '0' if reglage.active else '1' }}">
+  <span><strong>{{ 'Mémoire allumée' if reglage.active else 'Mémoire coupée' }}</strong><br>
+    <span class="doux">{{ "Elle apprend de tes révisions, sans IA ni forfait Claude." if reglage.active else "Rien n'est appris, rien n'est lu par l'IA." }}</span></span>
+  <button type="submit">{{ 'Couper' if reglage.active else 'Rallumer' }}</button>
+</form>
+
+{% if reglage.active %}
+<form method="post" action="/reglages/memoire/ajouter" class="carte memoire-ajout">
+  <label for="memoire-texte"><strong>Dis-lui quelque chose à retenir</strong></label>
+  <textarea id="memoire-texte" name="texte" rows="2" maxlength="{{ texte_max }}" placeholder="ex. je confonds toujours VLAN natif et VLAN de gestion" required></textarea>
+  <div class="ligne">
+    <select name="genre" aria-label="Genre">{% for cle, nom in genres.items() %}<option value="{{ cle }}" {{ 'selected' if cle == 'difficulte' }}>{{ nom }}</option>{% endfor %}</select>
+    <button class="principal">Retenir</button>
+  </div>
+  <p class="doux">Astuce : dans « Une question », commence par <em>« retiens que… »</em>.</p>
+</form>
+{% endif %}
+
+{% if nb %}
+{% for genre, nom in genres.items() %}{% set liste = par_genre[genre] %}{% if liste %}
+<h2 class="titre-groupe">{{ pluriels[genre] }} <span class="doux">· {{ liste|length }}</span></h2>
+<ul class="carte souvenirs">
+  {% for s in liste %}
+  <li class="souvenir">
+    <div class="texte">
+      <span>{% if s.epingle %}<span class="epingle" title="Épinglé">📌</span> {% endif %}{% if s.matiere %}<strong>{{ s.matiere }}</strong> · {% endif %}{{ s.texte }}</span>
+      <small class="doux">{{ sources[s.source] }}{% if s.poids > 1 %} · {{ s.poids }} fois{% endif %} · {{ s.maj_le.strftime('%d/%m') }}{% if s.id in lus %} · <span class="lu">lu par l'IA</span>{% endif %}</small>
+    </div>
+    <div class="actions-souvenir">
+      <form method="post" action="/reglages/memoire/{{ s.id }}/epingler"><input type="hidden" name="oui" value="{{ '0' if s.epingle else '1' }}">
+        <button type="submit" class="petit" aria-label="{{ 'Désépingler' if s.epingle else 'Épingler : toujours lu par l’IA' }}">{{ 'Désépingler' if s.epingle else 'Épingler' }}</button></form>
+      <form method="post" action="/reglages/memoire/{{ s.id }}/oublier">
+        <button type="submit" class="petit danger" aria-label="Oublier">{{ icone('corbeille', 18) }}</button></form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}{% endfor %}
+
+<details class="carte ce-que-lit">
+  <summary>Ce que l'IA lit</summary>
+  <p class="doux">Les {{ lus|length }} points les plus utiles (épinglés, écrits par toi, de la matière demandée, les plus fréquents), avant ton profil et la consigne.</p>
+  {% if bloc %}<pre>{{ bloc }}</pre>{% endif %}
+</details>
+
+<form method="post" action="/reglages/memoire/effacer" class="memoire-effacer"
+      onsubmit="return confirm('Tout effacer ? Rien de ce que tu as fait avant ne sera réappris.')">
+  <input type="hidden" name="confirmer" value="oui">
+  <button type="submit" class="danger">Tout effacer</button>
+</form>
+{% else %}
+<div class="carte vide"><p><strong>Elle ne sait encore rien de toi.</strong></p>
+  <p class="doux">Révise tes flashcards, fais un quiz ou un oral blanc : ce qui coince apparaîtra ici.</p></div>
+{% endif %}
+<p class="doux">Rien que pour ton compte : ni les autres comptes ni « Tout voir » de l'admin ne la voient. Ce sont des informations sur toi, elles ne changent pas les règles de l'IA.</p>
+
+<style>
+  .retour { margin: 0 0 6px; }
+  .memoire-interrupteur, .memoire-ajout, .souvenirs, .ce-que-lit, .vide { max-width: 680px; }
+  .memoire-interrupteur { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .memoire-interrupteur button { min-height: 44px; flex: none; }
+  .memoire-ajout { display: flex; flex-direction: column; gap: 8px; }
+  .memoire-ajout textarea { width: 100%; font: inherit; }
+  .memoire-ajout .ligne { display: flex; gap: 8px; }
+  .memoire-ajout select { flex: 1; font: inherit; min-height: 44px; }
+  .memoire-ajout button { min-height: 44px; }
+  .memoire-ajout p { margin: 0; font-size: .88rem; }
+  .souvenirs { list-style: none; padding: 0 14px; }
+  .souvenir { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--bord); }
+  .souvenir:last-child { border-bottom: 0; }
+  .souvenir .texte { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+  .souvenir small { font-size: .8rem; }
+  .souvenir .lu { color: var(--accent-plein, var(--accent)); }
+  .actions-souvenir { display: flex; gap: 6px; flex: none; }
+  .actions-souvenir button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .ce-que-lit pre { white-space: pre-wrap; font: inherit; font-size: .88rem; margin: 8px 0 0; }
+  .memoire-effacer { margin: 14px 0; }
+  .memoire-effacer button { min-height: 44px; }
+  @media (max-width: 480px) { .souvenir { flex-direction: column; align-items: stretch; } .actions-souvenir { justify-content: flex-end; } }
+</style>
+{% endblock %}
