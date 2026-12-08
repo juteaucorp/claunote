@@ -222,6 +222,16 @@
   /* Placée par Floating UI (static/menus.js) : coordonnées calculées, toujours dans l'écran */
   .feuille-flottante { position: fixed !important; right: auto !important; bottom: auto !important; overflow-y: auto; }
   .icone-entete { display: none; }
+  .cadenas-bloc { display: inline-flex; }
+  .cadenas-bloc [hidden] { display: none !important; }
+  .cadenas-form { margin: 0; display: inline-flex; }
+  button.cadenas { margin: 0; cursor: pointer; font: inherit; }
+  .cadenas-ouvert { width: auto !important; gap: 6px; padding: 0 12px !important; color: #1d7a44 !important;
+    background: color-mix(in srgb, #2f9e5b 12%, var(--carte)) !important; border: 1px solid color-mix(in srgb, #2f9e5b 45%, transparent) !important;
+    border-radius: 999px !important; font-variant-numeric: tabular-nums; font-weight: 700; font-size: .9rem; }
+  :root[data-theme="sombre"] .cadenas-ouvert { color: #8fd9ab !important; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) .cadenas-ouvert { color: #8fd9ab !important; } }
+  .icone-entete-bloc { display: none; }
 
   /* Téléphone : barre du haut réduite, onglets en bas (comme une appli) */
   nav.onglets { display: none; }
@@ -231,6 +241,8 @@
     .marque { font-size: 1.2rem; }
     .marque .logo { width: 32px; height: 32px; border-radius: 9px; }
     .marque .logo .roue, .marque .logo .coche { padding: 6px; }
+    .icone-entete-bloc { display: inline-flex; }
+    button.icone-entete { border: 0; background: none; padding: 0; }
     .icone-entete { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; color: var(--texte); }
     .icone-entete:active { background: var(--bord); }
     /* Barre d'onglets flottante en verre, comme iOS 26 */
@@ -660,6 +672,21 @@
       {% if peut('organiser') %}<a href="/a-verifier">{{ icone('organiser') }}<span>Ranger<small>à vérifier, matières, tous les documents</small></span>{% if attente - a_importer %}{{ pastille(attente - a_importer) }}{% endif %}</a>{% endif %}
       <a href="/reglages">{{ icone('compte') }}<span>Réglages<small>{% if admin %}ton compte, administration{% else %}ton compte, notifications, tes données{% endif %}</small></span>{% if a_regler %}{{ pastille(a_regler) }}{% endif %}</a>
 {% endmacro %}
+{# Cadenas de l'administration (verrou.py) : fermé par défaut, ouvert 2 min par Face ID ou le code 2FA #}
+{% macro cadenas(classe) %}{% if est_admin() and not voir_en_tant_que() and request.state.verrou_restant is defined %}
+{% set reste = request.state.verrou_restant %}
+<span class="cadenas-bloc" data-restant="{{ reste }}">
+  <a href="/verrou?{{ {'suite': chemin}|urlencode }}" class="{{ classe }} cadenas cadenas-ferme" title="Administration verrouillée : déverrouiller" aria-label="Administration verrouillée, déverrouiller"{{ ' hidden' if reste }}>
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg></a>
+  <form method="post" action="/verrou/fermer" class="cadenas-form"{{ ' hidden' if not reste }}>
+    <input type="hidden" name="suite" value="{{ chemin }}">
+    <button class="{{ classe }} cadenas cadenas-ouvert" title="Administration déverrouillée : verrouiller" aria-label="Administration déverrouillée, verrouiller maintenant">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 6.8-1.2"/></svg>
+      <span class="cadenas-temps" aria-live="off">{{ '%d:%02d'|format(reste // 60, reste % 60) }}</span>
+    </button>
+  </form>
+</span>
+{% endif %}{% endmacro %}
 <div class="bord-haut" aria-hidden="true"></div>
 <header>
   <div class="barre">
@@ -672,6 +699,7 @@
       <form action="/recherche" class="recherche-entete"><input name="q" type="search" placeholder="Rechercher…" value="{{ q|default('') }}" aria-label="Rechercher"></form>
       <a href="/recherche" class="bouton-icone loupe" title="Rechercher" aria-label="Rechercher">{{ icone('recherche', 20) }}</a>
       {% if peut('deposer') %}<a href="/deposer" class="bouton-icone {{ 'actif' if chemin.startswith('/deposer') }}" title="Déposer des scans" aria-label="Déposer">{{ icone('deposer', 20) }}</a>{% endif %}
+      {{ cadenas('bouton-icone') }}
       <details class="menu-plus" data-menu>
         <summary id="maj-h-plus" class="maj bouton-icone {{ 'actif' if rubrique == 'plus' }}" title="Plus : ajouter, ranger, réglages" aria-label="Plus">{{ icone('plus', 20) }}{% if plus_n %}{{ pastille(plus_n) }}{% endif %}</summary>
         <div class="feuille-haut">{{ liens_plus() }}</div>
@@ -679,6 +707,7 @@
     </div>
     <a href="/recherche" class="icone-entete" aria-label="Rechercher">{{ icone('recherche') }}</a>
     {% if peut('deposer') %}<a href="/deposer" class="icone-entete" aria-label="Déposer un scan">{{ icone('deposer') }}</a>{% endif %}
+    <span class="icone-entete-bloc">{{ cadenas('icone-entete') }}</span>
   </div>
 </header>
 <nav class="onglets verre" aria-label="Onglets">
@@ -747,20 +776,30 @@
   {% if false %}{% block contenu %}{% endblock %}{% block vivant %}{% endblock %}{% endif %}
 </main>
 <div class="signal" id="signal" role="status" aria-live="polite"></div>
-{% if request.state.verrou_fenetre %}
+{% if request.state.verrou_restant is defined and not voir_en_tant_que() %}
 <script>
-  // Page d'administration ouverte avec le code admin (verrou.py) : après 5 min sans action, elle se recharge, donc
-  // l'écran du code revient (PC resté déverrouillé). Retour arrière depuis le cache : pareil.
+  // Cadenas de l'administration (verrou.py) : compte à rebours à côté du cadenas ouvert. À 0, il se referme ;
+  // sur une page d'administration, la page se recharge et redemande Face ID ou le code.
   (() => {
-    const DUREE = {{ request.state.verrou_fenetre * 1000 }};
-    let derniere = Date.now(), minuterie;
-    const recharger = () => location.reload();
-    const armer = () => { derniere = Date.now(); clearTimeout(minuterie); minuterie = setTimeout(recharger, DUREE); };
-    armer();
-    document.addEventListener("htmx:afterRequest", armer);
-    addEventListener("submit", armer);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - derniere > DUREE) recharger(); });
-    addEventListener("pageshow", (e) => { if (e.persisted) recharger(); });
+    const blocs = [...document.querySelectorAll(".cadenas-bloc")];
+    const pageAdmin = {{ 'true' if request.state.verrou_page is defined else 'false' }};
+    const fin = Date.now() + parseInt((blocs[0] || {}).dataset ? blocs[0].dataset.restant : "0", 10) * 1000;
+    const fermer = () => {
+      if (pageAdmin) { location.reload(); return; }
+      blocs.forEach((b) => { b.querySelector(".cadenas-ferme").hidden = false; b.querySelector(".cadenas-form").hidden = true; });
+    };
+    const tic = () => {
+      const reste = Math.ceil((fin - Date.now()) / 1000);
+      if (reste <= 0) { fermer(); return; }
+      const texte = `${Math.floor(reste / 60)}:${String(reste % 60).padStart(2, "0")}`;
+      blocs.forEach((b) => { b.querySelector(".cadenas-temps").textContent = texte; });
+      setTimeout(tic, 1000 - ((fin - Date.now()) % 1000 || 0));
+    };
+    if (fin > Date.now()) tic();
+    else if (pageAdmin) location.reload();
+    // Retour arrière depuis le cache : l'état peut avoir changé
+    addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && fin <= Date.now() && pageAdmin) location.reload(); });
   })();
 </script>
 {% endif %}

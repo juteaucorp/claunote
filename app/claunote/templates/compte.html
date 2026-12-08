@@ -10,7 +10,7 @@
 <div class="carte double-auth" id="double-auth" style="max-width: 560px">
   <strong>Double authentification</strong>
   {% if double_auth == 'actif' %}
-  <p class="ligne-icone"><span class="pastille-ok">Active</span> <span class="doux">Code de ton appli 2FA (ou Face ID / Touch ID) demandé à chaque ouverture d'une page d'administration.</span></p>
+  <p class="ligne-icone"><span class="pastille-ok">Active</span> <span class="doux">Le cadenas en haut à droite s'ouvre 2 min avec Face ID / Touch ID ou le code de ton appli 2FA.</span></p>
   <p class="doux">Téléphone perdu ou nouvelle appli : réinitialisation <strong>seulement sur la VM</strong>, jamais depuis le site :</p>
   <pre><code>{{ commande_totp }}{% if utilisateur != 'admin' %} {{ utilisateur }}{% endif %}</code></pre>
   {% elif double_auth == 'a_confirmer' and totp_qr %}
@@ -28,7 +28,7 @@
   <p class="doux">Une fois activée, elle ne se change plus depuis le site.</p>
   {% else %}
   <p class="doux">Protège l'administration (Comptes, Sécurité, Serveur, Configuration) si ton PC reste déverrouillé :
-    un code de ton appli 2FA sera demandé à chaque ouverture. <strong>À faire une seule fois.</strong></p>
+    le cadenas en haut à droite s'ouvrira 2 min avec le code de ton appli 2FA. <strong>À faire une seule fois.</strong></p>
   {% if erreur_2fa %}<p class="alerte">{{ erreur_2fa }}</p>{% endif %}
   <form method="post" action="/compte/double-auth"><button class="principal">Configurer avec un QR code</button></form>
   {% endif %}
