@@ -44,9 +44,6 @@
   <p class="verrou-message erreur" id="verrou-message" role="status" aria-live="polite">{{ erreur or '' }}</p>
   {% endif %}
 
-  <p class="verrou-aide">{% if a_un_code %}Il change toutes les 30 s ; ton gestionnaire de mots de passe peut le remplir. {% endif %}Demandé à chaque
-    ouverture d'une page d'administration, au cas où ton PC resterait déverrouillé.
-    {% if a_un_code %}Téléphone perdu : réinitialisation sur la VM, <code>{{ commande }}</code>.{% endif %}</p>
   <a class="verrou-annuler" href="/reglages">Annuler</a>
 </div>
 
@@ -167,8 +164,6 @@
   .verrou-sans-code { text-align: left; width: 100%; }
   .verrou-sans-code .bouton { display: flex; justify-content: center; min-height: 44px; align-items: center; margin-top: 10px; }
   .verrou-sans-code pre { white-space: pre-wrap; word-break: break-all; margin: 8px 0; }
-  .verrou-aide { margin: 18px 0 6px; font-size: .8rem; color: var(--doux); }
-  .verrou-aide code { word-break: break-all; }
   .verrou-annuler { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-weight: 600; }
   .verrou.ouvert .verrou-icone { transform: scale(1.08); transition: transform .2s; }
   @media (prefers-reduced-motion: reduce) { .verrou-cases.secoue { animation: none; } .verrou-dessin span { transition: none; } }
