@@ -981,6 +981,46 @@ CREATE TABLE IF NOT EXISTS totp_admin (
 REVOKE ALL ON totp_admin FROM claunote_compte;
 """
 
+# Recherche globale (recherche.py) : une barre pour les cours, les notes, les révisions et les Actualités, par les
+# mots et par le sens. Les vecteurs des notes, révisions et articles récents vivent dans des tables à part (pas une
+# colonne de plus : les nombreux « SELECT r.* / a.* » du site liraient ~9 Ko de vecteur par ligne). Ils partent avec
+# leur élément (ON DELETE CASCADE). Le site lit les vecteurs de notes et de révisions sous la règle de la note ou de la
+# révision (politique : l'élément est visible pour ce compte) ; ceux des articles seulement en propriétaire.
+SCHEMA += """
+CREATE INDEX IF NOT EXISTS revisions_recherche ON revisions USING GIN ((
+    setweight(to_tsvector('french', coalesce(sujet, '')), 'A') ||
+    setweight(to_tsvector('french', left(coalesce(contenu, ''), 200000)), 'C')));
+DO $$ BEGIN
+    CREATE TABLE IF NOT EXISTS sens_notes (
+        note_id    INT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+        empreinte  TEXT NOT NULL,                -- md5 du texte vectorisé : recalculé quand la note change
+        vecteur    vector(768) NOT NULL);
+    CREATE TABLE IF NOT EXISTS sens_revisions (
+        revision_id INT PRIMARY KEY REFERENCES revisions(id) ON DELETE CASCADE,
+        empreinte   TEXT NOT NULL,
+        vecteur     vector(768) NOT NULL);
+    CREATE TABLE IF NOT EXISTS sens_articles (
+        article_id INT PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+        compte_id  INT,                          -- copié de l'article : le filtre du compte reste dans l'index
+        publie_le  TIMESTAMPTZ NOT NULL,
+        empreinte  TEXT NOT NULL,                -- même texte dans un fil en miroir : vecteur recopié, pas recalculé
+        vecteur    vector(768) NOT NULL);
+    CREATE INDEX IF NOT EXISTS sens_articles_empreinte ON sens_articles (empreinte);
+    CREATE INDEX IF NOT EXISTS sens_articles_publie ON sens_articles (publie_le);
+    CREATE INDEX IF NOT EXISTS sens_articles_vecteur ON sens_articles USING hnsw (vecteur vector_cosine_ops);
+    GRANT SELECT ON sens_notes, sens_revisions TO claunote_compte;
+    REVOKE ALL ON sens_articles FROM claunote_compte;
+    ALTER TABLE sens_notes ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE sens_revisions ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS visible ON sens_notes;
+    CREATE POLICY visible ON sens_notes FOR SELECT USING (EXISTS (SELECT 1 FROM notes n WHERE n.id = note_id));
+    DROP POLICY IF EXISTS visible ON sens_revisions;
+    CREATE POLICY visible ON sens_revisions FOR SELECT USING (EXISTS (SELECT 1 FROM revisions r WHERE r.id = revision_id));
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'pgvector indisponible : recherche globale par les mots seulement (%)', SQLERRM;
+END $$;
+"""
+
 # Mémoire perso de l'IA (memoire.py) : ce que Claunote retient de chaque élève. Privée : seul son compte la lit,
 # même « Tout voir » de l'admin ne la montre pas (pas de claunote_tout() dans la règle).
 SCHEMA += """
@@ -1188,7 +1228,7 @@ def recherche(q: str, limite: int = 30, decalage: int = 0):
     with connect() as c:
         ids = _documents_trouves(c, q)
         return c.execute(
-            f"""SELECT id, titre, nom, niveau, matiere, type, statut,
+            f"""SELECT id, titre, nom, niveau, matiere, type, statut, compte_id,
                       ts_headline('french', coalesce(transcription, ''), requete,
                                   'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait
                FROM documents, websearch_to_tsquery('french', %s) AS requete
@@ -3348,7 +3388,7 @@ def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | N
         if not meilleurs:
             return []
         lignes = c.execute(
-            """SELECT p.id, p.document_id, p.rang, p.texte, d.nom, d.titre, d.niveau, d.matiere, d.type, d.statut,
+            """SELECT p.id, p.document_id, p.rang, p.texte, d.nom, d.titre, d.niveau, d.matiere, d.type, d.statut, d.compte_id,
                       ts_headline('french', p.texte, to_tsquery('french', %(q)s),
                                   'StartSel=**, StopSel=**, MaxFragments=2, MaxWords=40, MinWords=15, '
                                   'FragmentDelimiter=" … "') AS extrait
@@ -3833,12 +3873,16 @@ def articles(vue: str = "pour_toi", sujet_id: int | None = None, flux_id: int | 
                 ordre_total = "" if q else " ORDER BY a.publie_le DESC"
                 total = c.execute(f"SELECT count(*) AS n FROM (SELECT 1 {filtre}{ordre_total} LIMIT %(plafond)s) t",
                                   p).fetchone()["n"]
-        par_id = {l["id"]: l for l in c.execute(   # sous la règle du compte
-            """SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier, f.categorie,
-                      ARRAY(SELECT s.nom FROM sujets s WHERE s.id = ANY(a.sujets) ORDER BY s.nom) AS noms_sujets
-               FROM articles a JOIN flux f ON f.id = a.flux_id WHERE a.id = ANY(%s)""",
-            ([l["id"] for l in page],)).fetchall()}
+        par_id = _articles_par_ids(c, [l["id"] for l in page])
     return [_editeur({**par_id[l["id"]], "total": total}) for l in page if l["id"] in par_id], total
+
+
+def _articles_par_ids(c, ids: list[int]) -> dict[int, dict]:
+    """Les articles demandés, lus sous la règle du compte (rien d'un autre compte, même avec un mauvais identifiant)."""
+    return {l["id"]: l for l in c.execute(
+        """SELECT a.*, coalesce(nullif(f.titre, ''), f.site) AS source, f.notifier AS flux_notifier, f.categorie,
+                  ARRAY(SELECT s.nom FROM sujets s WHERE s.id = ANY(a.sujets) ORDER BY s.nom) AS noms_sujets
+           FROM articles a JOIN flux f ON f.id = a.flux_id WHERE a.id = ANY(%s)""", (list(ids),)).fetchall()}
 
 
 def _sources_par_motif(motifs: list[str]) -> dict[str, list[int]]:
@@ -4952,6 +4996,192 @@ def sante_purger(jours: int = 14) -> int:
         n = c.execute("DELETE FROM sante_mesures WHERE le < now() - make_interval(days => %s)", (jours,)).rowcount
         return n + c.execute("DELETE FROM sante_pages WHERE le < now() - make_interval(days => %s)",
                              (jours,)).rowcount
+
+
+# --- Recherche globale (recherche.py) ------------------------------------------
+# Une barre pour tout : notes, révisions et Actualités par les mots et par le sens (les cours : recherche() et
+# chercher_passages() plus haut). Les identifiants se choisissent en propriétaire des tables avec un filtre explicite
+# (_ids_sans_rls : sous la règle, la base ne sait pas se servir des index du texte ni des vecteurs), exactement la
+# visibilité du compte : les siens, et ce que les autres ont rendu public. Les lignes montrées sont relues ensuite
+# sous la règle de la base : rien d'un autre compte ne peut s'afficher, même par erreur.
+
+SENS_ARTICLES_JOURS = 30    # articles vectorisés : le dernier mois (plus vieux : par les mots seulement)
+SENS_ARTICLES_GARDES = 40   # vecteurs d'articles effacés au-delà (la table d'articles va jusqu'à 120 jours)
+# Textes vectorisés : le début suffit pour le sens (le modèle local lit ~2 000 caractères)
+_NOTE_SENS = "left(n.titre || E'\\n' || coalesce(n.matiere, '') || E'\\n' || n.contenu, 2000)"
+_REV_SENS = "left(r.sujet || E'\\n' || coalesce(r.matiere, '') || E'\\n' || coalesce(r.contenu, ''), 2000)"
+_ART_SENS = "left(coalesce(nullif(a.titre_ia, ''), a.titre) || E'\\n' || a.extrait, 1000)"
+# Même expression que l'index revisions_recherche (sinon la base relit chaque révision)
+_REV_MOTS = ("(setweight(to_tsvector('french', coalesce(r.sujet, '')), 'A') || "
+             "setweight(to_tsvector('french', left(coalesce(r.contenu, ''), 200000)), 'C'))")
+_NOTE_VISIBLE = "n.archive_le IS NULL AND (n.compte_id = claunote_compte() OR n.public)"
+_REV_VISIBLE = ("r.statut = 'pret' AND r.archive_le IS NULL AND (r.compte_id = claunote_compte() "
+                "OR r.public OR claunote_campagne_publique(r.campagne_id))")
+
+
+def sens_a_calculer(genre: str, limite: int, apres: int = 0) -> list[dict]:
+    """Éléments dont le sens manque ou a changé (worker, travail interne) : id, texte, empreinte.
+    Une note qu'on est en train d'écrire attend 2 minutes de calme (pas un calcul à chaque sauvegarde)."""
+    with connect() as c:
+        if genre == "note":
+            return c.execute(
+                f"""SELECT n.id, {_NOTE_SENS} AS texte, md5({_NOTE_SENS}) AS empreinte
+                    FROM notes n LEFT JOIN sens_notes s ON s.note_id = n.id
+                    WHERE n.archive_le IS NULL AND n.maj_le < now() - interval '2 minutes'
+                      AND btrim(n.titre || n.contenu) <> '' AND s.empreinte IS DISTINCT FROM md5({_NOTE_SENS})
+                    ORDER BY n.maj_le DESC LIMIT %s""", (limite,)).fetchall()
+        if genre == "revision":
+            return c.execute(
+                f"""SELECT r.id, {_REV_SENS} AS texte, md5({_REV_SENS}) AS empreinte
+                    FROM revisions r LEFT JOIN sens_revisions s ON s.revision_id = r.id
+                    WHERE r.statut = 'pret' AND r.contenu IS NOT NULL AND r.archive_le IS NULL
+                      AND s.empreinte IS DISTINCT FROM md5({_REV_SENS})
+                    ORDER BY r.id DESC LIMIT %s""", (limite,)).fetchall()
+        # Articles : dans l'ordre d'arrivée, à partir du dernier vu (le worker garde où il en est)
+        return c.execute(
+            f"""SELECT a.id, a.compte_id, a.publie_le, {_ART_SENS} AS texte, md5({_ART_SENS}) AS empreinte
+                FROM articles a WHERE a.id > %s AND a.publie_le > now() - make_interval(days => %s)
+                  AND NOT EXISTS (SELECT 1 FROM sens_articles s WHERE s.article_id = a.id)
+                ORDER BY a.id LIMIT %s""", (apres, SENS_ARTICLES_JOURS, limite)).fetchall()
+
+
+def sens_articles_debut() -> int:
+    """Premier article du dernier mois (id - 1) : là où le worker commence après un démarrage."""
+    with connect() as c:
+        r = c.execute("SELECT min(id) AS i FROM articles WHERE publie_le > now() - make_interval(days => %s)",
+                      (SENS_ARTICLES_JOURS,)).fetchone()
+    return (r["i"] or 1) - 1
+
+
+def sens_articles_connus(empreintes: list[str]) -> dict[str, str]:
+    """Vecteurs déjà calculés pour ces textes (le même article recopié dans un fil en miroir)."""
+    if not empreintes:
+        return {}
+    with connect() as c:
+        return {r["empreinte"]: r["v"] for r in c.execute(
+            "SELECT DISTINCT ON (empreinte) empreinte, vecteur::text AS v FROM sens_articles WHERE empreinte = ANY(%s)",
+            (list(set(empreintes)),)).fetchall()}
+
+
+def sens_poser(genre: str, lignes: list[dict], vecteurs: list) -> None:
+    """Enregistre le sens calculé (vecteurs : listes de nombres ou texte pgvector)."""
+    v = [str(x) if not isinstance(x, str) else x for x in vecteurs]
+    with connect() as c, c.cursor() as cur:
+        if genre == "note":
+            cur.executemany("INSERT INTO sens_notes (note_id, empreinte, vecteur) VALUES (%s, %s, %s::vector) "
+                            "ON CONFLICT (note_id) DO UPDATE SET empreinte = EXCLUDED.empreinte, vecteur = EXCLUDED.vecteur",
+                            [(l["id"], l["empreinte"], x) for l, x in zip(lignes, v)])
+        elif genre == "revision":
+            cur.executemany("INSERT INTO sens_revisions (revision_id, empreinte, vecteur) VALUES (%s, %s, %s::vector) "
+                            "ON CONFLICT (revision_id) DO UPDATE SET empreinte = EXCLUDED.empreinte, vecteur = EXCLUDED.vecteur",
+                            [(l["id"], l["empreinte"], x) for l, x in zip(lignes, v)])
+        else:
+            # L'article a pu être effacé entre-temps (nettoyage) : ignoré
+            cur.executemany("INSERT INTO sens_articles (article_id, compte_id, publie_le, empreinte, vecteur) "
+                            "SELECT %s, %s, %s, %s, %s::vector WHERE EXISTS (SELECT 1 FROM articles WHERE id = %s) "
+                            "ON CONFLICT (article_id) DO NOTHING",
+                            [(l["id"], l["compte_id"], l["publie_le"], l["empreinte"], x, l["id"])
+                             for l, x in zip(lignes, v)])
+
+
+def sens_articles_purger() -> int:
+    with connect() as c:
+        return c.execute("DELETE FROM sens_articles WHERE publie_le < now() - make_interval(days => %s)",
+                         (SENS_ARTICLES_GARDES,)).rowcount
+
+
+def sens_global_possible() -> bool:
+    """Les tables de vecteurs de la recherche globale existent (pgvector présent)."""
+    if _vecteurs.get("global") is None:
+        with connect() as c:
+            _vecteurs["global"] = c.execute("SELECT to_regclass('sens_notes') IS NOT NULL AS ok").fetchone()["ok"]
+    return _vecteurs["global"]
+
+
+def global_mots(genre: str, q: str, limite: int = 40) -> list[int]:
+    """Identifiants qui contiennent tous les mots (les plus pertinents d'abord), puis, s'il y en a peu, au moins
+    l'un des mots importants (une question tapée en entier)."""
+    from claunote.question import requete as mots_souples   # import ici : question charge l'agent
+    q = (q or "").strip()[:200]
+    if not q:
+        return []
+    souple = mots_souples(q)
+    if genre == "note":
+        table, x, vecteur_mots, visible = "notes", "n", "n.recherche", _NOTE_VISIBLE
+    else:
+        table, x, vecteur_mots, visible = "revisions", "r", _REV_MOTS, _REV_VISIBLE
+    trouves: list[int] = []
+    with connect() as c, _ids_sans_rls(c):
+        for fonction, texte in (("websearch_to_tsquery", q), ("to_tsquery", souple)):
+            if len(trouves) >= 5 or not texte:
+                break
+            try:
+                with c.transaction():
+                    lignes = c.execute(
+                        f"""SELECT {x}.id FROM {table} {x}, {fonction}('french', %(q)s) AS rq
+                            WHERE {vecteur_mots} @@ rq AND {visible} AND NOT ({x}.id = ANY(%(vus)s))
+                            ORDER BY ts_rank({vecteur_mots}, rq) DESC, {x}.id DESC LIMIT %(n)s""",
+                        {"q": texte, "vus": trouves, "n": limite - len(trouves)}).fetchall()
+            except psycopg.Error:   # requête souple illisible pour PostgreSQL : les mots exacts suffisent
+                continue
+            trouves += [l["id"] for l in lignes]
+    return trouves
+
+
+def global_sens(genre: str, vecteur: list | None, limite: int = 20) -> list[tuple[int, float]]:
+    """(identifiant, distance) des éléments visibles les plus proches par le sens ; rien sans pgvector."""
+    if vecteur is None or not sens_global_possible():
+        return []
+    p = {"v": str(vecteur), "n": limite}
+    with connect() as c, _ids_sans_rls(c):
+        if genre == "note":
+            sql = (f"SELECT n.id, s.vecteur <=> %(v)s::vector AS d FROM sens_notes s JOIN notes n ON n.id = s.note_id "
+                   f"WHERE {_NOTE_VISIBLE} ORDER BY d LIMIT %(n)s")
+        elif genre == "revision":
+            sql = (f"SELECT r.id, s.vecteur <=> %(v)s::vector AS d FROM sens_revisions s "
+                   f"JOIN revisions r ON r.id = s.revision_id WHERE {_REV_VISIBLE} ORDER BY d LIMIT %(n)s")
+        else:
+            # Ses articles seulement (pas ceux des autres comptes, même en « Tout voir ») ; l'index des vecteurs
+            # continue de chercher tant qu'il n'a pas assez d'articles de ce compte (pgvector 0.8, sinon ignoré)
+            for nom, valeur in (("hnsw.iterative_scan", "relaxed_order"), ("hnsw.ef_search", "100")):
+                try:
+                    with c.transaction():
+                        c.execute("SELECT set_config(%s, %s, true)", (nom, valeur))
+                except psycopg.Error:
+                    pass
+            sql = ("SELECT article_id AS id, vecteur <=> %(v)s::vector AS d FROM sens_articles "
+                   "WHERE compte_id = claunote_compte() ORDER BY vecteur <=> %(v)s::vector LIMIT %(n)s")
+        lignes = c.execute(sql, p).fetchall()
+    return sorted(((l["id"], float(l["d"])) for l in lignes), key=lambda x: x[1])
+
+
+def global_lignes(genre: str, ids: list[int], q: str = "") -> dict[int, dict]:
+    """Ce qu'on montre de chaque élément trouvé, relu sous la règle de la base (ses éléments et les publics)."""
+    if not ids:
+        return {}
+    options = "MaxFragments=2, MaxWords=25, MinWords=8"
+    with partages(), connect() as c:
+        if genre == "note":
+            lignes = c.execute(
+                f"""SELECT n.id, n.titre, n.niveau, n.matiere, n.maj_le, n.compte_id, n.public, left(n.contenu, 600) AS debut,
+                           coalesce(nullif(a.nom, ''), a.identifiant) AS auteur,
+                           ts_headline('french', left(n.contenu, 20000), websearch_to_tsquery('french', %s), '{options}') AS extrait
+                    FROM notes n LEFT JOIN comptes a ON a.id = n.compte_id
+                    WHERE n.id = ANY(%s) AND {_NOTE_VISIBLE}""", (q, list(ids))).fetchall()
+        elif genre == "revision":
+            # Quiz et flashcards sont du JSON : pas d'extrait (illisible), le titre suffit
+            lignes = c.execute(
+                f"""SELECT r.id, r.genre, r.sujet, r.niveau, r.matiere, r.cree_le, r.compte_id, r.public,
+                           coalesce(nullif(a.nom, ''), a.identifiant) AS auteur,
+                           CASE WHEN left(ltrim(coalesce(r.contenu, '')), 1) IN ('{{', '[') THEN NULL
+                                ELSE ts_headline('french', left(r.contenu, 20000), websearch_to_tsquery('french', %s),
+                                                 '{options}') END AS extrait
+                    FROM revisions r LEFT JOIN comptes a ON a.id = r.compte_id
+                    WHERE r.id = ANY(%s) AND {_REV_VISIBLE}""", (q, list(ids))).fetchall()
+        else:
+            mon = (_compte.get() or (None,))[0]   # ses articles seulement, comme global_sens (pas en « Tout voir »)
+            lignes = [_editeur(l) for l in _articles_par_ids(c, ids).values() if mon is None or l["compte_id"] == mon]
+    return {l["id"]: l for l in lignes}
 
 
 # --- Mémoire perso de l'IA (memoire.py) ------------------------------------------------------------------------

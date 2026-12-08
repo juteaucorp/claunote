@@ -31,6 +31,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
+from claunote import recherche as recherche_globale
 from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
@@ -2705,31 +2706,54 @@ PAR_PAGE_RECHERCHE = 30
 
 
 @app.get("/recherche", response_class=HTMLResponse)
-def recherche(request: Request, q: str = "", page: str = ""):
-    """Résultats exacts (tous les mots), par pages de 30 (aucune limite : « Résultats suivants »), puis « aussi en
-    rapport » : passages proches par les mots ou le sens (première page seulement)."""
-    page = max(_entier_ou_rien(page) or 1, 1)
-    resultats = db.recherche(q, PAR_PAGE_RECHERCHE + 1, (page - 1) * PAR_PAGE_RECHERCHE) if q.strip() else []
-    suivante = len(resultats) > PAR_PAGE_RECHERCHE
-    resultats = resultats[:PAR_PAGE_RECHERCHE]
-    total = len(resultats) + (page - 1) * PAR_PAGE_RECHERCHE
-    if suivante or page > 1:
-        total = db.recherche_total(q)
-    proches = []
-    if q.strip() and page == 1:
-        try:
-            vecteur = index.vecteur_question(q) if not ressources.sature() else None
-            vus = {r["id"] for r in resultats}
-            for p in question.reordonner(q, db.chercher_passages(question.requete(q), vecteur, limite=20), 20):
-                if p["document_id"] not in vus:
-                    vus.add(p["document_id"])
-                    proches.append({**p, "id": p["document_id"]})
-        except Exception as e:  # index pas encore créé : la recherche exacte suffit
-            print(f"recherche par passages impossible : {e}", flush=True)
-    dans_notes = db.chercher_notes(q, None) if q.strip() and page == 1 and comptes.peut(moi(), "notes") else []
-    return templates.TemplateResponse(request, "recherche.html", {
-        "q": q, "resultats": resultats, "proches": proches[:8], "dans_notes": dans_notes, "total": total,
-        "page": page, "suivante": suivante, "debut": (page - 1) * PAR_PAGE_RECHERCHE})
+def recherche(request: Request, q: str = "", page: str = "", dans: str = ""):
+    """Recherche globale (recherche.py) : cours, notes, révisions et Actualités, par les mots et par le sens.
+    « Tout » : les meilleurs de chaque rubrique ; une rubrique ouverte (`dans`) : tous ses résultats. Cours :
+    résultats exacts (tous les mots) par pages de 30, sans limite, puis « aussi en rapport » (passages proches)."""
+    rubriques = recherche_globale.rubriques(moi())
+    dans = dans if dans in dict(rubriques) else ""
+    page = max(_entier_ou_rien(page) or 1, 1) if dans == "cours" else 1
+    contexte = {"q": q, "dans": dans, "rubriques_recherche": rubriques, "trouves": {}, "sections": {}, "resultats": [],
+                "proches": [], "total": 0, "page": page, "suivante": False, "debut": (page - 1) * PAR_PAGE_RECHERCHE,
+                "genres": revision.COURTS, "moi_id": (moi() or {}).get("id")}
+    if not q.strip():
+        return templates.TemplateResponse(request, "recherche.html", contexte)
+    vecteur = recherche_globale.vecteur(q)
+    if "cours" in dict(rubriques) and dans in ("", "cours"):
+        _recherche_cours(q, page, vecteur, dans == "cours", contexte)
+    for cle, _ in rubriques:
+        if cle != "cours" and dans in ("", cle):
+            montrer = recherche_globale.MAX if dans else recherche_globale.PAR_RUBRIQUE
+            contexte["sections"][cle], contexte["trouves"][cle] = recherche_globale.chercher(cle, q, vecteur, montrer)
+    return templates.TemplateResponse(request, "recherche.html", contexte)
+
+
+def _recherche_cours(q: str, page: int, vecteur, ouverte: bool, contexte: dict) -> None:
+    """Cours de la recherche : les siens et les cours publics des autres (comme la Bibliothèque)."""
+    par_page = PAR_PAGE_RECHERCHE if ouverte else recherche_globale.PAR_RUBRIQUE
+    with db.partages():
+        resultats = db.recherche(q, par_page + 1, (page - 1) * par_page)
+        suivante = len(resultats) > par_page
+        resultats = resultats[:par_page]
+        total = len(resultats) + (page - 1) * par_page
+        if suivante or page > 1:
+            total = db.recherche_total(q)
+        proches = []
+        if page == 1:
+            try:
+                vus = {r["id"] for r in resultats}
+                for p in question.reordonner(q, db.chercher_passages(question.requete(q), vecteur, limite=20), 20):
+                    if p["document_id"] not in vus:
+                        vus.add(p["document_id"])
+                        proches.append({**p, "id": p["document_id"], "par_sens": True})
+            except Exception as e:  # index pas encore créé : la recherche exacte suffit
+                print(f"recherche par passages impossible : {e}", flush=True)
+    proches = proches[:8]
+    contexte.update(resultats=resultats, proches=proches, total=total, suivante=suivante and ouverte)
+    contexte["trouves"]["cours"] = total + len(proches)
+    if not ouverte:   # « Tout » : les meilleurs cours, complétés par les plus proches
+        contexte["resultats"] = (resultats + proches)[:recherche_globale.PAR_RUBRIQUE]
+        contexte["proches"] = []
 
 
 @app.get("/a-verifier", response_class=HTMLResponse)
