@@ -83,6 +83,7 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "notes", lambda *a, **k: [])
     monkeypatch.setattr(db, "document_partage", lambda doc_id: None)
     monkeypatch.setattr(db, "nb_notes", lambda: {"actives": 0, "libres": 0, "archivees": 0})
+    monkeypatch.setattr(db, "souvenirs", lambda compte_id: [])   # mémoire perso de l'IA : vide (test_base_memoire.py)
     # Sécurité : journal en mémoire, alertes notées au lieu d'être envoyées ; cloudflared = le client de test
     journal, alertes = [], []
     securite.reinitialiser()

@@ -929,6 +929,31 @@ CREATE TABLE IF NOT EXISTS totp_admin (
 REVOKE ALL ON totp_admin FROM claunote_compte;
 """
 
+# Mémoire perso de l'IA (memoire.py) : ce que Claunote retient de chaque élève. Privée : seul son compte la lit,
+# même « Tout voir » de l'admin ne la montre pas (pas de claunote_tout() dans la règle).
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS souvenirs (
+    id         SERIAL PRIMARY KEY,
+    compte_id  INT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    cle        TEXT NOT NULL,                  -- d'où il vient : carte:12, quiz:5:3, style:simple, moi:<empreinte>…
+    genre      TEXT NOT NULL,                  -- difficulte, erreur, preference, acquis
+    texte      TEXT NOT NULL DEFAULT '',
+    matiere    TEXT,
+    source     TEXT NOT NULL,                  -- cartes, quiz, oral, copie, question, moi
+    poids      INT NOT NULL DEFAULT 1,         -- combien de fois c'est revenu
+    epingle    BOOLEAN NOT NULL DEFAULT false,
+    oublie     BOOLEAN NOT NULL DEFAULT false, -- effacé par l'élève : texte vidé, ne revient pas
+    cree_le    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    maj_le     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (compte_id, cle)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON souvenirs TO claunote_compte;
+GRANT USAGE, SELECT, UPDATE ON SEQUENCE souvenirs_id_seq TO claunote_compte;
+ALTER TABLE souvenirs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS par_compte ON souvenirs;
+CREATE POLICY par_compte ON souvenirs USING (compte_id = claunote_compte()) WITH CHECK (compte_id = claunote_compte());
+"""
+
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
           "mots_cles", "resume", "transcription", "confiance", "erreur", "kdrive_md_id", "origine", "note",
           "variante_kdrive_id", "variante_nom", "essais", "modele", "avis", "relire", "a_ranger"}
@@ -4836,3 +4861,94 @@ def sante_purger(jours: int = 14) -> int:
         n = c.execute("DELETE FROM sante_mesures WHERE le < now() - make_interval(days => %s)", (jours,)).rowcount
         return n + c.execute("DELETE FROM sante_pages WHERE le < now() - make_interval(days => %s)",
                              (jours,)).rowcount
+
+
+# --- Mémoire perso de l'IA (memoire.py) ------------------------------------------------------------------------
+
+def souvenir_retenir(compte_id: int, cle: str, genre: str, texte: str, source: str, matiere: str | None,
+                     poids: int, ajouter: bool):
+    """Un souvenir effacé par l'élève (oublie) n'est jamais réécrit."""
+    with connect() as c:
+        c.execute(
+            """INSERT INTO souvenirs (compte_id, cle, genre, texte, source, matiere, poids)
+               VALUES (%(c)s, %(cle)s, %(g)s, %(t)s, %(s)s, %(m)s, %(p)s)
+               ON CONFLICT (compte_id, cle) DO UPDATE SET genre = EXCLUDED.genre, texte = EXCLUDED.texte,
+                   matiere = coalesce(EXCLUDED.matiere, souvenirs.matiere), maj_le = now(),
+                   poids = CASE WHEN %(a)s THEN souvenirs.poids + EXCLUDED.poids ELSE EXCLUDED.poids END
+               WHERE NOT souvenirs.oublie""",
+            {"c": compte_id, "cle": cle, "g": genre, "t": texte, "s": source, "m": matiere, "p": poids, "a": ajouter})
+
+
+def souvenirs_elaguer(compte_id: int, garder: int):
+    """Au-delà de `garder`, les moins utiles partent (jamais les épinglés ni ceux écrits par l'élève)."""
+    with connect() as c:
+        c.execute(
+            """DELETE FROM souvenirs WHERE id IN (
+                   SELECT id FROM souvenirs WHERE compte_id = %s AND NOT oublie AND NOT epingle AND source <> 'moi'
+                   ORDER BY poids DESC, maj_le DESC OFFSET %s)""", (compte_id, garder))
+
+
+def souvenirs(compte_id: int) -> list[dict]:
+    with connect() as c:
+        return c.execute("SELECT * FROM souvenirs WHERE compte_id = %s AND NOT oublie "
+                         "ORDER BY epingle DESC, poids DESC, maj_le DESC", (compte_id,)).fetchall()
+
+
+def souvenir_regle(compte_id: int, cle: str):
+    with connect() as c:
+        c.execute("DELETE FROM souvenirs WHERE compte_id = %s AND cle = %s AND NOT oublie AND NOT epingle",
+                  (compte_id, cle))
+
+
+def souvenirs_regles_prefixe(compte_id: int, prefixe: str):
+    with connect() as c:
+        c.execute("DELETE FROM souvenirs WHERE compte_id = %s AND starts_with(cle, %s) AND NOT oublie AND NOT epingle",
+                  (compte_id, prefixe))
+
+
+def souvenir_oublier(compte_id: int, souvenir_id: int) -> bool:
+    """Ce qu'il a écrit lui-même part vraiment ; un souvenir appris garde seulement sa clé pour ne pas revenir."""
+    with connect() as c:
+        r = c.execute("DELETE FROM souvenirs WHERE id = %s AND compte_id = %s AND source = 'moi'",
+                      (souvenir_id, compte_id))
+        if r.rowcount:
+            return True
+        r = c.execute("UPDATE souvenirs SET oublie = true, texte = '', matiere = NULL, epingle = false, maj_le = now() "
+                      "WHERE id = %s AND compte_id = %s", (souvenir_id, compte_id))
+        return r.rowcount > 0
+
+
+def souvenir_epingler(compte_id: int, souvenir_id: int, oui: bool) -> bool:
+    with connect() as c:
+        return c.execute("UPDATE souvenirs SET epingle = %s WHERE id = %s AND compte_id = %s AND NOT oublie",
+                         (bool(oui), souvenir_id, compte_id)).rowcount > 0
+
+
+def souvenirs_effacer(compte_id: int) -> int:
+    with connect() as c:
+        return c.execute("DELETE FROM souvenirs WHERE compte_id = %s", (compte_id,)).rowcount
+
+
+def carte_pour_memoire(carte_id: int, compte_id: int, depuis: dt.datetime) -> dict | None:
+    """Recto/verso, matière, « À revoir » des 45 derniers jours et les 3 dernières notes (la plus récente d'abord)."""
+    with connect() as c:
+        return c.execute(
+            """SELECT k.recto, k.verso, r.matiere,
+                      (SELECT count(*) FROM revues_cartes v WHERE v.carte_id = k.id AND v.note = 0
+                          AND v.le > greatest(now() - interval '45 days', %s)) AS oublis,
+                      (SELECT array_agg(note ORDER BY le DESC) FROM (SELECT note, le FROM revues_cartes v
+                          WHERE v.carte_id = k.id AND v.le > %s ORDER BY le DESC LIMIT 3) d) AS dernieres
+               FROM cartes k JOIN revisions r ON r.id = k.revision_id
+               WHERE k.id = %s AND k.compte_id = %s""", (depuis, depuis, carte_id, compte_id)).fetchone()
+
+
+def scores_quiz_matiere(compte_id: int, matiere: str, depuis: dt.datetime) -> dict:
+    """Moyenne des 5 derniers quiz notés de la matière : {"n", "taux"}."""
+    with connect() as c:
+        lignes = c.execute(
+            """SELECT (score->>'bonnes')::int AS bonnes, (score->>'total')::int AS total FROM revisions
+               WHERE compte_id = %s AND genre = 'quiz' AND matiere = %s AND score IS NOT NULL
+                 AND (score->>'total')::int > 0 AND coalesce(fait_le, cree_le) > %s
+               ORDER BY coalesce(fait_le, cree_le) DESC LIMIT 5""", (compte_id, matiere, depuis)).fetchall()
+    total = sum(r["total"] for r in lignes)
+    return {"n": len(lignes), "taux": (sum(r["bonnes"] for r in lignes) / total) if total else 0.0}
