@@ -157,13 +157,18 @@
   .edt-onglet { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 52px; padding: 6px 8px;
     border-radius: 14px; line-height: 1.2; }
   .edt-onglet span { font-size: .8em; opacity: .8; }
-  .edt-onglet.entreprise span::after { content: " 💼"; }
-  .edt-onglet[aria-selected="true"] { background: var(--accent-plein); color: var(--sur-accent, #fff); border-color: var(--accent-plein); }
+  /* Jour en entreprise : mallette dessinée sous la date (place réservée partout : onglets de même hauteur) */
+  .edt-marque { display: flex; justify-content: center; align-items: center; height: 14px; margin-top: 2px; font-style: normal; }
+  .edt-onglet.entreprise .edt-marque { color: var(--accent-fonce, var(--accent)); }
+  .edt-onglet[aria-selected="true"] .edt-marque { color: inherit; }
+  .edt-entreprise { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; color: var(--accent-fonce, var(--accent)); font-weight: 600; }
+  .edt-entreprise svg { flex: none; }
+  .edt-jours .edt-onglet[aria-selected="true"], .edt-jours .edt-onglet[aria-selected="true"]:hover, .edt-jours .edt-onglet[aria-selected="true"]:focus { background: var(--accent-plein); color: var(--sur-accent, #fff); border-color: var(--accent-plein); }
   .edt-titre { margin-bottom: 4px; }
   .edt-creneau { align-items: flex-start; }
   .edt-heure { flex: none; width: 48px; font-variant-numeric: tabular-nums; font-weight: 600; }
   .edt-creneau.dispense .edt-heure, .edt-creneau.dispense strong { color: var(--doux); }
-  .edt-creneau.en-cours { box-shadow: inset 3px 0 0 var(--accent); }
+  .edt-creneau.en-cours { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
   .edt-note { display: inline-block; margin-top: 4px; font-size: .88rem; font-weight: 600; text-decoration: none; color: var(--accent-fonce); }
   .edt-badge { display: inline-block; font-size: .75em; padding: 1px 8px; border-radius: 999px; margin-left: 6px;
     background: var(--accent-plein); color: var(--sur-accent, #fff); vertical-align: middle; }

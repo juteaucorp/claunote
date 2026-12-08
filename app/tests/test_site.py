@@ -555,6 +555,8 @@ def test_agenda_emploi_du_temps(agenda, monkeypatch):
     assert r.status_code == 200 and "Emploi du temps" in r.text and "B12 · M. Prof" in r.text
     assert "Contrôle</span>" in r.text and "En entreprise" in r.text and "Dispensé" in r.text
     assert "À revoir avant tes cours de demain" in r.text and 'href="/cartes/session?paquet=7"' in r.text
+    # Jour en entreprise : mallette dessinée (plus d'émoji 💼 collé au nom du jour, illisible sur l'onglet choisi)
+    assert "💼" not in r.text and r.text.count('class="edt-marque"><svg') == 1 and "en entreprise\"" in r.text
 
 
 def test_agenda_service_absent(agenda, monkeypatch):

@@ -1,4 +1,5 @@
 {# Emploi du temps des 2 semaines (Pronote, ou le lien iCal de secours) : inclus par agenda.html #}
+{% from "_icones.html" import icone %}
 {% set JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."] %}
 {% set MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."] %}
   <h2 id="emploi-du-temps">Emploi du temps</h2>
@@ -7,15 +8,16 @@
   <div class="edt-jours" role="tablist">
     {% for j in edt_jours %}
     <button type="button" role="tab" class="edt-onglet{{ ' entreprise' if j.entreprise }}" data-jour="{{ j.date.isoformat() }}"
-      aria-selected="{{ 'true' if loop.first else 'false' }}">
+      aria-selected="{{ 'true' if loop.first else 'false' }}"{% if j.entreprise %} aria-label="{{ JOURS[j.date.weekday()] }} {{ j.date.day }}, en entreprise"{% endif %}>
       <span>{{ "Auj." if j.date == aujourdhui else JOURS[j.date.weekday()] }}</span><strong>{{ j.date.day }}</strong>
+      <i class="edt-marque">{% if j.entreprise %}{{ icone('mallette', 14) }}{% endif %}</i>
     </button>
     {% endfor %}
   </div>
   {% for j in edt_jours %}
   <div class="carte edt-jour" data-jour="{{ j.date.isoformat() }}" {{ 'hidden' if not loop.first }}>
     <div class="doux edt-titre">{{ JOURS[j.date.weekday()]|capitalize }} {{ j.date.day }} {{ MOIS[j.date.month - 1] }}
-      {% if j.entreprise %} · en entreprise{% endif %}</div>
+      {% if j.entreprise %}<span class="edt-entreprise">{{ icone('mallette', 15) }} en entreprise</span>{% endif %}</div>
     <ul class="lignes">
       {% for c in j.creneaux %}
       <li class="edt-creneau{{ ' dispense' if c.dispense }}{{ ' en-cours' if c.maintenant }}">
