@@ -30,7 +30,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia,
+from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, version)
@@ -4729,7 +4729,7 @@ def page_etat(request: Request):
     return templates.TemplateResponse(request, "etat.html", {
         "s": s, "heure": _heure_fr, "file": db.file_attente(), "taches": modeles.tableau(), "noms": modeles.NOMS,
         "indispo": indispo, "bilan": db.bilan_ia(24), "appels": db.appels_ia(25),
-        "par_compte": _sans_erreur(lambda: db.bilan_ia_comptes(24)) if comptes.est_admin(moi()) else None, "libelles": modeles.LIBELLES,
+        "par_compte": _sans_erreur(lambda: db.bilan_ia_comptes(24)) if comptes.est_admin(moi()) else None, "plafond": plafond.plafond(), "libelles": modeles.LIBELLES,
         "maximum": modeles.maximum(), "sonde_demandee": db.etat_valeur("claude_sonde") is not None,
         "sonde": {**(s.get("sonde") or {}), "le": _instant((s.get("sonde") or {}).get("le"))},
         "disque": (d := _sans_erreur(disque.etat)),

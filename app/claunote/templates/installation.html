@@ -83,7 +83,7 @@
     <p><label>Identifiant<br><input name="identifiant" value="{{ compte_admin.identifiant }}" autocapitalize="none" autocomplete="username" maxlength="32"></label></p>
     <p><label>Nom affiché (facultatif)<br><input name="nom" value="{{ compte_admin.nom or '' }}" maxlength="60"></label></p>
     <p><label>Nouveau mot de passe{% if not compte_admin.mdp_defaut %} (vide : garder l'actuel){% endif %}<br>
-      <input type="password" name="mot_de_passe" autocomplete="new-password" minlength="10" {{ 'required' if compte_admin.mdp_defaut }}></label></p>
+      <input type="password" name="mot_de_passe" autocomplete="new-password" minlength="12" {{ 'required' if compte_admin.mdp_defaut }}></label></p>
     <p><label>Encore une fois<br><input type="password" name="confirmation" autocomplete="new-password" {{ 'required' if compte_admin.mdp_defaut }}></label></p>
     {% else %}
     <p class="doux">Mot de passe et identifiant : page <a href="/compte">Compte</a>.</p>
