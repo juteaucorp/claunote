@@ -1701,6 +1701,12 @@ def surveiller_disque():
     effaces = nettoyer_cache() + kdrive_seul.elaguer()
     if effaces:
         log(f"cache des scans : {effaces} reste(s) d'anciens traitements effacé(s)")
+    try:
+        versions = db.eclaircir_versions_notes()   # historique des notes : vieilles versions éclaircies, sans plafond
+        if versions:
+            log(f"historique des notes : {versions} vieille(s) version(s) éclaircie(s)")
+    except Exception as e:   # noqa: BLE001 — jamais bloquant pour la surveillance du disque
+        log(f"historique des notes non éclairci : {e}")
     e = disque.etat()
     if e and not disque.a_signaler(e):
         # Place refaite (disque agrandi, ménage) : l'alerte encore en file ne part plus pour rien

@@ -5261,6 +5261,26 @@ def date_note(d: dt.datetime | None) -> str:
 templates.env.filters["date_note"] = date_note
 
 
+_JOURS_LONGS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_MOIS_LONGS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+               "novembre", "décembre")
+
+
+def jour_humain(d: dt.datetime) -> str:
+    """« Aujourd'hui », « Hier », « lundi 7 décembre » (avec l'année si ce n'est pas celle-ci)."""
+    d = d.astimezone(pronote.PARIS)
+    auj = dt.datetime.now(pronote.PARIS).date()
+    if d.date() == auj:
+        return "Aujourd'hui"
+    if (auj - d.date()).days == 1:
+        return "Hier"
+    texte = f"{_JOURS_LONGS[d.weekday()]} {d.day} {_MOIS_LONGS[d.month - 1]}"
+    return texte if d.year == auj.year else f"{texte} {d.year}"
+
+
+templates.env.globals["jour_humain"] = jour_humain
+
+
 def rendu_note(texte: str | None, cochables: bool = False) -> Markup:
     return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))
 
@@ -5545,6 +5565,66 @@ def lier_note(note_id: int, document_id: str = Form(""), suite: str = Form("")):
         raise HTTPException(404, "cours introuvable")
     db.lier_note(note_id, cours["id"] if cours else None, *((cours["niveau"], cours["matiere"]) if cours else ()))
     return RedirectResponse(_suite_sure(suite) if suite else f"/notes/{note_id}", status_code=303)
+
+
+def _note_lisible_historique(note_id: int) -> dict:
+    """L'historique se lit comme la note elle-même (son auteur, l'admin en « Tout voir ») ; jamais partagé."""
+    n = db.note(note_id)
+    if n is None:
+        raise HTTPException(404)
+    return n
+
+
+@app.get("/notes/{note_id}/historique", response_class=HTMLResponse)
+def historique_note(request: Request, note_id: int):
+    """Les versions gardées d'une note (fin de chaque séance d'écriture, avant un gros changement…)."""
+    n = _note_lisible_historique(note_id)
+    lignes = notes.avec_ecarts(db.versions_note(note_id), n)
+    modifiable = _a_l_auteur(n) and not apercu_en_cours()
+    return templates.TemplateResponse(request, "note_historique.html", {"n": n, "lignes": lignes,
+                                                                        "modifiable": modifiable})
+
+
+@app.get("/notes/{note_id}/historique/{version_id}", response_class=HTMLResponse)
+def version_de_note(request: Request, note_id: int, version_id: int, vue: str = "changements"):
+    """Une version : ce qui a changé depuis (par rapport à la note actuelle), ou son texte mis en forme."""
+    n = _note_lisible_historique(note_id)
+    v = db.version_note(note_id, version_id)
+    if v is None:
+        raise HTTPException(404)
+    toutes = db.versions_note(note_id)
+    rang = next((i for i, x in enumerate(toutes) if x["id"] == v["id"]), 0)
+    plus_recente = toutes[rang - 1] if rang > 0 else None
+    plus_ancienne = toutes[rang + 1] if rang + 1 < len(toutes) else None
+    identique = v["contenu"] == n["contenu"] and (v["titre"] or "") == (n["titre"] or "")
+    return templates.TemplateResponse(request, "note_version.html", {
+        "n": n, "v": v, "vue": "texte" if vue == "texte" else "changements",
+        # Lu comme « si je reviens à cette version » : de la note actuelle vers la version
+        "blocs": notes.differences(n["contenu"], v["contenu"]), "identique": identique,
+        "ecart": notes.ecart_mots(n["contenu"], v["contenu"]),
+        "rendu": rendu_note(v["contenu"]), "plus_recente": plus_recente, "plus_ancienne": plus_ancienne,
+        "modifiable": _a_l_auteur(n) and not apercu_en_cours()})
+
+
+@app.post("/notes/{note_id}/historique/{version_id}/retour")
+def revenir_a_version(note_id: int, version_id: int):
+    """Remet la note comme dans cette version ; l'état actuel est gardé dans l'historique avant (réversible)."""
+    _note_a_moi(note_id)
+    if db.revenir_version_note(note_id, version_id) is None:
+        raise HTTPException(404)
+    return RedirectResponse(f"/notes/{note_id}?retour=1", status_code=303)
+
+
+@app.post("/notes/{note_id}/historique/{version_id}/copie")
+def copie_de_version(note_id: int, version_id: int):
+    """Une nouvelle note avec le texte de cette version, sans toucher à la note actuelle."""
+    n = _note_a_moi(note_id)
+    v = db.version_note(note_id, version_id)
+    if v is None:
+        raise HTTPException(404)
+    titre = f"{v['titre'] or notes.titre_affiche(n)} (version du {v['le'].astimezone(pronote.PARIS):%d/%m})"
+    copie = db.creer_note(titre[:notes.TITRE_MAX], v["contenu"], n["niveau"], n["matiere"], n["document_id"])
+    return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
 
 
 @app.post("/notes/{note_id}/{action}")

@@ -890,6 +890,58 @@ DROP TRIGGER IF EXISTS corbeille_kdrive ON notes;
 CREATE TRIGGER corbeille_kdrive AFTER DELETE ON notes FOR EACH ROW EXECUTE FUNCTION claunote_corbeille_kdrive();
 """
 
+# Historique des notes (notes.py, page /notes/{id}/historique) : l'état d'une note est gardé AVANT chaque changement
+# qui compte, par la base elle-même (rien ne peut l'oublier : éditeur, extraits d'articles, retour en arrière…).
+# L'enregistrement automatique écrit toutes les quelques secondes : on ne garde pas chaque frappe mais la fin de
+# chaque séance d'écriture (reprise après 5 min de pause), un point toutes les 20 min d'une longue séance, et l'état
+# d'avant tout gros changement (collage, grand effacement) ou d'avant un retour en arrière. Aucun plafond de nombre :
+# le worker éclaircit seulement les vieilles versions (db.eclaircir_versions_notes).
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS notes_versions (
+    id        BIGSERIAL PRIMARY KEY,
+    note_id   INT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    compte_id INT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    titre     TEXT NOT NULL DEFAULT '',
+    contenu   TEXT NOT NULL DEFAULT '',
+    le        TIMESTAMPTZ NOT NULL,                      -- date de cet état (maj_le de la note à ce moment-là)
+    garde_le  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    raison    TEXT NOT NULL DEFAULT 'seance'             -- seance | point | gros_changement | avant_retour
+);
+CREATE INDEX IF NOT EXISTS notes_versions_note ON notes_versions (note_id, le DESC);
+GRANT SELECT ON notes_versions TO claunote_compte;
+ALTER TABLE notes_versions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS par_compte ON notes_versions;
+CREATE POLICY par_compte ON notes_versions FOR SELECT USING (compte_id = claunote_compte() OR claunote_tout());
+CREATE OR REPLACE FUNCTION claunote_version_note() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public AS $$
+DECLARE derniere TIMESTAMPTZ; raison TEXT := nullif(current_setting('claunote.version_raison', true), '');
+BEGIN
+    IF NEW.titre IS NOT DISTINCT FROM OLD.titre AND NEW.contenu IS NOT DISTINCT FROM OLD.contenu THEN
+        RETURN NEW;
+    END IF;
+    IF btrim(OLD.titre) = '' AND btrim(OLD.contenu) = '' THEN
+        RETURN NEW;                                      -- note encore vide : rien à garder
+    END IF;
+    SELECT max(garde_le) INTO derniere FROM notes_versions WHERE note_id = OLD.id;
+    IF raison IS NULL THEN
+        IF clock_timestamp() - OLD.maj_le >= interval '5 minutes' THEN
+            raison := 'seance';                          -- reprise après une pause : la fin de la séance d'avant
+        ELSIF abs(length(NEW.contenu) - length(OLD.contenu)) > greatest(300, length(OLD.contenu) / 3) THEN
+            raison := 'gros_changement';                 -- gros collage ou grand effacement d'un coup
+        ELSIF clock_timestamp() - coalesce(derniere, OLD.cree_le) >= interval '20 minutes' THEN
+            raison := 'point';                           -- longue séance : un point toutes les 20 min
+        END IF;
+    END IF;
+    IF raison IS NOT NULL THEN
+        INSERT INTO notes_versions (note_id, compte_id, titre, contenu, le, raison)
+        VALUES (OLD.id, OLD.compte_id, OLD.titre, OLD.contenu, OLD.maj_le, raison);
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS version ON notes;
+CREATE TRIGGER version BEFORE UPDATE OF titre, contenu ON notes FOR EACH ROW EXECUTE FUNCTION claunote_version_note();
+"""
+
 # Santé de la VM (sante.py) : une mesure par minute (worker) et les temps de réponse des pages (site), par fenêtre
 # de 5 min et par page ; 14 jours gardés. Lus et écrits seulement par le travail interne, jamais au nom d'un compte.
 SCHEMA += """
@@ -4541,6 +4593,45 @@ def ajouter_a_note_titree(titre: str, morceau: str) -> int:
 def supprimer_note(note_id: int) -> bool:
     with connect() as c:
         return c.execute(f"DELETE FROM notes WHERE id = %s AND {_A_L_AUTEUR}", (note_id,)).rowcount == 1
+
+
+def versions_note(note_id: int) -> list[dict]:
+    """Les versions gardées d'une note, de la plus récente à la plus ancienne (lisibles par son auteur, et par
+    l'admin en « Tout voir », comme la note)."""
+    with connect() as c:
+        return c.execute("SELECT id, titre, contenu, le, raison FROM notes_versions WHERE note_id = %s "
+                         "ORDER BY le DESC, id DESC", (note_id,)).fetchall()
+
+
+def version_note(note_id: int, version_id: int):
+    with connect() as c:
+        return c.execute("SELECT id, titre, contenu, le, raison FROM notes_versions WHERE id = %s AND note_id = %s",
+                         (version_id, note_id)).fetchone()
+
+
+def revenir_version_note(note_id: int, version_id: int):
+    """Remet SA note dans l'état d'une version. L'état actuel est gardé avant (on peut revenir du retour).
+    Renvoie la nouvelle date de modification, None si la note ou la version n'est pas à lui."""
+    with connect() as c, c.transaction():   # set_config(…, true) ne vaut que pour cette transaction
+        c.execute("SELECT set_config('claunote.version_raison', 'avant_retour', true)")
+        r = c.execute(f"UPDATE notes n SET titre = v.titre, contenu = v.contenu, maj_le = clock_timestamp() "
+                      f"FROM notes_versions v WHERE n.id = %s AND v.id = %s AND v.note_id = n.id "
+                      f"AND n.{_A_L_AUTEUR} RETURNING n.maj_le", (note_id, version_id)).fetchone()
+    return r["maj_le"] if r else None
+
+
+def eclaircir_versions_notes(maintenant: dt.datetime | None = None) -> int:
+    """Éclaircit les vieilles versions, sans plafond de nombre : tout est gardé pendant 7 jours, puis la dernière
+    version de chaque jour jusqu'à 3 mois, puis la dernière de chaque semaine. Renvoie le nombre effacé."""
+    with connect() as c:
+        return c.execute("""
+            DELETE FROM notes_versions WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, row_number() OVER (PARTITION BY note_id,
+                        date_trunc(CASE WHEN le < %(t)s - interval '3 months' THEN 'week' ELSE 'day' END,
+                                   le AT TIME ZONE 'Europe/Paris') ORDER BY le DESC, id DESC) AS rang
+                    FROM notes_versions WHERE le < %(t)s - interval '7 days') x
+                WHERE rang > 1)""", {"t": maintenant or dt.datetime.now(dt.timezone.utc)}).rowcount
 
 
 TRIS_NOTES = {"modifiee": "n.maj_le DESC, n.id DESC", "creee": "n.cree_le DESC, n.id DESC",
