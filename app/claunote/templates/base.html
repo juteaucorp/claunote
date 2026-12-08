@@ -698,7 +698,6 @@
     <div class="outils">
       <form action="/recherche" class="recherche-entete"><input name="q" type="search" placeholder="Rechercher…" value="{{ q|default('') }}" aria-label="Rechercher"></form>
       <a href="/recherche" class="bouton-icone loupe" title="Rechercher" aria-label="Rechercher">{{ icone('recherche', 20) }}</a>
-      {% if peut('deposer') %}<a href="/deposer" class="bouton-icone {{ 'actif' if chemin.startswith('/deposer') }}" title="Déposer des scans" aria-label="Déposer">{{ icone('deposer', 20) }}</a>{% endif %}
       {{ cadenas('bouton-icone') }}
       <details class="menu-plus" data-menu>
         <summary id="maj-h-plus" class="maj bouton-icone {{ 'actif' if rubrique == 'plus' }}" title="Plus : ajouter, ranger, réglages" aria-label="Plus">{{ icone('plus', 20) }}{% if plus_n %}{{ pastille(plus_n) }}{% endif %}</summary>
@@ -706,7 +705,6 @@
       </details>
     </div>
     <a href="/recherche" class="icone-entete" aria-label="Rechercher">{{ icone('recherche') }}</a>
-    {% if peut('deposer') %}<a href="/deposer" class="icone-entete" aria-label="Déposer un scan">{{ icone('deposer') }}</a>{% endif %}
     <span class="icone-entete-bloc">{{ cadenas('icone-entete') }}</span>
   </div>
 </header>
