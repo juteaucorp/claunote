@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}Code admin{% endblock %}
 {% block contenu %}
-{# Double authentification à chaque ouverture d'une page d'administration (verrou.py) : Face ID / Touch ID d'abord, sinon le code #}
+{# Écran pour ouvrir le cadenas de l'administration (verrou.py) : Face ID / Touch ID d'abord, sinon le code #}
 <div class="verrou" id="verrou" data-suite="{{ suite }}" data-bloque="{{ bloque }}">
   <div class="verrou-icone" aria-hidden="true">
     <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>

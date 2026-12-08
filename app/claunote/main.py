@@ -226,12 +226,16 @@ async def exiger_connexion(request: Request, call_next):
     return RedirectResponse(f"/connexion?{urlencode({'suite': suite})}", status_code=303)
 
 
-# --- Code admin à chaque ouverture d'une page d'administration (verrou.py) -------------
+# --- Cadenas de l'administration : ouvert 2 min par le code admin (verrou.py) --------------
 
 def _sous_verrou(request: Request, compte: dict) -> bool:
     chemin = request.url.path
     if not verrou.ACTIF or not comptes.est_admin(compte) or not verrou.protege(chemin):
         return False
+    if verrou.page_du_compte(chemin):
+        # Mon compte : sous cadenas dès qu'il y a de quoi l'ouvrir (code 2FA ou Face ID), sinon on ne pourrait
+        # plus y configurer le code
+        return verrou.actif(compte["id"]) or bool(db.cles_du_compte(compte["id"]))
     # Installation neuve : l'assistant passe avant (le code s'y choisit justement)
     return not (installation.a_faire() and (chemin == "/installation" or chemin.startswith("/installation/")))
 
@@ -245,31 +249,27 @@ def _retour_verrou(request: Request) -> str:
 
 
 def _verrou_admin(request: Request, compte: dict) -> Response | None:
-    """None : la requête passe. Sinon l'écran du code (ouverture de page) ou un refus (action après 5 min)."""
+    """None : la requête passe (cadenas ouvert). Sinon l'écran du code (ouverture d'une page) ou un refus."""
+    if comptes.est_admin(compte) and verrou.ACTIF:   # pour le cadenas de l'en-tête (base.html), sur toutes les pages
+        request.state.verrou_restant = verrou.restant(request.cookies.get(verrou.COOKIE), compte["id"])
     if not _sous_verrou(request, compte):
         return None
-    jeton = request.cookies.get(verrou.COOKIE)
+    if request.state.verrou_restant:
+        request.state.verrou_page = True   # base.html recharge la page quand le cadenas se referme
+        return None
     if verrou.navigation(request):
-        ref = urlsplit(request.headers.get("referer") or "")
-        depuis = ref.path if ref.netloc == request.headers.get("host") else None
-        if verrou.entrer(jeton, compte["id"], request.url.path, depuis):
-            request.state.verrou_fenetre = verrou.FENETRE   # base.html recharge la page après 5 min sans action
-            return None
         suite = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return _page_verrou(request, compte, suite)
-    if verrou.agir(jeton, compte["id"], request.url.path, request.method):
-        return None
     retour = f"/verrou?{urlencode({'suite': _retour_verrou(request)})}"
-    texte = "Code admin redemandé (5 min sans action) : la page se recharge."
+    texte = "Cadenas refermé : ouvre-le avec Face ID ou ton code admin."
     if request.headers.get("HX-Request"):
         return Response(texte, status_code=403, headers={"HX-Redirect": retour})
     if request.method == "GET" or (request.headers.get("content-type") or "").startswith("application/json"):
-        return JSONResponse({"erreur": "Confirme d'abord avec Face ID ou ton code admin.", "verrou": retour},
-                            status_code=403)
+        return JSONResponse({"erreur": texte, "verrou": retour}, status_code=403)
     return RedirectResponse(retour, status_code=303)
 
 
-VERROU_NOMS = (("/comptes", "Comptes"), ("/demandes", "Demandes IA"), ("/securite", "Sécurité"),
+VERROU_NOMS = (("/compte", "Mon compte"), ("/comptes", "Comptes"), ("/demandes", "Demandes IA"), ("/securite", "Sécurité"),
                ("/etat", "Serveur"), ("/analyses", "Serveur"), ("/mise-a-jour", "Serveur"),
                ("/installation", "Configuration du site"), ("/reglages/installation", "Configuration du site"))
 
@@ -1140,6 +1140,15 @@ def page_verrou(request: Request, suite: str = "/reglages"):
     if not comptes.est_admin(compte) or apercu_en_cours():
         return RedirectResponse("/", status_code=303)
     return _page_verrou(request, compte, _suite_sure(suite))
+
+
+@app.post("/verrou/fermer")
+def verrou_fermer(request: Request, suite: str = Form("/")):
+    """Clic sur le cadenas ouvert : refermé tout de suite."""
+    verrou.fermer(request.cookies.get(verrou.COOKIE))
+    if request.headers.get("HX-Request") or "application/json" in (request.headers.get("accept") or ""):
+        return JSONResponse({"ferme": True})
+    return RedirectResponse(_suite_sure(suite), status_code=303)
 
 
 @app.post("/verrou/code")

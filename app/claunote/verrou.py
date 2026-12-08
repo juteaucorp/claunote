@@ -1,5 +1,5 @@
-"""Double authentification des admins : Face ID / Touch ID ou code d'une appli 2FA (TOTP) à CHAQUE ouverture
-d'une page d'administration.
+"""Double authentification des admins : un cadenas, ouvert 2 min par Face ID / Touch ID ou le code d'une appli
+2FA (TOTP), garde toute l'administration.
 
 But : un PC resté déverrouillé et connecté ne donne pas accès aux comptes, à la sécurité, au serveur ni à la
 configuration du site. Les comptes non admin ne voient jamais cet écran.
@@ -7,17 +7,11 @@ configuration du site. Les comptes non admin ne voient jamais cet écran.
     Une fois : Réglages → Compte → QR code ──► appli 2FA (Google Authenticator, Authy, Mots de passe d'Apple…)
                └── confirmé par un premier code ──► plus jamais modifiable depuis le site
 
-    admin ouvre /comptes ──► pas de ticket ──► écran « Code admin » (même adresse)
-                                  │  Face ID / Touch ID (clés du compte) ou code à 6 chiffres de l'appli
-                                  ▼
-                       ticket 60 s (un seul usage) ──► /comptes s'ouvre ──► fenêtre d'actions 5 min
-                                                                             │  boutons, formulaires (POST) :
-                                                                             │  chaque action relance les 5 min
-                                                                             ▼
-                                                      5 min sans action : la page se recharge → code redemandé
-
-    Onglets d'une même rubrique (Serveur : État → Ressources → Mise à jour ; Comptes → Demandes…) : pas de nouveau
-    code pendant la fenêtre. Autre rubrique, ou arrivée depuis ailleurs (Réglages, lien) : code redemandé.
+    Cadenas en haut à droite (admins seulement), FERMÉ par défaut
+      🔒 ─clic─► écran « Code admin » : Face ID / Touch ID ou code de l'appli ─► 🔓 1:59 … 0:00 ─► 🔒
+      🔓 ─clic─► 🔒 tout de suite
+    Cadenas fermé : toute page d'administration (et ses boutons) montre l'écran du code à la place.
+    Cadenas ouvert : toute l'administration pendant 2 min (durée fixe), puis la page d'admin se recharge.
 
 Réinitialiser (téléphone perdu, nouvelle appli) : seulement sur la VM, `docker compose exec web python -m claunote.totp`.
 Erreurs : 5 d'affilée = bloqué 15 min (alerte) ; 10 d'affilée = le compte est déconnecté partout (alerte).
@@ -37,8 +31,7 @@ import segno
 from claunote import db, hors_ligne, reglages
 
 COOKIE = "claunote_verrou"
-TICKET = 60                 # secondes entre le code et l'ouverture de la page
-FENETRE = 5 * 60            # actions sur la page ouverte : 5 min sans action → code redemandé
+OUVERT = 2 * 60             # cadenas ouvert 2 min, puis refermé tout seul
 ESSAIS = 5                  # erreurs d'affilée avant blocage
 BLOCAGE = 15 * 60
 DECONNEXION = 10            # erreurs d'affilée : le compte est déconnecté de tous ses appareils
@@ -49,12 +42,14 @@ PAGES = ("/comptes", "/demandes", "/securite", "/etat", "/analyses", "/mise-a-jo
          "/reglages/installation")
 # Hors des pages d'admin mais qui donneraient la clé : ajouter une clé Face ID à un compte admin
 ACTIONS = ("/cles/inscription",)
+# Mon compte (mot de passe, appareils, code 2FA…) : admin seulement, une fois le code ou Face ID en place
+COMPTE = ("/compte",)
 COMMANDE = "docker compose exec web python -m claunote.totp"
 PAS = 30                    # un code toutes les 30 s (RFC 6238)
 DERIVE = 1                  # pas d'avance ou de retard tolérés (horloge du téléphone)
 CODE = re.compile(r"^\d{6}$")
 
-_ouvertures: dict[str, dict] = {}   # jeton du cookie → {"compte", "ticket", "fenetre", "pages"} ; un seul processus web
+_ouvertures: dict[str, dict] = {}   # jeton du cookie → {"compte", "fin"} ; un seul processus web
 _verrou = threading.Lock()
 
 
@@ -63,7 +58,11 @@ def _sous(chemin: str, prefixes) -> bool:
 
 
 def protege(chemin: str) -> bool:
-    return _sous(chemin, PAGES) or _sous(chemin, ACTIONS)
+    return _sous(chemin, PAGES) or _sous(chemin, ACTIONS) or _sous(chemin, COMPTE)
+
+
+def page_du_compte(chemin: str) -> bool:
+    return _sous(chemin, COMPTE)
 
 
 def navigation(request) -> bool:
@@ -177,66 +176,29 @@ def verifier(compte_id: int, code: str) -> dict:
             "deconnecte": echecs >= DECONNEXION, "echecs": echecs, "tente": True}
 
 
-# --- Ouvertures (ticket puis fenêtre d'actions) -------------------------------------
+# --- Cadenas : ouvert 2 min pour toute l'administration --------------------------------
 
 def _purger(maintenant: float):
-    for j in [j for j, o in _ouvertures.items() if max(o["ticket"], o["fenetre"]) < maintenant]:
+    for j in [j for j, o in _ouvertures.items() if o["fin"] < maintenant]:
         _ouvertures.pop(j, None)
 
 
 def ouvrir(compte_id: int, jeton: str | None = None) -> str:
-    """Code ou Face ID juste vérifié : ticket pour ouvrir UNE page, et fenêtre d'actions."""
+    """Code ou Face ID juste vérifié : cadenas ouvert OUVERT secondes (durée fixe, pas relancée)."""
     maintenant = time.time()
-    jeton = jeton if jeton and jeton in _ouvertures else secrets.token_urlsafe(24)
     with _verrou:
         _purger(maintenant)
-        pages = _ouvertures.get(jeton, {}).get("pages", set()) if _ouvertures.get(jeton, {}).get("compte") == compte_id else set()
-        _ouvertures[jeton] = {"compte": compte_id, "ticket": maintenant + TICKET, "fenetre": maintenant + FENETRE,
-                              "pages": pages}
+        jeton = jeton if jeton and jeton in _ouvertures else secrets.token_urlsafe(24)
+        _ouvertures[jeton] = {"compte": compte_id, "fin": maintenant + OUVERT}
     return jeton
 
 
-# Rubriques de l'administration : passer d'un onglet à l'autre DANS une rubrique ne redemande pas le code
-# (État → Ressources → Mise à jour…), entrer dans une autre rubrique si.
-RUBRIQUES = {"comptes": ("/comptes", "/demandes"), "securite": ("/securite",),
-             "serveur": ("/etat", "/analyses", "/mise-a-jour"),
-             "configuration": ("/installation", "/reglages/installation")}
-
-
-def rubrique(chemin: str | None) -> str | None:
-    return next((r for r, prefixes in RUBRIQUES.items() if chemin and _sous(chemin, prefixes)), None)
-
-
-def entrer(jeton: str | None, compte_id: int, chemin: str, depuis: str | None = None) -> bool:
-    """Ouverture d'une page d'admin : avec le ticket du code (une seule page), ou depuis une page de la MÊME
-    rubrique déjà ouverte avec le code, pendant la fenêtre (lien venu de cette page : en-tête Referer)."""
-    maintenant = time.time()
-    with _verrou:
-        o = _ouvertures.get(jeton or "")
-        if not o or o["compte"] != compte_id:
-            return False
-        if o["ticket"] >= maintenant:
-            o["ticket"] = 0
-        elif not (o["fenetre"] >= maintenant and rubrique(chemin) and rubrique(depuis) == rubrique(chemin)
-                  and any(rubrique(p) == rubrique(chemin) for p in o.get("pages", ()))):
-            return False
-        o["fenetre"] = maintenant + FENETRE
-        o.setdefault("pages", set()).add(chemin)
-    return True
-
-
-def agir(jeton: str | None, compte_id: int, chemin: str, methode: str) -> bool:
-    """Pendant la fenêtre : boutons et formulaires (POST, qui relancent les 5 min) ; lectures en arrière-plan
-    (rafraîchissement, suivi d'une mise à jour) seulement sous une page vraiment ouverte avec le code, sans relancer."""
-    maintenant = time.time()
-    with _verrou:
-        o = _ouvertures.get(jeton or "")
-        if not o or o["compte"] != compte_id or o["fenetre"] < maintenant:
-            return False
-        if methode in ("GET", "HEAD"):
-            return _sous(chemin, o.get("pages", ()))
-        o["fenetre"] = maintenant + FENETRE
-    return True
+def restant(jeton: str | None, compte_id: int) -> int:
+    """Secondes avant que le cadenas se referme (0 : fermé)."""
+    o = _ouvertures.get(jeton or "")
+    if not o or o["compte"] != compte_id:
+        return 0
+    return max(0, int(o["fin"] - time.time() + 0.999))
 
 
 def fermer(jeton: str | None):

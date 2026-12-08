@@ -1,5 +1,6 @@
 """Double authentification des admins (verrou.py) : code TOTP ou Face ID à chaque ouverture d'une page
 d'administration, jamais demandée aux autres comptes."""
+import re
 import time
 
 import pytest
@@ -82,40 +83,10 @@ def test_configuree_une_fois_dans_le_compte(client, faux_comptes, monkeypatch):
     assert verrou.preparer(1) is None and verrou.secret_a_confirmer(1) is None
 
 
-def test_chaque_ouverture_redemande_le_code(verrouille):
-    page = verrouille.get("/comptes", headers=NAV)
-    assert page.status_code == 200 and 'id="verrou"' in page.text and "Comptes" in page.text
-    assert "no-store" in page.headers["cache-control"]
-    assert _bon(verrouille).json() == {"suite": "/comptes"}
-    ouverte = verrouille.get("/comptes", headers=NAV)
-    assert 'id="verrou"' not in ouverte.text and "location.reload" in ouverte.text   # rechargée après 5 min
-    # Le ticket ne sert qu'une fois : rouvrir la page (ou une autre page d'admin) redemande
-    assert 'id="verrou"' in verrouille.get("/comptes", headers=NAV).text
-    for chemin in ("/securite", "/etat", "/etat/ressources", "/reglages/installation", "/demandes"):
-        assert 'id="verrou"' in verrouille.get(chemin, headers=NAV).text, chemin
-
-
 def test_un_code_ne_sert_qu_une_fois(verrouille):
     code = _maintenant(verrouille.secret)
     assert _code(verrouille, code).status_code == 200
     assert _code(verrouille, code).status_code == 400   # rejoué (vu par-dessus l'épaule, historique…)
-
-
-def test_actions_de_la_page_pendant_la_fenetre_seulement(verrouille, monkeypatch):
-    r = verrouille.post("/securite/tester", headers={"HX-Request": "true", "Referer": "http://testserver/securite"})
-    assert r.status_code == 403 and r.headers["HX-Redirect"] == "/verrou?suite=%2Fsecurite"
-    r = verrouille.post("/comptes/inviter", data={"role": "invite"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/verrou?suite=")
-    _bon(verrouille, "/comptes/inviter")
-    verrouille.get("/comptes/inviter", headers=NAV)
-    r = verrouille.post("/comptes/inviter", data={"role": "invite", "droits": ["reviser"], "appareil": "iPhone"})
-    assert r.status_code == 200 and "une seule fois" in r.text
-    # Lecture en arrière-plan : seulement sous une page ouverte avec le code
-    assert verrouille.get("/comptes/inviter", headers={"X-Rafraichir": "1"}).status_code == 200
-    assert verrouille.get("/securite", headers={"X-Rafraichir": "1"}).status_code == 403
-    # 5 min sans action : tout est refusé
-    monkeypatch.setattr(time, "time", lambda vrai=time.time: vrai() + verrou.FENETRE + 1)
-    assert verrouille.post("/comptes/inviter", data={"role": "invite"}, follow_redirects=False).status_code == 303
 
 
 def test_non_admin_jamais_concerne(verrouille, monkeypatch):
@@ -180,18 +151,64 @@ def test_champ_detectable_par_les_gestionnaires_de_mots_de_passe(verrouille):
     assert r.status_code == 200
 
 
-def test_onglets_d_une_meme_rubrique_sans_nouveau_code(verrouille, monkeypatch):
+def test_cadenas_ferme_par_defaut_puis_ouvert_2_min(verrouille, monkeypatch):
     monkeypatch.setattr(db, "bilan_ia", lambda *a, **k: [])
-    _bon(verrouille, "/etat")
-    assert 'id="verrou"' not in verrouille.get("/etat", headers=NAV).text
-    depuis = lambda chemin: {**NAV, "Referer": f"http://testserver{chemin}"}
-    for chemin, venu in (("/etat/ressources", "/etat"), ("/etat/sauvegardes", "/etat/ressources"),
-                         ("/analyses", "/etat/sauvegardes")):
-        assert 'id="verrou"' not in verrouille.get(chemin, headers=depuis(venu)).text, chemin
-    # Autre rubrique, ou arrivée depuis Réglages : code redemandé
-    assert 'id="verrou"' in verrouille.get("/securite", headers=depuis("/etat")).text
-    assert 'id="verrou"' in verrouille.get("/etat/ressources", headers=depuis("/reglages")).text
+    page = verrouille.get("/comptes", headers=NAV)
+    assert 'id="verrou"' in page.text and "no-store" in page.headers["cache-control"]
+    assert "cadenas-ferme" in page.text and "/verrou?suite=%2Fcomptes" in page.text
+    assert _bon(verrouille).json() == {"suite": "/comptes"}
+    # Ouvert : toute l'administration, sans nouveau code
+    for chemin in ("/comptes", "/etat", "/etat/ressources", "/reglages/installation", "/demandes", "/comptes/inviter"):
+        r = verrouille.get(chemin, headers=NAV)
+        assert 'id="verrou"' not in r.text, chemin
+    assert 'class="bouton-icone cadenas cadenas-ouvert"' in r.text and re.search(r'cadenas-temps[^>]*>[12]:\d\d<', r.text)
+    assert "location.reload" in r.text   # page d'admin rechargée quand il se referme
+    # 2 min plus tard (durée fixe) : refermé
+    monkeypatch.setattr(time, "time", lambda vrai=time.time: vrai() + verrou.OUVERT + 1)
     assert 'id="verrou"' in verrouille.get("/etat/ressources", headers=NAV).text
-    # Fenêtre passée (5 min sans action) : même dans la rubrique
-    monkeypatch.setattr(time, "time", lambda vrai=time.time: vrai() + verrou.FENETRE + 1)
-    assert 'id="verrou"' in verrouille.get("/etat/ressources", headers=depuis("/etat")).text
+
+
+def test_clic_sur_le_cadenas_ouvert_le_referme(verrouille):
+    _bon(verrouille)
+    assert 'id="verrou"' not in verrouille.get("/comptes", headers=NAV).text
+    r = verrouille.post("/verrou/fermer", data={"suite": "/comptes"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/comptes"
+    assert 'id="verrou"' in verrouille.get("/comptes", headers=NAV).text
+
+
+def test_actions_seulement_cadenas_ouvert(verrouille):
+    r = verrouille.post("/securite/tester", headers={"HX-Request": "true", "Referer": "http://testserver/securite"})
+    assert r.status_code == 403 and r.headers["HX-Redirect"] == "/verrou?suite=%2Fsecurite"
+    r = verrouille.post("/comptes/inviter", data={"role": "invite"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/verrou?suite=")
+    assert verrouille.get("/comptes/inviter", headers={"X-Rafraichir": "1"}).status_code == 403
+    _bon(verrouille, "/comptes/inviter")
+    r = verrouille.post("/comptes/inviter", data={"role": "invite", "droits": ["reviser"], "appareil": "iPhone"})
+    assert r.status_code == 200 and "une seule fois" in r.text
+    assert verrouille.get("/comptes/inviter", headers={"X-Rafraichir": "1"}).status_code == 200
+
+
+def test_cadenas_seulement_pour_les_admins(verrouille, monkeypatch):
+    assert "cadenas-ferme" in verrouille.get("/compte").text
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    invite, _ = _creer(_inviter(verrouille))
+    monkeypatch.setattr(verrou, "ACTIF", True)
+    assert "cadenas-bloc\"" not in invite.get("/compte").text and "/verrou/fermer" not in invite.get("/compte").text
+
+
+
+def test_mon_compte_sous_cadenas_pour_l_admin(verrouille, monkeypatch):
+    assert 'id="verrou"' in verrouille.get("/compte", headers=NAV).text           # fermé : code redemandé
+    assert verrouille.post("/compte", data={}, follow_redirects=False).status_code in (303, 403)
+    assert _bon(verrouille, "/compte").status_code == 200
+    page = verrouille.get("/compte", headers=NAV).text
+    assert 'id="double-auth"' in page and 'id="verrou"' not in page
+    # Sans code ni Face ID : Mon compte reste ouvert, sinon impossible d'y configurer le code
+    verrou.oublier()
+    db.totp_effacer(1)
+    assert 'id="double-auth"' in verrouille.get("/compte", headers=NAV).text
+    # Invité : jamais de cadenas sur son compte
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    invite, _ = _creer(_inviter(verrouille))
+    monkeypatch.setattr(verrou, "ACTIF", True)
+    assert 'id="verrou"' not in invite.get("/compte", headers=NAV).text
