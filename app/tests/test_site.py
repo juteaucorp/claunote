@@ -88,6 +88,7 @@ def anonyme(monkeypatch):
     securite.reinitialiser()
     main._falsifies.clear()
     monkeypatch.setattr(appareils, "ips_cloudflared", lambda age_max=60: {"testclient"})
+    monkeypatch.setattr(appareils, "cloudflared_sans_entete", lambda request: False)   # le client de test fait aussi le VPN
     monkeypatch.setattr(db, "securite_noter", lambda *a: journal.append(dict(zip(
         ("type", "gravite", "ip", "pays", "internet", "chemin", "navigateur", "detail", "alerte"), a))) or len(journal))
     monkeypatch.setattr(db, "securite_ip_connue", lambda ip: any(j["type"] == "connexion_ok" and j["ip"] == ip
@@ -964,6 +965,8 @@ def test_explication_erreur():
 def test_installer_et_certificat_sans_connexion(anonyme, monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUNOTE_HOTE", "10.8.0.5")
     monkeypatch.setattr(main, "CA", tmp_path / "root.crt")
+    monkeypatch.setattr(main, "CA_URL", "http://127.0.0.1:9/root.crt")   # Caddy absent
+    monkeypatch.setitem(main._ca_cache, "pem", None)
     r = anonyme.get("/installer")
     assert r.status_code == 200 and "https://10.8.0.5/" in r.text and "pas encore créé" in r.text
     assert anonyme.get("/certificat.crt").status_code == 404
@@ -1170,9 +1173,9 @@ def test_bandeau_et_page_etat(client, monkeypatch):
                    "depuis": maintenant.isoformat()},
         "kdrive": {"etat": "ok"}, "modeles": {}})
     monkeypatch.setattr(db, "file_attente", lambda: {"scans": 12, "revisions": 1, "campagnes": 0, "reclassements": 0})
-    monkeypatch.setattr(db, "bilan_ia", lambda h: [{"modele": "sonnet", "appels": 4, "escalades": 1, "minutes": 9,
+    monkeypatch.setattr(db, "bilan_ia", lambda h, *a: [{"modele": "sonnet", "appels": 4, "escalades": 1, "minutes": 9,
                                                     "jetons_sortie": 0}])
-    monkeypatch.setattr(db, "appels_ia", lambda n: [])
+    monkeypatch.setattr(db, "appels_ia", lambda n, *a: [])
     heure = reprise.astimezone(main.pronote.PARIS)
     page = client.get("/bibliotheque").text
     assert "Limite de ton forfait Claude atteinte" in page and f"{heure:%H} h {heure:%M}" in page

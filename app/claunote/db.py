@@ -2800,14 +2800,26 @@ def journal_ia(tache: str, modele: str, resultat: str, duree: float = 0, jetons_
                   (tache or "?", modele, resultat, duree, jetons_entree, jetons_sortie, detail, compte_actuel()))
 
 
-def appels_ia(limite: int = 25):
+def appels_ia(limite: int = 25, compte_id: int | None = None, tous: bool = True):
+    """Derniers appels à Claude (page État) : tous pour l'admin, sinon seulement ceux de ce compte."""
     with connect() as c:
-        return c.execute("SELECT * FROM appels_ia ORDER BY id DESC LIMIT %s", (limite,)).fetchall()
+        if tous:
+            return c.execute("SELECT * FROM appels_ia ORDER BY id DESC LIMIT %s", (limite,)).fetchall()
+        return c.execute("SELECT * FROM appels_ia WHERE compte_id = %s ORDER BY id DESC LIMIT %s",
+                         (compte_id, limite)).fetchall()
 
 
-def bilan_ia(heures: int = 24):
-    """Appels réussis par modèle sur les dernières heures (page État)."""
+def bilan_ia(heures: int = 24, compte_id: int | None = None, tous: bool = True):
+    """Appels réussis par modèle sur les dernières heures (page État) : tous pour l'admin, sinon ceux du compte."""
     with connect() as c:
+        if not tous:
+            return c.execute(
+                """SELECT modele, count(*) FILTER (WHERE resultat = 'ok') AS appels,
+                          count(*) FILTER (WHERE resultat = 'escalade') AS escalades,
+                          coalesce(round(sum(duree) FILTER (WHERE resultat = 'ok') / 60), 0) AS minutes,
+                          coalesce(sum(jetons_sortie), 0) AS jetons_sortie
+                   FROM appels_ia WHERE le > now() - make_interval(hours => %s) AND compte_id = %s
+                   GROUP BY modele ORDER BY appels DESC""", (heures, compte_id)).fetchall()
         return c.execute(
             """SELECT modele, count(*) FILTER (WHERE resultat = 'ok') AS appels,
                       count(*) FILTER (WHERE resultat = 'escalade') AS escalades,

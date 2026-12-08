@@ -2,10 +2,12 @@
 // évaluations à venir, devoirs, notes. Le mot de passe n'est jamais gardé :
 // seul le jeton de reconnexion de Pronote est stocké, et il change à chaque connexion.
 import { randomUUID } from "node:crypto";
+import { lookup as lookupRappel } from "node:dns";
 import { lookup } from "node:dns/promises";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { BlockList, isIP } from "node:net";
 import { dirname, join } from "node:path";
+import { Agent, fetch as fetchUndici } from "undici";
 
 const JOUR = 24 * 60 * 60 * 1000;
 const MAX_REDIRECTIONS = 5;
@@ -77,6 +79,28 @@ export async function verifierHotePublic(url, resoudre = lookup) {
 }
 
 /**
+ * Résolution DNS utilisée AU MOMENT de la connexion : l'adresse vérifiée est celle qu'on contacte. Avec seulement
+ * verifierHotePublic avant fetch, un domaine piégé (« DNS rebinding ») répondait une adresse publique à la
+ * vérification, puis 127.0.0.1 ou un service Docker (base, Ollama, site) à la connexion, une milliseconde après.
+ */
+export function lookupPublic(hote, options, rappel) {
+  if (typeof options === "function") [rappel, options] = [options, {}];
+  lookupRappel(hote, { ...options, all: true }, (err, adresses) => {
+    if (err) return rappel(err);
+    if (process.env.PRONOTE_RESEAU_LOCAL !== "1" && (!adresses.length || adresses.some((a) => adresseLocale(a.address)))) {
+      return rappel(new ErreurPronote("Cette adresse mène au réseau local : seulement un Pronote sur Internet (…index-education.net).", 400));
+    }
+    if (options.all) return rappel(null, adresses);
+    return rappel(null, adresses[0].address, adresses[0].family);
+  });
+}
+
+const AGENT_INTERNET = new Agent({ connect: { lookup: lookupPublic } });
+
+/** fetch qui ne se connecte jamais au réseau local (adresse vérifiée à la connexion, redirections comprises). */
+export const fetchInternet = (adresse, options = {}) => fetchUndici(adresse, { ...options, dispatcher: AGENT_INTERNET });
+
+/**
  * Fetcher passé à Pawnote, qui corrige ce qui la fait échouer sur certains serveurs :
  * - Pawnote ne suit pas les redirections : on suit celles des GET (cookies compris), comme
  *   pronotepy / Home Assistant ;
@@ -84,8 +108,8 @@ export async function verifierHotePublic(url, resoudre = lookup) {
  *   servie au user-agent de l'appli mobile) : on retente avec un navigateur de bureau, comme
  *   pronotepy, et si rien ne marche on garde la page dans `diagnostic` pour comprendre.
  */
-export function creerFetcher({ fetch: f = globalThis.fetch, journal = console.log, diagnostic = null,
-  verifierHote = f === globalThis.fetch ? verifierHotePublic : null } = {}) {
+export function creerFetcher({ fetch: f = fetchInternet, journal = console.log, diagnostic = null,
+  verifierHote = f === fetchInternet ? verifierHotePublic : null } = {}) {
   let uaBureau = false;
 
   async function echange(url, methode, entetes, corps) {
@@ -327,8 +351,8 @@ export function extraireNotes(apercu, periode) {
  * Compte Pronote unique de Claunote, persisté dans `fichier`.
  * `pawnote` est injecté pour pouvoir tester sans serveur Pronote.
  */
-export function creerCompte({ pawnote, fichier, fetch = globalThis.fetch, journal = console.log,
-  verifierHote = fetch === globalThis.fetch ? verifierHotePublic : null }) {
+export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal = console.log,
+  verifierHote = fetch === fetchInternet ? verifierHotePublic : null }) {
   let file = Promise.resolve(); // une seule opération à la fois : le jeton change à chaque connexion
   const enFile = (f) => (file = file.then(f, f));
   const nouvelleSession = () => {
@@ -529,7 +553,7 @@ export function creerCompte({ pawnote, fichier, fetch = globalThis.fetch, journa
  * la connexion, chaque saut est vérifié, sinon une redirection vers http://site:8000/… ou un autre service Docker
  * ferait lire le réseau interne par ce service, et la réponse finirait dans les documents du compte.
  */
-export async function telechargerPiece(adresse, { fetch: f = globalThis.fetch, verifierHote = verifierHotePublic } = {}) {
+export async function telechargerPiece(adresse, { fetch: f = fetchInternet, verifierHote = verifierHotePublic } = {}) {
   let url = new URL(adresse);
   for (let saut = 0; ; saut++) {
     if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("adresse refusée");

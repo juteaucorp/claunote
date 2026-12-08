@@ -2,6 +2,7 @@ import base64
 import contextvars
 from contextlib import nullcontext
 import hashlib
+import hmac
 import datetime as dt
 import html
 import json
@@ -271,6 +272,8 @@ async def appareil_approuve(request: Request, call_next):
 # Avant les appareils : par Internet, un pays non autorisé ou une adresse bannie ne voit rien du tout
 @app.middleware("http")
 async def garde_internet(request: Request, call_next):
+    if appareils.cloudflared_sans_entete(request):
+        return Response("accès refusé", status_code=403)
     if appareils.par_tunnel(request.headers):
         if request.headers.get("cf-connecting-ip") and not appareils.source_cloudflare(request):
             _entete_falsifie(request)
@@ -295,6 +298,12 @@ def _entete_falsifie(request: Request):
 
 
 METHODES_SURES = {"GET", "HEAD", "OPTIONS"}
+
+
+def _navigation_interne(request: Request) -> bool:
+    """Page ouverte depuis Claunote, un favori ou l'écran d'accueil, pas par un lien d'un autre site : une page GET
+    qui marque des alertes « vues » ne doit pas pouvoir être déclenchée par un lien piégé (CSRF en GET)."""
+    return request.headers.get("sec-fetch-site") in (None, "same-origin", "none")
 
 
 def _meme_origine(request: Request) -> bool:
@@ -760,6 +769,7 @@ def connexion(request: Request, utilisateur: str = Form(...), mot_de_passe: str 
     ip = appareils.ip_client(request)
     attente = limiteur.bloque(ip) or _verrou_internet(request)
     refus_robot = None if attente else _captcha(request, captcha, "connexion")
+    cible = "compte:" + utilisateur
     if refus_robot:
         return _page_connexion(request, suite, refus_robot, 403)
     compte = db.compte_par_identifiant(utilisateur) if not attente else None
@@ -767,19 +777,19 @@ def connexion(request: Request, utilisateur: str = Form(...), mot_de_passe: str 
     if ok and not comptes.utilisable(compte):
         securite.echec("connexion_echec", request, f"compte désactivé « {utilisateur.strip()[:40]} »")
         return _page_connexion(request, suite, "Ce compte est désactivé : vois avec l'admin.", 403)
-    refus = _refus_internet(request, compte if ok else None)
+    refus = _refus_internet(request, compte if ok else None, mot_de_passe)
     if refus:
         return _page_connexion(request, suite, refus, 403)
     if not ok:
         if not attente:
-            limiteur.echec(ip)
-            securite.echec("connexion_echec", request, f"identifiant « {utilisateur.strip()[:40]} »")
+            limiteur.echec(ip, cible)
+            securite.echec("connexion_echec", request, f"identifiant « {utilisateur.strip()[:40]} »", cible=cible)
         attente = attente or limiteur.bloque(ip)
         erreur = (f"Trop d'essais : réessaie dans {attente // 60 + 1} min." if attente
                   else "Identifiant ou mot de passe incorrect.")
         return _page_connexion(request, suite, erreur, 401)
-    limiteur.reussite(ip)
-    securite.reussite(request, f"mot de passe ({compte['identifiant']})")
+    limiteur.reussite(ip, cible)   # seulement les échecs sur CE compte (pas ceux tapés pour un autre)
+    securite.reussite(request, f"mot de passe ({compte['identifiant']})", cible=cible)
     r = RedirectResponse(_suite_sure(suite), status_code=303)
     _cookie_session(request, r, compte)
     return r
@@ -804,9 +814,10 @@ def _verrou_internet(request: Request) -> int:
     return securite.verrouille() if appareils.par_tunnel(request.headers) else 0
 
 
-def _refus_internet(request: Request, compte: dict | None = None) -> str | None:
-    """Par Internet, le mot de passe par défaut ne suffit pas : n'importe qui le connaît."""
-    if appareils.par_tunnel(request.headers) and (compte or {}).get("mdp_defaut"):
+def _refus_internet(request: Request, compte: dict | None = None, mot_de_passe: str = "") -> str | None:
+    """Par Internet, le mot de passe par défaut ne suffit pas : n'importe qui le connaît (quel que soit le compte)."""
+    if appareils.par_tunnel(request.headers) and compte and (
+            compte.get("mdp_defaut") or hmac.compare_digest(mot_de_passe.encode(), auth.DEFAUT_MOT_DE_PASSE.encode())):
         securite.noter("mot_de_passe_defaut", request, "connexion refusée", alerte=(
             "Connexion par Internet refusée : le mot de passe est encore admin / claunote. "
             "Change-le par le VPN (Réglages → Compte)."))
@@ -1653,8 +1664,8 @@ def utiliser_invitation(request: Request, jeton: str = Form(...), identifiant: s
         return _page_invitation(request, jeton_ok, 403, erreur=refus_robot, identifiant=identifiant, nom=nom)
     inv = comptes.invitation(jeton)
     if not inv:
-        limiteur.echec(ip)
-        securite.echec("invitation_echec", request, "jeton inconnu ou expiré")
+        limiteur.echec(ip, "invitation")
+        securite.echec("invitation_echec", request, "jeton inconnu ou expiré", cible="invitation")
         return _page_invitation(request, "", 403, erreur="Jeton inconnu, déjà utilisé ou expiré : demande-en un "
                                                          "nouveau à l'admin.")
     sans_appareil = (appareils.par_tunnel(request.headers) and appareils.actif()
@@ -1682,7 +1693,7 @@ def utiliser_invitation(request: Request, jeton: str = Form(...), identifiant: s
     compte_id = comptes.utiliser_invitation(inv, identifiant, mot_de_passe, nom)
     if not compte_id:
         return _page_invitation(request, "", 409, erreur="Ce jeton vient d'être utilisé, ou l'identifiant est pris.")
-    limiteur.reussite(ip)
+    limiteur.reussite(ip, "invitation")
     securite.noter("compte_cree", request, f"« {identifiant} » ({comptes.ROLES.get(inv['role'])}), conditions "
                    f"{comptes.CONDITIONS_VERSION} acceptées", alerte=f"Nouveau compte « {identifiant} » créé avec "
                    "une invitation. Si ce n'est pas prévu : Réglages → Comptes → Supprimer.")
@@ -1780,7 +1791,8 @@ def page_securite(request: Request, gravite: str = "", page: int = 1, message: s
     gravite = gravite if gravite in GRAVITES else ""
     page = max(page, 1)
     lignes, total = db.securite_journal(gravite or None, PAR_PAGE_SECURITE, (page - 1) * PAR_PAGE_SECURITE)
-    securite.marquer_vu()
+    if _navigation_interne(request):   # un lien venu d'un autre site ne doit pas effacer la pastille des alertes
+        securite.marquer_vu()
     return templates.TemplateResponse(request, "securite.html", {
         "lignes": lignes, "total": total, "page": page, "pages": max(1, -(-total // PAR_PAGE_SECURITE)),
         "gravite": gravite, "gravites": GRAVITES, "libelles": {k: v[1] for k, v in securite.TYPES.items()},
@@ -1863,7 +1875,10 @@ def deconnecter_partout(request: Request, appareils_aussi: str = Form("")):
             if not ici or a["id"] != ici["id"]:
                 appareils.retirer(a["id"])
                 retires += 1
-    detail = "toutes les sessions coupées" + (f", {retires} appareil(s) Internet retiré(s)" if retires else "")
+        for k in db.comptes():   # raccourcis iPhone (Siri, widget, scan) : eux aussi ouvrent l'accès par Internet
+            raccourci.retirer(k["id"])
+    detail = "toutes les sessions coupées" + (f", {retires} appareil(s) Internet retiré(s)" if retires else "") \
+        + (", jetons des raccourcis iPhone retirés" if appareils_aussi == "1" else "")
     securite.noter("deconnexion_partout", request, detail, alerte=detail.capitalize() + ".")
     r = RedirectResponse("/securite?" + urlencode({"message": detail.capitalize() + " (sauf cet appareil)."}),
                          status_code=303)
@@ -2221,8 +2236,8 @@ def raccourci_retirer(request: Request):
 
 def _refus_raccourci(request: Request, texte: str, statut: int, detail: str = "") -> Response:
     if detail:
-        request.app.state.limiteur.echec(appareils.ip_client(request))
-        securite.echec("raccourci_echec", request, detail)
+        request.app.state.limiteur.echec(appareils.ip_client(request), "raccourci")
+        securite.echec("raccourci_echec", request, detail, cible="raccourci")
     return Response(texte, status_code=statut, media_type="text/plain; charset=utf-8")
 
 
@@ -2279,7 +2294,7 @@ async def raccourci_envoi(request: Request, nom: str = ""):
         finally:
             _moi.reset(jeton_moi)
 
-    request.app.state.limiteur.reussite(ip)
+    request.app.state.limiteur.reussite(ip, "raccourci")
     envoyes, ignores = await run_in_threadpool(deposer_pour_le_compte)
     if not envoyes:
         return _refus_raccourci(request, "Format non lu par Claunote : envoie un PDF ou une photo.", 415)
@@ -2299,7 +2314,9 @@ async def _compte_du_raccourci(request: Request) -> tuple[dict | None, Response 
     if not compte or not comptes.utilisable(compte):
         return None, _refus_raccourci(request, "Jeton refusé : recrée-le dans Claunote (Déposer → Scanner avec Apple).",
                                       401, "jeton absent" if not jeton else f"jeton refusé ({jeton[:4]}…)")
-    request.app.state.limiteur.reussite(ip)
+    if not comptes.peut(compte, "deposer"):   # le jeton se crée et se retire sur Déposer : sans ce droit, plus rien
+        return None, _refus_raccourci(request, "Ton compte n'a pas le droit « Déposer ».", 403)
+    request.app.state.limiteur.reussite(ip, "raccourci")
     return compte, None
 
 
@@ -4070,7 +4087,31 @@ async def cartes_synchro(request: Request):
 
 # --- Installation sur le téléphone et notifications --------------------------
 
+# Certificat racine de Caddy : demandé à Caddy sur le réseau Docker (port 8081, ce fichier seulement). Le site ne
+# monte plus le volume de Caddy : il y lisait aussi la CLÉ PRIVÉE de l'autorité, en qui l'iPhone a toute confiance
+# (une faille du site aurait suffi pour intercepter tout le HTTPS du téléphone). CLAUNOTE_CA : fichier, si besoin.
 CA = Path(os.environ.get("CLAUNOTE_CA", "/caddy/caddy/pki/authorities/local/root.crt"))
+CA_URL = os.environ.get("CLAUNOTE_CA_URL", "http://caddy:8081/root.crt")
+_ca_cache: dict = {"pem": None, "le": float("-inf")}
+
+
+def certificat_pem() -> str | None:
+    """Le certificat racine (PEM), ou None si Caddy ne l'a pas encore créé ou ne répond pas."""
+    if _ca_cache["pem"] and time.monotonic() - _ca_cache["le"] < 3600:
+        return _ca_cache["pem"]
+    pem = None
+    try:
+        if CA.is_file():
+            pem = CA.read_text()
+        else:
+            r = httpx.get(CA_URL, timeout=3)
+            pem = r.text if r.status_code == 200 else None
+    except (OSError, httpx.HTTPError):
+        pem = None
+    if not pem or "BEGIN CERTIFICATE" not in pem or "PRIVATE KEY" in pem:
+        return None
+    _ca_cache.update(pem=pem, le=time.monotonic())
+    return pem
 
 
 def adresse_https() -> str | None:
@@ -4084,15 +4125,15 @@ def installer(request: Request):
     """Pas à pas pour l'iPhone ; ouvert sans connexion (on y arrive avant d'avoir le certificat)."""
     https = request.url.scheme == "https" or request.headers.get("X-Forwarded-Proto") == "https"
     return templates.TemplateResponse(request, "installer.html", {
-        "sans_nav": True, "https": https, "adresse": adresse_https(), "certificat": CA.exists()})
+        "sans_nav": True, "https": https, "adresse": adresse_https(), "certificat": bool(certificat_pem())})
 
 
 @app.get("/certificat.crt")
 def certificat():
     """Certificat racine de l'autorité locale de Caddy, au format que l'iPhone sait installer."""
-    if not CA.exists():
+    pem = certificat_pem()
+    if not pem:
         raise HTTPException(404, "certificat introuvable : le service caddy a-t-il démarré ?")
-    pem = CA.read_text()
     der = base64.b64decode("".join(l for l in pem.splitlines() if l and not l.startswith("-----")))
     return Response(der, media_type="application/x-x509-ca-cert",
                     headers={"Content-Disposition": 'attachment; filename="claunote.crt"'})
@@ -4308,7 +4349,7 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         except Exception as e:
             print(f"actualités : heure de lecture non notée : {e}", flush=True)
     precedente = actualites.visite(noter=vraie_visite and not db.en_lecture_seule())
-    if vraie_visite:   # tu es sur Actualités : les alertes sont sous tes yeux, pas besoin de pop-up ailleurs
+    if vraie_visite and _navigation_interne(request):   # tu es sur Actualités : les alertes sont sous tes yeux
         try:
             db.alertes_vues()
         except Exception as e:
@@ -4845,7 +4886,9 @@ def page_etat(request: Request):
         modeles.marquer_indisponible(m, indispo[m]["jusqu_a"], indispo[m]["raison"])
     return templates.TemplateResponse(request, "etat.html", {
         "s": s, "heure": _heure_fr, "file": db.file_attente(), "taches": modeles.tableau(), "noms": modeles.NOMS,
-        "indispo": indispo, "bilan": db.bilan_ia(24), "appels": db.appels_ia(25),
+        # Un compte non admin ne voit que SES appels (avant : l'activité IA et les erreurs de tous les comptes)
+        "indispo": indispo, "bilan": db.bilan_ia(24, moi()["id"], comptes.est_admin(moi())),
+        "appels": db.appels_ia(25, moi()["id"], comptes.est_admin(moi())),
         "par_compte": _sans_erreur(lambda: db.bilan_ia_comptes(24)) if comptes.est_admin(moi()) else None, "plafond": plafond.plafond(), "libelles": modeles.LIBELLES,
         "maximum": modeles.maximum(), "sonde_demandee": db.etat_valeur("claude_sonde") is not None,
         "sonde": {**(s.get("sonde") or {}), "le": _instant((s.get("sonde") or {}).get("le"))}, "paris": pronote.PARIS})

@@ -1548,6 +1548,9 @@ def corriger_oraux():
         if ARRET.is_set() or not CLAUDE.disponible():
             return
         oral = dict(rev.get("oral") or {})
+        if rev.get("compte_id") and not comptes.utilisable(comptes.trouver(rev["compte_id"])):
+            db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": db.COMPTE_INACTIF})   # même accordé
+            continue
         with comptes.pour(rev.get("compte_id")):
             if not agent.forfait_autorise() and not demandes_ia.accordee(rev):
                 db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": SANS_FORFAIT})

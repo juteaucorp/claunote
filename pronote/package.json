@@ -8,7 +8,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@blockshub/pawnote-lts": "1.6.4"
+    "@blockshub/pawnote-lts": "1.6.4",
+    "undici": "8.14.1"
   },
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22.19" }
 }

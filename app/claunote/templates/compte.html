@@ -12,7 +12,7 @@
   <ul class="liste-cles">
     {% for k in cles %}
     <li><span><strong>{{ k.nom }}</strong><br><span class="doux">ajouté le {{ k.cree_le.strftime('%d/%m/%Y') }}{% if k.utilisee_le %} · utilisé le {{ k.utilisee_le.strftime('%d/%m/%Y') }}{% endif %}{% if k.rp_id != hote %} · pour {{ k.rp_id }}{% endif %}</span></span>
-      <form method="post" action="/cles/{{ k.id|urlencode }}/supprimer" onsubmit="return confirm('Retirer {{ k.nom }} ? Il faudra le mot de passe sur cet appareil.')">
+      <form method="post" action="/cles/{{ k.id|urlencode }}/supprimer" onsubmit="return confirm(this.dataset.confirmer)" data-confirmer="Retirer {{ k.nom }} ? Il faudra le mot de passe sur cet appareil.">
         <button class="lien-danger">Retirer</button></form></li>
     {% endfor %}
   </ul>
@@ -59,7 +59,7 @@
     <li><span><strong>{{ a.nom }}</strong>{% if appareil_ici and appareil_ici.id == a.id %} <span class="doux">(cet appareil)</span>{% endif %}<br>
       <span class="doux">{% if not est_admin() %}{{ 'par défaut' if appareil_par_defaut(a) else 'emplacement libre' }} · {% endif %}ajouté le {{ a.cree.strftime('%d/%m/%Y') }}{% if a.vu %} · vu le {{ a.vu.strftime('%d/%m/%Y') }}{% endif %}</span></span>
       {% if est_admin() or not appareil_par_defaut(a) %}
-      <form method="post" action="/appareils/{{ a.id|urlencode }}/retirer" onsubmit="return confirm('Retirer {{ a.nom }} ? Il ne pourra plus ouvrir le site par Internet sans un nouveau code.')">
+      <form method="post" action="/appareils/{{ a.id|urlencode }}/retirer" onsubmit="return confirm(this.dataset.confirmer)" data-confirmer="Retirer {{ a.nom }} ? Il ne pourra plus ouvrir le site par Internet sans un nouveau code.">
         <button class="lien-danger">Retirer</button></form>
       {% else %}<span class="doux" title="Seul l'admin peut le retirer">géré par l'admin</span>{% endif %}</li>
     {% endfor %}

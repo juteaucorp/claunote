@@ -64,7 +64,7 @@
   <div class="actions pied">
     <form method="post" action="/doc/{{ d.id }}/hors-cours"><input type="hidden" name="retour" value="/a-verifier">
       <button>Hors cours</button></form>
-    <form method="post" action="/doc/{{ d.id }}/supprimer" onsubmit="return confirm('Supprimer {{ d.nom|e }} ? Le fichier part dans la corbeille kDrive.')">
+    <form method="post" action="/doc/{{ d.id }}/supprimer" onsubmit="return confirm(this.dataset.confirmer)" data-confirmer="Supprimer {{ d.nom }} ? Le fichier part dans la corbeille kDrive.">
       <input type="hidden" name="retour" value="/a-verifier"><button class="danger">Supprimer</button></form>
     <details class="technique"><summary>Détail technique</summary><code>{{ d.erreur }}</code></details>
   </div>

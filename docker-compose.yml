@@ -9,7 +9,12 @@ services:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     logging: *journaux
-    env_file: .env
+    security_opt: [no-new-privileges:true]
+    # Seulement ce dont la base a besoin (avant : tout le .env, jetons Claude, kDrive, Cloudflare compris)
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data   # disque local de la VM, jamais sur kDrive
     # Mémoire de la base : 128 Mo par défaut, moins que la table des articles d'Actualités, relue alors sur le disque
@@ -47,7 +52,6 @@ services:
       - "${BIND_ADDR:-127.0.0.1}:8000:8000"   # IP de la VM sur ton VPN, jamais 0.0.0.0
     volumes:
       - cache:/cache      # « kDrive seul » : cours et pièces jointes déjà ouverts (2 Go au plus, CACHE_KDRIVE_MO)
-      - caddy:/caddy:ro   # certificat racine à installer sur l'iPhone (page /installer)
       - maj:/maj          # demandes de mise à jour, lues par le service maj
       - secrets:/secrets  # clé qui chiffre les secrets réglés sur le site (jamais dans la base)
       - pronote-jeton:/jeton   # secret pour appeler le service Pronote (créé au 1er appel)
@@ -62,6 +66,7 @@ services:
     image: caddy:2.11-alpine
     restart: unless-stopped
     logging: *journaux
+    security_opt: [no-new-privileges:true]   # aucun moyen de gagner des droits dans le conteneur
     environment:
       CLAUNOTE_HOTE: ${CLAUNOTE_HOTE:-localhost}
     ports:
@@ -123,6 +128,7 @@ services:
     image: ollama/ollama:0.40.21
     restart: unless-stopped
     logging: *journaux
+    security_opt: [no-new-privileges:true]   # aucun moyen de gagner des droits dans le conteneur
     cpu_shares: 256    # priorité basse : il prend le processeur libre, pas celui du site
     environment:
       # Mémoire : 2 réponses en même temps au plus (le fond + une question du chat) au lieu de 4 par défaut,
@@ -144,6 +150,7 @@ services:
     build: ./lecture
     restart: unless-stopped
     logging: *journaux
+    security_opt: [no-new-privileges:true]   # aucun moyen de gagner des droits dans le conteneur
     cpu_shares: 256    # priorité basse, comme Ollama
     environment:
       LECTURE_THREADS: ${LECTURE_THREADS:-2}   # cœurs utilisés par calcul
@@ -156,6 +163,8 @@ services:
     build: ./pronote
     restart: unless-stopped
     logging: *journaux
+    cap_drop: [ALL]   # tourne en utilisateur node : aucun privilège système nécessaire
+    security_opt: [no-new-privileges:true]
     environment:
       TZ: Europe/Paris
       NODE_OPTIONS: --max-old-space-size=256   # Node garde sinon jusqu'à 2 Go avant de faire le ménage

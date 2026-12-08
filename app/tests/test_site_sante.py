@@ -10,8 +10,8 @@ from tests.test_site import anonyme, client  # noqa: F401  (fixtures)
 
 @pytest.fixture(autouse=True)
 def sans_ia(monkeypatch):
-    monkeypatch.setattr(db, "bilan_ia", lambda h: [])
-    monkeypatch.setattr(db, "appels_ia", lambda n: [])
+    monkeypatch.setattr(db, "bilan_ia", lambda h, *a: [])
+    monkeypatch.setattr(db, "appels_ia", lambda n, *a: [])
 
 
 def _vue():

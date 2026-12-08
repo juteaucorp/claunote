@@ -47,6 +47,7 @@ ADMIN_ORIGINE = 1                # appareils d'avant les comptes : ceux de l'adm
 PERSO_MAX = 1
 PERSO = "code"                   # origine d'un appareil ajouté par le compte lui-même (son emplacement libre)
 _cloudflared = {"le": float("-inf"), "ips": set()}
+_caddy = {"le": float("-inf"), "ips": set()}
 # Lire, modifier, réécrire la liste d'un coup : sans ça, une requête d'un appareil (mise à jour de « vu le »)
 # pouvait réécrire l'ancienne liste juste après « Retirer » et faire revenir l'appareil retiré.
 _verrou = threading.Lock()
@@ -73,12 +74,30 @@ def ips_cloudflared(age_max: float = 60) -> set[str]:
     return _cloudflared["ips"]
 
 
+def ips_caddy(age_max: float = 60) -> set[str]:
+    """Adresses du conteneur caddy (HTTPS par le VPN), relues toutes les minutes. CLAUNOTE_CADDY : autre nom."""
+    if time.monotonic() - _caddy["le"] > age_max:
+        try:
+            ips = {a[4][0] for a in socket.getaddrinfo(os.environ.get("CLAUNOTE_CADDY") or "caddy", None)}
+        except OSError:
+            ips = set()
+        _caddy.update(le=time.monotonic(), ips=ips)
+    return _caddy["ips"]
+
+
 def source_cloudflare(request) -> bool:
     """La requête vient-elle vraiment de cloudflared ? Sinon un en-tête cf-connecting-ip est inventé."""
     if not request.client:
         return False
     # cloudflared redémarré avec une nouvelle adresse : relue tout de suite plutôt qu'une fausse alerte
     return request.client.host in ips_cloudflared() or request.client.host in ips_cloudflared(age_max=5)
+
+
+def cloudflared_sans_entete(request) -> bool:
+    """Requête venue du conteneur cloudflared SANS les en-têtes de Cloudflare : elle serait prise pour le VPN
+    (pas d'appareil, pas de ban, mot de passe par défaut accepté). Cloudflare les ajoute toujours ; leur absence
+    veut dire un autre chemin dans le tunnel (routage de réseau privé WARP, configuration changée) : refusée."""
+    return not par_tunnel(request.headers) and source_cloudflare(request)
 
 
 def ip_client(request) -> str:
@@ -88,6 +107,11 @@ def ip_client(request) -> str:
     il permettrait de changer d'adresse à chaque essai et d'échapper au blocage."""
     if par_tunnel(request.headers) and request.headers.get("cf-connecting-ip") and source_cloudflare(request):
         return request.headers["cf-connecting-ip"]
+    # Par Caddy (HTTPS du VPN), toutes les requêtes viennent du conteneur caddy : son en-tête donne la vraie adresse.
+    # Sans ça, 5 mauvais mots de passe d'une personne bloquaient tout le VPN, et le journal ne montrait que Caddy.
+    vraie = request.headers.get("x-claunote-client")
+    if vraie and request.client and request.client.host in ips_caddy():
+        return vraie.strip()[:64]
     return request.client.host if request.client else "?"
 
 
