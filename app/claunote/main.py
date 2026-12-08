@@ -31,7 +31,7 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia, plafond,
+from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
@@ -676,6 +676,7 @@ def alerte_urgente() -> dict | None:
 templates.env.globals["alerte_urgente"] = alerte_urgente
 templates.env.globals["nb_alertes_securite"] = securite.nb_nouvelles_alertes
 templates.env.globals["nb_demandes_ia"] = lambda: demandes_ia.nb_en_attente() if comptes.est_admin(moi()) else 0
+templates.env.globals["nb_duels_a_jouer"] = lambda: db.nb_duels_a_jouer(moi()["id"]) if moi() and db.plusieurs_comptes() else 0
 # Page d'une révision ou d'une campagne : la demande d'un compte sans forfait attend-elle l'admin ?
 templates.env.globals["attend_admin"] = lambda e: demandes_ia.attend_admin(e, comptes.peut_claude((e or {}).get("compte_id")))
 templates.env.filters["note"] = pronote.libelle_note
@@ -5741,3 +5742,206 @@ def decider_demande(quoi: str, item_id: int, reponse: str = Form(...), raison: s
     if reponse == "oui":
         db.demander_scan()   # le worker la prend tout de suite
     return RedirectResponse("/demandes", status_code=303)
+
+
+# --- Mode duel : quiz en temps réel contre un autre compte, sans IA (duel.py) ---
+
+def _maintenant_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _adversaires_possibles(moi_: dict) -> list[dict]:
+    """Comptes actifs qui ont le droit Réviser, sauf soi."""
+    return [k for k in db.comptes() if k["id"] != moi_["id"] and comptes.utilisable(k) and not k.get("supprime_le")
+            and comptes.peut(k, "reviser")]
+
+
+def _quiz_pour_duel(rev_id: int, moi_: dict) -> dict | None:
+    """Un quiz prêt à soi, ou un quiz public d'un autre compte."""
+    rev = db.revision(rev_id)
+    if not rev or rev.get("compte_id") != moi_["id"]:
+        rev = db.revision_partagee(rev_id)
+    if not rev or rev["genre"] != "quiz" or rev["statut"] != "pret":
+        return None
+    return rev
+
+
+def _nom(k: dict) -> str:
+    return k.get("nom") or k["identifiant"]
+
+
+def _duel_ou_404(duel_id: int) -> dict:
+    d = db.duel(duel_id, moi()["id"])
+    if d is None:
+        raise HTTPException(404)
+    return d
+
+
+def _bilan_duels(lignes: list[dict], moi_id: int) -> dict:
+    bilan = {"victoires": 0, "defaites": 0, "nuls": 0}
+    for d in lignes:
+        if d["statut"] == "fini":
+            g = duel.gagnant(d, d["debut_ms"] + 10**12)
+            bilan["nuls" if g is None else "victoires" if g == moi_id else "defaites"] += 1
+    return bilan
+
+
+@app.get("/duels", response_class=HTMLResponse)
+def page_duels(request: Request, quiz: int | None = None):
+    moi_ = moi()
+    db.expirer_duels(duel.EXPIRE_INVITATION)
+    lignes = db.duels_du_compte(moi_["id"])
+    for d in lignes:
+        if d["statut"] == "fini":
+            s = duel.scores(d, d["debut_ms"] + 10**12)
+            d["mes_points"], d["ses_points"] = s[moi_["id"]]["points"], s[duel.adversaire_de(d, moi_["id"])]["points"]
+    mes_quiz = [r for r in db.historique(genre="quiz", limite=100)[0] if r["statut"] == "pret"]
+    publics = [r for r in (db.partages_revisions() if db.plusieurs_comptes() else []) if r["genre"] == "quiz"]
+    return templates.TemplateResponse(request, "duels.html", {
+        "lignes": lignes, "bilan": _bilan_duels(lignes, moi_["id"]), "moi_id": moi_["id"],
+        "mes_quiz": mes_quiz, "publics": publics, "choisi": quiz, "adversaires": _adversaires_possibles(moi_),
+        "durees": duel.DUREES, "duree_defaut": duel.DUREE_DEFAUT, "nombres": duel.NOMBRES,
+        "nombre_defaut": duel.NOMBRE_DEFAUT})
+
+
+@app.post("/duels")
+def creer_duel(quiz: int = Form(...), adversaire: int = Form(...), nombre: int = Form(duel.NOMBRE_DEFAUT),
+               duree: int = Form(duel.DUREE_DEFAUT)):
+    moi_ = moi()
+    rev = _quiz_pour_duel(quiz, moi_)
+    if rev is None:
+        raise HTTPException(404, "quiz introuvable")
+    adv = next((k for k in _adversaires_possibles(moi_) if k["id"] == adversaire), None)
+    if adv is None:
+        raise HTTPException(400, "ce compte ne peut pas être défié")
+    if duree not in duel.DUREES or (nombre and nombre not in duel.NOMBRES):
+        raise HTTPException(400, "réglage invalide")
+    questions = duel.tirer_questions(json.loads(rev["contenu"] or "[]"), nombre)
+    if not questions:
+        raise HTTPException(400, "ce quiz n'a pas de question")
+    duel_id = db.creer_duel(moi_["id"], adv["id"], rev["id"], rev["sujet"], questions, duree)
+    db.notifier_compte(adv["id"], f"duel:{duel_id}", f"⚔️ {_nom(moi_)} te défie en duel",
+                       f"{rev['sujet']} · {len(questions)} questions. Ouvre le duel pour accepter.", f"/duel/{duel_id}")
+    return RedirectResponse(f"/duel/{duel_id}", status_code=303)
+
+
+def _recap_duel(d: dict, moi_id: int) -> list[dict]:
+    lui = duel.adversaire_de(d, moi_id)
+    recap = []
+    for e in duel.deroule(d):
+        q = d["questions"][e["i"]]
+        mien, sien = duel._reponse(d, moi_id, e["i"]), duel._reponse(d, lui, e["i"])
+        recap.append({"q": q, "mon_choix": mien["choix"] if mien else None, "son_choix": sien["choix"] if sien else None,
+                      "mes_points": duel.points(d, moi_id, e["i"], e["ouvre"]),
+                      "ses_points": duel.points(d, lui, e["i"], e["ouvre"])})
+    return recap
+
+
+@app.get("/duel/{duel_id}", response_class=HTMLResponse)
+def page_duel(request: Request, duel_id: int):
+    d = _duel_ou_404(duel_id)
+    moi_id = moi()["id"]
+    lui = duel.adversaire_de(d, moi_id)
+    contexte = {"d": d, "moi_id": moi_id, "lui_nom": d["createur_nom"] if lui == d["createur_id"] else d["adversaire_nom"],
+                "je_defie": d["createur_id"] == moi_id, "duel_expire": duel.EXPIRE_INVITATION // 60}
+    if d["statut"] == "fini":
+        fin = d["debut_ms"] + 10**12
+        s = duel.scores(d, fin)
+        contexte.update(recap=_recap_duel(d, moi_id), mes=s[moi_id], siens=s[lui], gagnant=duel.gagnant(d, fin))
+    return templates.TemplateResponse(request, "duel.html", contexte)
+
+
+@app.get("/duel/{duel_id}/etat")
+def etat_duel(duel_id: int, q: int = -1):
+    """Interrogé chaque seconde par la page du duel : étape, temps restant, scores, question en cours."""
+    moi_id = moi()["id"]
+    d = _duel_ou_404(duel_id)
+    maintenant = _maintenant_ms()
+    if not apercu_en_cours():   # « Voir en tant que » : l'admin regarde sans être « là » à la place du joueur
+        if d["statut"] in ("invite", "pret", "en_cours") and maintenant - int((d["presence"] or {}).get(str(moi_id), 0)) > 2000:
+            db.noter_presence_duel(duel_id, moi_id, maintenant)
+            d["presence"] = {**(d["presence"] or {}), str(moi_id): maintenant}
+        if d["statut"] in ("invite", "pret") and d["cree_le"].timestamp() * 1000 < maintenant - duel.EXPIRE_INVITATION * 1000:
+            db.expirer_duels(duel.EXPIRE_INVITATION)
+            d = _duel_ou_404(duel_id)
+        if d["statut"] == "pret" and all(maintenant - int((d["presence"] or {}).get(str(j), 0)) <= duel.PRESENT * 1000
+                                         for j in duel.joueurs(d)):
+            if db.changer_statut_duel(duel_id, ("pret",), "en_cours", debut_ms=maintenant):
+                d = _duel_ou_404(duel_id)
+            else:
+                d = _duel_ou_404(duel_id)   # l'autre page l'a lancé au même moment : son heure de départ
+        if d["statut"] == "en_cours" and duel.phase(d, maintenant)["etape"] == "fini":
+            db.changer_statut_duel(duel_id, ("en_cours",), "fini")
+            d["statut"] = "fini"
+    lui = duel.adversaire_de(d, moi_id)
+    p = duel.phase(d, maintenant) if d["statut"] in ("en_cours", "fini") else {"etape": "attente"}
+    s = duel.scores(d, maintenant) if d.get("debut_ms") is not None else {moi_id: {"points": 0, "bonnes": 0}, lui: {"points": 0, "bonnes": 0}}
+    present = maintenant - int((d["presence"] or {}).get(str(lui), 0)) <= duel.PRESENT * 1000
+    rep = {"statut": d["statut"], "etape": p["etape"], "n": len(d["questions"]),
+           "reste": max(0, p["fin"] - maintenant) if "fin" in p else None, "duree": d["duree"] * 1000,
+           "moi": s[moi_id], "lui": {**s[lui], "present": present}}
+    if "i" in p:
+        i = p["i"]
+        rep["i"] = i
+        mien, sien = duel._reponse(d, moi_id, i), duel._reponse(d, lui, i)
+        rep["mon_choix"] = mien["choix"] if mien else None
+        rep["lui"]["a_repondu"] = sien is not None
+        if q != i:
+            rep["html"] = templates.env.get_template("_duel_question.html").render(q=d["questions"][i], i=i, n=len(d["questions"]))
+        if p["etape"] == "revelation":
+            question = d["questions"][i]
+            rep["revelation"] = {
+                "bonne": question["reponse"], "son_choix": sien["choix"] if sien else None,
+                "mes_points": duel.points(d, moi_id, i, p["ouvre"]), "ses_points": duel.points(d, lui, i, p["ouvre"]),
+                "explication": str(templates.env.filters["maths"](question.get("explication") or ""))}
+    return JSONResponse(rep, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/duel/{duel_id}/repondre")
+def repondre_duel(duel_id: int, i: int = Form(...), choix: int = Form(...)):
+    moi_id = moi()["id"]
+    d = _duel_ou_404(duel_id)
+    maintenant = _maintenant_ms()
+    if not 0 <= i < len(d["questions"]) or not 0 <= choix < len(d["questions"][i]["choix"]):
+        raise HTTPException(400)
+    if not duel.peut_repondre(d, moi_id, i, maintenant) or not db.repondre_duel(duel_id, moi_id, i, choix, maintenant):
+        return JSONResponse({"ok": False}, status_code=409)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/duel/{duel_id}/accepter")
+def accepter_duel(duel_id: int):
+    d = _duel_ou_404(duel_id)
+    if d["adversaire_id"] != moi()["id"]:
+        raise HTTPException(403)
+    if db.changer_statut_duel(duel_id, ("invite",), "pret"):
+        db.notifier_compte(d["createur_id"], f"duel:{duel_id}:accepte", f"⚔️ {d['adversaire_nom']} accepte ton duel",
+                           f"{d['sujet']} : ouvre le duel, il commence dès que vous êtes là tous les deux.",
+                           f"/duel/{duel_id}")
+    return RedirectResponse(f"/duel/{duel_id}", status_code=303)
+
+
+@app.post("/duel/{duel_id}/refuser")
+def refuser_duel(duel_id: int):
+    d = _duel_ou_404(duel_id)
+    moi_id = moi()["id"]
+    if d["adversaire_id"] == moi_id:
+        db.changer_statut_duel(duel_id, ("invite", "pret"), "refuse")
+    else:
+        db.changer_statut_duel(duel_id, ("invite", "pret"), "annule")
+    return RedirectResponse("/duels", status_code=303)
+
+
+@app.post("/duel/{duel_id}/revanche")
+def revanche_duel(duel_id: int):
+    """Mêmes questions dans un autre ordre, contre le même compte (c'est soi qui défie cette fois)."""
+    d = _duel_ou_404(duel_id)
+    moi_ = moi()
+    lui = duel.adversaire_de(d, moi_["id"])
+    if d["statut"] != "fini" or not any(k["id"] == lui for k in _adversaires_possibles(moi_)):
+        raise HTTPException(400)
+    questions = duel.tirer_questions(d["questions"], 0)
+    nouveau = db.creer_duel(moi_["id"], lui, d["revision_id"], d["sujet"], questions, d["duree"])
+    db.notifier_compte(lui, f"duel:{nouveau}", f"⚔️ {_nom(moi_)} veut sa revanche",
+                       f"{d['sujet']} · {len(questions)} questions. Ouvre le duel pour accepter.", f"/duel/{nouveau}")
+    return RedirectResponse(f"/duel/{nouveau}", status_code=303)

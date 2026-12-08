@@ -19,6 +19,7 @@
   <a class="bouton" href="#" data-partager data-pdf="{{ base }}/pdf" data-nom="{{ nom_pdf }}" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager</span></a>
   {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="{{ base }}/carte-mentale">{{ icone('carte_mentale', 18) }}<span>Carte mentale</span></a>{% endif %}
   {% if rev.genre in ('quiz', 'examen') %}<a class="bouton" href="{{ base }}/pdf?corrige=0" target="_blank">{{ icone('examen', 18) }}<span>PDF du sujet seul</span></a>{% endif %}
+  {% if rev.genre == 'quiz' %}<a class="bouton" href="/duels?quiz={{ rev.id }}">{{ icone('duel', 18) }}<span>Défier quelqu'un</span></a>{% endif %}
   {% if rev.genre == 'cartes' %}<a class="bouton" href="{{ base }}/anki" download>{{ icone('cartes', 18) }}<span>Exporter vers Anki</span></a>{% endif %}
 </div>
 {% if rev.genre == 'quiz' %}

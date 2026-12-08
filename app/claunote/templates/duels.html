@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}Duels{% endblock %}
+{% block contenu %}
+{% include "_reviser.html" %}
+<p class="fil"><a href="/reviser">Réviser</a> › Duels</p>
+<h1>{{ icone('duel', 26) }} Duels</h1>
+<p class="doux">Un quiz en temps réel contre un autre compte : mêmes questions, même chrono, plus tu réponds juste et vite, plus tu marques. Sans IA, rien sur le forfait Claude.</p>
+
+{% set a_jouer = lignes|selectattr('statut', 'in', ['invite', 'pret', 'en_cours'])|list %}
+{% if a_jouer %}
+<h2>À jouer</h2>
+<ul class="carte lignes duels-liste">
+  {% for d in a_jouer %}
+  {% set recu = d.adversaire_id == moi_id %}
+  <li><div class="corps"><a href="/duel/{{ d.id }}"><strong>{{ d.sujet }}</strong></a>
+    <div class="doux">{% if recu %}{{ d.createur_nom }} te défie{% else %}Contre {{ d.adversaire_nom }}{% endif %} · {{ d.questions|length }} questions · {{ d.duree }} s</div></div>
+    <div class="fin">
+      {% if recu and d.statut == 'invite' %}
+      <form method="post" action="/duel/{{ d.id }}/accepter"><button class="principal">Accepter</button></form>
+      {% else %}
+      <a class="bouton principal" href="/duel/{{ d.id }}">{{ 'Reprendre' if d.statut == 'en_cours' else 'Ouvrir' }}</a>
+      {% endif %}
+    </div></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<h2>Nouveau duel</h2>
+{% if not adversaires %}
+<div class="carte"><p class="doux">Aucun autre compte ne peut être défié : il faut un compte actif avec le droit Réviser (Réglages › Comptes).</p></div>
+{% elif not mes_quiz and not publics %}
+<div class="carte"><p class="doux">Il te faut un quiz prêt (le tien ou un quiz public d'un autre compte). <a href="/reviser">Crée-en un dans Réviser</a>.</p></div>
+{% else %}
+<form class="carte formulaire-duel" method="post" action="/duels">
+  <label>Quiz
+    <select name="quiz" required>
+      {% if mes_quiz %}<optgroup label="Mes quiz">
+        {% for r in mes_quiz %}<option value="{{ r.id }}" {{ 'selected' if r.id == choisi }}>{{ r.sujet|truncate(70) }}</option>{% endfor %}
+      </optgroup>{% endif %}
+      {% if publics %}<optgroup label="Quiz publics des autres">
+        {% for r in publics %}<option value="{{ r.id }}" {{ 'selected' if r.id == choisi }}>{{ r.sujet|truncate(60) }} · {{ r.auteur }}</option>{% endfor %}
+      </optgroup>{% endif %}
+    </select></label>
+  <label>Adversaire
+    <select name="adversaire" required>
+      {% for k in adversaires %}<option value="{{ k.id }}">{{ k.nom or k.identifiant }}{% if en_ligne(k.vu_le) %} · en ligne{% endif %}</option>{% endfor %}
+    </select></label>
+  <div class="rangee-duel">
+    <label>Questions
+      <select name="nombre">{% for n in nombres %}<option value="{{ n }}" {{ 'selected' if n == nombre_defaut }}>{{ n }}</option>{% endfor %}<option value="0">Toutes</option></select></label>
+    <label>Temps par question
+      <select name="duree">{% for s in durees %}<option value="{{ s }}" {{ 'selected' if s == duree_defaut }}>{{ s }} s</option>{% endfor %}</select></label>
+  </div>
+  <p class="doux petit">Ton adversaire reçoit une notification. Le duel commence quand vous êtes tous les deux sur sa page. Les questions du quiz choisi lui sont montrées pendant le duel.</p>
+  <button class="principal">{{ icone('duel', 18) }} Lancer le défi</button>
+</form>
+{% endif %}
+
+{% set finis = lignes|selectattr('statut', 'equalto', 'fini')|list %}
+{% if lignes|rejectattr('statut', 'in', ['invite', 'pret', 'en_cours'])|list %}
+<h2>Historique</h2>
+{% if finis %}<p class="doux">{{ bilan.victoires }} victoire{{ 's' if bilan.victoires > 1 }} · {{ bilan.defaites }} défaite{{ 's' if bilan.defaites > 1 }}{% if bilan.nuls %} · {{ bilan.nuls }} nul{{ 's' if bilan.nuls > 1 }}{% endif %}</p>{% endif %}
+<ul class="carte lignes duels-liste">
+  {% for d in lignes if d.statut not in ('invite', 'pret', 'en_cours') %}
+  {% set lui_nom = d.adversaire_nom if d.createur_id == moi_id else d.createur_nom %}
+  <li><div class="corps"><a href="/duel/{{ d.id }}"><strong>{{ d.sujet }}</strong></a>
+    <div class="doux">Contre {{ lui_nom }} · {{ (d.cree_le|paris)[:10] }}</div></div>
+    <div class="fin">
+      {% if d.statut == 'fini' %}
+        {% if d.mes_points > d.ses_points %}<span class="etat ok">Gagné {{ d.mes_points }}–{{ d.ses_points }}</span>
+        {% elif d.mes_points < d.ses_points %}<span class="etat erreur">Perdu {{ d.mes_points }}–{{ d.ses_points }}</span>
+        {% else %}<span class="etat">Égalité {{ d.mes_points }}–{{ d.ses_points }}</span>{% endif %}
+      {% else %}<span class="etat">{{ {'refuse': 'Refusé', 'annule': 'Annulé', 'expire': 'Expiré'}[d.statut] }}</span>{% endif %}
+    </div></li>
+  {% endfor %}
+</ul>
+{% endif %}
+<style>
+  .formulaire-duel { display: grid; gap: 12px; }
+  .formulaire-duel label { display: grid; gap: 4px; font-weight: 600; }
+  .formulaire-duel select { width: 100%; min-width: 0; }
+  .rangee-duel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .formulaire-duel button.principal { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+  .duels-liste li { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+  .duels-liste .corps { min-width: 0; }
+  .duels-liste .fin form { margin: 0; }
+  h1 svg { vertical-align: -4px; color: var(--g-quiz); }
+  .petit { font-size: .85rem; margin: 0; }
+</style>
+{% endblock %}
