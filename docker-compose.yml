@@ -4,12 +4,63 @@ x-journaux: &journaux
   driver: json-file
   options: {max-size: 10m, max-file: "3"}
 
+# Sécurité des conteneurs (recommandations ANSSI pour Docker) :
+#   - aucun conteneur en root quand l'image le permet (web, worker, lecture, pronote, cloudflared), sinon root
+#     sans aucun privilège système (cap_drop: ALL) ; personne ne peut en gagner (no-new-privileges) ;
+#   - disque du conteneur en lecture seule là où rien n'y écrit (caddy, cloudflared, pronote, permissions) ;
+#   - nombre de processus borné (pids_limit) : une boucle folle ne peut pas étouffer la VM ;
+#   - réseaux séparés : chacun ne voit que les services auxquels il parle.
+#
+#   Internet / VPN                                                       Internet (sortie seulement)
+#        │                                                                        ▲
+#   ┌────┴──────── exposition ─────────┐                     ┌──────────── sortie ────────────┐
+#   │ caddy   cloudflared   web ───────┼──┐               ┌──┼─ worker  pronote  ollama  lecture │  (+ maj)
+#   └──────────────────────────────────┘  │               │  └────────────────────────────────┘
+#                     ┌──────── base (interne, sans Internet) ────────┐
+#                     │  web   worker   db                            │
+#                     └───────────────────────────────────────────────┘
+#                     ┌──────── services (interne, sans Internet) ────┐
+#                     │  web   worker   pronote   ollama   lecture    │
+#                     └───────────────────────────────────────────────┘
+#   La base ne parle qu'au site et au worker, jamais à Internet ; Caddy et cloudflared ne voient que le site.
+x-durci: &durci
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
+  permissions:
+    # Démarre avant web, worker et lecture, puis s'arrête (normal : « exited (0) »). Ces services ne tournent plus
+    # en root : il leur donne leurs volumes (créés en root par les anciennes versions). Ne touche qu'aux fichiers
+    # qui ne leur appartiennent pas encore, donc presque rien après la première fois. Aucun réseau, image déjà là.
+    image: caddy:2.11-alpine
+    restart: "no"
+    logging: *journaux
+    <<: *durci
+    cap_add: [CHOWN, DAC_READ_SEARCH, FOWNER]   # propriétaire, entrer partout, droits du groupe ; rien d'autre
+    read_only: true
+    network_mode: none
+    pids_limit: 64
+    user: "0"
+    entrypoint: ["sh", "/permissions.sh"]
+    volumes:
+      - ./infra/permissions.sh:/permissions.sh:ro
+      - cache:/cache
+      - secrets:/secrets
+      - pronote-jeton:/jeton
+      - maj:/maj
+      - tunnel:/tunnel
+      - ${FICHIERS_HOTE:-fichiers}:/fichiers
+      - lecture:/modeles
+
   db:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     logging: *journaux
-    security_opt: [no-new-privileges:true]
+    <<: *durci
+    # Root au démarrage le temps de vérifier ses fichiers, puis l'utilisateur postgres : seulement ces droits-là
+    cap_add: [CHOWN, DAC_READ_SEARCH, FOWNER, SETGID, SETUID]
+    pids_limit: 512   # un processus par connexion
+    networks: [base]   # seulement le site et le worker ; jamais Internet
     # Seulement ce dont la base a besoin (avant : tout le .env, jetons Claude, kDrive, Cloudflare compris)
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -41,9 +92,10 @@ services:
     build: ./app
     restart: unless-stopped
     logging: *journaux
-    # Sécurité : aucun privilège système (même root, il ne peut ni changer de droits ni en gagner)
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    # Sécurité : utilisateur claunote (pas root, voir app/Dockerfile), aucun privilège système, aucun moyen d'en gagner
+    <<: *durci
+    pids_limit: 1024   # sessions Claude, OCR et PDF en même temps : large
+    networks: [exposition, base, services]
     env_file: .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db/${POSTGRES_DB}
@@ -58,6 +110,7 @@ services:
       - tunnel:/tunnel    # jeton du tunnel Cloudflare réglé sur le site, lu par cloudflared
       - ${FICHIERS_HOTE:-fichiers}:/fichiers   # fichiers sur la VM (STOCKAGE local ou les_deux) : Inbox, Etudes
     depends_on:
+      permissions: {condition: service_completed_successfully}
       db: {condition: service_healthy}
       pronote: {condition: service_started}
 
@@ -66,7 +119,12 @@ services:
     image: caddy:2.11-alpine
     restart: unless-stopped
     logging: *journaux
-    security_opt: [no-new-privileges:true]   # aucun moyen de gagner des droits dans le conteneur
+    <<: *durci
+    cap_add: [NET_BIND_SERVICE]   # écouter sur le port 443 : son seul privilège
+    read_only: true
+    tmpfs: [/tmp, /config]   # /config : copie de sa configuration en cours, refaite à chaque démarrage
+    pids_limit: 256
+    networks: [exposition]   # ne voit que le site
     environment:
       CLAUNOTE_HOTE: ${CLAUNOTE_HOTE:-localhost}
     ports:
@@ -84,9 +142,10 @@ services:
     profiles: [tunnel]
     restart: unless-stopped
     logging: *journaux
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    <<: *durci   # image sans root (utilisateur nonroot)
     read_only: true
+    pids_limit: 256
+    networks: [exposition]   # Cloudflare et le site, rien d'autre
     command: tunnel --no-autoupdate run
     environment:
       # Jeton du tunnel : celui du .env s'il y en a un (prioritaire), sinon celui réglé sur le site
@@ -102,9 +161,10 @@ services:
     restart: unless-stopped
     logging: *journaux
     cpu_shares: 512    # priorité : le site et la base passent avant le travail de fond (1024 par défaut)
-    command: python -m claunote.worker
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    command: ["sh", "-c", "umask 002 && exec python -m claunote.worker"]   # umask : voir app/Dockerfile
+    <<: *durci   # utilisateur claunote, comme le site
+    pids_limit: 1024
+    networks: [base, services, sortie]
     env_file: .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db/${POSTGRES_DB}
@@ -118,6 +178,7 @@ services:
     # À une mise à jour, le worker finit le document en cours avant de s'arrêter (sinon, il est refait)
     stop_grace_period: 2m
     depends_on:
+      permissions: {condition: service_completed_successfully}
       db: {condition: service_healthy}
       pronote: {condition: service_started}
 
@@ -128,7 +189,10 @@ services:
     image: ollama/ollama:0.40.21
     restart: unless-stopped
     logging: *journaux
-    security_opt: [no-new-privileges:true]   # aucun moyen de gagner des droits dans le conteneur
+    # Root dans l'image officielle (ses modèles sont dans /root), mais sans aucun privilège système
+    <<: *durci
+    pids_limit: 1024
+    networks: [services, sortie]   # sortie : téléchargement des modèles
     cpu_shares: 256    # priorité basse : il prend le processeur libre, pas celui du site
     environment:
       # Mémoire : 2 réponses en même temps au plus (le fond + une question du chat) au lieu de 4 par défaut,
@@ -150,21 +214,28 @@ services:
     build: ./lecture
     restart: unless-stopped
     logging: *journaux
-    security_opt: [no-new-privileges:true]   # aucun moyen de gagner des droits dans le conteneur
+    <<: *durci   # utilisateur lecture (pas root, voir lecture/Dockerfile)
+    pids_limit: 1024
+    networks: [services, sortie]   # sortie : téléchargement des modèles au premier usage
     cpu_shares: 256    # priorité basse, comme Ollama
     environment:
       LECTURE_THREADS: ${LECTURE_THREADS:-2}   # cœurs utilisés par calcul
       LECTURE_GARDER_MIN: ${LECTURE_GARDER_MIN:-10}   # un modèle inutilisé depuis 10 min est déchargé
     volumes:
       - lecture:/modeles   # modèles téléchargés au premier usage
+    depends_on:
+      permissions: {condition: service_completed_successfully}
     # pas de port publié : seuls web et worker lui parlent, sur le réseau Docker
 
   pronote:
     build: ./pronote
     restart: unless-stopped
     logging: *journaux
-    cap_drop: [ALL]   # tourne en utilisateur node : aucun privilège système nécessaire
-    security_opt: [no-new-privileges:true]
+    <<: *durci   # tourne en utilisateur node : aucun privilège système nécessaire
+    read_only: true
+    tmpfs: [/tmp]
+    pids_limit: 256
+    networks: [services, sortie]   # sortie : le serveur Pronote du lycée
     environment:
       TZ: Europe/Paris
       NODE_OPTIONS: --max-old-space-size=256   # Node garde sinon jusqu'à 2 Go avant de faire le ménage
@@ -185,12 +256,24 @@ services:
     build: ./infra/maj
     restart: unless-stopped
     logging: *journaux
+    # Seule exception : root avec le socket Docker, sinon il ne pourrait pas mettre à jour (voir docs/securite-conteneurs.md)
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    networks: [sortie]   # GitHub seulement ; il ne parle à aucun autre conteneur
     environment:
       DEPOT: ${PWD}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PWD}:${PWD}
       - maj:/maj
+
+networks:
+  exposition:   # Caddy, cloudflared → site (ports publiés ici)
+  base:         # site, worker → base de données
+    internal: true
+  services:     # site, worker → Pronote, Ollama, lecture
+    internal: true
+  sortie:       # vers Internet (worker, Pronote, modèles, maj)
 
 volumes:
   pronote-jeton:   # secret partagé site/worker ↔ service Pronote (recréé tout seul s'il est perdu)

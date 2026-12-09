@@ -4,6 +4,9 @@
 action="$1"
 ETAT=/maj/etat.json
 . "$DEPOT/infra/maj/sur.sh"   # écritures dans /maj sans suivre de lien (voir sur.sh)
+# Journal lisible par le site (qui ne tourne plus en root), même lancé par un ancien boucle.sh qui le crée en 600.
+# Par /proc/self/fd/1 : le fichier réellement ouvert pour la sortie, jamais un lien posé à la place de journal.log.
+[ -f /proc/self/fd/1 ] && chmod 644 /proc/self/fd/1 2>/dev/null
 PROPRIO=$(stat -c %u:%g "$DEPOT")   # propriétaire du dossier Claunote sur la VM
 # git tourne en root : il passe même si des fichiers de .git appartiennent à root (un ancien « sudo git pull »)
 # ou à un autre utilisateur. Ensuite, rendre() redonne tout au propriétaire du dossier.

@@ -18,3 +18,5 @@ Ce que Claunote fait de son côté (pour ceux qui relisent le code) :
 - flux RSS, lien iCal, pages « Lire ici » et vignettes : **jamais le réseau local**, adresse vérifiée au moment de
   la connexion, redirections comprises (`app/claunote/reseau.py`, contre le « DNS rebinding ») ;
 - pages ouvertes sans connexion : formulaires de 1 Mo au plus.
+- conteneurs durcis selon l'ANSSI : site, worker et lecture sans root, aucun privilège système, réseaux séparés
+  (la base n'a pas Internet), voir `docs/securite-conteneurs.md`.
