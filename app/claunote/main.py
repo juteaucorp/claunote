@@ -121,12 +121,12 @@ def _refus_apercu(request: Request, apercu_: dict) -> Response:
     if request.headers.get("HX-Request") or request.query_params.get("paquet"):
         return Response(texte, status_code=403)
     # Repli sans JavaScript (le bandeau bloque d'habitude le bouton avant) : une page au style claunote
-    return HTMLResponse(_PAGE_REFUS_APERCU.replace("{texte}", html.escape(texte)), status_code=403)
+    return HTMLResponse(_PAGE_REFUS_APERCU.replace("{logo}", logo()).replace("{texte}", html.escape(texte)), status_code=403)
 
 
 _PAGE_REFUS_APERCU = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Lecture seule · Claunote</title><link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<title>Lecture seule · Claunote</title><link rel="icon" href="{logo}" type="image/svg+xml">
 <style>
   :root { --fond: #faf9f5; --carte: #fff; --texte: #1f1e1d; --doux: #6f6b63; --bord: #ebe7de; --accent: #d97757; color-scheme: light dark; }
   @media (prefers-color-scheme: dark) { :root { --fond: #1c1b1a; --carte: #262523; --texte: #eeebe4; --doux: #a7a299;
@@ -137,7 +137,7 @@ _PAGE_REFUS_APERCU = """<!doctype html><html lang="fr"><head><meta charset="utf-
   img { width: 56px; height: 56px; border-radius: 14px; border: 1px solid var(--bord); background: #fff; }
   h1 { font-size: 1.3rem; margin: 12px 0 6px; } p { color: var(--doux); margin: 0 0 18px; }
   a { display: inline-block; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; padding: 10px 18px; border-radius: 12px; }
-</style></head><body><div class="carte"><img src="/static/logo.svg" alt="">
+</style></head><body><div class="carte"><img src="{logo}" alt="">
 <h1>👁 Lecture seule</h1><p>{texte}</p><a href="javascript:history.back()">Retour</a></div></body></html>"""
 
 
@@ -622,6 +622,18 @@ def statique(chemin: str) -> str:
 
 
 templates.env.globals["statique"] = statique
+
+
+def logo(nom: str = "logo.svg", quand: dt.datetime | None = None) -> str:
+    """Adresse d'un logo du papillon (logo.svg, logo-<saison>.svg, logo-vigie.svg). En décembre (heure de Paris),
+    sa version avec un petit chapeau de Noël (logo-…-noel.svg), sur tous les thèmes. Les PDF, l'icône de l'appli
+    et la page hors ligne (mise en cache par sw.js) gardent le logo d'origine."""
+    if (quand or dt.datetime.now(pronote.PARIS)).month == 12:
+        nom = nom.removesuffix(".svg") + "-noel.svg"
+    return statique(nom)
+
+
+templates.env.globals["logo"] = logo
 # Pastilles des onglets abrégées à partir de 1000 (1281 → 1,2k), nombre exact au survol
 templates.env.globals["pastille"] = nombres.pastille
 templates.env.filters["abrege"] = nombres.abrege

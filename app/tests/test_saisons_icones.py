@@ -18,8 +18,8 @@ def test_saison_du_jour():
 def test_par_defaut_rien_ne_change(client):
     ap = apparence.lire({"id": 1})
     assert ap["saison"] == "aucune" and ap["saison_active"] == "" and ap["icone"] == "claunote"
-    page = client.get("/bibliotheque").text
-    assert "data-saison" not in page and 'src="/static/logo.svg"' in page
+    page = client.get("/bibliotheque").text.replace("-noel.svg", ".svg")   # chapeau de Noël en décembre
+    assert "data-saison" not in page and 'src="/static/logo.svg?v=' in page
     assert '<link rel="apple-touch-icon" href="/static/icone-180.png">' in page
     m = client.get("/manifest.webmanifest")
     assert m.headers["cache-control"] == "private, no-cache"
@@ -30,9 +30,9 @@ def test_saison_et_icone_enregistrees(client):
     r = client.post("/reglages/apparence", data={"mode": "clair", "style": "claunote", "saison": "hiver",
                                                   "icone": "sombre"}, follow_redirects=True)
     assert 'name="habillage" value="hiver" checked' in r.text and 'name="icone" value="sombre" checked' in r.text
-    page = client.get("/bibliotheque").text
+    page = client.get("/bibliotheque").text.replace("-noel.svg", ".svg")
     assert 'data-saison="hiver"' in page and "--accent-plein: #2a6cab" in page   # toute l'appli change
-    assert 'src="/static/logo-hiver.svg"' in page and '<meta name="theme-color" content="#eef4f9">' in page
+    assert 'src="/static/logo-hiver.svg?v=' in page and '<meta name="theme-color" content="#eef4f9">' in page
     assert 'href="/static/icones/sombre-180.png"' in page
     icones = json.loads(client.get("/manifest.webmanifest").text)["icons"]
     assert {i["src"] for i in icones} == {"/static/icones/sombre-192.png", "/static/icones/sombre-512.png"}

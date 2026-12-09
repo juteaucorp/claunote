@@ -3,7 +3,7 @@
 {% block contenu %}
 {% from "_turnstile.html" import captcha with context %}
 <div class="connexion">
-  <img src="/static/logo.svg" alt="">
+  <img src="{{ logo() }}" alt="">
   <h1>Claunote</h1>
   <form method="post" action="/appareil" class="carte">
     <input type="hidden" name="suite" value="{{ suite }}">
