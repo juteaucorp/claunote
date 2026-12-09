@@ -640,7 +640,7 @@ def test_vigie_debloque_le_style(client):
                     follow_redirects=False)
     assert r.headers["location"] == "/actualites/vigie"
     r = client.get("/reglages/apparence")
-    assert 'data-theme="sombre" data-style="vigie"' in r.text and "/static/logo-vigie.svg" in r.text
+    assert 'data-theme="sombre" data-style="vigie"' in r.text and "/static/logo-vigie.svg" in r.text.replace("-noel.svg", ".svg")
     assert 'value="vigie" checked' in r.text and '<meta name="theme-color" content="#232220">' in r.text
     client.post("/reglages/apparence", data={"mode": "clair", "style": "vigie"})
     r = client.get("/reglages/apparence")

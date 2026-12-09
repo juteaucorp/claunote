@@ -3,7 +3,7 @@
 {% block contenu %}
 {% from "_turnstile.html" import captcha with context %}
 <div class="connexion invitation">
-  <img src="/static/logo.svg" alt="">
+  <img src="{{ logo() }}" alt="">
   <h1>{% if inv and inv.genre == 'mot_de_passe' %}Nouveau mot de passe{% else %}Créer ton compte{% endif %}</h1>
   {% if erreur %}<p class="carte alerte">{{ erreur }}</p>{% endif %}
   {% if not inv %}
