@@ -1,19 +1,24 @@
 <!doctype html>
 {% set ap = apparence_forcee or apparence() %}
-<html lang="fr" data-theme="{{ ap.theme }}" data-style="{{ ap.style }}">
+{% import "_saison.html" as saison %}
+{% set logo = 'logo-vigie.svg' if ap.style == 'vigie' else ('logo-' ~ ap.saison_active ~ '.svg' if ap.saison_active else 'logo.svg') %}
+<html lang="fr" data-theme="{{ ap.theme }}" data-style="{{ ap.style }}"{% if ap.saison_active %} data-saison="{{ ap.saison_active }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{% block titre %}Claunote{% endblock %} · Claunote</title>
-<link rel="icon" href="/static/{{ 'logo-vigie.svg' if ap.style == 'vigie' else 'logo.svg' }}" type="image/svg+xml">
-<link rel="manifest" href="/manifest.webmanifest">
-{% if ap.theme == 'clair' %}<meta name="theme-color" content="#faf9f5">
-{% elif ap.theme == 'sombre' %}<meta name="theme-color" content="#232220">
-{% else %}<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#232220" media="(prefers-color-scheme: dark)">{% endif %}
+<link rel="icon" href="/static/{{ logo }}" type="image/svg+xml">
+{# use-credentials : le manifeste porte l'icône choisie par le compte (sans cookie, il serait celui d'origine) #}
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+{% set meta = saison.themes[ap.saison_active].meta if ap.saison_active else ('#faf9f5', '#232220') %}
+{% if ap.theme == 'clair' %}<meta name="theme-color" content="{{ meta[0] }}">
+{% elif ap.theme == 'sombre' %}<meta name="theme-color" content="{{ meta[1] }}">
+{% else %}<meta name="theme-color" content="{{ meta[0] }}" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="{{ meta[1] }}" media="(prefers-color-scheme: dark)">{% endif %}
 {# Thème retenu sur l'appareil pour la page de maintenance, servie quand le site est arrêté (infra/maintenance) #}
 <script>try { localStorage.setItem("claunote-theme", "{{ ap.theme }}"); } catch (e) {}</script>
-<link rel="apple-touch-icon" href="/static/icone-180.png">
+{# Icône choisie dans Réglages → Apparence ; iOS ne la lit qu'à l'ajout sur l'écran d'accueil #}
+<link rel="apple-touch-icon" href="{{ apparence_icone(ap, 180) }}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 {# Pas de status-bar-style « black-translucent » : depuis iOS 26.1, il fait flouter par le système la barre d'état ET le haut
    de la page (logo, titre, icônes), sans moyen de l'empêcher côté page (un en-tête fixe ne change que la couleur).
@@ -607,6 +612,7 @@
   }
 {% include "_style_finitions.html" %}
 {% include "_style_apple.html" %}
+{% if ap.saison_active %}{{ saison.style(ap.saison_active) }}{% endif %}
 </style>
 </head>
 <body>
@@ -690,7 +696,7 @@
 <div class="bord-haut" aria-hidden="true"></div>
 <header>
   <div class="barre">
-    <a class="marque" href="/">{% set gen = generations_actives() %}<span class="logo" id="logo-anime" data-etat="{{ 'genere' if gen }}" data-actives="{{ gen|join(',') }}" data-compte="{{ (moi() or {}).get('id', '') }}" title="{{ 'Création en cours…' if gen }}"><img src="/static/{{ 'logo-vigie.svg' if ap.style == 'vigie' else 'logo.svg' }}" alt=""><svg class="roue" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><svg class="cocon" viewBox="2 0 20 22" aria-hidden="true"><defs><path class="c-autre" d="M12 5C16.6 7.5 17.2 11.5 16.2 15C15.3 18.3 13.4 20.5 12 20.5C10.6 20.5 9 18.6 8.3 15.2C7.4 11.4 8 7.4 12 5Z"/></defs><g class="c-balance"><path d="M12 1.5V5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path class="c-corps" fill="currentColor" d="M12 5C15.5 7 16.5 11 15.8 14.5C15.2 17.8 13.6 20 12 20C10.4 20 8.8 17.8 8.2 14.5C7.5 11 8.5 7 12 5Z"/><path d="M9.4 10.8Q12 12 14.6 10.8M8.9 14.4Q12 15.7 15.1 14.4" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".8"/></g></svg><svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24"/></svg><span class="visuellement-cache" role="status" aria-live="polite">{{ 'Création en cours' if gen }}</span></span>Claunote</a>
+    <a class="marque" href="/">{% set gen = generations_actives() %}<span class="logo" id="logo-anime" data-etat="{{ 'genere' if gen }}" data-actives="{{ gen|join(',') }}" data-compte="{{ (moi() or {}).get('id', '') }}" title="{{ 'Création en cours…' if gen }}"><img src="/static/{{ logo }}" alt=""><svg class="roue" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><svg class="cocon" viewBox="2 0 20 22" aria-hidden="true"><defs><path class="c-autre" d="M12 5C16.6 7.5 17.2 11.5 16.2 15C15.3 18.3 13.4 20.5 12 20.5C10.6 20.5 9 18.6 8.3 15.2C7.4 11.4 8 7.4 12 5Z"/></defs><g class="c-balance"><path d="M12 1.5V5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path class="c-corps" fill="currentColor" d="M12 5C15.5 7 16.5 11 15.8 14.5C15.2 17.8 13.6 20 12 20C10.4 20 8.8 17.8 8.2 14.5C7.5 11 8.5 7 12 5Z"/><path d="M9.4 10.8Q12 12 14.6 10.8M8.9 14.4Q12 15.7 15.1 14.4" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".8"/></g></svg><svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24"/></svg><span class="visuellement-cache" role="status" aria-live="polite">{{ 'Création en cours' if gen }}</span></span>Claunote</a>
     <nav class="haut" aria-label="Menu">
       {# PC : toutes les rubriques en haut (de la place), dans l'ordre choisi ; les onglets cochés règlent le téléphone #}
       {% for cle in ap.onglets + ap.caches %}{{ onglet_haut(cle) }}{% endfor %}
@@ -901,7 +907,7 @@
         const doc = new DOMParser().parseFromString(await r.text(), "text/html");
         // Apparence changée sur un autre appareil (elle est enregistrée sur le compte) : on la reprend
         const h = doc.documentElement, ici = document.documentElement;
-        if ((h.dataset.theme !== ici.dataset.theme || h.dataset.style !== ici.dataset.style) && !modifie(document.body)) {
+        if ((h.dataset.theme !== ici.dataset.theme || h.dataset.style !== ici.dataset.style || h.dataset.saison !== ici.dataset.saison) && !modifie(document.body)) {
           sansEntree(); location.reload(); return;
         }
         // Idiomorph : seuls les morceaux qui ont changé sont touchés (le reste de la page ne bouge pas : images,

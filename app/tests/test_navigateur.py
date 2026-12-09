@@ -224,6 +224,9 @@ def test_onglets_a_glisser(site, navigateur):
     lignes = page.locator("#ordre-rubriques li[data-cle]")
     if lignes.count() >= 2:
         premiere = lignes.nth(0).get_attribute("data-cle")
+        # La liste dans l'écran (la page est plus longue depuis les saisons et icônes) : la souris glisse sur du visible
+        page.evaluate("window.scrollBy(0, document.getElementById('ordre-rubriques').getBoundingClientRect().top - 150)")
+        page.wait_for_timeout(200)
         source, cible = lignes.nth(0).locator(".glisser-rubrique"), lignes.nth(2)
         sb, cb = source.bounding_box(), cible.bounding_box()
         page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
@@ -383,5 +386,27 @@ def test_apparence_iphone_au_doigt(site, navigateur, largeur):
         assert lignes.nth(0).get_attribute("data-cle") != premiere, "glisser au doigt sans effet"
         positions = [lignes.nth(i).locator("select").input_value() for i in range(lignes.count())]
         assert positions == [str(i + 1) for i in range(lignes.count())]
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+@pytest.mark.parametrize("largeur", [390, 320])
+def test_saisons_et_icones_sur_iphone(site, navigateur, largeur):
+    """Réglages → Apparence : les saisons et les icônes tiennent sur un iPhone, rien ne déborde ; la saison choisie
+    change toute l'appli (bouton principal bleu en hiver)."""
+    contexte = navigateur.new_context(**{**IPHONE, "viewport": {"width": largeur, "height": 844}})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages/apparence")
+    page.check("input[name=habillage][value=hiver]")
+    with page.expect_navigation():
+        page.click(".apparence:not(.navigation) button.principal")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate("document.documentElement.scrollWidth") <= largeur
+    debordent = page.evaluate("""() => [...document.querySelectorAll('.choix.saisons .option, .choix.icones .option')]
+      .filter(e => e.scrollWidth > e.clientWidth + 1).length""")
+    assert debordent == 0
+    assert page.evaluate("document.documentElement.dataset.saison") == "hiver"
+    fond = page.evaluate("getComputedStyle(document.querySelector('button.principal')).backgroundColor")
+    assert fond == "rgb(42, 108, 171)", fond
     assert not erreurs, "\n".join(erreurs)
     contexte.close()

@@ -3,12 +3,21 @@
 Le style Vigie (débloqué par 10 appuis rapides sur l'onglet Actualités ; hommage à https://vigie.dix-neuf.ovh, l'outil de veille d'un ami) ne change que les couleurs
 d'accent, les titres et le logo (toujours le papillon), et il est toujours en sombre (fond sombre de Claunote).
 """
+import datetime as dt
 import json
 
 from claunote import db
 
 MODES = {"auto": "Auto", "clair": "Clair", "sombre": "Sombre"}
 STYLES = {"claunote": "Claunote", "vigie": "Vigie"}
+# Thèmes de saison : comme le style Vigie, toute l'appli change (couleurs, polices des titres, logo, fond, coins
+# des cartes), en clair comme en sombre (templates/_saison.html). « auto » suit la date. Vigie choisi : Vigie gagne.
+SAISONS = {"aucune": "Aucun", "auto": "Selon la date", "hiver": "Hiver", "printemps": "Printemps", "ete": "Été",
+           "automne": "Automne"}
+# Icône de l'appli sur l'écran d'accueil : (nom, préfixe des PNG dans static/). iOS ne la relit qu'à l'ajout sur
+# l'écran d'accueil (comme status-bar-style dans base.html) : il faut retirer l'appli et la rajouter.
+ICONES = {"claunote": ("Classique", "icone"), "orange": ("Orange", "icones/orange"),
+          "sombre": ("Sombre", "icones/sombre"), "vigie": ("Vigie", "icones/vigie")}
 # Rubriques des onglets : (nom, adresse, droit, icône, aide dans Plus). Chaque compte choisit l'ordre, celles
 # qu'il garde en onglets (les autres passent dans Plus) et sa page d'accueil.
 RUBRIQUES = {
@@ -24,6 +33,7 @@ ORDRE = list(RUBRIQUES)
 ONGLETS_DEFAUT = ["actualites", "cours", "reviser", "notes"]
 NAV = 2   # version des onglets : 2 = Notes à la place d'Agenda (choix déjà enregistrés repris une fois)
 DEFAUT = {"mode": "auto", "style": "claunote", "vigie": False,   # vigie : easter egg trouvé
+          "saison": "aucune", "icone": "claunote",
           "onglets": ONGLETS_DEFAUT, "accueil": "", "nav": NAV}                       # accueil vide : Actualités, sinon la 1re permise
 
 
@@ -35,12 +45,14 @@ def lire(compte: dict | None, frais: bool = False) -> dict:
     """Jamais d'erreur (la page doit s'afficher) ; sans compte (pages publiques) : l'apparence par défaut.
     `frais` : lu en base à l'instant (avant de modifier et réécrire), pas dans le cache de 2 s."""
     if not compte or not compte.get("id"):
-        return {**DEFAUT, "onglets": list(ONGLETS_DEFAUT), "caches": [k for k in ORDRE if k not in ONGLETS_DEFAUT]}
+        return {**DEFAUT, "onglets": list(ONGLETS_DEFAUT), "caches": [k for k in ORDRE if k not in ONGLETS_DEFAUT],
+                "saison_active": ""}
     try:
         enregistre = json.loads((db.etat_frais if frais else db.etat_valeur)(_cle(compte["id"])) or "{}")
         p = {**DEFAUT, **enregistre, "nav": enregistre.get("nav", 1) if enregistre.get("onglets") else NAV}
     except Exception:
-        return {**DEFAUT, "onglets": list(ONGLETS_DEFAUT), "caches": [k for k in ORDRE if k not in ONGLETS_DEFAUT]}
+        return {**DEFAUT, "onglets": list(ONGLETS_DEFAUT), "caches": [k for k in ORDRE if k not in ONGLETS_DEFAUT],
+                "saison_active": ""}
     if p["mode"] not in MODES:
         p["mode"] = "auto"
     if p["style"] not in STYLES or (p["style"] == "vigie" and not p["vigie"]):
@@ -54,8 +66,26 @@ def lire(compte: dict | None, frais: bool = False) -> dict:
     p["caches"] = [k for k in ORDRE if k not in p["onglets"]]
     if p["accueil"] not in RUBRIQUES:
         p["accueil"] = ""
+    if p["saison"] not in SAISONS:
+        p["saison"] = "aucune"
+    if p["icone"] not in ICONES or (p["icone"] == "vigie" and not p["vigie"]):
+        p["icone"] = "claunote"
+    p["saison_active"] = "" if p["style"] == "vigie" or p["saison"] == "aucune" else (
+        saison_du_jour() if p["saison"] == "auto" else p["saison"])
     p["theme"] = "sombre" if p["style"] == "vigie" else p["mode"]   # thème affiché ; Vigie : sombre uniquement
     return p
+
+
+def saison_du_jour(jour: dt.date | None = None) -> str:
+    """« Selon la date » : la saison par mois (décembre à février : hiver…)."""
+    jour = jour or dt.date.today()
+    return {12: "hiver", 1: "hiver", 2: "hiver", 3: "printemps", 4: "printemps", 5: "printemps",
+            6: "ete", 7: "ete", 8: "ete"}.get(jour.month, "automne")
+
+
+def icone_png(p: dict, taille: int) -> str:
+    """Adresse du PNG de l'icône choisie (180 : iPhone, 192/512 : manifeste)."""
+    return f"/static/{ICONES.get(p.get('icone'), ICONES['claunote'])[1]}-{int(taille)}.png"
 
 
 def _onglets(valeur) -> list[str]:
@@ -70,10 +100,15 @@ def _ecrire(compte_id: int, p: dict):
     db.etat_ecrire(_cle(compte_id), json.dumps({k: p[k] for k in DEFAUT}))
 
 
-def enregistrer(compte: dict, mode: str, style: str) -> dict:
+def enregistrer(compte: dict, mode: str, style: str, saison: str | None = None, icone: str | None = None) -> dict:
+    """saison / icone à None : inchangées (anciens formulaires, page cachée de Vigie)."""
     p = lire(compte, frais=True)
     p["mode"] = mode if mode in MODES else "auto"
     p["style"] = style if style in STYLES and (style != "vigie" or p["vigie"]) else "claunote"
+    if saison is not None:
+        p["saison"] = saison if saison in SAISONS else "aucune"
+    if icone is not None:
+        p["icone"] = icone if icone in ICONES and (icone != "vigie" or p["vigie"]) else "claunote"
     _ecrire(compte["id"], p)
     return lire(compte)
 

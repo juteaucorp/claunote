@@ -208,13 +208,14 @@
     const r = b ? b.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
     try {
       sessionStorage.setItem(CLE_THEME, JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2,
-        fond: getComputedStyle(html).backgroundColor, theme: html.dataset.theme, style: html.dataset.style, t: Date.now() }));
+        fond: getComputedStyle(html).backgroundColor, theme: html.dataset.theme, style: html.dataset.style, saison: html.dataset.saison || "", t: Date.now() }));
     } catch (_) {}
   });
   function revelerTheme() {
     let d = null;
     try { d = JSON.parse(sessionStorage.getItem(CLE_THEME) || "null"); sessionStorage.removeItem(CLE_THEME); } catch (_) {}
-    if (!d || Date.now() - d.t > 8000 || (d.theme === html.dataset.theme && d.style === html.dataset.style)) return;
+    if (!d || Date.now() - d.t > 8000 || (d.theme === html.dataset.theme && d.style === html.dataset.style
+        && (d.saison || "") === (html.dataset.saison || ""))) return;
     const voile = document.createElement("div");
     voile.className = "voile-theme";
     voile.setAttribute("aria-hidden", "true");

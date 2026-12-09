@@ -1,0 +1,88 @@
+{# Thèmes de saison (Réglages → Apparence), comme le style Vigie : couleurs de toute l'appli, polices, logo, fond
+   d'ambiance, en clair et en sombre. Inclus après _style_apple.html (dernier mot sur les couleurs). Les PDF gardent
+   les couleurs de Claunote. Contraste : --accent-plein ≥ 4,5:1 avec du blanc (texte des boutons et pastilles).
+   Commentaires en Jinja : un commentaire CSS partirait dans chaque page. #}
+{% set themes = {
+  'hiver': {
+    'motif': '#2f78bd', 'logo_fond': '#eaf3fb', 'meta': ('#eef4f9', '#121c26'), 'apercu': ('#eef4f9', '#2a6cab', '#121c26'),
+    'clair': '--fond: #ffffff; --fond-doux: #eef4f9; --carte: #ffffff; --texte: #15202b; --doux: #566879; --bord: #d9e4ee;
+      --accent: #3b82c4; --accent-fonce: #1f5f99; --accent-pale: #e3eef8; --alerte: #1f5f99; --entete: var(--fond-doux);
+      --accent-plein: #2a6cab; --accent-plein-survol: #1f5a92;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(110, 165, 225, .26), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(180, 210, 240, .32), transparent 60%);',
+    'sombre': '--fond: #0e151d; --fond-doux: #121c26; --carte: #16222e; --texte: #e6eef5; --doux: #93a6b8; --bord: #233649;
+      --accent: #7cb8ea; --accent-fonce: #a8d1f3; --accent-pale: #182c3f; --alerte: #a8d1f3; --entete: var(--fond-doux);
+      --accent-plein: #2a6cab; --accent-plein-survol: #3479bb;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(90, 150, 220, .20), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(120, 170, 230, .10), transparent 60%);',
+    'titres': 'font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 300; letter-spacing: .01em;',
+  },
+  'printemps': {
+    'motif': '#3d8a4c', 'logo_fond': '#fdf0f4', 'meta': ('#f6faf2', '#141b15'), 'apercu': ('#f6faf2', '#357a43', '#e98fb2'),
+    'clair': '--fond: #ffffff; --fond-doux: #f6faf2; --carte: #ffffff; --texte: #1c291e; --doux: #5a6c5c; --bord: #dfe9d8;
+      --accent: #4f9d5d; --accent-fonce: #2f6e3b; --accent-pale: #e7f3e4; --alerte: #a73a62; --entete: var(--fond-doux);
+      --accent-plein: #357a43; --accent-plein-survol: #2a6636;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(235, 150, 185, .24), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(150, 210, 140, .26), transparent 60%);',
+    'sombre': '--fond: #111711; --fond-doux: #141b15; --carte: #19221a; --texte: #e7efe5; --doux: #9db09d; --bord: #283929;
+      --accent: #8fd19b; --accent-fonce: #b3e3bb; --accent-pale: #1d3220; --alerte: #f0a3c0; --entete: var(--fond-doux);
+      --accent-plein: #357a43; --accent-plein-survol: #3f8a4e;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(220, 120, 165, .14), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(110, 190, 120, .12), transparent 60%);',
+    'titres': 'font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; font-style: italic; font-weight: 600; letter-spacing: 0;',
+  },
+  'ete': {
+    'motif': '#0b8796', 'logo_fond': '#fff4d6', 'meta': ('#fffaf0', '#111b1c'), 'apercu': ('#fffaf0', '#0b7582', '#ffc846'),
+    'clair': '--fond: #ffffff; --fond-doux: #fffaf0; --carte: #ffffff; --texte: #262014; --doux: #6e6450; --bord: #f0e5cc;
+      --accent: #0f9fb0; --accent-fonce: #0a6c78; --accent-pale: #e0f5f6; --alerte: #a8510c; --entete: var(--fond-doux);
+      --accent-plein: #0b7582; --accent-plein-survol: #08626d;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(255, 200, 70, .34), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(80, 200, 210, .24), transparent 60%);',
+    'sombre': '--fond: #0e1617; --fond-doux: #111b1c; --carte: #162324; --texte: #eaf4f3; --doux: #9ab4b2; --bord: #233a3b;
+      --accent: #4fd1dc; --accent-fonce: #8ee4ea; --accent-pale: #133133; --alerte: #f5b86b; --entete: var(--fond-doux);
+      --accent-plein: #0b7582; --accent-plein-survol: #0d8794;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(255, 190, 80, .14), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(60, 200, 210, .12), transparent 60%);',
+    'titres': 'font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 800; letter-spacing: -.02em;',
+  },
+  'automne': {
+    'motif': '#8a3346', 'logo_fond': '#f7e9dc', 'meta': ('#f9f3ea', '#1d1513'), 'apercu': ('#f9f3ea', '#8a3346', '#c9902f'),
+    'clair': '--fond: #fffdf9; --fond-doux: #f9f3ea; --carte: #fffdf9; --texte: #2a1a17; --doux: #735f55; --bord: #e9dacb;
+      --accent: #a8455a; --accent-fonce: #7d2d3f; --accent-pale: #f5e4e4; --alerte: #7d2d3f; --entete: var(--fond-doux);
+      --accent-plein: #8a3346; --accent-plein-survol: #752a3b;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(205, 145, 50, .28), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(150, 50, 70, .16), transparent 60%);',
+    'sombre': '--fond: #181210; --fond-doux: #1d1513; --carte: #241a18; --texte: #f1e6df; --doux: #b39d93; --bord: #3b2b28;
+      --accent: #e48a9c; --accent-fonce: #f0b0bd; --accent-pale: #3a1e25; --alerte: #f0b0bd; --entete: var(--fond-doux);
+      --accent-plein: #8a3346; --accent-plein-survol: #9c3b51;
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(210, 150, 60, .14), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(150, 50, 70, .14), transparent 60%);',
+    'titres': 'font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-weight: 700; letter-spacing: -.01em;',
+  },
+} %}
+
+{% macro style(saison) %}{% set t = themes[saison] %}
+  :root[data-saison="{{ saison }}"] { {{ t.clair }} }
+  @media (prefers-color-scheme: dark) { :root[data-saison="{{ saison }}"]:not([data-theme="clair"]) { {{ t.sombre }} } }
+  :root[data-saison="{{ saison }}"][data-theme="sombre"] { {{ t.sombre }} }
+  [data-saison="{{ saison }}"] h1, [data-saison="{{ saison }}"] h2, [data-saison="{{ saison }}"] .marque { {{ t.titres }} }
+  [data-saison="{{ saison }}"] .marque .logo { background: {{ t.logo_fond }}; border-color: var(--bord); color: {{ t.motif }}; }
+  {% if saison == 'hiver' %}
+  {# Givre : flocons très légers par-dessus le fond d'ambiance ; cartes plus rondes #}
+  [data-saison="hiver"] body::after { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 100lvh; z-index: -1; pointer-events: none;
+    background-image: radial-gradient(circle, rgba(140, 180, 225, .5) 1px, transparent 1.6px),
+      radial-gradient(circle, rgba(140, 180, 225, .3) 1px, transparent 1.6px);
+    background-size: 46px 46px, 73px 73px; background-position: 0 0, 23px 31px; }
+  [data-saison="hiver"] .carte { border-radius: 18px; }
+  {% elif saison == 'printemps' %}
+  [data-saison="printemps"] .carte { border-radius: 20px; }
+  [data-saison="printemps"] h1::after { content: " ✿"; color: #d1688f; font-style: normal; font-size: .7em; vertical-align: .15em; }
+  {% elif saison == 'ete' %}
+  [data-saison="ete"] .carte { border-radius: 22px; }
+  [data-saison="ete"] button.principal, [data-saison="ete"] a.bouton.principal { border-radius: 999px; }
+  [data-saison="ete"] h1 { text-transform: lowercase; }
+  {% elif saison == 'automne' %}
+  [data-saison="automne"] .carte { border-radius: 8px; }
+  [data-saison="automne"] h2 { font-variant: small-caps; letter-spacing: .03em; }
+  {% endif %}
+{% endmacro %}
