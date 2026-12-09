@@ -397,9 +397,9 @@ def test_saisons_et_icones_sur_iphone(site, navigateur, largeur):
     contexte = navigateur.new_context(**{**IPHONE, "viewport": {"width": largeur, "height": 844}})
     page, erreurs = _connecter(contexte, site)
     page.goto(site + "/reglages/apparence")
-    page.check("input[name=habillage][value=hiver]")
+    assert page.locator(".apparence:not(.navigation) button.principal").count() == 0   # plus de bouton : enregistré au choix
     with page.expect_navigation():
-        page.click(".apparence:not(.navigation) button.principal")
+        page.check("input[name=habillage][value=hiver]")
     page.wait_for_load_state("networkidle")
     assert page.evaluate("document.documentElement.scrollWidth") <= largeur
     debordent = page.evaluate("""() => [...document.querySelectorAll('.choix.saisons .option, .choix.icones .option')]
@@ -408,5 +408,45 @@ def test_saisons_et_icones_sur_iphone(site, navigateur, largeur):
     assert page.evaluate("document.documentElement.dataset.saison") == "hiver"
     fond = page.evaluate("getComputedStyle(document.querySelector('button.principal')).backgroundColor")
     assert fond == "rgb(42, 108, 171)", fond
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_apparence_enregistree_des_le_choix(site, navigateur):
+    """Réglages → Apparence : choisir « Sombre » enregistre tout de suite (sans bouton) et garde la position."""
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages/apparence")
+    page.wait_for_load_state("networkidle")
+    with page.expect_navigation():
+        page.check("input[name=mode][value=sombre]")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate("document.documentElement.dataset.theme") == "sombre"
+    assert page.locator("input[name=mode][value=sombre]").is_checked()
+    with page.expect_navigation():
+        page.check("input[name=mode][value=auto]")
+    page.wait_for_load_state("networkidle")
+    assert page.locator("input[name=mode][value=auto]").is_checked()
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_pages_lentes_chemins_longs_sur_iphone(site, navigateur, monkeypatch):
+    """Serveur → Ressources : de longs chemins dans « Pages les plus lentes » ne font plus déborder la page (capture d'Anto)."""
+    from claunote import sante
+    pages = [{"chemin": c, "n": n, "moyenne_ms": m, "max_ms": m * 2} for c, n, m in [
+        ("/export/fichier/{kdrive_id}", 10, 1743), ("/reviser/revision/{rev_id}/pdf", 1, 865),
+        ("/actualites/{article_id}/lire", 1, 280), ("/mise-a-jour/etat", 174, 336)]]
+    monkeypatch.setattr(sante, "vue", lambda *a, **k: {
+        "derniere": None, "coeurs": 4, "actualites": {"n": 0}, "seuil_actualites": 3000, "serie": [],
+        "conteneurs": {"liste": [], "frais": True, "le": None}, "pages": pages})
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    for largeur in (390, 320):
+        page.set_viewport_size({"width": largeur, "height": 844})
+        page.goto(site + "/etat/ressources")
+        page.wait_for_load_state("networkidle")
+        assert page.get_by_text("/export/fichier/").count() == 1
+        assert page.evaluate("document.documentElement.scrollWidth") <= largeur
     assert not erreurs, "\n".join(erreurs)
     contexte.close()

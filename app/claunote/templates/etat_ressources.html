@@ -109,6 +109,9 @@
   ul.file { margin: 0; padding-left: 20px; }
   ul.file li { margin: 4px 0; }
   .carte table.notes { margin-top: 8px; }
+  /* Téléphone : les chemins longs (/export/fichier/{kdrive_id}…) se coupent au lieu d'élargir toute la page */
+  table.notes td code { overflow-wrap: anywhere; word-break: break-all; white-space: normal; }
+  .carte:has(> table.notes) { overflow-x: auto; }
   details.modeles { margin-top: 18px; }
   details.modeles summary { cursor: pointer; }
   .jauge-disque { height: 10px; border-radius: 999px; background: var(--fond-doux); overflow: hidden; margin: 8px 0; }
