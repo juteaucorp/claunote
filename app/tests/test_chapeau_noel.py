@@ -11,7 +11,8 @@ LOGOS = sorted(f.name for f in STATIQUE.glob("logo*.svg") if not f.stem.endswith
 
 
 def _papillon(f):
-    return re.search(r'<path fill="[^"]+" d="([^"]+)"', (STATIQUE / f).read_text()).group(1)
+    m = re.search(r'<path(?: transform="[^"]+")? (fill="[^"]+") d="([^"]+)"', (STATIQUE / f).read_text())
+    return m.group(1), m.group(2)
 
 
 def test_chaque_logo_a_sa_version_noel_au_meme_papillon():
@@ -19,7 +20,7 @@ def test_chaque_logo_a_sa_version_noel_au_meme_papillon():
     for nom in LOGOS:
         noel = nom.removesuffix(".svg") + "-noel.svg"
         texte = (STATIQUE / noel).read_text()
-        assert "Chapeau de Noël" in texte and texte.count("<svg") == 1
+        assert "Bonnet de Noël" in texte and texte.count("<svg") == 1
         assert _papillon(nom) == _papillon(noel)   # même papillon, mêmes couleurs : seul le chapeau s'ajoute
         assert (STATIQUE / nom).read_text().split("<path")[0] == texte.split("<path")[0]
 
