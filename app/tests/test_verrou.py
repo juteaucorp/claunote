@@ -89,14 +89,15 @@ def test_un_code_ne_sert_qu_une_fois(verrouille):
     assert _code(verrouille, code).status_code == 400   # rejoué (vu par-dessus l'épaule, historique…)
 
 
-def test_non_admin_jamais_concerne(verrouille, monkeypatch):
+def test_non_admin_jamais_sous_cadenas(verrouille, monkeypatch):
     monkeypatch.setattr(verrou, "ACTIF", False)
     invite, _ = _creer(_inviter(verrouille))
     monkeypatch.setattr(verrou, "ACTIF", True)
     monkeypatch.setattr(db, "bilan_ia", lambda *a, **k: [])
     assert 'id="verrou"' not in invite.get("/etat", headers=NAV).text
     assert invite.get("/verrou", follow_redirects=False).status_code == 303
-    assert 'id="double-auth"' not in invite.get("/compte").text
+    page = invite.get("/compte").text   # carte 2FA facultative (connexion), sans le cadenas admin ni la commande VM
+    assert 'id="double-auth"' in page and "(facultative)" in page and "cadenas" not in page.split('id="double-auth"')[1][:2500]
 
 
 def test_erreurs_blocage_puis_deconnexion(verrouille):

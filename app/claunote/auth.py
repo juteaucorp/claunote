@@ -147,6 +147,37 @@ def lire_session(secret: bytes, cookie: str | None, trouver, maintenant: float |
     return compte if hmac.compare_digest(signature, attendue) else None
 
 
+# --- Connexion en deux temps (double authentification, verrou.py) ---------
+# Mot de passe juste, code pas encore tapé : un cookie court « 2fa|id|génération|expiration », signé avec une clé à
+# part (jamais accepté comme session, ni l'inverse), le hash du mot de passe et la génération du compte.
+
+def _signature_attente(secret: bytes, compte: dict, charge: str) -> str:
+    return _signature(secret + b"|2fa-en-attente", compte, charge)
+
+
+def creer_attente(secret: bytes, compte: dict, duree: int, maintenant: float | None = None) -> str:
+    expire = int((maintenant or time.time()) + duree)
+    charge = base64.urlsafe_b64encode(f"2fa|{compte['id']}|{compte.get('generation') or 0}|{expire}".encode()).decode()
+    return f"{charge}.{_signature_attente(secret, compte, charge)}"
+
+
+def lire_attente(secret: bytes, cookie: str | None, trouver, maintenant: float | None = None) -> dict | None:
+    if not cookie or "." not in cookie:
+        return None
+    charge, signature = cookie.rsplit(".", 1)
+    try:
+        morceaux = base64.urlsafe_b64decode(charge).decode().split("|")
+        if len(morceaux) != 4 or morceaux[0] != "2fa":
+            return None
+        compte = trouver(int(morceaux[1]))
+        if not compte or int(morceaux[2]) != (compte.get("generation") or 0) \
+                or int(morceaux[3]) <= (maintenant or time.time()):
+            return None
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return compte if hmac.compare_digest(signature, _signature_attente(secret, compte, charge)) else None
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["reinitialiser"]:

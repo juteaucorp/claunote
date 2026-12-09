@@ -147,6 +147,7 @@ def sans_code_admin(monkeypatch, request):
     import datetime as _dt
     from claunote import verrou
     monkeypatch.setattr(verrou, "ACTIF", False)
+    monkeypatch.setattr(verrou, "CONNEXION", False)   # code à la connexion : testé dans test_double_auth_connexion.py
     verrou.oublier()
     if request.node.fspath.basename.startswith("test_base_"):   # vraie base : vraies requêtes
         yield

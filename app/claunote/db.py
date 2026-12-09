@@ -489,6 +489,8 @@ ALTER TABLE comptes ADD COLUMN IF NOT EXISTS vu_appareil TEXT;
 -- Compte supprimé : il ne peut plus se connecter, mais ses données restent (cours publics compris) ; elles ne
 -- partent qu'à la demande de la personne (admin : « Effacer ses données »)
 ALTER TABLE comptes ADD COLUMN IF NOT EXISTS supprime_le TIMESTAMPTZ;
+-- Double authentification exigée à la connexion pour ce compte (choix de l'admin) ; les admins l'ont toujours
+ALTER TABLE comptes ADD COLUMN IF NOT EXISTS totp_obligatoire BOOLEAN NOT NULL DEFAULT false;
 INSERT INTO comptes (id, identifiant, role) SELECT 1, 'admin', 'admin' WHERE NOT EXISTS (SELECT 1 FROM comptes);
 SELECT setval(pg_get_serial_sequence('comptes', 'id'), GREATEST((SELECT max(id) FROM comptes), 1));
 -- Jetons d'invitation et de nouveau mot de passe : seule leur empreinte est gardée, 15 min, un seul usage
@@ -966,9 +968,10 @@ CREATE TABLE IF NOT EXISTS sante_pages (
 );
 CREATE INDEX IF NOT EXISTS sante_pages_le ON sante_pages (le);
 REVOKE ALL ON sante_mesures, sante_pages FROM claunote_compte;
--- Double authentification des admins (verrou.py) : code d'une appli 2FA (TOTP), demandé avec Face ID à chaque
--- ouverture d'une page d'administration. Configurée une fois (QR code, Réglages → Compte) ; ensuite, seulement
--- réinitialisée sur la VM (python -m claunote.totp), jamais depuis le site.
+-- Double authentification (verrou.py) : code d'une appli 2FA (TOTP). Admins : obligatoire à la connexion et au
+-- cadenas de l'administration ; autres comptes : à la connexion, au choix (ou exigée par l'admin). Configurée une
+-- fois (QR code) ; ensuite réinitialisée sur la VM (python -m claunote.totp), ou par l'admin pour un invité.
+-- Nom « totp_admin » d'origine gardé (une seule ligne par compte, admin ou non).
 CREATE TABLE IF NOT EXISTS totp_admin (
     compte_id     INT PRIMARY KEY REFERENCES comptes(id) ON DELETE CASCADE,
     secret        TEXT NOT NULL,                       -- chiffré (clé du volume secrets, comme les réglages)
@@ -4121,7 +4124,7 @@ def securite_ip_connue(ip: str) -> bool:
 
 COLONNES_COMPTE = {"nom", "hash", "mdp_defaut", "role", "droits", "actif", "generation", "tout_voir", "connecte_le",
                    "expire_le", "conditions_version", "conditions_le", "connexion_appareil", "vu_le", "vu_appareil",
-                   "supprime_le"}
+                   "supprime_le", "totp_obligatoire"}
 
 
 def comptes():

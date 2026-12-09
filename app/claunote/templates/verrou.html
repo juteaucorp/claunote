@@ -1,13 +1,19 @@
 {% extends "base.html" %}
-{% block titre %}Code admin{% endblock %}
+{% block titre %}{{ "Connexion" if connexion else "Code admin" }}{% endblock %}
 {% block contenu %}
-{# Écran pour ouvrir le cadenas de l'administration (verrou.py) : Face ID / Touch ID d'abord, sinon le code #}
+{# Écran pour ouvrir le cadenas de l'administration (verrou.py) : Face ID / Touch ID d'abord, sinon le code.
+   Aussi le 2e temps de la connexion (connexion=True) : le code après le mot de passe, ou le QR code à scanner. #}
 <div class="verrou" id="verrou" data-suite="{{ suite }}" data-bloque="{{ bloque }}">
   <div class="verrou-icone" aria-hidden="true">
     <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>
   </div>
+  {% if connexion %}
+  <h1>{{ "Double authentification" if totp_qr else "Code de connexion" }}</h1>
+  <p class="verrou-pour">{{ "Obligatoire pour" if totp_qr else "Pour" }} <strong>{{ identifiant }}</strong></p>
+  {% else %}
   <h1>Code admin</h1>
   <p class="verrou-pour">Pour ouvrir <strong>{{ nom }}</strong></p>
+  {% endif %}
 
   {% if face_id %}
   <button type="button" class="verrou-faceid" id="verrou-faceid" hidden>
@@ -16,13 +22,21 @@
   </button>
   {% endif %}
 
-  {% if a_un_code %}
+  {% if totp_qr and not a_un_code %}
+  <ol class="verrou-etapes">
+    <li>Scanne ce QR code avec ton appli 2FA (Mots de passe d'Apple, Google Authenticator, Authy…).</li>
+    <li>Tape le code à 6 chiffres qu'elle affiche.</li>
+  </ol>
+  <div class="verrou-qr" aria-label="QR code de la double authentification">{{ totp_qr|safe }}</div>
+  <details class="verrou-cle doux"><summary>Pas de caméra ? La clé à taper</summary><code>{{ totp_secret }}</code></details>
+  {% endif %}
+  {% if a_un_code or totp_qr %}
   {# UN seul vrai champ (one-time-code, totp) : Trousseau iCloud, 1Password, Bitwarden… le trouvent et le remplissent.
      Les 6 cases ne sont qu'un dessin sous ce champ. #}
-  <form method="post" action="/verrou/code" id="verrou-form" class="verrou-form" autocomplete="on">
+  <form method="post" action="{{ '/connexion/code' if connexion else '/verrou/code' }}" id="verrou-form" class="verrou-form" autocomplete="on">
     <input type="hidden" name="suite" value="{{ suite }}">
     <input type="text" name="username" autocomplete="username" value="{{ identifiant }}" readonly tabindex="-1" aria-hidden="true" class="verrou-identifiant">
-    <label for="totp" class="verrou-label"><span class="verrou-ou" hidden>ou le code</span><span class="verrou-seul">Code</span> de ton appli 2FA</label>
+    <label for="totp" class="verrou-label"><span class="verrou-ou" hidden>ou le code</span><span class="verrou-seul">Code</span> {{ "affiché par l'appli" if totp_qr and not a_un_code else "de ton appli 2FA" }}</label>
     <div class="verrou-cases" id="verrou-cases">
       <input id="totp" name="totp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6"
         autocomplete="one-time-code" autocorrect="off" autocapitalize="off" spellcheck="false" required
@@ -44,7 +58,7 @@
   <p class="verrou-message erreur" id="verrou-message" role="status" aria-live="polite">{{ erreur or '' }}</p>
   {% endif %}
 
-  <a class="verrou-annuler" href="/reglages">Annuler</a>
+  <a class="verrou-annuler" href="{{ '/connexion' if connexion else '/reglages' }}">Annuler</a>
 </div>
 
 <script src="{{ statique('cles.js') }}"></script>
@@ -103,7 +117,7 @@
     if (envoi || bloque > 0 || !/^[0-9]{6}$/.test(champ.value)) return;
     envoi = true;
     try {
-      const r = await fetch("/verrou/code", { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
+      const r = await fetch(form.getAttribute("action"), { method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
                                               body: new URLSearchParams({ totp: champ.value, suite }) });
       const d = await r.json().catch(() => ({ erreur: `erreur ${r.status}` }));
       if (r.ok) { cases.classList.add("bon"); ouvrir(d.suite); return; }
@@ -162,6 +176,10 @@
   .verrou-message.erreur { color: var(--alerte); font-weight: 600; }
   .verrou-valider { width: 100%; min-height: 48px; margin: 4px 0 0; }
   .verrou-sans-code { text-align: left; width: 100%; }
+  .verrou-etapes { text-align: left; padding-left: 1.2em; margin: 0 0 8px; }
+  .verrou-qr svg { width: 200px; height: 200px; border-radius: 12px; border: 1px solid var(--bord); }
+  .verrou-cle { margin: 4px 0 0; font-size: .9rem; }
+  .verrou-cle code { word-break: break-all; letter-spacing: .05em; }
   .verrou-sans-code .bouton { display: flex; justify-content: center; min-height: 44px; align-items: center; margin-top: 10px; }
   .verrou-sans-code pre { white-space: pre-wrap; word-break: break-all; margin: 8px 0; }
   .verrou-annuler { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-weight: 600; }
