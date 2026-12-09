@@ -19,4 +19,8 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
 # construction à l'autre
 ENV HF_HOME=/modeles/hf LECTURE_MODELES=/modeles
 COPY serveur.py .
+# Sécurité (ANSSI) : pas de root dans le conteneur. Le volume /modeles lui est donné au démarrage par le service
+# « permissions » (docker-compose.yml) ; HOME pour les petits caches des bibliothèques (PyTorch…)
+RUN useradd --uid 10002 --gid 0 --no-user-group --create-home --shell /usr/sbin/nologin lecture
+USER lecture
 CMD ["uvicorn", "serveur:app", "--host", "0.0.0.0", "--port", "8000"]

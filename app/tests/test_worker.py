@@ -932,11 +932,15 @@ def test_index_en_retard_garde_le_rythme(worker, monkeypatch):
     monkeypatch.setitem(worker.ETAT, "reste", False)
     monkeypatch.setattr(worker.index, "indexer", lambda n, a: 3)
     monkeypatch.setattr(worker.index, "vectoriser", lambda n, a: 128)      # lot plein : il en reste
+    monkeypatch.setattr(worker.index, "vectoriser_global", lambda n, a: 0)
     worker.indexer_si_calme()
     assert worker.ETAT["index_en_retard"] is True
     monkeypatch.setattr(worker.index, "vectoriser", lambda n, a: 40)       # fini
     worker.indexer_si_calme()
     assert worker.ETAT["index_en_retard"] is False
+    monkeypatch.setattr(worker.index, "vectoriser_global", lambda n, a: 96)  # recherche globale pas finie
+    worker.indexer_si_calme()
+    assert worker.ETAT["index_en_retard"] is True
 
 
 def test_repartir_modeles_locaux_eteints(worker, monkeypatch):

@@ -49,6 +49,7 @@
   <a class="bouton" href="/revision/{{ rev.id }}/pdf" target="_blank">{{ icone('pdf', 18) }}<span>PDF</span></a>
   <a class="bouton" href="#" data-partager data-pdf="/revision/{{ rev.id }}/pdf" data-nom="{{ nom_pdf }}" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager</span></a>
   {% endif %}
+  {% if rev.genre == 'quiz' and partage_possible() %}<a class="bouton" href="/duels?quiz={{ rev.id }}">{{ icone('duel', 18) }}<span>Défier quelqu'un</span></a>{% endif %}
   {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="#modifier">{{ icone('relancer', 18) }}<span>Modifier</span></a>{% endif %}
   {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="/revision/{{ rev.id }}/carte-mentale">{{ icone('carte_mentale', 18) }}<span>Carte mentale</span></a>{% endif %}
   {% if rev.genre not in ('quiz', 'oral') %}
@@ -133,13 +134,15 @@
     const questions = [...quiz.querySelectorAll(".question")];
     document.getElementById("corriger").addEventListener("click", async () => {
       let bonnes = 0;
-      questions.forEach((q) => {
+      const ratees = [];   // numéros des questions ratées : la mémoire perso de l'IA les retient (memoire.py)
+      questions.forEach((q, i) => {
         const choisi = q.querySelector("input:checked");
         const bon = q.querySelectorAll("input")[+q.dataset.reponse];
         bon.closest("label").classList.add("bonne");
         if (choisi && choisi === bon) bonnes++;
         else if (choisi) choisi.closest("label").classList.add("fausse");
         q.classList.add(choisi === bon ? "reussie" : "ratee");
+        if (choisi !== bon) ratees.push(i);
         q.querySelector(".explication").open = choisi !== bon;
         q.querySelectorAll("input").forEach((i) => { i.disabled = true; });
       });
@@ -151,7 +154,7 @@
       if (window.Anim) Anim.quiz(questions, r, bonnes, total);   // ratées qui tremblent, score qui défile, confettis à 100 %
       document.getElementById("corriger").hidden = true;
       document.getElementById("recommencer").hidden = false;
-      const donnees = new URLSearchParams({ bonnes, total, fait: "1" });
+      const donnees = new URLSearchParams({ bonnes, total, fait: "1", ratees: ratees.join(",") });
       fetch("/revision/{{ rev.id }}/fait", { method: "POST", body: donnees, credentials: "same-origin", redirect: "manual" }).catch(() => {});
     });
     document.getElementById("recommencer").addEventListener("click", () => location.reload());

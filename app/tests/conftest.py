@@ -75,6 +75,7 @@ class FauxComptes:
         m(db, "abonnements_de", lambda compte_id: db.abonnements())
         m(db, "nb_appareils_par_compte", lambda: {})
         # Public ou privé : le partage ne s'affiche qu'à plusieurs comptes
+        m(db, "nb_duels_a_jouer", lambda compte_id: 0)   # pastille Duels (Réviser), testée dans test_duel.py
         m(db, "plusieurs_comptes", lambda: sum(1 for k in self.comptes.values() if k["actif"]) > 1)
         m(db, "matieres_publiques", lambda: set(self.matieres_publiques))
         m(db, "bibliotheque_partagee", lambda: [])

@@ -162,4 +162,9 @@ flowchart LR
  site ──demande──► service maj ──► git pull ──► docker compose build ──► up -d
   ▲                    │
   └── état + journal ──┘        (le site ne peut demander que 4 actions fixes, jamais une commande libre)
+
+ avant build : image en service gardée (claunote-precedent/<service>:avant)
+ après up -d : santé = /vivant répond (site + base) et web/worker/pronote ne redémarrent pas en 45 s
+     ├── OK  ──► nom en plus retiré, anciennes images élaguées, « Mis à jour »
+     └── KO  ──► git reset --keep <avant> + anciennes images + up -d --no-build ──► « Retour arrière automatique »
 ```

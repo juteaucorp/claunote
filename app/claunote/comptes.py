@@ -65,7 +65,7 @@ PAGES = [
     ("/deposer", "deposer"), ("/raccourci", "deposer"),
     ("/import", "organiser"),   # chacun trie ses propres dépôts (fichiers inutiles, scans, documents personnels)
     ("/a-verifier", "organiser"), ("/organiser", "organiser"), ("/hors-cours", "bibliotheque"),
-    ("/reviser", "reviser"), ("/revision/", "reviser"), ("/campagne", "reviser"), ("/demander", "reviser"),
+    ("/reviser", "reviser"), ("/revision/", "reviser"), ("/duels", "reviser"), ("/duel/", "reviser"), ("/campagne", "reviser"), ("/demander", "reviser"),
     ("/formule", "reviser"), ("/cartes", "reviser"), ("/archives", "reviser"), ("/progression", "reviser"),
     # Chacun relie SON Pronote (un jeton par compte dans le service) : le droit « agenda » suffit
     ("/agenda", "agenda"), ("/actualites", "actualites"),

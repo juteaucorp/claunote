@@ -71,12 +71,14 @@ fichiers deviendraient introuvables). Sur la VM, un document supprimé va dans `
 Restaurer une sauvegarde (base vide ou à écraser), depuis le dossier Claunote sur la VM :
 
 ```bash
-docker compose cp claunote-2026-12-07.dump.chiffre worker:/tmp/b.chiffre
+docker compose exec -T worker sh -c 'cat > /tmp/b.chiffre' < claunote-2026-12-07.dump.chiffre
 docker compose exec worker python -m claunote.reglages dechiffrer /tmp/b.chiffre /tmp/b.dump
 docker compose exec worker sh -c 'pg_restore --clean --if-exists --no-owner -d "$DATABASE_URL" /tmp/b.dump'
 ```
 
-(Les sauvegardes d'avant décembre 2026, en `.dump`, ne sont pas chiffrées : sauter la 2e ligne.)
+(Les sauvegardes d'avant décembre 2026, en `.dump`, ne sont pas chiffrées : sauter la 2e ligne. : envoyer directement
+vers `/tmp/b.dump`.) Le fichier est envoyé par `cat` plutôt que `docker compose cp` : le worker ne tourne plus en root
+et ne pourrait pas lire une copie appartenant à root.
 
 **Test de restauration automatique** : une fois par mois (après 4 h), le worker télécharge la dernière sauvegarde,
 la déchiffre et la restaure dans une base **jetable** (`claunote_test_restauration`, effacée ensuite), puis vérifie
@@ -191,7 +193,8 @@ Schéma des invitations et des droits : [schémas → plusieurs comptes](schemas
 **Depuis le site** : *Plus → Réglages → Serveur → Mise à jour → Tout mettre à jour*. Un badge prévient quand une
 nouvelle version est sur GitHub (vérifié toutes les 6 h). Le service `maj` fait le `git pull`, reconstruit
 **seulement ce qui a changé** et redémarre les services ; si la construction échoue, l'ancienne version continue
-de tourner.
+de tourner. Si la nouvelle version **ne démarre pas** (site muet ou service qui redémarre en boucle), il revient
+tout seul à la version d'avant, sans rien reconstruire.
 
 Schéma du service de mise à jour : [schémas → mise à jour](schemas.md#mise-à-jour-depuis-le-site).
 

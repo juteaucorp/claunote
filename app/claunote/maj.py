@@ -28,8 +28,16 @@ DUREE_MAX = dt.timedelta(hours=3)   # au-delà, une action « en cours » est co
 
 
 def _lu(nom: str) -> dt.datetime | None:
+    chemin = DOSSIER / nom
     try:
-        return _instant((DOSSIER / nom).read_text())
+        return _instant(chemin.read_text())
+    except PermissionError:
+        # Fichier du service maj créé en 600 par un ancien boucle.sh (avant que le site ne tourne plus en root) :
+        # écrit d'un coup à l'heure qu'il contient, donc sa date de modification dit la même chose
+        try:
+            return dt.datetime.fromtimestamp(chemin.stat().st_mtime, dt.timezone.utc)
+        except OSError:
+            return None
     except OSError:
         return None
 
@@ -68,6 +76,8 @@ def etat() -> dict:
         e[cle] = _instant(e.get(cle))
     if e.get("version"):
         e["version"]["le"] = _instant(e["version"].get("le"))
+    if isinstance(e.get("retour"), dict):   # retour arrière automatique après une mise à jour (infra/maj/action.sh)
+        e["retour"]["le"] = _instant(e["retour"].get("le"))
     for n in e.get("nouveautes") or []:
         n["le"] = _instant(n.get("le"))
     e["en_attente"] = (DOSSIER / "demande").exists()

@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 
 import httpx
 
+from claunote import memoire as memoire_ia   # mémoire perso de l'IA (« memoire » ci-dessous = dossier de travail)
 from claunote import (actualites, agent, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
@@ -792,6 +793,8 @@ def _traiter_revision(kd: KDrive, rev: dict):
         contenu, cartes_erreurs = revision.separer_cartes_copie(contenu)
         db.creer_cartes(rev["id"], cartes_erreurs)
     db.maj_revision(rev["id"], "pret", contenu=contenu, reperes=reperes, web=web, controle=controle)
+    if rev["genre"] == "copie":   # ce qui est à retravailler : sa mémoire le garde pour les prochaines révisions
+        memoire_ia.essayer(memoire_ia.apres_copie, rev, contenu)
     sujet = rev.get("sujet") or ""
     if rev["genre"] in revision.GENRES_TEXTE and (sujet.endswith("…") or len(sujet) > revision.TITRE_MAX):
         # Titre raccourci d'une longue demande : celui que l'IA a donné au support est plus parlant
@@ -1584,6 +1587,7 @@ def corriger_oraux():
             oral.update(statut="corrige", correction=correction, corrige_le=le, erreur=None,
                         passages=(oral.get("passages") or []) + [{"le": le, "note": correction["note"]}])
             db.maj_oral(rev["id"], oral)
+            memoire_ia.essayer(memoire_ia.apres_oral, rev, correction)   # ses points à revoir : sa mémoire les garde
             try:
                 notifications.oral_corrige(rev, correction)
             except Exception as e:
@@ -1685,9 +1689,10 @@ def lire_inbox(kd: KDrive) -> list[dict]:
 def indexer_si_calme():
     """Rien d'urgent : on indexe les passages (recherche, chat) ; sur la VM, sans Claude ni kDrive."""
     if not ETAT["reste"] and not ARRET.is_set():
-        n = etape("index des documents", lambda: (index.indexer(20, arrete), index.vectoriser(128, arrete)))
+        n = etape("index des documents", lambda: (index.indexer(20, arrete), index.vectoriser(128, arrete),
+                                                  index.vectoriser_global(96, arrete)))
         # Lots pleins : il reste de l'index à faire, le worker ne s'endort pas 5 min entre deux tours
-        ETAT["index_en_retard"] = bool(n) and (n[0] >= 20 or n[1] >= 128)
+        ETAT["index_en_retard"] = bool(n) and (n[0] >= 20 or n[1] >= 128 or n[2] >= 96)
 
 
 _disque = {"vu": float("-inf")}
@@ -1701,6 +1706,12 @@ def surveiller_disque():
     effaces = nettoyer_cache() + kdrive_seul.elaguer()
     if effaces:
         log(f"cache des scans : {effaces} reste(s) d'anciens traitements effacé(s)")
+    try:
+        versions = db.eclaircir_versions_notes()   # historique des notes : vieilles versions éclaircies, sans plafond
+        if versions:
+            log(f"historique des notes : {versions} vieille(s) version(s) éclaircie(s)")
+    except Exception as e:   # noqa: BLE001 — jamais bloquant pour la surveillance du disque
+        log(f"historique des notes non éclairci : {e}")
     e = disque.etat()
     if e and not disque.a_signaler(e):
         # Place refaite (disque agrandi, ménage) : l'alerte encore en file ne part plus pour rien

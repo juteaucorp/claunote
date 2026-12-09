@@ -702,7 +702,7 @@
       {% for cle in ap.onglets + ap.caches %}{{ onglet_haut(cle) }}{% endfor %}
     </nav>
     <div class="outils">
-      <form action="/recherche" class="recherche-entete"><input name="q" type="search" placeholder="Rechercher…" value="{{ q|default('') }}" aria-label="Rechercher"></form>
+      <form action="/recherche" class="recherche-entete"><input name="q" type="search" placeholder="Rechercher partout…" value="{{ q|default('') }}" aria-label="Rechercher"></form>
       <a href="/recherche" class="bouton-icone loupe" title="Rechercher" aria-label="Rechercher">{{ icone('recherche', 20) }}</a>
       {{ cadenas('bouton-icone') }}
       <details class="menu-plus" data-menu>

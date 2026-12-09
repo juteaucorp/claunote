@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 import httpx
 import markdown
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -31,8 +31,9 @@ from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddle
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
-from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, connexions, db, decoupage, demande, demandes_ia, plafond,
-                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, modeles, notes, notifications, pdf, points, progression,
+from claunote import recherche as recherche_globale
+from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
+                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
@@ -78,7 +79,7 @@ app = FastAPI(title="Claunote", lifespan=lifespan, docs_url=None, redoc_url=None
 # et « /appareils/…/retirer », qui doivent rester réservés au compte), plus les fichiers statiques.
 PUBLIC = frozenset({"/appareil", "/connexion", "/cles/connexion", "/cles/connexion/options", "/manifest.webmanifest",
                     "/sw.js", "/hors-ligne", "/installer", "/certificat.crt", "/invitation", "/conditions",
-                    "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note"})
+                    "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note", "/vivant"})
 # Connecté mais conditions d'utilisation pas encore acceptées (ou changées) : seulement ces pages
 AVANT_CONDITIONS = frozenset({"/conditions", "/tes-donnees", "/deconnexion"})
 _moi: contextvars.ContextVar[dict | None] = contextvars.ContextVar("moi", default=None)
@@ -516,7 +517,7 @@ async def chronometrer(request: Request, call_next):
 # la réponse finale. Déjà compressé (Caddy reçoit Content-Encoding) ou petit (< 1 Ko) : rien ne change.
 # PDF et fichiers téléchargés exclus : peu compressibles, et la lecture par morceaux (Range) des PDF doit rester
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5,
-                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf", "application/octet-stream"))
+                   exclude_content_types=(*DEFAULT_EXCLUDED_CONTENT_TYPES, "application/pdf", "application/octet-stream", "application/zip"))
 
 
 @app.exception_handler(KDriveIndisponible)
@@ -677,6 +678,7 @@ def alerte_urgente() -> dict | None:
 templates.env.globals["alerte_urgente"] = alerte_urgente
 templates.env.globals["nb_alertes_securite"] = securite.nb_nouvelles_alertes
 templates.env.globals["nb_demandes_ia"] = lambda: demandes_ia.nb_en_attente() if comptes.est_admin(moi()) else 0
+templates.env.globals["nb_duels_a_jouer"] = lambda: db.nb_duels_a_jouer(moi()["id"]) if moi() and db.plusieurs_comptes() else 0
 # Page d'une révision ou d'une campagne : la demande d'un compte sans forfait attend-elle l'admin ?
 templates.env.globals["attend_admin"] = lambda e: demandes_ia.attend_admin(e, comptes.peut_claude((e or {}).get("compte_id")))
 templates.env.filters["note"] = pronote.libelle_note
@@ -1045,8 +1047,8 @@ def retirer_appareil(request: Request, ident: str, suite: str = Form("")):
 
 
 @app.get("/compte", response_class=HTMLResponse)
-def page_compte(request: Request):
-    return templates.TemplateResponse(request, "compte.html", _contexte_compte(request))
+def page_compte(request: Request, erreur_export: str = ""):
+    return templates.TemplateResponse(request, "compte.html", _contexte_compte(request, erreur_export=erreur_export[:200]))
 
 
 # --- Face ID / Touch ID (clés d'accès, voir cles.py) ---------------------------
@@ -1252,6 +1254,47 @@ def changer_mot_de_passe(request: Request, actuel: str = Form(...), nouveau: str
         request, message="Mot de passe changé. Les autres appareils devront se reconnecter."))
     _cookie_session(request, r, compte)
     return r
+
+
+@app.post("/compte/export")
+def exporter_donnees(request: Request, mot_de_passe: str = Form(""), originaux: str = Form("")):
+    """Toutes SES données en un zip (formats ouverts, voir export.py) : pour ne jamais être captif. Mot de passe
+    retapé (et cadenas pour un admin : préfixe /compte), jamais pendant « Voir en tant que », jamais en cache,
+    noté au journal de sécurité avec une notification : un PC resté ouvert ne doit pas vider un compte en silence."""
+    if apercu_en_cours():
+        return _refus_apercu(request, apercu_en_cours())
+    compte = db.compte(moi()["id"])
+    limiteur = request.app.state.limiteur
+    ip = appareils.ip_client(request)
+    if limiteur.bloque(ip) or not auth.verifier_compte(compte, mot_de_passe):
+        limiteur.echec(ip)
+        securite.echec("connexion_echec", request, "mot de passe faux (export des données)")
+        return RedirectResponse("/compte?" + urlencode({"erreur_export": "Mot de passe incorrect : rien n'a été exporté."})
+                                + "#export", status_code=303)
+    donnees = export.collecter(compte["id"])
+    avec_originaux = bool(originaux)
+    kd = None
+    if avec_originaux:
+        try:
+            kd = KDrive.from_env()
+        except (KeyError, OSError):   # stockage pas réglé : l'export part sans les originaux (noté dans LISEZMOI)
+            kd = None
+    alerte = ("Toutes les données de ton compte viennent d'être téléchargées. Si ce n'est pas toi : change le mot "
+              "de passe et déconnecte tes autres appareils.")
+    detail = f"par {compte['identifiant']}" + (" (avec les fichiers d'origine)" if avec_originaux else "")
+    # Admin : l'alerte de sécurité arrive sur ses appareils. Autre compte : noté au journal, et la notification
+    # va sur SES appareils à lui (pas une alerte chez l'admin pour une demande normale)
+    securite.noter("export_donnees", request, detail, alerte=alerte if comptes.est_admin(compte) else False)
+    if not comptes.est_admin(compte):
+        threading.Thread(target=lambda: notifications.envoyer_a_tous(
+            "🔒 Tes données ont été téléchargées", alerte, "/compte", "export-donnees", compte_id=compte["id"]),
+            daemon=True).start()
+    nom = export.nom_dossier(donnees) + ".zip"
+    return StreamingResponse(
+        export.flux_zip(donnees, kd, avec_originaux, lire_piece=kdrive_seul.contenu_piece),
+        media_type="application/zip", headers={
+            "Content-Disposition": f'attachment; filename="{nom}"',
+            "Cache-Control": "no-store, max-age=0", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
 # --- Installation : assistant pas à pas, puis Réglages → Configuration du site (installation.py, reglages.py) -------
@@ -2197,6 +2240,62 @@ def enregistrer_profil(formation: str = Form(""), alternance: str = Form(""), en
                             status_code=303)
 
 
+# --- Ma mémoire IA (memoire.py) : ce que l'IA retient de toi, à voir, corriger, effacer ------------------------
+
+def _mon_id() -> int:
+    return (moi() or {}).get("id") or 1
+
+
+@app.get("/reglages/memoire", response_class=HTMLResponse)
+def page_memoire(request: Request, message: str = ""):
+    compte_id = _mon_id()
+    souvenirs = memoire.liste(compte_id)
+    par_genre = {g: [s for s in souvenirs if s["genre"] == g] for g in memoire.GENRES}
+    return templates.TemplateResponse(request, "memoire.html", {
+        "message": message, "reglage": memoire.reglage(compte_id), "par_genre": par_genre, "nb": len(souvenirs),
+        "genres": memoire.GENRES, "pluriels": memoire.PLURIELS, "sources": memoire.SOURCES, "texte_max": memoire.TEXTE_MAX,
+        "lus": {s["id"] for s in memoire.choisir(souvenirs)}, "bloc": memoire.bloc(compte_id)})
+
+
+def _retour_memoire(message: str):
+    return RedirectResponse("/reglages/memoire?message=" + quote(message), status_code=303)
+
+
+@app.post("/reglages/memoire/ajouter")
+def memoire_ajouter(texte: str = Form(""), genre: str = Form("preference")):
+    if not memoire.active(_mon_id()):
+        return _retour_memoire("Mémoire coupée : rallume-la pour ajouter quelque chose.")
+    ok = memoire.ajouter(_mon_id(), texte[:1000], genre)
+    return _retour_memoire("C'est retenu : l'IA en tient compte dès maintenant." if ok else "Rien à retenir.")
+
+
+@app.post("/reglages/memoire/{souvenir_id}/oublier")
+def memoire_oublier(souvenir_id: int):
+    memoire.oublier(_mon_id(), souvenir_id)
+    return _retour_memoire("Oublié : l'IA ne le lira plus et ne le réapprendra pas.")
+
+
+@app.post("/reglages/memoire/{souvenir_id}/epingler")
+def memoire_epingler(souvenir_id: int, oui: str = Form("1")):
+    memoire.epingler(_mon_id(), souvenir_id, oui == "1")
+    return _retour_memoire("Épinglé : toujours lu par l'IA." if oui == "1" else "Désépinglé.")
+
+
+@app.post("/reglages/memoire/activer")
+def memoire_activer(active: str = Form("1")):
+    memoire.regler(_mon_id(), active=active == "1")
+    return _retour_memoire("Mémoire allumée : l'IA apprend de tes révisions." if active == "1"
+                           else "Mémoire coupée : l'IA n'apprend plus rien et ne lit plus ce qu'elle sait.")
+
+
+@app.post("/reglages/memoire/effacer")
+def memoire_effacer(confirmer: str = Form("")):
+    if confirmer != "oui":
+        raise HTTPException(400, "confirmation manquante")
+    n = memoire.tout_effacer(_mon_id())
+    return _retour_memoire(f"Mémoire effacée ({n} élément{'s' if n > 1 else ''}) : rien d'avant ne sera réappris.")
+
+
 def _resume_serveur() -> dict:
     """Une ligne pour l'entrée « Serveur » des Réglages : le plus urgent d'abord (panne, pause, disque, mise à jour)."""
     panne = _sans_erreur(bandeau_service)
@@ -2221,7 +2320,9 @@ def page_reglages(request: Request):
     moi_ = getattr(request.state, "compte", None) or {}
     admin = comptes.est_admin(moi_)
     ctx = {"abonnes": len(_sans_erreur(db.abonnements, []) or []), "admin": admin,
-           "profil_rempli": _sans_erreur(lambda: profil.rempli(profil.lire(moi_.get("id") or 1)), 0)}
+           "profil_rempli": _sans_erreur(lambda: profil.rempli(profil.lire(moi_.get("id") or 1)), 0),
+           "nb_souvenirs": len(_sans_erreur(lambda: memoire.liste(moi_.get("id") or 1), []) or []),
+           "memoire_active": _sans_erreur(lambda: memoire.active(moi_.get("id") or 1), True)}
     if admin:
         ctx.update({
             "nb_comptes": len(_sans_erreur(db.comptes, []) or []),
@@ -2609,31 +2710,54 @@ PAR_PAGE_RECHERCHE = 30
 
 
 @app.get("/recherche", response_class=HTMLResponse)
-def recherche(request: Request, q: str = "", page: str = ""):
-    """Résultats exacts (tous les mots), par pages de 30 (aucune limite : « Résultats suivants »), puis « aussi en
-    rapport » : passages proches par les mots ou le sens (première page seulement)."""
-    page = max(_entier_ou_rien(page) or 1, 1)
-    resultats = db.recherche(q, PAR_PAGE_RECHERCHE + 1, (page - 1) * PAR_PAGE_RECHERCHE) if q.strip() else []
-    suivante = len(resultats) > PAR_PAGE_RECHERCHE
-    resultats = resultats[:PAR_PAGE_RECHERCHE]
-    total = len(resultats) + (page - 1) * PAR_PAGE_RECHERCHE
-    if suivante or page > 1:
-        total = db.recherche_total(q)
-    proches = []
-    if q.strip() and page == 1:
-        try:
-            vecteur = index.vecteur_question(q) if not ressources.sature() else None
-            vus = {r["id"] for r in resultats}
-            for p in question.reordonner(q, db.chercher_passages(question.requete(q), vecteur, limite=20), 20):
-                if p["document_id"] not in vus:
-                    vus.add(p["document_id"])
-                    proches.append({**p, "id": p["document_id"]})
-        except Exception as e:  # index pas encore créé : la recherche exacte suffit
-            print(f"recherche par passages impossible : {e}", flush=True)
-    dans_notes = db.chercher_notes(q, None) if q.strip() and page == 1 and comptes.peut(moi(), "notes") else []
-    return templates.TemplateResponse(request, "recherche.html", {
-        "q": q, "resultats": resultats, "proches": proches[:8], "dans_notes": dans_notes, "total": total,
-        "page": page, "suivante": suivante, "debut": (page - 1) * PAR_PAGE_RECHERCHE})
+def recherche(request: Request, q: str = "", page: str = "", dans: str = ""):
+    """Recherche globale (recherche.py) : cours, notes, révisions et Actualités, par les mots et par le sens.
+    « Tout » : les meilleurs de chaque rubrique ; une rubrique ouverte (`dans`) : tous ses résultats. Cours :
+    résultats exacts (tous les mots) par pages de 30, sans limite, puis « aussi en rapport » (passages proches)."""
+    rubriques = recherche_globale.rubriques(moi())
+    dans = dans if dans in dict(rubriques) else ""
+    page = max(_entier_ou_rien(page) or 1, 1) if dans == "cours" else 1
+    contexte = {"q": q, "dans": dans, "rubriques_recherche": rubriques, "trouves": {}, "sections": {}, "resultats": [],
+                "proches": [], "total": 0, "page": page, "suivante": False, "debut": (page - 1) * PAR_PAGE_RECHERCHE,
+                "genres": revision.COURTS, "moi_id": (moi() or {}).get("id")}
+    if not q.strip():
+        return templates.TemplateResponse(request, "recherche.html", contexte)
+    vecteur = recherche_globale.vecteur(q)
+    if "cours" in dict(rubriques) and dans in ("", "cours"):
+        _recherche_cours(q, page, vecteur, dans == "cours", contexte)
+    for cle, _ in rubriques:
+        if cle != "cours" and dans in ("", cle):
+            montrer = recherche_globale.MAX if dans else recherche_globale.PAR_RUBRIQUE
+            contexte["sections"][cle], contexte["trouves"][cle] = recherche_globale.chercher(cle, q, vecteur, montrer)
+    return templates.TemplateResponse(request, "recherche.html", contexte)
+
+
+def _recherche_cours(q: str, page: int, vecteur, ouverte: bool, contexte: dict) -> None:
+    """Cours de la recherche : les siens et les cours publics des autres (comme la Bibliothèque)."""
+    par_page = PAR_PAGE_RECHERCHE if ouverte else recherche_globale.PAR_RUBRIQUE
+    with db.partages():
+        resultats = db.recherche(q, par_page + 1, (page - 1) * par_page)
+        suivante = len(resultats) > par_page
+        resultats = resultats[:par_page]
+        total = len(resultats) + (page - 1) * par_page
+        if suivante or page > 1:
+            total = db.recherche_total(q)
+        proches = []
+        if page == 1:
+            try:
+                vus = {r["id"] for r in resultats}
+                for p in question.reordonner(q, db.chercher_passages(question.requete(q), vecteur, limite=20), 20):
+                    if p["document_id"] not in vus:
+                        vus.add(p["document_id"])
+                        proches.append({**p, "id": p["document_id"], "par_sens": True})
+            except Exception as e:  # index pas encore créé : la recherche exacte suffit
+                print(f"recherche par passages impossible : {e}", flush=True)
+    proches = proches[:8]
+    contexte.update(resultats=resultats, proches=proches, total=total, suivante=suivante and ouverte)
+    contexte["trouves"]["cours"] = total + len(proches)
+    if not ouverte:   # « Tout » : les meilleurs cours, complétés par les plus proches
+        contexte["resultats"] = (resultats + proches)[:recherche_globale.PAR_RUBRIQUE]
+        contexte["proches"] = []
 
 
 @app.get("/a-verifier", response_class=HTMLResponse)
@@ -3314,6 +3438,14 @@ async def revision_faite(request: Request, rev_id: int):
         except ValueError:
             raise HTTPException(400, "score invalide")
     db.marquer_fait(rev_id, fait, score)
+    if score and f.get("ratees") is not None:   # quiz corrigé : questions ratées → sa mémoire (memoire.py)
+        try:
+            ratees = [int(x) for x in str(f["ratees"]).split(",") if x.strip()][:200]
+        except ValueError:
+            ratees = []
+        rev = db.revision(rev_id)
+        if rev and rev["genre"] == "quiz":
+            memoire.essayer(memoire.apres_quiz, rev, ratees, (moi() or {}).get("id"))
     if request.headers.get("HX-Request"):
         return HTMLResponse("", headers={"HX-Refresh": "true"})
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
@@ -3791,6 +3923,7 @@ def poser_question(request: Request, question_: str = Form("", alias="question")
         niveau, _, matiere = portee.partition("|")
         conv = db.conversation(db.creer_conversation(question.titre(q), niveau, matiere))
     eleve_id = db.ajouter_message(conv["id"], "eleve", q)
+    memoire.essayer(memoire.apres_question, q, (moi() or {}).get("id"))   # « retiens que… », « plus simple »
     reponse_id = _lancer_reponse(conv, q, mode)
     if nouvelle or not request.headers.get("HX-Request"):
         url = f"/demander/{conv['id']}"
@@ -4208,6 +4341,7 @@ def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(
     if carte is None or note not in revision.NOTES:
         raise HTTPException(400, "carte ou note invalide")
     db.maj_carte(carte_id, note, revision.repetition(carte, note))
+    memoire.essayer(memoire.apres_carte, carte_id, (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
     return RedirectResponse("/cartes/session" + (f"?paquet={paquet}" if paquet else ""), status_code=303)
 
 
@@ -4240,6 +4374,18 @@ def export_anki(paquet: int | None = None):
 # --- PWA (appli installable) -------------------------------------------------
 
 STATIC = Path(__file__).parent / "static"
+
+
+@app.get("/vivant")
+def vivant():
+    """Le site répond et joint la base : vérifié par le service maj juste après une mise à jour (sinon, retour
+    automatique à la version d'avant). Rien d'autre n'est dit : ni version, ni détail d'erreur."""
+    try:
+        with db.connect() as c:
+            c.execute("SELECT 1")
+    except Exception:
+        return Response("base injoignable", status_code=503, media_type="text/plain")
+    return Response("ok", media_type="text/plain")
 
 
 @app.get("/manifest.webmanifest")
@@ -5221,6 +5367,26 @@ def date_note(d: dt.datetime | None) -> str:
 templates.env.filters["date_note"] = date_note
 
 
+_JOURS_LONGS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_MOIS_LONGS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+               "novembre", "décembre")
+
+
+def jour_humain(d: dt.datetime) -> str:
+    """« Aujourd'hui », « Hier », « lundi 7 décembre » (avec l'année si ce n'est pas celle-ci)."""
+    d = d.astimezone(pronote.PARIS)
+    auj = dt.datetime.now(pronote.PARIS).date()
+    if d.date() == auj:
+        return "Aujourd'hui"
+    if (auj - d.date()).days == 1:
+        return "Hier"
+    texte = f"{_JOURS_LONGS[d.weekday()]} {d.day} {_MOIS_LONGS[d.month - 1]}"
+    return texte if d.year == auj.year else f"{texte} {d.year}"
+
+
+templates.env.globals["jour_humain"] = jour_humain
+
+
 def rendu_note(texte: str | None, cochables: bool = False) -> Markup:
     return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))
 
@@ -5507,6 +5673,66 @@ def lier_note(note_id: int, document_id: str = Form(""), suite: str = Form("")):
     return RedirectResponse(_suite_sure(suite) if suite else f"/notes/{note_id}", status_code=303)
 
 
+def _note_lisible_historique(note_id: int) -> dict:
+    """L'historique se lit comme la note elle-même (son auteur, l'admin en « Tout voir ») ; jamais partagé."""
+    n = db.note(note_id)
+    if n is None:
+        raise HTTPException(404)
+    return n
+
+
+@app.get("/notes/{note_id}/historique", response_class=HTMLResponse)
+def historique_note(request: Request, note_id: int):
+    """Les versions gardées d'une note (fin de chaque séance d'écriture, avant un gros changement…)."""
+    n = _note_lisible_historique(note_id)
+    lignes = notes.avec_ecarts(db.versions_note(note_id), n)
+    modifiable = _a_l_auteur(n) and not apercu_en_cours()
+    return templates.TemplateResponse(request, "note_historique.html", {"n": n, "lignes": lignes,
+                                                                        "modifiable": modifiable})
+
+
+@app.get("/notes/{note_id}/historique/{version_id}", response_class=HTMLResponse)
+def version_de_note(request: Request, note_id: int, version_id: int, vue: str = "changements"):
+    """Une version : ce qui a changé depuis (par rapport à la note actuelle), ou son texte mis en forme."""
+    n = _note_lisible_historique(note_id)
+    v = db.version_note(note_id, version_id)
+    if v is None:
+        raise HTTPException(404)
+    toutes = db.versions_note(note_id)
+    rang = next((i for i, x in enumerate(toutes) if x["id"] == v["id"]), 0)
+    plus_recente = toutes[rang - 1] if rang > 0 else None
+    plus_ancienne = toutes[rang + 1] if rang + 1 < len(toutes) else None
+    identique = v["contenu"] == n["contenu"] and (v["titre"] or "") == (n["titre"] or "")
+    return templates.TemplateResponse(request, "note_version.html", {
+        "n": n, "v": v, "vue": "texte" if vue == "texte" else "changements",
+        # Lu comme « si je reviens à cette version » : de la note actuelle vers la version
+        "blocs": notes.differences(n["contenu"], v["contenu"]), "identique": identique,
+        "ecart": notes.ecart_mots(n["contenu"], v["contenu"]),
+        "rendu": rendu_note(v["contenu"]), "plus_recente": plus_recente, "plus_ancienne": plus_ancienne,
+        "modifiable": _a_l_auteur(n) and not apercu_en_cours()})
+
+
+@app.post("/notes/{note_id}/historique/{version_id}/retour")
+def revenir_a_version(note_id: int, version_id: int):
+    """Remet la note comme dans cette version ; l'état actuel est gardé dans l'historique avant (réversible)."""
+    _note_a_moi(note_id)
+    if db.revenir_version_note(note_id, version_id) is None:
+        raise HTTPException(404)
+    return RedirectResponse(f"/notes/{note_id}?retour=1", status_code=303)
+
+
+@app.post("/notes/{note_id}/historique/{version_id}/copie")
+def copie_de_version(note_id: int, version_id: int):
+    """Une nouvelle note avec le texte de cette version, sans toucher à la note actuelle."""
+    n = _note_a_moi(note_id)
+    v = db.version_note(note_id, version_id)
+    if v is None:
+        raise HTTPException(404)
+    titre = f"{v['titre'] or notes.titre_affiche(n)} (version du {v['le'].astimezone(pronote.PARIS):%d/%m})"
+    copie = db.creer_note(titre[:notes.TITRE_MAX], v["contenu"], n["niveau"], n["matiere"], n["document_id"])
+    return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
+
+
 @app.post("/notes/{note_id}/{action}")
 def action_note(note_id: int, action: str, suite: str = Form("")):
     n = _note_a_moi(note_id)
@@ -5754,3 +5980,206 @@ def decider_demande(quoi: str, item_id: int, reponse: str = Form(...), raison: s
     if reponse == "oui":
         db.demander_scan()   # le worker la prend tout de suite
     return RedirectResponse("/demandes", status_code=303)
+
+
+# --- Mode duel : quiz en temps réel contre un autre compte, sans IA (duel.py) ---
+
+def _maintenant_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _adversaires_possibles(moi_: dict) -> list[dict]:
+    """Comptes actifs qui ont le droit Réviser, sauf soi."""
+    return [k for k in db.comptes() if k["id"] != moi_["id"] and comptes.utilisable(k) and not k.get("supprime_le")
+            and comptes.peut(k, "reviser")]
+
+
+def _quiz_pour_duel(rev_id: int, moi_: dict) -> dict | None:
+    """Un quiz prêt à soi, ou un quiz public d'un autre compte."""
+    rev = db.revision(rev_id)
+    if not rev or rev.get("compte_id") != moi_["id"]:
+        rev = db.revision_partagee(rev_id)
+    if not rev or rev["genre"] != "quiz" or rev["statut"] != "pret":
+        return None
+    return rev
+
+
+def _nom(k: dict) -> str:
+    return k.get("nom") or k["identifiant"]
+
+
+def _duel_ou_404(duel_id: int) -> dict:
+    d = db.duel(duel_id, moi()["id"])
+    if d is None:
+        raise HTTPException(404)
+    return d
+
+
+def _bilan_duels(lignes: list[dict], moi_id: int) -> dict:
+    bilan = {"victoires": 0, "defaites": 0, "nuls": 0}
+    for d in lignes:
+        if d["statut"] == "fini":
+            g = duel.gagnant(d, d["debut_ms"] + 10**12)
+            bilan["nuls" if g is None else "victoires" if g == moi_id else "defaites"] += 1
+    return bilan
+
+
+@app.get("/duels", response_class=HTMLResponse)
+def page_duels(request: Request, quiz: int | None = None):
+    moi_ = moi()
+    db.expirer_duels(duel.EXPIRE_INVITATION)
+    lignes = db.duels_du_compte(moi_["id"])
+    for d in lignes:
+        if d["statut"] == "fini":
+            s = duel.scores(d, d["debut_ms"] + 10**12)
+            d["mes_points"], d["ses_points"] = s[moi_["id"]]["points"], s[duel.adversaire_de(d, moi_["id"])]["points"]
+    mes_quiz = [r for r in db.historique(genre="quiz", limite=100)[0] if r["statut"] == "pret"]
+    publics = [r for r in (db.partages_revisions() if db.plusieurs_comptes() else []) if r["genre"] == "quiz"]
+    return templates.TemplateResponse(request, "duels.html", {
+        "lignes": lignes, "bilan": _bilan_duels(lignes, moi_["id"]), "moi_id": moi_["id"],
+        "mes_quiz": mes_quiz, "publics": publics, "choisi": quiz, "adversaires": _adversaires_possibles(moi_),
+        "durees": duel.DUREES, "duree_defaut": duel.DUREE_DEFAUT, "nombres": duel.NOMBRES,
+        "nombre_defaut": duel.NOMBRE_DEFAUT})
+
+
+@app.post("/duels")
+def creer_duel(quiz: int = Form(...), adversaire: int = Form(...), nombre: int = Form(duel.NOMBRE_DEFAUT),
+               duree: int = Form(duel.DUREE_DEFAUT)):
+    moi_ = moi()
+    rev = _quiz_pour_duel(quiz, moi_)
+    if rev is None:
+        raise HTTPException(404, "quiz introuvable")
+    adv = next((k for k in _adversaires_possibles(moi_) if k["id"] == adversaire), None)
+    if adv is None:
+        raise HTTPException(400, "ce compte ne peut pas être défié")
+    if duree not in duel.DUREES or (nombre and nombre not in duel.NOMBRES):
+        raise HTTPException(400, "réglage invalide")
+    questions = duel.tirer_questions(json.loads(rev["contenu"] or "[]"), nombre)
+    if not questions:
+        raise HTTPException(400, "ce quiz n'a pas de question")
+    duel_id = db.creer_duel(moi_["id"], adv["id"], rev["id"], rev["sujet"], questions, duree)
+    db.notifier_compte(adv["id"], f"duel:{duel_id}", f"⚔️ {_nom(moi_)} te défie en duel",
+                       f"{rev['sujet']} · {len(questions)} questions. Ouvre le duel pour accepter.", f"/duel/{duel_id}")
+    return RedirectResponse(f"/duel/{duel_id}", status_code=303)
+
+
+def _recap_duel(d: dict, moi_id: int) -> list[dict]:
+    lui = duel.adversaire_de(d, moi_id)
+    recap = []
+    for e in duel.deroule(d):
+        q = d["questions"][e["i"]]
+        mien, sien = duel._reponse(d, moi_id, e["i"]), duel._reponse(d, lui, e["i"])
+        recap.append({"q": q, "mon_choix": mien["choix"] if mien else None, "son_choix": sien["choix"] if sien else None,
+                      "mes_points": duel.points(d, moi_id, e["i"], e["ouvre"]),
+                      "ses_points": duel.points(d, lui, e["i"], e["ouvre"])})
+    return recap
+
+
+@app.get("/duel/{duel_id}", response_class=HTMLResponse)
+def page_duel(request: Request, duel_id: int):
+    d = _duel_ou_404(duel_id)
+    moi_id = moi()["id"]
+    lui = duel.adversaire_de(d, moi_id)
+    contexte = {"d": d, "moi_id": moi_id, "lui_nom": d["createur_nom"] if lui == d["createur_id"] else d["adversaire_nom"],
+                "je_defie": d["createur_id"] == moi_id, "duel_expire": duel.EXPIRE_INVITATION // 60}
+    if d["statut"] == "fini":
+        fin = d["debut_ms"] + 10**12
+        s = duel.scores(d, fin)
+        contexte.update(recap=_recap_duel(d, moi_id), mes=s[moi_id], siens=s[lui], gagnant=duel.gagnant(d, fin))
+    return templates.TemplateResponse(request, "duel.html", contexte)
+
+
+@app.get("/duel/{duel_id}/etat")
+def etat_duel(duel_id: int, q: int = -1):
+    """Interrogé chaque seconde par la page du duel : étape, temps restant, scores, question en cours."""
+    moi_id = moi()["id"]
+    d = _duel_ou_404(duel_id)
+    maintenant = _maintenant_ms()
+    if not apercu_en_cours():   # « Voir en tant que » : l'admin regarde sans être « là » à la place du joueur
+        if d["statut"] in ("invite", "pret", "en_cours") and maintenant - int((d["presence"] or {}).get(str(moi_id), 0)) > 2000:
+            db.noter_presence_duel(duel_id, moi_id, maintenant)
+            d["presence"] = {**(d["presence"] or {}), str(moi_id): maintenant}
+        if d["statut"] in ("invite", "pret") and d["cree_le"].timestamp() * 1000 < maintenant - duel.EXPIRE_INVITATION * 1000:
+            db.expirer_duels(duel.EXPIRE_INVITATION)
+            d = _duel_ou_404(duel_id)
+        if d["statut"] == "pret" and all(maintenant - int((d["presence"] or {}).get(str(j), 0)) <= duel.PRESENT * 1000
+                                         for j in duel.joueurs(d)):
+            if db.changer_statut_duel(duel_id, ("pret",), "en_cours", debut_ms=maintenant):
+                d = _duel_ou_404(duel_id)
+            else:
+                d = _duel_ou_404(duel_id)   # l'autre page l'a lancé au même moment : son heure de départ
+        if d["statut"] == "en_cours" and duel.phase(d, maintenant)["etape"] == "fini":
+            db.changer_statut_duel(duel_id, ("en_cours",), "fini")
+            d["statut"] = "fini"
+    lui = duel.adversaire_de(d, moi_id)
+    p = duel.phase(d, maintenant) if d["statut"] in ("en_cours", "fini") else {"etape": "attente"}
+    s = duel.scores(d, maintenant) if d.get("debut_ms") is not None else {moi_id: {"points": 0, "bonnes": 0}, lui: {"points": 0, "bonnes": 0}}
+    present = maintenant - int((d["presence"] or {}).get(str(lui), 0)) <= duel.PRESENT * 1000
+    rep = {"statut": d["statut"], "etape": p["etape"], "n": len(d["questions"]),
+           "reste": max(0, p["fin"] - maintenant) if "fin" in p else None, "duree": d["duree"] * 1000,
+           "moi": s[moi_id], "lui": {**s[lui], "present": present}}
+    if "i" in p:
+        i = p["i"]
+        rep["i"] = i
+        mien, sien = duel._reponse(d, moi_id, i), duel._reponse(d, lui, i)
+        rep["mon_choix"] = mien["choix"] if mien else None
+        rep["lui"]["a_repondu"] = sien is not None
+        if q != i:
+            rep["html"] = templates.env.get_template("_duel_question.html").render(q=d["questions"][i], i=i, n=len(d["questions"]))
+        if p["etape"] == "revelation":
+            question = d["questions"][i]
+            rep["revelation"] = {
+                "bonne": question["reponse"], "son_choix": sien["choix"] if sien else None,
+                "mes_points": duel.points(d, moi_id, i, p["ouvre"]), "ses_points": duel.points(d, lui, i, p["ouvre"]),
+                "explication": str(templates.env.filters["maths"](question.get("explication") or ""))}
+    return JSONResponse(rep, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/duel/{duel_id}/repondre")
+def repondre_duel(duel_id: int, i: int = Form(...), choix: int = Form(...)):
+    moi_id = moi()["id"]
+    d = _duel_ou_404(duel_id)
+    maintenant = _maintenant_ms()
+    if not 0 <= i < len(d["questions"]) or not 0 <= choix < len(d["questions"][i]["choix"]):
+        raise HTTPException(400)
+    if not duel.peut_repondre(d, moi_id, i, maintenant) or not db.repondre_duel(duel_id, moi_id, i, choix, maintenant):
+        return JSONResponse({"ok": False}, status_code=409)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/duel/{duel_id}/accepter")
+def accepter_duel(duel_id: int):
+    d = _duel_ou_404(duel_id)
+    if d["adversaire_id"] != moi()["id"]:
+        raise HTTPException(403)
+    if db.changer_statut_duel(duel_id, ("invite",), "pret"):
+        db.notifier_compte(d["createur_id"], f"duel:{duel_id}:accepte", f"⚔️ {d['adversaire_nom']} accepte ton duel",
+                           f"{d['sujet']} : ouvre le duel, il commence dès que vous êtes là tous les deux.",
+                           f"/duel/{duel_id}")
+    return RedirectResponse(f"/duel/{duel_id}", status_code=303)
+
+
+@app.post("/duel/{duel_id}/refuser")
+def refuser_duel(duel_id: int):
+    d = _duel_ou_404(duel_id)
+    moi_id = moi()["id"]
+    if d["adversaire_id"] == moi_id:
+        db.changer_statut_duel(duel_id, ("invite", "pret"), "refuse")
+    else:
+        db.changer_statut_duel(duel_id, ("invite", "pret"), "annule")
+    return RedirectResponse("/duels", status_code=303)
+
+
+@app.post("/duel/{duel_id}/revanche")
+def revanche_duel(duel_id: int):
+    """Mêmes questions dans un autre ordre, contre le même compte (c'est soi qui défie cette fois)."""
+    d = _duel_ou_404(duel_id)
+    moi_ = moi()
+    lui = duel.adversaire_de(d, moi_["id"])
+    if d["statut"] != "fini" or not any(k["id"] == lui for k in _adversaires_possibles(moi_)):
+        raise HTTPException(400)
+    questions = duel.tirer_questions(d["questions"], 0)
+    nouveau = db.creer_duel(moi_["id"], lui, d["revision_id"], d["sujet"], questions, d["duree"])
+    db.notifier_compte(lui, f"duel:{nouveau}", f"⚔️ {_nom(moi_)} veut sa revanche",
+                       f"{d['sujet']} · {len(questions)} questions. Ouvre le duel pour accepter.", f"/duel/{nouveau}")
+    return RedirectResponse(f"/duel/{nouveau}", status_code=303)

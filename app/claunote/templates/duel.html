@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}Duel : {{ d.sujet|truncate(60) }}{% endblock %}
+{% block contenu %}
+{% include "_reviser.html" %}
+<p class="fil"><a href="/reviser">Réviser</a> › <a href="/duels">Duels</a></p>
+<h1 class="titre-duel">{{ d.sujet }}</h1>
+
+<div class="carte tableau-duel" id="tableau">
+  <div class="joueur moi"><span class="nom">Toi</span><strong class="points" id="pts-moi">{{ mes.points if mes else 0 }}</strong></div>
+  <div class="contre">{{ icone('duel', 22) }}</div>
+  <div class="joueur lui"><span class="nom">{{ lui_nom }} <i class="presence" id="presence" title="sur la page du duel"></i></span><strong class="points" id="pts-lui">{{ siens.points if siens else 0 }}</strong></div>
+</div>
+
+{% if d.statut == 'fini' %}
+{# Résultat : gagnant, puis chaque question avec la bonne réponse et vos deux choix #}
+<div class="carte resultat-duel {{ 'gagne' if gagnant == moi_id else 'perdu' if gagnant else 'nul' }}">
+  <strong>{% if gagnant == moi_id %}🏆 Tu gagnes !{% elif gagnant %}{{ lui_nom }} gagne.{% else %}Égalité parfaite.{% endif %}</strong>
+  <span class="doux">{{ mes.bonnes }}/{{ d.questions|length }} bonnes réponses pour toi, {{ siens.bonnes }}/{{ d.questions|length }} pour {{ lui_nom }}.</span>
+  <form method="post" action="/duel/{{ d.id }}/revanche"><button class="principal">{{ icone('relancer', 18) }} Revanche</button></form>
+</div>
+{% for r in recap %}
+<details class="carte question recap">
+  <summary><span class="num-q {{ 'ok' if r.mes_points else 'ko' }}">{{ loop.index }}</span> <span>{{ r.q.question|maths }}</span>
+    <span class="doux pts-recap">+{{ r.mes_points }} / +{{ r.ses_points }}</span></summary>
+  {% for c in r.q.choix %}
+  <div class="choix-q {{ 'bonne' if loop.index0 == r.q.reponse else 'fausse' if loop.index0 in (r.mon_choix, r.son_choix) }}">
+    <span class="lettre">{{ 'ABCDEFGH'[loop.index0] }}</span><span>{{ c|maths }}</span>
+    <span class="qui">{% if loop.index0 == r.mon_choix %}<em>toi</em>{% endif %}{% if loop.index0 == r.son_choix %}<em>{{ lui_nom }}</em>{% endif %}</span></div>
+  {% endfor %}
+  {% if r.q.explication %}<p class="doux">{{ r.q.explication|maths }}</p>{% endif %}
+</details>
+{% endfor %}
+
+{% elif d.statut in ('refuse', 'annule', 'expire') %}
+<div class="carte"><p>{% if d.statut == 'refuse' %}{{ lui_nom }} a refusé ce duel.{% elif d.statut == 'annule' %}Duel annulé.{% else %}Duel expiré : personne ne l'a lancé à temps ({{ duel_expire }} min).{% endif %}</p>
+  <a class="bouton" href="/duels">Retour aux duels</a></div>
+
+{% else %}
+{# Salle d'attente puis partie : la page demande l'état au serveur chaque seconde #}
+<div class="carte attente-duel" id="attente">
+  {% if d.statut == 'invite' and not je_defie %}
+    <p><strong>{{ lui_nom }}</strong> te défie : {{ d.questions|length }} questions, {{ d.duree }} s chacune.</p>
+    <div class="actions">
+      <form method="post" action="/duel/{{ d.id }}/accepter"><button class="principal">Accepter</button></form>
+      <form method="post" action="/duel/{{ d.id }}/refuser"><button>Refuser</button></form>
+    </div>
+  {% else %}
+    <p id="texte-attente">{% if d.statut == 'invite' %}En attente de <strong>{{ lui_nom }}</strong> : une notification lui a été envoyée.{% else %}Le duel commence dès que vous êtes là tous les deux…{% endif %}</p>
+    <p class="doux petit">{{ d.questions|length }} questions · {{ d.duree }} s chacune · garde cette page ouverte.</p>
+    {% if d.statut in ('invite', 'pret') %}<form method="post" action="/duel/{{ d.id }}/refuser"><button>{{ 'Annuler le défi' if je_defie else 'Abandonner' }}</button></form>{% endif %}
+  {% endif %}
+</div>
+<div class="decompte" id="decompte" hidden><span id="chiffre">5</span></div>
+<div id="jeu" hidden>
+  <div class="barre-progres chrono"><span id="chrono"></span></div>
+  <p class="doux etat-lui" id="etat-lui"></p>
+  <div id="question"></div>
+</div>
+<script>
+  (() => {
+    const id = {{ d.id }}, lui = {{ lui_nom|tojson }};
+    const $ = (s) => document.getElementById(s);
+    let qVue = -1, fin = 0, duree = {{ d.duree * 1000 }}, etape = "", envoi = false;
+    const lettres = "ABCDEFGH";
+    function chrono() {
+      const reste = Math.max(0, fin - performance.now());
+      if (etape === "question") $("chrono").style.width = (100 * reste / duree) + "%";
+      if (etape === "decompte") $("chiffre").textContent = Math.max(1, Math.ceil(reste / 1000));
+      requestAnimationFrame(chrono);
+    }
+    requestAnimationFrame(chrono);
+    function choisir(b) {
+      if (envoi || etape !== "question" || document.querySelector(".choix-duel.choisi")) return;
+      envoi = true;
+      b.classList.add("choisi");
+      if (navigator.vibrate) navigator.vibrate(10);
+      fetch(`/duel/${id}/repondre`, { method: "POST", credentials: "same-origin",
+        body: new URLSearchParams({ i: qVue, choix: b.dataset.choix }) })
+        .then((r) => { if (!r.ok) b.classList.remove("choisi"); })
+        .finally(() => { envoi = false; tour(); });
+    }
+    function afficher(e) {
+      $("pts-moi").textContent = e.moi.points;
+      $("pts-lui").textContent = e.lui.points;
+      $("presence").classList.toggle("la", e.lui.present);
+      if (e.statut === "fini" || e.etape === "fini") { location.reload(); return; }
+      if (["refuse", "annule", "expire"].includes(e.statut)) { location.reload(); return; }
+      etape = e.etape;
+      if (e.reste != null) fin = performance.now() + e.reste;
+      duree = e.duree;
+      if (e.statut === "pret" && $("texte-attente")) {
+        $("texte-attente").textContent = e.lui.present ? "Vous êtes là tous les deux : c'est parti…"
+          : `${lui} a accepté. Le duel commence dès que ${lui} ouvre cette page.`;
+      }
+      $("attente").hidden = !["attente"].includes(e.etape);
+      $("decompte").hidden = e.etape !== "decompte";
+      $("jeu").hidden = !["question", "revelation"].includes(e.etape);
+      if (e.html) { $("question").innerHTML = e.html; qVue = e.i;
+        $("question").querySelectorAll(".choix-duel").forEach((b) => b.addEventListener("click", () => choisir(b))); }
+      const boutons = [...$("question").querySelectorAll(".choix-duel")];
+      if (e.mon_choix != null && boutons[e.mon_choix]) boutons[e.mon_choix].classList.add("choisi");
+      boutons.forEach((b) => { b.disabled = e.etape !== "question" || e.mon_choix != null; });
+      if (e.etape === "question") {
+        $("etat-lui").textContent = e.lui.a_repondu ? `${lui} a répondu.` : `${lui} réfléchit…`;
+      } else if (e.etape === "revelation" && e.revelation) {
+        const r = e.revelation;
+        boutons.forEach((b, k) => {
+          b.classList.toggle("bonne", k === r.bonne);
+          b.classList.toggle("fausse", k !== r.bonne && (k === e.mon_choix || k === r.son_choix));
+          const qui = [];
+          if (k === e.mon_choix) qui.push("toi");
+          if (k === r.son_choix) qui.push(lui);
+          b.querySelector(".qui").textContent = qui.join(" · ");
+        });
+        $("etat-lui").textContent = `Toi +${r.mes_points} · ${lui} +${r.ses_points}` + (e.i + 1 < e.n ? " · question suivante…" : " · résultat…");
+        const ex = $("question").querySelector(".explication-duel");
+        if (ex && r.explication) { ex.innerHTML = r.explication; ex.hidden = false; }
+      }
+    }
+    let attente = null;
+    function tour() {
+      clearTimeout(attente);
+      fetch(`/duel/${id}/etat?q=${qVue}`, { credentials: "same-origin", cache: "no-store" })
+        .then((r) => r.ok ? r.json() : Promise.reject(r))
+        .then(afficher)
+        .catch(() => {})
+        .finally(() => {
+          // Plus souvent près d'un changement d'étape, sinon chaque seconde (2 s en salle d'attente)
+          const reste = fin - performance.now();
+          const pause = etape === "attente" || !etape ? 2000 : reste > 0 && reste < 1000 ? reste + 60 : 1000;
+          attente = setTimeout(tour, pause);
+        });
+    }
+    tour();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tour(); });
+  })();
+</script>
+{% endif %}
+{% include "_revision_style.html" %}
+<style>
+  .titre-duel { margin-bottom: 12px; }
+  .tableau-duel { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; text-align: center; }
+  .tableau-duel .joueur { display: grid; gap: 2px; min-width: 0; }
+  .tableau-duel .nom { color: var(--doux); font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tableau-duel .points { font-size: 1.8rem; font-variant-numeric: tabular-nums; }
+  .tableau-duel .moi .points { color: var(--g-quiz); }
+  .tableau-duel .contre { color: var(--doux); }
+  .presence { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bord); vertical-align: 1px; }
+  .presence.la { background: var(--ok); }
+  .decompte { display: grid; place-items: center; min-height: 40vh; }
+  .decompte span { font-size: 5rem; font-weight: 800; color: var(--g-quiz); font-variant-numeric: tabular-nums; }
+  .chrono { margin: 4px 0 8px; }
+  .chrono span { background: var(--g-quiz); transition: none; }
+  .etat-lui { margin: 0 0 10px; min-height: 1.4em; }
+  .choix-duel { width: 100%; text-align: left; font: inherit; color: var(--texte); background: var(--carte); min-height: 44px; }
+  .choix-duel.choisi { border-color: var(--g-quiz); background: color-mix(in srgb, var(--g-quiz) 9%, var(--carte)); }
+  .choix-duel.choisi .lettre { background: var(--g-quiz); border-color: var(--g-quiz); color: #fff; }
+  .choix-duel:disabled { cursor: default; opacity: 1; }
+  .choix-q .qui { margin-left: auto; font-size: .8rem; color: var(--doux); white-space: nowrap; }
+  .sur-n { font-weight: 400; font-size: .85rem; }
+  .explication-duel { margin: 8px 0 0; }
+  .resultat-duel { display: grid; gap: 6px; justify-items: start; }
+  .resultat-duel > strong { font-size: 1.25rem; }
+  .resultat-duel.gagne { border-color: var(--ok); }
+  .resultat-duel form { margin: 6px 0 0; }
+  .resultat-duel button { display: inline-flex; align-items: center; gap: 6px; }
+  .recap summary { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-weight: 600; list-style: none; }
+  .recap summary::-webkit-details-marker { display: none; }
+  .recap .pts-recap { margin-left: auto; font-weight: 400; white-space: nowrap; }
+  .recap .num-q.ok { background: var(--ok); color: #fff; } .recap .num-q.ko { background: var(--alerte); color: #fff; }
+  .recap em { font-style: normal; margin-left: 6px; }
+  .attente-duel .actions { display: flex; gap: 8px; flex-wrap: wrap; } .attente-duel form { margin: 0; }
+  .petit { font-size: .85rem; }
+</style>
+{% endblock %}

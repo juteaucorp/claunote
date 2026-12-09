@@ -133,6 +133,18 @@
   .liste-cles form { margin: 0; }
   .lien-danger { color: var(--alerte); }
 </style>
+<form method="post" action="/compte/export" class="carte" id="export" style="max-width: 560px">
+  <strong>Télécharger toutes mes données</strong>
+  <p class="doux">Un zip de <strong>tout ce qui est à toi</strong> : cours (transcriptions), notes, fiches, quiz,
+    flashcards (Anki + tableur), campagnes, questions, notes Pronote, sources d'Actualités. En formats ouverts
+    (Markdown, JSON, CSV, OPML) : tu peux tout reprendre ailleurs.</p>
+  {% if erreur_export %}<p class="alerte">{{ erreur_export }}</p>{% endif %}
+  <input type="text" name="utilisateur" value="{{ utilisateur }}" autocomplete="username" hidden>
+  <p><label>Ton mot de passe<br><input type="password" name="mot_de_passe" autocomplete="current-password" required style="width: 100%"></label></p>
+  <p><label class="case"><input type="checkbox" name="originaux" value="1"> Ajouter les fichiers d'origine (scans, PDF) : plus long et plus lourd</label></p>
+  <button class="principal">Télécharger le zip</button>
+  <p class="doux">Noté dans le journal de sécurité, et tu reçois une notification.</p>
+</form>
 <form method="post" action="/compte" class="carte" style="max-width: 420px">
   <strong>Changer le mot de passe</strong>
   {% if erreur %}<p class="alerte">{{ erreur }}</p>{% endif %}
