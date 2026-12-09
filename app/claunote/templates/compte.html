@@ -6,13 +6,25 @@
 {{ onglets('reglages', 'compte') }}
 <h1>Mon compte</h1>
 {% if double_auth %}
-{# Double authentification des admins (verrou.py) : configurée une fois ici, réinitialisée seulement sur la VM #}
+{# Double authentification (verrou.py) : à la connexion pour tous (obligatoire pour les admins et les comptes où
+   l'admin l'exige, au choix pour les invités) et au cadenas de l'administration. Configurée une fois ici. #}
 <div class="carte double-auth" id="double-auth" style="max-width: 560px">
-  <strong>Double authentification</strong>
+  <strong>Double authentification</strong>{% if not double_auth_exigee %} <span class="doux">(facultative)</span>{% endif %}
   {% if double_auth == 'actif' %}
-  <p class="ligne-icone"><span class="pastille-ok">Active</span> <span class="doux">Le cadenas en haut à droite s'ouvre 2 min avec Face ID / Touch ID ou le code de ton appli 2FA (administration et Mon compte).</span></p>
+  <p class="ligne-icone"><span class="pastille-ok">Active</span> <span class="doux">Le code de ton appli 2FA est demandé à chaque connexion avec le mot de passe{% if double_auth_admin %}, et le cadenas en haut à droite s'ouvre 2 min avec Face ID / Touch ID ou ce code (administration et Mon compte){% endif %}.</span></p>
+  {% if erreur_2fa %}<p class="alerte">{{ erreur_2fa }}</p>{% endif %}
+  {% if double_auth_admin %}
   <p class="doux">Téléphone perdu ou nouvelle appli : réinitialisation <strong>seulement sur la VM</strong>, jamais depuis le site :</p>
   <pre><code>{{ commande_totp }}{% if utilisateur != 'admin' %} {{ utilisateur }}{% endif %}</code></pre>
+  {% else %}
+  <p class="doux">Téléphone perdu : demande à l'admin de la réinitialiser.</p>
+  {% if not double_auth_exigee %}
+  <form method="post" action="/compte/double-auth/retirer" class="confirmer-2fa">
+    <input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" placeholder="123 456" aria-label="Code à 6 chiffres pour la retirer" required>
+    <button>Retirer</button>
+  </form>
+  {% endif %}
+  {% endif %}
   {% elif double_auth == 'a_confirmer' and totp_qr %}
   <ol class="etapes-2fa">
     <li>Scanne ce QR code avec ton appli 2FA (Google Authenticator, Authy, Microsoft Authenticator, Mots de passe d'Apple…).</li>
@@ -25,10 +37,13 @@
     <input name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" placeholder="123 456" aria-label="Code à 6 chiffres" required>
     <button class="principal">Activer</button>
   </form>
-  <p class="doux">Une fois activée, elle ne se change plus depuis le site.</p>
+  {% if double_auth_admin %}<p class="doux">Une fois activée, elle ne se change plus depuis le site.</p>{% endif %}
   {% else %}
-  <p class="doux">Protège l'administration (Comptes, Sécurité, Serveur, Configuration) si ton PC reste déverrouillé :
-    le cadenas en haut à droite s'ouvrira 2 min avec le code de ton appli 2FA. <strong>À faire une seule fois.</strong></p>
+  {% if double_auth_admin %}
+  <p class="doux">Le code de ton appli 2FA sera demandé à chaque connexion, et protège l'administration (Comptes, Sécurité, Serveur, Configuration) si ton PC reste déverrouillé. <strong>À faire une seule fois.</strong></p>
+  {% else %}
+  <p class="doux">En plus du mot de passe, le code de ton appli 2FA à chaque connexion : quelqu'un qui connaît ton mot de passe ne peut pas entrer.</p>
+  {% endif %}
   {% if erreur_2fa %}<p class="alerte">{{ erreur_2fa }}</p>{% endif %}
   <form method="post" action="/compte/double-auth"><button class="principal">Configurer avec un QR code</button></form>
   {% endif %}

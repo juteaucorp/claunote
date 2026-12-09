@@ -128,6 +128,21 @@
     <form method="post" action="/comptes/{{ k.id }}/deconnecter"><button>Déconnecter partout</button></form>
     <form method="post" action="/comptes/{{ k.id }}/mot-de-passe"><button title="La personne choisit elle-même son nouveau mot de passe">Lien de nouveau mot de passe</button></form>
   </div>
+  <div class="double-auth-compte" id="double-auth">
+    <p><strong>Double authentification</strong> ·
+      {% if double_auth_k == 'actif' %}<span class="etiquette en-ligne">active</span>{% elif double_auth_k == 'a_confirmer' %}<span class="etiquette">QR code pas encore confirmé</span>{% else %}<span class="etiquette">pas configurée</span>{% endif %}
+      {% if k.role == 'admin' %}<span class="doux">toujours exigée pour un admin</span>{% endif %}</p>
+    {% if k.role != 'admin' %}
+    <form method="post" action="/comptes/{{ k.id }}/double-auth" class="ligne-2fa">
+      <input type="hidden" name="obligatoire" value="{{ '' if k.totp_obligatoire else '1' }}">
+      <label><input type="checkbox" {{ 'checked' if k.totp_obligatoire }} onchange="this.form.requestSubmit()"> Exiger le code à la connexion <span class="doux">(sinon au choix de la personne)</span></label>
+      <noscript><button>{{ 'Rendre facultative' if k.totp_obligatoire else 'Exiger' }}</button></noscript>
+    </form>
+    {% if double_auth_k %}
+    <form method="post" action="/comptes/{{ k.id }}/double-auth/reinitialiser"><button title="Téléphone perdu : la personne scannera un nouveau QR code">Réinitialiser son code 2FA</button></form>
+    {% endif %}
+    {% endif %}
+  </div>
   <form method="post" action="/comptes/{{ k.id }}/acces" class="acces">
     <p><label><input type="checkbox" name="actif" value="1" {{ 'checked' if k.actif }}> Compte actif <span class="doux">(décoché : il ne peut plus se connecter)</span></label></p>
     <p><label>Fin d'accès <span class="doux">(facultatif)</span><br><input type="date" name="expire_le" value="{{ k.expire_le.astimezone(paris_tz).date().isoformat() if k.expire_le else '' }}"></label></p>
@@ -172,6 +187,9 @@
   .actions-appareil form { display: flex; gap: 6px; align-items: center; }
   .actions-appareil select { width: auto; max-width: 180px; }
   .petit-texte { font-size: .85rem; margin: 6px 0 0; }
+  .double-auth-compte { border-top: 1px solid var(--bord); border-bottom: 1px solid var(--bord); margin: 12px 0; padding: 4px 0 12px; }
+  .double-auth-compte form { margin: 6px 0 0; }
+  .ligne-2fa label { display: flex; gap: 8px; align-items: flex-start; }
   .notif-test { border-top: 1px solid var(--bord); margin-top: 14px; padding-top: 12px; display: grid; gap: 4px; }
   .ligne-notif { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 4px; }
   .ligne-notif input { width: 100%; min-width: 0; max-width: none; }

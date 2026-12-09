@@ -1,9 +1,10 @@
-"""Double authentification des admins (verrou.py), sur la VM seulement : la seule façon de la réinitialiser.
+"""Réinitialiser la double authentification d'un compte (verrou.py), sur la VM : la seule façon pour un admin.
 
     docker compose exec web python -m claunote.totp              premier admin (compte 1)
-    docker compose exec web python -m claunote.totp camille      un autre compte admin
+    docker compose exec web python -m claunote.totp camille      un autre compte (admin ou invité)
 
-Après ça, l'admin scanne un nouveau QR code dans Réglages → Compte. Lève aussi un blocage après trop d'erreurs.
+Après ça, le compte scanne un nouveau QR code (Réglages → Compte, ou à sa prochaine connexion si le code est
+obligatoire pour lui). Lève aussi un blocage après trop d'erreurs.
 """
 import sys
 
@@ -16,13 +17,13 @@ def main(args: list[str]) -> str:
     compte = db.compte_par_identifiant(identifiant) if identifiant else db.compte(1)
     if not compte or compte.get("supprime_le"):
         raise SystemExit(f"Compte « {identifiant} » introuvable.")
-    if not comptes.est_admin(compte):
-        raise SystemExit(f"« {compte['identifiant']} » n'est pas admin : seuls les admins ont la double authentification.")
     db.totp_effacer(compte["id"])
     securite.noter("code_admin", None, f"double authentification de {compte['identifiant']} réinitialisée sur la VM",
                    alerte=f"Double authentification de {compte['identifiant']} réinitialisée depuis la VM.")
-    return (f"Double authentification de {compte['identifiant']} réinitialisée : scanne le nouveau QR code dans "
-            "Réglages → Compte (Face ID / Touch ID marche toujours en attendant).")
+    if comptes.est_admin(compte) or compte.get("totp_obligatoire"):
+        return (f"Double authentification de {compte['identifiant']} réinitialisée : nouveau QR code à scanner à la "
+                "prochaine connexion (ou dans Réglages → Compte ; Face ID / Touch ID marche toujours).")
+    return f"Double authentification de {compte['identifiant']} retirée : le mot de passe suffit de nouveau."
 
 
 if __name__ == "__main__":

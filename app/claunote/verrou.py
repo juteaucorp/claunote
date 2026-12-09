@@ -13,7 +13,18 @@ configuration du site. Les comptes non admin ne voient jamais cet écran.
     Cadenas fermé : toute page d'administration (et ses boutons) montre l'écran du code à la place.
     Cadenas ouvert : toute l'administration pendant 2 min (durée fixe), puis la page d'admin se recharge.
 
-Réinitialiser (téléphone perdu, nouvelle appli) : seulement sur la VM, `docker compose exec web python -m claunote.totp`.
+À la connexion (mot de passe juste) : le même code est demandé, sur un seul champ que les gestionnaires de mots de
+passe remplissent (autocomplete one-time-code).
+
+    Admin ─────────────────────────────► code obligatoire (pas encore configuré : QR code à scanner tout de suite)
+    Invité, « exigée » par l'admin ────► pareil
+    Invité qui l'a activée lui-même ───► code demandé ; il peut la retirer avec un code
+    Invité sans ─────────────────────► mot de passe seul
+    Face ID / Touch ID (passkey, vérification de l'utilisateur exigée) : déjà deux facteurs, pas de code en plus.
+    La session dure ensuite 30 jours (auth.DUREE) : le code n'est redemandé qu'à la prochaine connexion.
+
+Réinitialiser (téléphone perdu, nouvelle appli) : sur la VM, `docker compose exec web python -m claunote.totp [identifiant]` ;
+pour un invité, l'admin peut aussi le faire depuis Comptes (sous le cadenas).
 Erreurs : 5 d'affilée = bloqué 15 min (alerte) ; 10 d'affilée = le compte est déconnecté partout (alerte).
 """
 import base64
@@ -36,6 +47,9 @@ ESSAIS = 5                  # erreurs d'affilée avant blocage
 BLOCAGE = 15 * 60
 DECONNEXION = 10            # erreurs d'affilée : le compte est déconnecté de tous ses appareils
 ACTIF = True                # coupé seulement par les tests qui ne portent pas sur le verrou (conftest)
+CONNEXION = True            # code à la connexion ; coupé par les tests qui ne portent pas dessus (conftest)
+COOKIE_ATTENTE = "claunote_2fa"   # mot de passe juste, code pas encore tapé
+ATTENTE = 5 * 60                  # le temps de sortir le téléphone
 
 # Pages d'administration (et tout ce qui est dessous : onglets, boutons, formulaires)
 PAGES = ("/comptes", "/demandes", "/securite", "/etat", "/analyses", "/mise-a-jour", "/installation",
@@ -118,6 +132,16 @@ def etat(compte_id: int) -> str | None:
 
 def actif(compte_id: int) -> bool:
     return etat(compte_id) == "actif"
+
+
+def exigee(compte: dict | None) -> bool:
+    """Code obligatoire pour ce compte : les admins toujours, les autres si l'admin l'a exigé."""
+    return bool(compte) and (compte.get("role") == "admin" or bool(compte.get("totp_obligatoire")))
+
+
+def a_la_connexion(compte: dict | None) -> bool:
+    """Après le mot de passe, faut-il encore le code (ou le configurer) ?"""
+    return CONNEXION and bool(compte) and (exigee(compte) or actif(compte["id"]))
 
 
 def _secret(ligne: dict) -> str:

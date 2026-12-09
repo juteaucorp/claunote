@@ -96,9 +96,12 @@ TYPES = {
     "code_admin": ("alerte", "Double authentification admin configurée ou réinitialisée"),
     "code_admin_echec": ("attention", "Code admin refusé"),
     "code_admin_bloque": ("alerte", "Code admin bloqué après trop d'erreurs"),
+    "code_2fa": ("alerte", "Double authentification de connexion configurée, retirée ou exigée"),
+    "code_2fa_echec": ("attention", "Code 2FA refusé à la connexion"),
+    "code_2fa_bloque": ("alerte", "Code 2FA bloqué après trop d'erreurs (connexion)"),
     "plafond_claude": ("attention", "Plafond Claude d'un compte (80 % ou atteint)"),
 }
-TOUJOURS = {"code_admin", "code_admin_bloque", "appareil_ajoute", "cle_ajoutee", "mot_de_passe", "deconnexion_partout", "connexion_ok", "compte_cree",
+TOUJOURS = {"code_admin", "code_admin_bloque", "code_2fa", "code_2fa_bloque", "appareil_ajoute", "cle_ajoutee", "mot_de_passe", "deconnexion_partout", "connexion_ok", "compte_cree",
             "compte_supprime"}
 
 _verrou_etat = threading.Lock()

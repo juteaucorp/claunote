@@ -77,7 +77,7 @@ def _noter_appel(**appel):
 app = FastAPI(title="Claunote", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Pages ouvertes sans connexion : chemins EXACTS (un préfixe « /appareil » ouvrait aussi « /appareils/code »
 # et « /appareils/…/retirer », qui doivent rester réservés au compte), plus les fichiers statiques.
-PUBLIC = frozenset({"/appareil", "/connexion", "/cles/connexion", "/cles/connexion/options", "/manifest.webmanifest",
+PUBLIC = frozenset({"/appareil", "/connexion", "/connexion/code", "/cles/connexion", "/cles/connexion/options", "/manifest.webmanifest",
                     "/sw.js", "/hors-ligne", "/installer", "/certificat.crt", "/invitation", "/conditions",
                     "/tes-donnees", "/raccourci/envoi", "/raccourci/jour", "/raccourci/note", "/vivant"})
 # Connecté mais conditions d'utilisation pas encore acceptées (ou changées) : seulement ces pages
@@ -856,10 +856,132 @@ def connexion(request: Request, utilisateur: str = Form(...), mot_de_passe: str 
                   else "Identifiant ou mot de passe incorrect.")
         return _page_connexion(request, suite, erreur, 401)
     limiteur.reussite(ip, cible)   # seulement les échecs sur CE compte (pas ceux tapés pour un autre)
+    if verrou.a_la_connexion(compte):   # double authentification : le code avant la session
+        r = RedirectResponse("/connexion/code?" + urlencode({"suite": _suite_sure(suite)}), status_code=303)
+        r.set_cookie(verrou.COOKIE_ATTENTE, auth.creer_attente(_cle_sessions(request.app), db.compte(compte["id"]) or compte,
+                                                              verrou.ATTENTE),
+                     max_age=verrou.ATTENTE, httponly=True, samesite="lax", secure=_https(request), path="/connexion")
+        return r
     securite.reussite(request, f"mot de passe ({compte['identifiant']})", cible=cible)
     r = RedirectResponse(_suite_sure(suite), status_code=303)
     _cookie_session(request, r, compte)
     return r
+
+
+# --- Connexion, 2e temps : code de l'appli 2FA (verrou.py) -----------------------------------
+
+def _en_attente(request: Request) -> dict | None:
+    """Le compte dont le mot de passe vient d'être accepté (cookie de 5 min), encore utilisable."""
+    compte = auth.lire_attente(_cle_sessions(request.app), request.cookies.get(verrou.COOKIE_ATTENTE), db.compte)
+    return compte if compte and comptes.utilisable(compte) else None
+
+
+def _page_code_connexion(request: Request, compte: dict, suite: str, statut: int = 200, erreur: str | None = None):
+    actif = verrou.actif(compte["id"])
+    plus: dict = {}
+    if not actif:   # code exigé mais pas encore configuré : le QR code tout de suite (verrou.preparer le fige au 1er code)
+        secret = verrou.secret_a_confirmer(compte["id"]) or verrou.preparer(compte["id"])
+        if secret:
+            plus = {"totp_secret": " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)),
+                    "totp_qr": verrou.qr_svg(verrou.lien(secret, compte["identifiant"]))}
+    r = templates.TemplateResponse(request, "verrou.html", {
+        "suite": suite, "connexion": True, "sans_nav": True, "face_id": False, "a_un_code": actif,
+        "bloque": verrou.bloque(compte["id"]) if actif else 0, "identifiant": compte["identifiant"], "erreur": erreur,
+        **plus}, status_code=statut)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.get("/connexion/code", response_class=HTMLResponse)
+def page_code_connexion(request: Request, suite: str = "/"):
+    compte = _en_attente(request)
+    if not compte:
+        return RedirectResponse("/connexion?" + urlencode({"suite": _suite_sure(suite)}), status_code=303)
+    try:
+        return _page_code_connexion(request, compte, _suite_sure(suite))
+    except reglages.CleIndisponible:
+        # Clé de chiffrement absente : impossible de garder un code. Ne pas enfermer le compte dehors.
+        securite.noter("code_2fa", request, f"{compte['identifiant']} : code 2FA impossible (clé de chiffrement absente)",
+                       alerte="Connexion sans code 2FA : la clé de chiffrement /secrets/claunote.key est absente.")
+        return _connexion_finie(request, compte, _suite_sure(suite), "mot de passe, code 2FA impossible")
+
+
+def _connexion_finie(request: Request, compte: dict, suite: str, comment: str, json_: bool = False) -> Response:
+    securite.reussite(request, f"{comment} ({compte['identifiant']})", cible="compte:" + compte["identifiant"])
+    r = JSONResponse({"suite": suite}) if json_ else RedirectResponse(suite, status_code=303)
+    _cookie_session(request, r, compte)
+    r.delete_cookie(verrou.COOKIE_ATTENTE, path="/connexion")
+    return r
+
+
+@app.post("/connexion/code")
+async def code_connexion(request: Request):
+    form = await request.form()
+    suite = _suite_sure(str(form.get("suite") or "/"))
+    code = str(form.get("totp") or form.get("code") or "").strip().replace(" ", "")
+    json_ = "application/json" in (request.headers.get("accept") or "")
+    compte = _en_attente(request)
+
+    def refus(erreur: str, statut: int = 400, **plus):
+        if json_:
+            return JSONResponse({"erreur": erreur, "bloque": plus.get("bloque", 0), **(
+                {"suite": plus["vers"]} if plus.get("vers") else {})}, status_code=statut)
+        if plus.get("vers") or not compte:
+            return RedirectResponse(plus.get("vers") or "/connexion", status_code=303)
+        return _page_code_connexion(request, compte, suite, statut, erreur)
+
+    if not compte:
+        return refus("Trop long : reconnecte-toi avec ton mot de passe.", 401,
+                     vers="/connexion?" + urlencode({"suite": suite}))
+    limiteur, ip = request.app.state.limiteur, appareils.ip_client(request)
+    cible = "2fa:" + compte["identifiant"]
+    attente = limiteur.bloque(ip) or _verrou_internet(request)
+    if attente:
+        return refus(f"Trop d'essais : réessaie dans {attente // 60 + 1} min.", 429, bloque=attente)
+    try:
+        if not verrou.actif(compte["id"]):   # 1re fois : le code confirme le QR code qui vient d'être scanné
+            if not await run_in_threadpool(verrou.confirmer, compte["id"], code):
+                limiteur.echec(ip, cible)
+                securite.echec("code_2fa_echec", request, f"{compte['identifiant']} : 1er code refusé", cible=cible)
+                return refus("Code refusé : tape le code à 6 chiffres affiché par l'appli (l'heure du téléphone doit être juste).")
+            securite.noter("code_2fa", request, f"double authentification de {compte['identifiant']} configurée à la connexion",
+                           alerte=f"Double authentification de {compte['identifiant']} configurée à la connexion. "
+                                  "Si ce n'est pas toi : réinitialise-la (Comptes ou VM).")
+            return _connexion_finie(request, compte, suite, "mot de passe + code 2FA configuré", json_)
+    except reglages.CleIndisponible:
+        return _connexion_finie(request, compte, suite, "mot de passe, code 2FA impossible", json_)
+    res = await run_in_threadpool(verrou.verifier, compte["id"], code)
+    if res["ok"]:
+        limiteur.reussite(ip, cible)
+        return _connexion_finie(request, compte, suite, "mot de passe + code 2FA", json_)
+    if res["tente"]:
+        limiteur.echec(ip, cible)
+    erreur, deconnecte = _echec_code(request, compte, res, "code_2fa")
+    return refus(erreur, bloque=res["bloque"], vers="/connexion" if deconnecte else None)
+
+
+def _echec_code(request: Request, compte: dict, res: dict, type_: str) -> tuple[str, bool]:
+    """Message d'un code 2FA refusé (cadenas admin ou connexion) ; noté, alerte et déconnexion au besoin."""
+    quoi = "admin" if type_ == "code_admin" else "2FA"
+    if res.get("sans_code"):
+        return "Double authentification pas encore configurée : Réglages → Compte.", False
+    if not res["tente"]:
+        return f"Code bloqué après trop d'erreurs : réessaie dans {(res['bloque'] + 59) // 60} min.", False
+    securite.echec(type_ + "_echec", request, f"{compte['identifiant']} : {res['echecs']} erreur(s) d'affilée")
+    if res["deconnecte"]:
+        db.deconnecter_compte(compte["id"])
+        comptes.oublier(compte["id"])
+        securite.noter(type_ + "_bloque", request, f"{compte['identifiant']} : {res['echecs']} erreurs, déconnecté",
+                       alerte=f"{res['echecs']} mauvais codes {quoi} d'affilée sur {compte['identifiant']} : "
+                              "compte déconnecté de tous ses appareils. Si ce n'est pas toi, change ton mot de passe.")
+        return "Trop d'erreurs : ce compte est déconnecté de tous ses appareils.", True
+    if res["bloque"]:
+        securite.noter(type_ + "_bloque", request, f"{compte['identifiant']} : {res['echecs']} erreurs",
+                       alerte=f"{verrou.ESSAIS} mauvais codes {quoi} d'affilée sur {compte['identifiant']} : "
+                              f"code bloqué {verrou.BLOCAGE // 60} min. Si ce n'est pas toi, quelqu'un a ton mot de passe"
+                              + (" ou est devant ton PC." if quoi == "admin" else "."))
+        return f"Code bloqué {verrou.BLOCAGE // 60} min après {verrou.ESSAIS} erreurs.", False
+    return f"Code incorrect · encore {res['restant']} essai{'s' if res['restant'] > 1 else ''} avant blocage.", False
 
 
 def _page_connexion(request: Request, suite: str, erreur: str, statut: int) -> HTMLResponse:
@@ -924,12 +1046,13 @@ def _contexte_compte(request: Request, **plus) -> dict:
 
 
 def _double_auth() -> dict:
-    """Carte « Double authentification » de la page Compte (admins seulement, voir verrou.py)."""
+    """Carte « Double authentification » de la page Compte (tous les comptes, voir verrou.py)."""
     compte = moi()
-    if not comptes.est_admin(compte) or apercu_en_cours():
+    if not compte or apercu_en_cours():
         return {"double_auth": None}
     etat_ = verrou.etat(compte["id"])
-    plus: dict = {"double_auth": etat_ or "aucune", "commande_totp": verrou.COMMANDE}
+    plus: dict = {"double_auth": etat_ or "aucune", "commande_totp": verrou.COMMANDE,
+                  "double_auth_admin": comptes.est_admin(compte), "double_auth_exigee": verrou.exigee(compte)}
     if etat_ == "a_confirmer":
         try:
             secret = verrou.secret_a_confirmer(compte["id"])
@@ -943,9 +1066,7 @@ def _double_auth() -> dict:
 
 @app.post("/compte/double-auth")
 def double_auth_preparer(request: Request):
-    """Nouveau QR code à scanner. Refusé une fois la double authentification active : seulement sur la VM."""
-    if not comptes.est_admin(moi()):
-        raise HTTPException(403, "Réservé à l'admin.")
+    """Nouveau QR code à scanner. Refusé une fois la double authentification active (réinitialisation : VM ou admin)."""
     try:
         if verrou.preparer(moi()["id"]) is None:
             raise HTTPException(403, f"Déjà configurée : réinitialisation seulement sur la VM ({verrou.COMMANDE}).")
@@ -958,16 +1079,35 @@ def double_auth_preparer(request: Request):
 @app.post("/compte/double-auth/confirmer", response_class=HTMLResponse)
 def double_auth_confirmer(request: Request, code: str = Form("")):
     compte = moi()
-    if not comptes.est_admin(compte):
-        raise HTTPException(403, "Réservé à l'admin.")
     if not verrou.confirmer(compte["id"], code.strip().replace(" ", "")):
         return templates.TemplateResponse(request, "compte.html", _contexte_compte(
             request, erreur_2fa="Code refusé : tape le code à 6 chiffres affiché par l'appli (l'heure du téléphone "
                                 "doit être juste)."), status_code=400)
-    securite.noter("code_admin", request, f"double authentification de {compte['identifiant']} configurée",
-                   alerte=f"Double authentification de {compte['identifiant']} configurée sur le site. "
-                          "Si ce n'est pas toi : réinitialise-la sur la VM.")
+    if comptes.est_admin(compte):
+        securite.noter("code_admin", request, f"double authentification de {compte['identifiant']} configurée",
+                       alerte=f"Double authentification de {compte['identifiant']} configurée sur le site. "
+                              "Si ce n'est pas toi : réinitialise-la sur la VM.")
+    else:
+        securite.noter("code_2fa", request, f"double authentification de {compte['identifiant']} activée")
     return RedirectResponse("/compte?double_auth=ok#double-auth", status_code=303)
+
+
+@app.post("/compte/double-auth/retirer", response_class=HTMLResponse)
+def double_auth_retirer(request: Request, code: str = Form("")):
+    """Invité qui l'avait activée lui-même : la retirer avec un code de l'appli (pas si l'admin l'exige)."""
+    compte = moi()
+    if verrou.exigee(compte):
+        raise HTTPException(403, "Double authentification obligatoire pour ce compte.")
+    res = verrou.verifier(compte["id"], code.strip().replace(" ", ""))
+    if not res["ok"]:
+        erreur, deconnecte = _echec_code(request, compte, res, "code_2fa")
+        if deconnecte:
+            return RedirectResponse("/connexion", status_code=303)
+        return templates.TemplateResponse(request, "compte.html", _contexte_compte(request, erreur_2fa=erreur),
+                                          status_code=400)
+    db.totp_effacer(compte["id"])
+    securite.noter("code_2fa", request, f"double authentification de {compte['identifiant']} retirée par le compte")
+    return RedirectResponse("/compte?double_auth=retiree#double-auth", status_code=303)
 
 
 # --- Appareils approuvés pour l'accès par Internet (Cloudflare Tunnel) -------
@@ -1167,30 +1307,12 @@ async def verrou_code(request: Request):
         r = JSONResponse({"suite": suite}) if json_ else RedirectResponse(suite, status_code=303)
         _cookie_verrou(request, r, verrou.ouvrir(compte["id"], request.cookies.get(verrou.COOKIE)))
         return r
-    if res.get("sans_code"):
-        erreur = "Double authentification pas encore configurée : Réglages → Compte."
-    elif not res["tente"]:
-        erreur = f"Code bloqué après trop d'erreurs : réessaie dans {(res['bloque'] + 59) // 60} min."
-    else:
-        securite.echec("code_admin_echec", request, f"{compte['identifiant']} : {res['echecs']} erreur(s) d'affilée")
-        if res["deconnecte"]:
-            db.deconnecter_compte(compte["id"])
-            comptes.oublier(compte["id"])
-            securite.noter("code_admin_bloque", request, f"{compte['identifiant']} : {res['echecs']} erreurs, déconnecté",
-                           alerte=f"{res['echecs']} mauvais codes admin d'affilée sur {compte['identifiant']} : "
-                                  "compte déconnecté de tous ses appareils. Si ce n'est pas toi, change ton mot de passe.")
-            erreur = "Trop d'erreurs : ce compte est déconnecté de tous ses appareils."
-            suite = "/connexion"
-        elif res["bloque"]:
-            securite.noter("code_admin_bloque", request, f"{compte['identifiant']} : {res['echecs']} erreurs",
-                           alerte=f"{verrou.ESSAIS} mauvais codes admin d'affilée sur {compte['identifiant']} : "
-                                  f"code bloqué {verrou.BLOCAGE // 60} min. Si ce n'est pas toi, quelqu'un est devant ton PC.")
-            erreur = f"Code bloqué {verrou.BLOCAGE // 60} min après {verrou.ESSAIS} erreurs."
-        else:
-            erreur = f"Code incorrect · encore {res['restant']} essai{'s' if res['restant'] > 1 else ''} avant blocage."
+    erreur, deconnecte = _echec_code(request, compte, res, "code_admin")
+    if deconnecte:
+        suite = "/connexion"
     if json_:
         return JSONResponse({"erreur": erreur, "bloque": res["bloque"], "restant": res["restant"],
-                             **({"suite": suite} if res.get("deconnecte") else {})}, status_code=400)
+                             **({"suite": suite} if deconnecte else {})}, status_code=400)
     return _page_verrou(request, compte, suite, statut=400, erreur=erreur)   # repli sans JavaScript
 
 
@@ -1646,7 +1768,7 @@ def _page_compte(request: Request, compte_id: int, statut: int = 200, **plus):
     return templates.TemplateResponse(request, "comptes_fiche.html", _contexte_comptes(
         k=k, autres=[c for c in tous if c["id"] != compte_id and c["actif"]], plusieurs=len(tous) > 1,
         ses_appareils=appareils.par_compte().get(compte_id, []), abonnes=db.nb_appareils_par_compte().get(compte_id, 0),
-        tunnel=appareils.actif(), **plus), status_code=statut)
+        tunnel=appareils.actif(), double_auth_k=verrou.etat(compte_id), **plus), status_code=statut)
 
 
 def _lien_jeton(request: Request, jeton: str) -> str:
@@ -1761,6 +1883,35 @@ def acces_compte(request: Request, compte_id: int, actif: str = Form(""), expire
     k = _cible(compte_id)
     return modifier_compte(request, compte_id, role=k["role"], droits=list(k.get("droits") or []), actif=actif,
                            expire_le=expire_le, nom=k.get("nom") or "", forfait=comptes.niveau_forfait(k))
+
+
+@app.post("/comptes/{compte_id}/double-auth")
+def double_auth_compte(request: Request, compte_id: int, obligatoire: str = Form("")):
+    """Admin : exiger (ou non) le code 2FA à la connexion de ce compte. Les admins l'ont toujours."""
+    cible = _cible(compte_id)
+    if comptes.est_admin(cible):
+        return _retour_comptes("Les admins ont toujours la double authentification.", compte_id)
+    oui = obligatoire == "1"
+    db.maj_compte(compte_id, totp_obligatoire=oui)
+    comptes.oublier(compte_id)
+    securite.noter("code_2fa", request, f"double authentification {'exigée' if oui else 'facultative'} pour "
+                                        f"« {cible['identifiant']} »")
+    return _retour_comptes(f"Double authentification {'exigée' if oui else 'facultative'} pour "
+                           f"« {cible['identifiant']} »" + (" : code demandé à sa prochaine connexion." if oui else "."),
+                           compte_id)
+
+
+@app.post("/comptes/{compte_id}/double-auth/reinitialiser")
+def double_auth_reinitialiser(request: Request, compte_id: int):
+    """Admin : téléphone perdu d'un invité. Un admin, lui, ne se réinitialise que sur la VM."""
+    cible = _cible(compte_id)
+    if comptes.est_admin(cible):
+        raise HTTPException(403, f"Compte admin : réinitialisation seulement sur la VM ({verrou.COMMANDE}).")
+    db.totp_effacer(compte_id)
+    securite.noter("code_2fa", request, f"double authentification de « {cible['identifiant']} » réinitialisée par l'admin")
+    return _retour_comptes(f"Double authentification de « {cible['identifiant']} » réinitialisée"
+                           + (" : nouveau QR code à sa prochaine connexion." if cible.get("totp_obligatoire") else "."),
+                           compte_id)
 
 
 @app.post("/comptes/{compte_id}/deconnecter")
