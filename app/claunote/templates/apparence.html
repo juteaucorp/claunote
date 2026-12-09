@@ -9,11 +9,11 @@
 
 <form method="post" action="/reglages/apparence" class="carte apparence" id="form-apparence">
   {# Chaque choix est une tuile de même forme : un aperçu (mini écran ou icône), le nom dessous, et la pastille de
-     choix (le bouton radio lui-même, dessiné) dans le coin. Le nombre de colonnes suit le nombre de tuiles (--n) :
-     jamais une tuile seule sur sa ligne. #}
+     choix (le bouton radio lui-même, dessiné) dans le coin. Une seule grille de 3 colonnes pour toute la page :
+     toutes les tuiles ont exactement la même taille. #}
   <fieldset>
     <legend>Clair ou sombre</legend>
-    <div class="choix tuiles" style="--n: {{ modes|length }}">
+    <div class="choix tuiles">
       {% for cle, nom in modes.items() %}
       <label class="option"><input type="radio" name="mode" value="{{ cle }}" {{ 'checked' if ap.mode == cle }}>
         <span class="mini mini-mode mini-{{ cle }}" aria-hidden="true"><span class="mini-carte"><i></i><i></i></span></span>
@@ -35,22 +35,20 @@
   {% endmacro %}
   <fieldset>
     <legend>Thème</legend>
-    <div class="choix tuiles saisons principaux" style="--n: {{ 3 if ap.vigie else 2 }}">
+    <div class="choix tuiles saisons">
       {{ tuile(actuel, 'claunote', 'Claunote', 'logo.svg', ('#faf9f5', '#b5583a', '#1f1e1d')) }}
-      {{ tuile(actuel, 'auto', 'Saison du moment', 'logo-' ~ saison_du_jour ~ '.svg', du_jour, saisons[saison_du_jour]) }}
-      {% if ap.vigie %}{{ tuile(actuel, 'vigie', 'Vigie', 'logo-vigie.svg', ('#0b0f14', '#2dd4bf', '#f43f5e')) }}{% endif %}
-    </div>
-    <div class="choix tuiles saisons" style="--n: 4">
+      {{ tuile(actuel, 'auto', 'Saison auto', 'logo-' ~ saison_du_jour ~ '.svg', du_jour, saisons[saison_du_jour]) }}
       {% for cle, nom in saisons.items() if cle not in ('aucune', 'auto') %}
       {{ tuile(actuel, cle, nom, 'logo-' ~ cle ~ '.svg', saison_tpl.themes[cle].apercu) }}
       {% endfor %}
+      {% if ap.vigie %}{{ tuile(actuel, 'vigie', 'Vigie', 'logo-vigie.svg', ('#0b0f14', '#2dd4bf', '#f43f5e')) }}{% endif %}
     </div>
-    <p class="doux">Chaque thème change <strong>toute l'appli</strong> : couleurs, police des titres, logo, fond. « Saison du moment » change tout seul à chaque saison.{% if ap.vigie %} Vigie <strong>reste toujours en sombre</strong>. 👁 Bien trouvé.{% endif %}</p>
+    <p class="doux">Chaque thème change <strong>toute l'appli</strong> : couleurs, police des titres, logo, fond. « Saison auto » change tout seul à chaque saison.{% if ap.vigie %} Vigie <strong>reste toujours en sombre</strong>. 👁 Bien trouvé.{% endif %}</p>
   </fieldset>
 
   <fieldset>
     <legend>Icône de l'appli</legend>
-    <div class="choix tuiles icones" style="--n: {{ icones|length if ap.vigie else icones|length - ('vigie' in icones) }}">
+    <div class="choix tuiles icones">
       {% for cle, (nom, fichier) in icones.items() if cle != 'vigie' or ap.vigie %}
       <label class="option"><input type="radio" name="icone" value="{{ cle }}" {{ 'checked' if ap.icone == cle }}>
         <span class="mini mini-icone" aria-hidden="true"><img src="/static/{{ fichier }}-180.png" alt="" width="60" height="60"></span>
@@ -163,8 +161,7 @@
   .apparence fieldset { border: 0; padding: 0; margin: 0 0 18px; }
   .apparence legend { font-weight: 600; margin-bottom: 8px; }
   /* Tuiles de choix (clair/sombre, thème, icône) : même forme partout, colonnes = nombre de tuiles */
-  .apparence .choix { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 10px; }
-  .apparence .choix + .choix { margin-top: 10px; }
+  .apparence .choix { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   /* Façon fonds d'écran iOS : l'aperçu est la tuile (cadre + anneau quand choisi), le nom dessous */
   .apparence .option { position: relative; display: flex; flex-direction: column; gap: 7px; cursor: pointer; text-align: center;
     -webkit-tap-highlight-color: transparent; min-width: 0; }
@@ -173,7 +170,7 @@
   .apparence .option:active .mini { transform: scale(.97); }
   .apparence .option:has(input:checked) .mini { box-shadow: 0 0 0 2px var(--carte), 0 0 0 4px var(--accent); }
   .apparence .option:has(input:focus-visible) .mini { box-shadow: 0 0 0 2px var(--carte), 0 0 0 4px var(--anneau, var(--accent)); }
-  .apparence .option .nom { font-size: .92rem; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+  .apparence .option .nom { font-size: .92rem; font-weight: 500; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .apparence .option:has(input:checked) .nom { color: var(--accent-fonce); font-weight: 600; }
   /* Pastille de choix = le bouton radio lui-même, dessiné dans le coin de l'aperçu */
   .apparence .option input { position: absolute; top: 7px; right: 7px; z-index: 1; margin: 0; padding: 0; flex: none;
@@ -210,15 +207,11 @@
   .navigation input { accent-color: var(--accent); }
   @media (max-width: 520px) {
     .apparence .choix { gap: 10px 8px; }
-    .apparence .choix + .choix { margin-top: 12px; }
     .apparence .mini { height: 72px; border-radius: 12px; }
-    .apparence .choix[style*="--n: 4"] .mini { height: 60px; }
     .apparence .mini-theme img { width: 38px; height: 38px; }
     .apparence .mini-icone img { width: 42px; height: 42px; }
-    .apparence .choix[style*="--n: 4"] .mini img { width: 32px; height: 32px; }
     .apparence .option .nom { font-size: .82rem; }
     .apparence .option input { top: 6px; right: 6px; width: 20px; height: 20px; background-size: 13px; }
-    .apparence .choix[style*="--n: 4"] .option input { top: 5px; right: 5px; width: 18px; height: 18px; background-size: 12px; }
     .mini-pastilles i { width: 16px; height: 4px; } .mini-pastilles i + i { width: 7px; }
     .mini-etiquette { font-size: 10px; left: 5px; top: 5px; padding: 1px 6px; }
   }
