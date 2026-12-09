@@ -8,20 +8,18 @@ from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
 
 def test_saison_du_jour():
     j = dt.date
-    assert apparence.saison_du_jour(j(2026, 12, 8)) == "noel"
-    assert apparence.saison_du_jour(j(2026, 12, 27)) == "hiver"
+    assert apparence.saison_du_jour(j(2026, 12, 8)) == "hiver"
     assert apparence.saison_du_jour(j(2027, 2, 14)) == "hiver"
     assert apparence.saison_du_jour(j(2027, 4, 1)) == "printemps"
     assert apparence.saison_du_jour(j(2027, 7, 14)) == "ete"
     assert apparence.saison_du_jour(j(2026, 10, 10)) == "automne"
-    assert apparence.saison_du_jour(j(2026, 10, 31)) == "halloween"
 
 
 def test_par_defaut_rien_ne_change(client):
     ap = apparence.lire({"id": 1})
     assert ap["saison"] == "aucune" and ap["saison_active"] == "" and ap["icone"] == "claunote"
     page = client.get("/bibliotheque").text
-    assert 'class="saison"' not in page and "--couleur-saison" not in page
+    assert "data-saison" not in page and 'src="/static/logo.svg"' in page
     assert '<link rel="apple-touch-icon" href="/static/icone-180.png">' in page
     m = client.get("/manifest.webmanifest")
     assert m.headers["cache-control"] == "private, no-cache"
@@ -33,8 +31,8 @@ def test_saison_et_icone_enregistrees(client):
                                                   "icone": "sombre"}, follow_redirects=True)
     assert 'name="saison" value="hiver" checked' in r.text and 'name="icone" value="sombre" checked' in r.text
     page = client.get("/bibliotheque").text
-    assert 'data-saison="hiver"' in page and "--couleur-saison: #5b8fc9" in page
-    assert "--accent: #d97757" in page   # la DA reste celle de Claunote
+    assert 'data-saison="hiver"' in page and "--accent-plein: #2a6cab" in page   # toute l'appli change
+    assert 'src="/static/logo-hiver.svg"' in page and '<meta name="theme-color" content="#eef4f9">' in page
     assert 'href="/static/icones/sombre-180.png"' in page
     icones = json.loads(client.get("/manifest.webmanifest").text)["icons"]
     assert {i["src"] for i in icones} == {"/static/icones/sombre-192.png", "/static/icones/sombre-512.png"}
@@ -74,3 +72,26 @@ def test_fichiers_d_icones_presents():
     for nom, (_, prefixe) in apparence.ICONES.items():
         for taille in (180, 192, 512):
             assert (static / f"{prefixe}-{taille}.png").is_file(), (nom, taille)
+
+
+def test_vigie_gagne_sur_la_saison(client):
+    apparence.debloquer_vigie({"id": 1})
+    client.post("/reglages/apparence", data={"mode": "auto", "style": "vigie", "saison": "ete"})
+    ap = apparence.lire({"id": 1})
+    assert ap["saison"] == "ete" and ap["saison_active"] == ""
+    assert "data-saison" not in client.get("/bibliotheque").text
+
+
+def test_contraste_des_boutons():
+    """Texte blanc sur --accent-plein de chaque saison : au moins 4,5:1 (règle d'Apple, cf. test_apple_hig)."""
+    import re
+    from pathlib import Path
+    texte = (Path(apparence.__file__).parent / "templates" / "_saison.html").read_text(encoding="utf-8")
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in c]
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+    pleins = re.findall(r"--accent-plein: (#[0-9a-f]{6})", texte)
+    assert len(pleins) == 8
+    for h in pleins:
+        assert 1.05 / (lum(h) + .05) >= 4.5, h

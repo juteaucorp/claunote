@@ -10,10 +10,10 @@ from claunote import db
 
 MODES = {"auto": "Auto", "clair": "Clair", "sombre": "Sombre"}
 STYLES = {"claunote": "Claunote", "vigie": "Vigie"}
-# Thèmes de saison : une petite touche (pastille sur le papillon de l'en-tête, teinte légère du fond d'ambiance),
-# jamais les couleurs, les cartes ni les boutons : la DA de Claunote reste la même. « auto » suit la date.
+# Thèmes de saison : comme le style Vigie, toute l'appli change (couleurs, polices des titres, logo, fond, coins
+# des cartes), en clair comme en sombre (templates/_saison.html). « auto » suit la date. Vigie choisi : Vigie gagne.
 SAISONS = {"aucune": "Aucun", "auto": "Selon la date", "hiver": "Hiver", "printemps": "Printemps", "ete": "Été",
-           "automne": "Automne", "noel": "Noël", "halloween": "Halloween"}
+           "automne": "Automne"}
 # Icône de l'appli sur l'écran d'accueil : (nom, préfixe des PNG dans static/). iOS ne la relit qu'à l'ajout sur
 # l'écran d'accueil (comme status-bar-style dans base.html) : il faut retirer l'appli et la rajouter.
 ICONES = {"claunote": ("Classique", "icone"), "orange": ("Orange", "icones/orange"),
@@ -70,18 +70,15 @@ def lire(compte: dict | None, frais: bool = False) -> dict:
         p["saison"] = "aucune"
     if p["icone"] not in ICONES or (p["icone"] == "vigie" and not p["vigie"]):
         p["icone"] = "claunote"
-    p["saison_active"] = saison_du_jour() if p["saison"] == "auto" else ("" if p["saison"] == "aucune" else p["saison"])
+    p["saison_active"] = "" if p["style"] == "vigie" or p["saison"] == "aucune" else (
+        saison_du_jour() if p["saison"] == "auto" else p["saison"])
     p["theme"] = "sombre" if p["style"] == "vigie" else p["mode"]   # thème affiché ; Vigie : sombre uniquement
     return p
 
 
 def saison_du_jour(jour: dt.date | None = None) -> str:
-    """« Selon la date » : Halloween du 24 au 31 octobre, Noël du 1er au 26 décembre, sinon la saison (par mois)."""
+    """« Selon la date » : la saison par mois (décembre à février : hiver…)."""
     jour = jour or dt.date.today()
-    if jour.month == 10 and jour.day >= 24:
-        return "halloween"
-    if jour.month == 12 and jour.day <= 26:
-        return "noel"
     return {12: "hiver", 1: "hiver", 2: "hiver", 3: "printemps", 4: "printemps", 5: "printemps",
             6: "ete", 7: "ete", 8: "ete"}.get(jour.month, "automne")
 

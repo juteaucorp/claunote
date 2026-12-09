@@ -392,8 +392,8 @@ def test_apparence_iphone_au_doigt(site, navigateur, largeur):
 
 @pytest.mark.parametrize("largeur", [390, 320])
 def test_saisons_et_icones_sur_iphone(site, navigateur, largeur):
-    """Réglages → Apparence : les 8 saisons et les icônes tiennent sur un iPhone, rien ne déborde ; la saison choisie
-    pose sa pastille sur le papillon sans le cacher."""
+    """Réglages → Apparence : les saisons et les icônes tiennent sur un iPhone, rien ne déborde ; la saison choisie
+    change toute l'appli (bouton principal bleu en hiver)."""
     contexte = navigateur.new_context(**{**IPHONE, "viewport": {"width": largeur, "height": 844}})
     page, erreurs = _connecter(contexte, site)
     page.goto(site + "/reglages/apparence")
@@ -405,7 +405,8 @@ def test_saisons_et_icones_sur_iphone(site, navigateur, largeur):
     debordent = page.evaluate("""() => [...document.querySelectorAll('.choix.saisons .option, .choix.icones .option')]
       .filter(e => e.scrollWidth > e.clientWidth + 1).length""")
     assert debordent == 0
-    pastille = page.locator(".marque .saison[data-saison=hiver]")
-    assert pastille.is_visible()
+    assert page.evaluate("document.documentElement.dataset.saison") == "hiver"
+    fond = page.evaluate("getComputedStyle(document.querySelector('button.principal')).backgroundColor")
+    assert fond == "rgb(42, 108, 171)", fond
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
