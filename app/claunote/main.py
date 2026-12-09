@@ -2204,7 +2204,11 @@ async def enregistrer_navigation(request: Request):
 
 @app.post("/reglages/apparence")
 def enregistrer_apparence(mode: str = Form("auto"), style: str = Form("claunote"), suite: str = Form(""),
-                          saison: str | None = Form(None), icone: str | None = Form(None)):
+                          saison: str | None = Form(None), icone: str | None = Form(None),
+                          habillage: str | None = Form(None)):
+    if habillage is not None:   # choix unique « Thème » de Réglages → Apparence : Claunote, une saison ou Vigie
+        style, saison = ("vigie", None) if habillage == "vigie" else (
+            "claunote", "aucune" if habillage == "claunote" else habillage)
     if moi():
         apparence.enregistrer(moi(), mode, style, saison, icone)
     if suite == "/actualites/vigie":

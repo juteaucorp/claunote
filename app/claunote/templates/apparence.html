@@ -9,7 +9,7 @@
 
 <form method="post" action="/reglages/apparence" class="carte apparence">
   <fieldset>
-    <legend>Thème</legend>
+    <legend>Clair ou sombre</legend>
     <div class="choix">
       {% for cle, nom in modes.items() %}
       <label class="option"><input type="radio" name="mode" value="{{ cle }}" {{ 'checked' if ap.mode == cle }}>
@@ -18,32 +18,25 @@
     </div>
   </fieldset>
 
-  {% if ap.vigie %}
+  {# Un seul choix « Thème » : Claunote, les saisons, et Vigie une fois l'easter egg trouvé (envoyé en « habillage »,
+     main.py le traduit en style + saison) #}
+  {% set actuel = 'vigie' if ap.style == 'vigie' else ('claunote' if ap.saison == 'aucune' else ap.saison) %}
   <fieldset>
-    <legend>Style</legend>
-    <div class="choix">
-      {% for cle, nom in styles.items() %}
-      <label class="option"><input type="radio" name="style" value="{{ cle }}" {{ 'checked' if ap.style == cle }}>
-        <img src="/static/{{ 'logo-vigie.svg' if cle == 'vigie' else 'logo.svg' }}" alt="" width="40" height="40"><span>{{ nom }}</span></label>
-      {% endfor %}
-    </div>
-    <p class="doux">Vigie change les couleurs, les titres et le logo (toujours le papillon), et <strong>reste toujours en sombre</strong> : le thème ci-dessus revient quand tu repasses en Claunote. 👁 Bien trouvé.</p>
-  </fieldset>
-  {% else %}
-  <input type="hidden" name="style" value="claunote">
-  {% endif %}
-
-  <fieldset>
-    <legend>Thème de saison</legend>
+    <legend>Thème</legend>
     <div class="choix saisons">
-      {% for cle, nom in saisons.items() %}{% set montre = saison_du_jour if cle == 'auto' else cle %}
-      <label class="option"><input type="radio" name="saison" value="{{ cle }}" {{ 'checked' if ap.saison == cle }}>
-        {% if cle == 'aucune' %}<img src="/static/logo.svg" alt="" width="40" height="40">
-        {% else %}{% set c = saison_tpl.themes[montre].apercu %}<span class="apercu-saison" style="--a: {{ c[0] }}; --b: {{ c[1] }}; --c: {{ c[2] }}" aria-hidden="true"><img src="/static/logo-{{ montre }}.svg" alt="" width="28" height="28"></span>{% endif %}
-        <span>{{ nom }}{% if cle == 'auto' %}<small class="doux"> · {{ saisons[saison_du_jour] }}</small>{% endif %}</span></label>
+      <label class="option"><input type="radio" name="habillage" value="claunote" {{ 'checked' if actuel == 'claunote' }}>
+        <img src="/static/logo.svg" alt="" width="40" height="40"><span>Claunote</span></label>
+      {% for cle, nom in saisons.items() if cle != 'aucune' %}{% set montre = saison_du_jour if cle == 'auto' else cle %}{% set c = saison_tpl.themes[montre].apercu %}
+      <label class="option"><input type="radio" name="habillage" value="{{ cle }}" {{ 'checked' if actuel == cle }}>
+        <span class="apercu-saison" style="--a: {{ c[0] }}; --b: {{ c[1] }}; --c: {{ c[2] }}" aria-hidden="true"><img src="/static/logo-{{ montre }}.svg" alt="" width="28" height="28"></span>
+        <span>{{ 'Saison du moment' if cle == 'auto' else nom }}{% if cle == 'auto' %}<small class="doux"> · {{ saisons[saison_du_jour] }}</small>{% endif %}</span></label>
       {% endfor %}
+      {% if ap.vigie %}
+      <label class="option"><input type="radio" name="habillage" value="vigie" {{ 'checked' if actuel == 'vigie' }}>
+        <img src="/static/logo-vigie.svg" alt="" width="40" height="40"><span>Vigie</span></label>
+      {% endif %}
     </div>
-    <p class="doux">Comme Vigie, <strong>toute l'appli change</strong> : couleurs, police des titres, logo, fond, en clair comme en sombre. « Selon la date » change tout seul à chaque saison. Si le style Vigie est choisi, c'est lui qui gagne.</p>
+    <p class="doux">Chaque thème change <strong>toute l'appli</strong> : couleurs, police des titres, logo, fond. « Saison du moment » change tout seul à chaque saison.{% if ap.vigie %} Vigie <strong>reste toujours en sombre</strong>. 👁 Bien trouvé.{% endif %}</p>
   </fieldset>
 
   <fieldset>
@@ -155,7 +148,7 @@
   @media (max-width: 520px) {
     .apparence .choix { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
     .apparence .option { flex-direction: column; gap: 6px; padding: 10px 6px; text-align: center; min-height: 44px; }
-    /* 6 saisons : deux lignes de 3 ; 4 icônes : une ligne */
+    /* Thèmes : lignes de 3 (6, ou 7 avec Vigie) ; 4 icônes : une ligne */
     .apparence .choix.saisons { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
     .apparence .choix.icones { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
     .apparence .choix.saisons .option, .apparence .choix.icones .option { font-size: .82rem; line-height: 1.25; padding: 8px 2px; overflow-wrap: anywhere; }

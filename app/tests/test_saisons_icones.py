@@ -29,7 +29,7 @@ def test_par_defaut_rien_ne_change(client):
 def test_saison_et_icone_enregistrees(client):
     r = client.post("/reglages/apparence", data={"mode": "clair", "style": "claunote", "saison": "hiver",
                                                   "icone": "sombre"}, follow_redirects=True)
-    assert 'name="saison" value="hiver" checked' in r.text and 'name="icone" value="sombre" checked' in r.text
+    assert 'name="habillage" value="hiver" checked' in r.text and 'name="icone" value="sombre" checked' in r.text
     page = client.get("/bibliotheque").text
     assert 'data-saison="hiver"' in page and "--accent-plein: #2a6cab" in page   # toute l'appli change
     assert 'src="/static/logo-hiver.svg"' in page and '<meta name="theme-color" content="#eef4f9">' in page
@@ -95,3 +95,20 @@ def test_contraste_des_boutons():
     assert len(pleins) == 8
     for h in pleins:
         assert 1.05 / (lum(h) + .05) >= 4.5, h
+
+
+def test_un_seul_choix_theme(client):
+    """Réglages → Apparence : un seul choix « Thème » (Claunote, saisons, Vigie si débloqué)."""
+    r = client.get("/reglages/apparence").text
+    assert 'name="habillage" value="claunote" checked' in r and 'name="style"' not in r and 'name="saison"' not in r
+    client.post("/reglages/apparence", data={"mode": "auto", "habillage": "automne"})
+    ap = apparence.lire({"id": 1})
+    assert ap["style"] == "claunote" and ap["saison_active"] == "automne"
+    client.post("/reglages/apparence", data={"mode": "auto", "habillage": "vigie"})
+    assert apparence.lire({"id": 1})["style"] == "claunote"   # pas encore débloqué
+    apparence.debloquer_vigie({"id": 1})
+    r = client.post("/reglages/apparence", data={"mode": "auto", "habillage": "vigie"}, follow_redirects=True).text
+    assert apparence.lire({"id": 1})["style"] == "vigie" and 'name="habillage" value="vigie" checked' in r
+    client.post("/reglages/apparence", data={"mode": "auto", "habillage": "claunote"})
+    ap = apparence.lire({"id": 1})
+    assert ap["style"] == "claunote" and ap["saison"] == "aucune"

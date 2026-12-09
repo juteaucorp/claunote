@@ -397,7 +397,7 @@ def test_saisons_et_icones_sur_iphone(site, navigateur, largeur):
     contexte = navigateur.new_context(**{**IPHONE, "viewport": {"width": largeur, "height": 844}})
     page, erreurs = _connecter(contexte, site)
     page.goto(site + "/reglages/apparence")
-    page.check("input[name=saison][value=hiver]")
+    page.check("input[name=habillage][value=hiver]")
     with page.expect_navigation():
         page.click(".apparence:not(.navigation) button.principal")
     page.wait_for_load_state("networkidle")
