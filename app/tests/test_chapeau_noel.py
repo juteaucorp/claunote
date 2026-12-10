@@ -35,8 +35,26 @@ def test_logo_change_seulement_en_decembre_heure_de_paris():
 
 def test_en_tete_porte_le_chapeau_en_decembre(client, monkeypatch):
     noel = dt.datetime(2026, 12, 9, tzinfo=pronote.PARIS)
-    monkeypatch.setitem(main.templates.env.globals, "logo", lambda nom="logo.svg": main.logo(nom, noel))
+    monkeypatch.setitem(main.templates.env.globals, "logo", lambda nom=None: main.logo(nom, noel))
     page = client.get("/bibliotheque").text
     assert page.count("/static/logo-noel.svg?v=") >= 2   # icône de l'onglet + papillon de l'en-tête
     client.post("/reglages/apparence", data={"mode": "sombre", "style": "claunote", "saison": "ete"})
     assert "/static/logo-ete-noel.svg?v=" in client.get("/bibliotheque").text
+
+
+def test_logo_de_la_page_deposer_suit_le_theme(client, monkeypatch):
+    """Le papillon de la zone de dépôt (et toute page qui appelle logo() sans nom) suit le thème, plus d'orange codé en dur."""
+    noel = dt.datetime(2026, 12, 9, tzinfo=pronote.PARIS)
+    monkeypatch.setitem(main.templates.env.globals, "logo", lambda nom=None: main.logo(nom, noel))
+    zone = lambda: client.get("/deposer").text.split('id="zone"')[1].split("</label>")[0]
+    assert "/static/logo-noel.svg?v=" in zone()   # thème Claunote : papillon orange d'origine
+    client.post("/reglages/apparence", data={"mode": "clair", "style": "claunote", "saison": "hiver"})
+    assert "/static/logo-hiver-noel.svg?v=" in zone()
+    client.post("/reglages/apparence", data={"mode": "clair", "style": "claunote", "saison": "aucune"})
+    assert "/static/logo-noel.svg?v=" in zone()
+
+
+def test_logo_theme():
+    assert main.logo_theme({"style": "vigie", "saison_active": ""}) == "logo-vigie.svg"
+    assert main.logo_theme({"style": "claunote", "saison_active": "ete"}) == "logo-ete.svg"
+    assert main.logo_theme({"style": "claunote", "saison_active": ""}) == "logo.svg"
