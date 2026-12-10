@@ -987,6 +987,21 @@ def test_installer_et_certificat_sans_connexion(anonyme, monkeypatch, tmp_path):
     assert anonyme.get("/notifications", follow_redirects=False).status_code == 303  # le reste demande la connexion
 
 
+def test_installer_par_cloudflare_sans_certificat(anonyme, monkeypatch, tmp_path):
+    """Par l'adresse Internet (Cloudflare fournit le HTTPS) : pas d'étape certificat, et le certificat n'est pas servi."""
+    monkeypatch.setenv("CLAUNOTE_TUNNEL_APPAREILS", "0")
+    monkeypatch.setenv("CLAUNOTE_HOTE", "10.8.0.5")
+    monkeypatch.setattr(main, "CA", tmp_path / "root.crt")
+    monkeypatch.setitem(main._ca_cache, "pem", None)
+    (tmp_path / "root.crt").write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    cf = {"cf-ray": "abc-CDG", "cf-ipcountry": "FR"}
+    r = anonyme.get("/installer", headers=cf)
+    assert r.status_code == 200 and "certificat" not in r.text.lower() and "Installer l'appli" in r.text
+    assert anonyme.get("/certificat.crt", headers=cf).status_code == 404
+    local = anonyme.get("/installer").text      # par le VPN : certificat proposé, iPhone et Android expliqués
+    assert "Télécharger le certificat" in local and "Certificat CA" in local and "Profil téléchargé" in local
+
+
 def test_page_notifications(client, monkeypatch):
     abos = []
     monkeypatch.setattr(db, "abonnements", lambda: list(abos))

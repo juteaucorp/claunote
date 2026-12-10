@@ -21,7 +21,7 @@
     <button id="tester" hidden hx-post="/notifications/test" hx-target="#retour-test">Envoyer un test</button>
     <button id="tester-verrouille" hidden hx-post="/notifications/test-verrouille" hx-target="#retour-test">Test écran verrouillé</button>
     <button id="desactiver" hidden>Désactiver ici</button>
-    <a class="bouton" id="aide" href="/installer" hidden>{{ icone('telephone', 18) }}Installer sur l'iPhone</a>
+    <a class="bouton" id="aide" href="/installer" hidden>{{ icone('telephone', 18) }}Installer sur le téléphone</a>
   </div>
   <p id="retour-test" class="doux"></p>
 </div>
@@ -99,7 +99,7 @@
     position: relative; cursor: pointer; transition: background .2s; border: 0; padding: 0; min-height: 0; }
   .reglages input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
     box-shadow: 0 2px 6px rgba(0, 0, 0, .2); transition: transform .32s cubic-bezier(.3, 1.45, .5, 1), width .18s ease; }
-  /* Comme sur iPhone : la pastille s'étire sous le doigt */
+  /* Comme sur téléphone : la pastille s'étire sous le doigt */
   .reglages input[type=checkbox]:active::after { width: 33px; }
   .reglages input[type=checkbox]:checked:active::after { transform: translateX(14px); }
   .reglages input[type=checkbox]:checked { background: #34c759; }
@@ -117,12 +117,13 @@
     for (const b of ["activer", "tester", "tester-verrouille", "desactiver", "aide"]) $(b).hidden = !boutons.includes(b);
   };
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(navigator.userAgent);
   const installee = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const cle = (b64) => {
     const s = atob((b64 + "=".repeat((4 - b64.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
     return Uint8Array.from(s, (c) => c.charCodeAt(0));
   };
-  const nomAppareil = () => (ios ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Ordinateur")
+  const nomAppareil = () => (ios ? "iPhone" : android ? "Téléphone Android" : "Ordinateur")
     + (installee ? " (appli)" : " (navigateur)");
   const envoyer = (url, corps) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) });
 
@@ -132,9 +133,11 @@
         : "Les notifications demandent HTTPS : suis le guide d'installation.", ["aide"]);
     }
     if (ios && !installee) return etat("Sur iPhone, ajoute d'abord Claunote à l'écran d'accueil, puis ouvre-la depuis son icône.", ["aide"]);
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return etat("Ce navigateur ne gère pas les notifications push (iOS 16.4 minimum).", ["aide"]);
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return etat("Ce navigateur ne gère pas les notifications push (iPhone : iOS 16.4 minimum ; Android : Chrome, Edge, Firefox ou Samsung Internet).", ["aide"]);
     if (Notification.permission === "denied") {
-      return etat(ios ? "Refusées. Réactive-les dans Réglages → Notifications → Claunote." : "Refusées dans les réglages du navigateur.", []);
+      return etat(ios ? "Refusées. Réactive-les dans Réglages → Notifications → Claunote."
+        : android ? "Refusées. Réactive-les : appui long sur l'icône de Claunote (ou du navigateur) → Infos sur l'appli → Notifications."
+        : "Refusées dans les réglages du navigateur.", []);
     }
     const reg = await navigator.serviceWorker.ready;
     const abo = await reg.pushManager.getSubscription();

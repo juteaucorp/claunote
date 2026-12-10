@@ -46,7 +46,7 @@ def test_connexion_par_cle_refusee(anonyme, monkeypatch):
 
 
 def test_bouton_face_id_seulement_avec_une_cle(anonyme, monkeypatch):
-    assert "Face ID" not in anonyme.get("/connexion", headers={"host": "localhost"}).text
+    assert "empreinte" not in anonyme.get("/connexion", headers={"host": "localhost"}).text
     monkeypatch.setattr(db, "cles_acces", lambda: [{"id": "x"}])
-    assert "Se connecter avec Face ID" in anonyme.get("/connexion", headers={"host": "localhost"}).text
-    assert "Se connecter avec Face ID" not in anonyme.get("/connexion", headers={"host": "10.8.0.5"}).text
+    assert "Se connecter avec l'empreinte ou le visage" in anonyme.get("/connexion", headers={"host": "localhost"}).text
+    assert "Se connecter avec l'empreinte ou le visage" not in anonyme.get("/connexion", headers={"host": "10.8.0.5"}).text
