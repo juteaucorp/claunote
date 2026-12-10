@@ -199,3 +199,23 @@ def test_extraits_d_articles_une_note_par_compte(base):
     with db.pour_compte(invite):                     # chacun la sienne, jamais celle d'un autre compte
         c = db.ajouter_a_note_titree("Extraits d'articles", "> à moi")
         assert c not in (a, b) and db.note(c)["contenu"] == "> à moi"
+
+
+def test_notes_par_matiere_pour_l_onglet_cours(base):
+    """Pastilles « Notes · n » de l'onglet Cours : ses notes par matière + les publiques des autres, jamais une
+    note privée d'un autre ni une note archivée ou sans matière."""
+    invite = db.creer_compte("camille", "h", "invite", ["notes"])
+    with db.pour_compte(1):
+        db.creer_note("VLAN", "x", "BTS2", "Réseaux")
+        archivee = db.creer_note("Vieux", "x", "BTS2", "Réseaux")["id"]
+        db.changer_note(archivee, archive_le=dt.datetime.now(dt.timezone.utc))
+        db.creer_note("Libre", "x")
+    with db.pour_compte(invite):
+        pub = db.creer_note("Oral", "y", "BTS2", "Réseaux")["id"]
+        db.changer_visibilite("notes", pub, True)
+        db.creer_note("Secret", "z", "BTS2", "Maths")
+    with db.pour_compte(1):
+        assert db.notes_par_matiere() == {("BTS2", "Réseaux"): {"miennes": 1, "publiques": 1}}
+    with db.pour_compte(invite):
+        assert db.notes_par_matiere() == {("BTS2", "Réseaux"): {"miennes": 1, "publiques": 0},
+                                          ("BTS2", "Maths"): {"miennes": 1, "publiques": 0}}

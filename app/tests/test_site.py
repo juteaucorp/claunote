@@ -75,6 +75,7 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "notes_du_document", lambda doc_id: [])
     monkeypatch.setattr(db, "notes_publiques_du_document", lambda doc_id: [])
     monkeypatch.setattr(db, "notes_a_lier", lambda niveau, matiere, doc_id: [])
+    monkeypatch.setattr(db, "notes_par_matiere", lambda: {})   # pastilles « Notes · n » de l'onglet Cours (test_notes.py)
     monkeypatch.setattr(db, "notes_lisibles", lambda ids: [])
     monkeypatch.setattr(db, "notes_pour_revision", lambda *a, **k: [])
     monkeypatch.setattr(db, "chercher_notes", lambda q, limite=10: [])

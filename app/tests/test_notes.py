@@ -40,6 +40,7 @@ class FaussesNotes:
                                                         and n["public"] and n["compte_id"] != self.compte])
         m(db, "notes_a_lier", lambda niv, mat, d: [n for n in self.liste() if n["matiere"] == mat and not n["document_id"]])
         m(db, "lier_note", self.lier)
+        m(db, "notes_par_matiere", self.par_matiere)
         m(db, "notes_lisibles", lambda ids: [dict(self.notes[i]) for i in ids if i in self.notes
                                              and (self._a_moi(i) or self.notes[i]["public"])])
         m(db, "notes_pour_revision", lambda docs, matieres, sujet=None, choisies=(), exclues=():
@@ -89,6 +90,15 @@ class FaussesNotes:
         if n["matiere"] is None:
             n["niveau"], n["matiere"] = niveau, matiere
         return True
+
+    def par_matiere(self):
+        par = {}
+        for n in self.notes.values():
+            if n["matiere"] and not n["archive_le"]:
+                cle = "miennes" if self._lisible(n) else "publiques" if n["public"] else None
+                if cle:
+                    par.setdefault((n["niveau"], n["matiere"]), {"miennes": 0, "publiques": 0})[cle] += 1
+        return par
 
     def changer(self, i, **champs):
         if not self._a_moi(i):
@@ -545,3 +555,25 @@ def test_grosse_matiere_repliee_et_actions_d_une_nouvelle_note(client, carnet):
     assert 'id="options-note"' in r.text                    # remplacé par les actions dès la première frappe
     r = client.get("/notes/1")
     assert "Dupliquer" in r.text and "/notes/1/pdf" in r.text and 'data-histo="undo"' in r.text
+
+
+def test_notes_de_chaque_matiere_dans_l_onglet_cours(client, carnet):
+    """Onglet Cours : chaque matière montre « Notes · n » (ses notes + les publiques des autres) ; une matière qui
+    n'a que des notes a sa carte ; la page de la matière liste ses notes, les publiques des autres en lecture seule,
+    jamais une note privée d'un autre ni celles d'une autre matière."""
+    for titre, matiere in [("Trunk", "BTS1|Réseaux"), ("STP", "BTS1|Réseaux"), ("Bilan", "BTS1|Maths")]:
+        client.post("/notes", data={"titre": titre, "contenu": "x", "matiere": matiere}, headers=AUTO)
+    client.post("/notes", data={"titre": "Oral de Camille", "contenu": "y", "matiere": "BTS1|Réseaux"}, headers=AUTO)
+    client.post("/notes", data={"titre": "Secret de Camille", "contenu": "z", "matiere": "BTS1|Réseaux"}, headers=AUTO)
+    carnet.notes[4].update(compte_id=2, public=True, auteur="Camille")
+    carnet.notes[5].update(compte_id=2, public=False, auteur="Camille")
+    page = client.get("/bibliotheque").text
+    assert "/bibliotheque/notes?niveau=BTS1&matiere=R%C3%A9seaux" in page and "Notes · 3" in page
+    assert "<strong>Maths</strong>" in page and "Notes · 1" in page      # carte créée : pas encore de cours
+    r = client.get("/bibliotheque/notes?niveau=BTS1&matiere=Réseaux")
+    assert r.status_code == 200 and 'aria-current="page"' in r.text and "Notes de Réseaux" in r.text
+    assert "Trunk" in r.text and "STP" in r.text and "Bilan" not in r.text and "Secret de Camille" not in r.text
+    assert "Oral de Camille" in r.text and "/partages/note/4" in r.text and "Lecture seule" in r.text
+    assert "/notes/nouvelle?matiere=BTS1%7CR%C3%A9seaux" in r.text
+    vide = client.get("/bibliotheque/notes?niveau=BTS1&matiere=Physique").text
+    assert "Aucune note ici" in vide
