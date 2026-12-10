@@ -120,7 +120,7 @@
         <span class="lm-nom">{{ m.matiere|matiere }}</span>
         <span class="lm-val"><strong>{{ n(m.eleve) }}</strong>{% if m.ecart is not none %} {{ ecart(m.ecart, true) }}{% endif %}</span>
       </div>
-      <div class="piste" role="img" aria-label="{{ m.matiere|matiere }} : {{ n(m.eleve) }} sur 20{% if m.classe is not none %}, classe {{ n(m.classe) }}{% endif %}{% if m.min is not none and m.max is not none %}, de {{ n(m.min) }} à {{ n(m.max) }}{% endif %}">
+      <div class="piste{{ ' avec-plage' if m.min is not none and m.max is not none }}" role="img" aria-label="{{ m.matiere|matiere }} : {{ n(m.eleve) }} sur 20{% if m.classe is not none %}, classe {{ n(m.classe) }}{% endif %}{% if m.min is not none and m.max is not none %}, de {{ n(m.min) }} à {{ n(m.max) }}{% endif %}">
         {% if m.min is not none and m.max is not none %}<span class="plage" style="left: {{ (m.min * 5)|round(1) }}%; width: {{ ((m.max - m.min) * 5)|round(1) }}%"></span>{% endif %}
         {% if m.eleve is not none %}<span class="barre" style="width: {{ (m.eleve * 5)|round(1) }}%"></span>{% endif %}
         {% if m.classe is not none %}<span class="repere" style="left: {{ (m.classe * 5)|round(1) }}%"></span>{% endif %}
@@ -255,7 +255,7 @@
   .l-note { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 40%, transparent); }
   .l-barre { width: 14px; height: 8px; border-radius: 4px; background: var(--accent); }
   .l-repere { width: 3px; height: 12px; border-radius: 2px; background: var(--classe); }
-  .l-plage { width: 14px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--classe) 22%, transparent); }
+  .l-plage { width: 16px; height: 8px; border: solid color-mix(in srgb, var(--classe) 55%, transparent); border-width: 0 2px; background: linear-gradient(color-mix(in srgb, var(--classe) 55%, transparent), color-mix(in srgb, var(--classe) 55%, transparent)) center / 100% 2px no-repeat; }
   .l-per { width: 10px; height: 10px; border-radius: 50%; background: color-mix(in srgb, var(--accent) calc(var(--o) * 100%), var(--carte)); border: 2px solid var(--carte); box-shadow: 0 0 0 1px var(--accent); }
 
   .evo { position: relative; max-width: 720px; padding: 0 0 22px 0; touch-action: pan-y; }
@@ -285,11 +285,19 @@
   .lm-val { display: inline-flex; gap: 8px; align-items: baseline; font-variant-numeric: tabular-nums; flex: none; }
   .lm-val strong { font-size: 1.05rem; }
   .lm-pied { font-size: .78rem; margin-top: 4px; }
+  /* Une ligne par matière, deux couloirs qui ne se chevauchent jamais :
+       ███████████████░░░░░  ← toi (barre), sur un rail 0-20
+         ├────────┼──────┤   ← plus basse → plus haute de la classe (trait fin), │ = moyenne de la classe */
   .piste { position: relative; height: 10px; margin-top: 6px; border-radius: 999px; background: var(--piste); }
+  .piste.avec-plage { margin-bottom: 15px; }
   .piste.fine { height: 4px; margin: 12px 0 10px; }
-  .piste .plage { position: absolute; top: -3px; bottom: -3px; border-radius: 999px; background: color-mix(in srgb, var(--classe) 22%, transparent); }
   .piste .barre { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); }
-  .piste .repere { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--classe); box-shadow: 0 0 0 2px var(--carte); }
+  .piste .plage { position: absolute; top: calc(100% + 9px); height: 2px; border-radius: 1px; background: var(--classe); opacity: .55; }
+  .piste .plage::before, .piste .plage::after { content: ""; position: absolute; top: -3px; width: 2px; height: 8px; border-radius: 1px; background: inherit; }
+  .piste .plage::before { left: 0; }
+  .piste .plage::after { right: 0; }
+  .piste .repere { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--classe); box-shadow: 0 0 0 2px var(--carte); }
+  .piste.avec-plage .repere { bottom: -15px; }
   .lien-per { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 45%, transparent); }
   .pt-per { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
     background: color-mix(in srgb, var(--accent) calc(var(--o) * 100%), var(--carte)); border: 2px solid var(--carte); box-shadow: 0 0 0 1.5px var(--accent); }
