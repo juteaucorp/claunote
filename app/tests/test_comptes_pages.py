@@ -86,5 +86,4 @@ def test_serveur_en_onglets_reserves_a_l_admin(client, faux_comptes):
     for chemin in ("/etat/ressources", "/etat/sauvegardes"):
         assert client.get(chemin).status_code == 200
         assert invite.get(chemin, follow_redirects=False).status_code == 403
-    page = invite.get("/etat").text                      # État reste ouvert à tous, sans onglets admin
-    assert page.count('class="onglets-page"') == 0 and "/etat/ressources" not in page
+    assert invite.get("/etat", follow_redirects=False).status_code == 403   # État aussi : page d'administration

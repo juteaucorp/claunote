@@ -61,7 +61,9 @@ COURANTS = {"motdepasse", "password", "azerty", "qwerty", "soleil", "bonjour", "
 PAGES = [
     ("/comptes", "admin"), ("/demandes", "admin"), ("/securite", "admin"), ("/mise-a-jour", "admin"),
     ("/analyses", "admin"), ("/inbox", "admin"), ("/scan", "admin"),
-    ("/claude/reessayer", "admin"), ("/etat/nettoyer", "admin"), ("/etat/restauration", "admin"), ("/etat/ressources", "admin"), ("/etat/sauvegardes", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
+    # Serveur (État, Ressources, Sauvegardes…) et le bouton « Réessayer » de Claude : admin seulement (avant : la page État
+    # était ouverte à tous et le bandeau de panne y menait chaque compte)
+    ("/claude/reessayer", "admin"), ("/etat", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
     ("/deposer", "deposer"), ("/raccourci", "deposer"),
     ("/import", "organiser"),   # chacun trie ses propres dépôts (fichiers inutiles, scans, documents personnels)
     ("/a-verifier", "organiser"), ("/organiser", "organiser"), ("/hors-cours", "bibliotheque"),
