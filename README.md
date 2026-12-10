@@ -24,9 +24,9 @@ plus a news feed sorted for you. Self-hosted on your own server.**
 
 <br>
 
-<img src="docs/captures/actualites-telephone.png" alt="News on a phone: today's essentials" width="260">
-&nbsp;
-<img src="docs/captures/apercu-telephone.png" alt="Revision sheet and Q&A chat on a phone" width="520">
+<img src="docs/captures/apercu.png" alt="Claunote on a phone: news briefing, revision sheet, note editor, grades" width="100%">
+
+<sub>Fictional demo data.</sub>
 
 </div>
 
@@ -70,7 +70,7 @@ podcasts, YouTube channels and topics to follow. **Claude sorts, summarizes and 
 read what matters.
 
 <p align="center">
-  <img src="docs/captures/actualites-pc.png" alt="News page on desktop: essentials, alerts, links to your notes" width="820">
+  <img src="docs/captures/actualites-pc.jpg" alt="News page on desktop: the essentials, alerts, links to your classes" width="900">
 </p>
 
 | | |
@@ -153,16 +153,16 @@ unsure, for content creation (Opus 5.5) and to spot-check 1 file in 10. More dia
 ## Screenshots
 
 <p align="center">
-  <img src="docs/captures/reviser-telephone.png" alt="Campaign, quiz, school calendar and summary sheet in dark mode" width="900">
+  <img src="docs/captures/sombre.png" alt="Dark mode: news, revision sheet, grades" width="100%">
 </p>
 
-| Settings | Revise |
-| --- | --- |
-| <img src="docs/captures/reglages.jpg" alt="Settings page"> | <img src="docs/captures/reviser.jpg" alt="Revise page"> |
-| **Activity**: pause, stop, who does the work | **Organize → Subjects** |
-| <img src="docs/captures/analyses.jpg" alt="Activity page"> | <img src="docs/captures/matieres.jpg" alt="Subjects page"> |
+| 📚 Library · 🧠 Revise · 🎨 Appearance |
+| :---: |
+| <img src="docs/captures/cours-reviser-apparence.png" alt="Library by year and subject, Revise page, Appearance settings with seasonal themes"> |
+| **🎓 Results** (Pronote grades per term) |
+| <img src="docs/captures/resultats-pc.jpg" alt="Results page on desktop: term average, class comparison, trend"> |
 
-<sub>Fictional demo data.</sub>
+<p align="center"><sub>Fictional demo data.</sub></p>
 
 ## Quick start
 
