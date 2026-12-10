@@ -147,7 +147,7 @@ def test_synchroniser(fausse_base, monkeypatch):
     [bloc] = fausse_base["blocs"]
     assert bloc["periode"] == "Semestre 1" and bloc["notes"][0]["id"] == "g1"
     assert debut.isoformat() == "2026-10-23T00:00:00+02:00"
-    assert ("POST", "/synchro", {"jours": 28, "periodes": []}) in c.appels
+    assert ("POST", "/synchro", {"jours": 28, "periodes": ["*"]}) in c.appels   # périodes encore inconnues
 
 
 def test_synchroniser_section_en_erreur(fausse_base, monkeypatch):
@@ -331,3 +331,12 @@ def test_ranger_notes_periodes_et_autres(fausse_base):
     pronote.ranger_notes(None)
     pronote.ranger_notes({"periode": None, "notes": []})
     assert len(fausse_base["blocs"]) == 2
+
+
+def test_premiere_synchro_le_service_lit_les_periodes_finies(fausse_base):
+    """Périodes encore inconnues (première synchro après la mise à jour) : « * » = le service lit lui-même les
+    périodes finies, une fois (puis 20 h d'attente si ça rate)."""
+    m = dt.datetime(2026, 12, 10, 12, tzinfo=pronote.PARIS)
+    assert pronote.periodes_a_lire(m) == ["*"]
+    assert pronote.periodes_a_lire(m + dt.timedelta(hours=1)) == []
+    assert pronote.periodes_a_lire(m + dt.timedelta(hours=21)) == ["*"]

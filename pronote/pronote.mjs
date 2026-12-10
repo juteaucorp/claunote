@@ -431,7 +431,9 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     if (!onglet) return null;
     const periodes = onglet.periods ?? [];
     // La plus courte des périodes en cours : « Semestre 1 » plutôt que « Année continue » qui la contient
-    const periode = periodes.filter((p) => p.startDate <= maintenant && maintenant <= p.endDate)
+    // Pronote donne la fin d'une période à minuit du dernier jour : ce jour-là compte encore
+    const enCours = (p) => p.startDate <= maintenant && maintenant < new Date(p.endDate.getTime() + JOUR);
+    const periode = periodes.filter(enCours)
       .sort((a, b) => (a.endDate - a.startDate) - (b.endDate - b.startDate))[0]
       ?? onglet.defaultPeriod ?? periodes.at(-1);
     if (!periode) return null;
@@ -439,7 +441,10 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     r.periodes = listerPeriodes(periodes);
     r.autres = [];
     const voulues = new Set((Array.isArray(autres) ? autres : []).map(String));
-    for (const p of periodes.filter((x) => x !== periode && voulues.has(x.name)).slice(0, MAX_AUTRES_PERIODES)) {
+    // « * » : Claunote ne connaît pas encore les périodes (première synchro) → les périodes déjà finies, sauf l'année
+    const annee = (p) => (p.endDate - p.startDate) > 250 * JOUR;
+    const choisie = (x) => voulues.has(x.name) || (voulues.has("*") && x.endDate < maintenant && !annee(x));
+    for (const p of periodes.filter((x) => x !== periode && choisie(x)).slice(0, MAX_AUTRES_PERIODES)) {
       const autre = await section(`notes ${p.name}`, async () => extraireNotes(await pawnote.gradesOverview(session, p), p), erreurs);
       if (autre) r.autres.push(autre);
     }

@@ -172,6 +172,13 @@ test("notes : moyennes officielles, périodes, et autres périodes seulement sur
   r = await compte.synchro({ maintenant, periodes: ["Semestre 1", "Semestre 2", "Inconnue"] });
   assert.deepEqual(r.notes.autres.map((a) => [a.periode, a.moyenne.points]), [["Semestre 1", 14.2]]);
   assert.deepEqual(pawnote.appels.filter((a) => a[0] === "notes").map((a) => a[1]), ["p2", "p1"]);
+  // « * » (première synchro) : les périodes finies, sans l'année
+  pawnote.appels.length = 0;
+  r = await compte.synchro({ maintenant, periodes: ["*"] });
+  assert.deepEqual(r.notes.autres.map((a) => a.periode), ["Semestre 1"]);
+  // Dernier jour d'une période (Pronote donne minuit) : elle est encore en cours
+  r = await compte.synchro({ maintenant: new Date("2027-01-31T18:00:00") });
+  assert.equal(r.notes.periode, "Semestre 1");
   // La vérification fréquente ne lit jamais d'autre période
   pawnote.appels.length = 0;
   await compte.verification({ maintenant });

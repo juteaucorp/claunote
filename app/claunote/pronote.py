@@ -463,7 +463,16 @@ def periodes_a_lire(maintenant: dt.datetime | None = None) -> list[str]:
     except (ValueError, TypeError):
         essais = {}
     voulues = []
-    for p in db.periodes_notes():
+    connues = db.periodes_notes()
+    if not connues:
+        # Première synchro avec les périodes : Claunote ne les connaît pas encore → le service lit lui-même les
+        # périodes déjà finies (2 au plus), sinon le semestre passé attendrait la synchro suivante (3 h)
+        if _essai(essais, "*", maintenant) < ESSAI_PERIODE:
+            return []
+        essais["*"] = maintenant.isoformat(timespec="minutes")
+        db.etat_ecrire(cle("pronote_periodes_essais"), json.dumps(essais))
+        return ["*"]
+    for p in connues:
         fin = p.get("fin")
         if not fin or fin > maintenant:
             continue
@@ -480,6 +489,14 @@ def periodes_a_lire(maintenant: dt.datetime | None = None) -> list[str]:
         essais.update({n: maintenant.isoformat(timespec="minutes") for n in voulues})
         db.etat_ecrire(cle("pronote_periodes_essais"), json.dumps(essais))
     return voulues
+
+
+def _essai(essais: dict, nom: str, maintenant: dt.datetime) -> dt.timedelta:
+    """Temps depuis le dernier essai de lecture de cette période (très grand si jamais essayée)."""
+    try:
+        return maintenant - dt.datetime.fromisoformat(essais.get(nom, ""))
+    except (ValueError, TypeError):
+        return dt.timedelta.max
 
 
 def ranger_notes(notes: dict | None):

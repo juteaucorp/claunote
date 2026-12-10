@@ -206,14 +206,14 @@ def onglets(periodes: list[dict], notes: list[dict]) -> list[dict]:
     if len(familles) > 1:
         choix = max(familles.values(), key=lambda ps: (sum(p["nom"] in avec_notes for p in ps), -periodes.index(ps[0])))
         regulieres = choix
-    liste = [{"cle": p["nom"], "nom": p["nom"], "debut": p.get("debut"), "fin": p.get("fin"),
+    liste = [{"cle": p["nom"], "nom": p["nom"], "debut": p.get("debut"), "fin": p.get("fin"), "lu_le": p.get("lu_le"),
               "a_notes": p["nom"] in avec_notes} for p in regulieres]
     # Notes rangées sous une période qui n'est pas (ou plus) dans la liste : un onglet quand même
     connues = {p["nom"] for p in periodes}
     for nom in sorted(x for x in avec_notes if x and x not in connues):
-        liste.append({"cle": nom, "nom": nom, "debut": None, "fin": None, "a_notes": True})
+        liste.append({"cle": nom, "nom": nom, "debut": None, "fin": None, "lu_le": None, "a_notes": True})
     if any(o["a_notes"] for o in liste) or any(p["nom"] in avec_notes for p in periodes if couvre_annee(p)):
-        liste.append({"cle": ANNEE, "nom": "Année", "debut": None, "fin": None, "a_notes": True})
+        liste.append({"cle": ANNEE, "nom": "Année", "debut": None, "fin": None, "lu_le": None, "a_notes": True})
     return liste
 
 
@@ -278,8 +278,14 @@ def calculer(d: dict, choix: str | None, maintenant: dt.datetime) -> dict:
     au_dessus = [n for n in notes if n["classe"] is not None]
     classees = [l for l in lignes if l["ecart"] is not None]
     points = evolution(notes)
+    onglet = next((o for o in liste if o["cle"] == cle), None) or {}
+    statut = None
+    if onglet.get("debut") and onglet["debut"] > maintenant:
+        statut = "a_venir"
+    elif onglet.get("fin") and onglet["fin"] + dt.timedelta(days=1) <= maintenant and not onglet.get("lu_le"):
+        statut = "a_lire"
     return {
-        "onglets": liste, "cle": cle, "nom": next((o["nom"] for o in liste if o["cle"] == cle), cle),
+        "onglets": liste, "cle": cle, "nom": onglet.get("nom", cle), "onglet": onglet, "statut": statut,
         "moyenne": moyenne, "classe": classe, "officielle": officielle_gen,
         "ecart": round(moyenne - classe, 2) if moyenne is not None and classe is not None else None,
         "avant": avant, "nb": len(notes), "matieres": lignes,

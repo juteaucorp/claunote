@@ -5373,7 +5373,8 @@ def page_resultats(request: Request, periode: str | None = None):
     for p in (r["graphe"] or {}).get("points", []):   # bulle de la courbe : noms de matières lisibles
         for n in p["notes"]:
             n["matiere"] = matiere_lisible(n["matiere"])
-    return templates.TemplateResponse(request, "resultats.html", {"r": r, "paris": pronote.PARIS})
+    return templates.TemplateResponse(request, "resultats.html", {"r": r, "paris": pronote.PARIS,
+                                                                  "MOIS_COURTS": resultats.MOIS_COURTS})
 
 
 @app.post("/agenda/connexion-qr", response_class=HTMLResponse)
