@@ -54,6 +54,8 @@ PARALLELE = agent.PARALLELE  # analyses menées en même temps (CLAUDE_PARALLELE
 # documents analysés par passage ; au moins 2 par fil (un ancien WORKER_LOT=5 briderait le parallélisme)
 LOT = max(int(os.environ.get("WORKER_LOT") or 4 * PARALLELE), 2 * PARALLELE)
 SYNCHRO_PRONOTE = int(os.environ.get("PRONOTE_INTERVALLE_H", "3")) * 3600
+# La nuit (22 h-6 h) et le week-end, rien ne bouge sur Pronote : synchro complète toutes les 8 h seulement
+SYNCHRO_PRONOTE_CREUSE = int(os.environ.get("PRONOTE_INTERVALLE_CREUX_H", "8") or 0) * 3600
 REESSAI_PRONOTE = 15 * 60  # synchro Pronote ratée : nouvel essai dans 15 min, pas dans 3 h
 NETTOYAGE = 10 * 60        # dossiers vides de l'inbox : vérifiés toutes les 10 min
 ESSAIS_MAX = 3             # Claude plante 3 fois sur le même document : il passe en erreur
@@ -1260,7 +1262,7 @@ def synchro_pronote(prochaine: float) -> float:
         # Un compte synchronisé il y a moins de 30 min (demande du site) ne repasse pas tout de suite
         _FILE_SYNCHRO.extend(i for i in relies if i not in _FILE_SYNCHRO
                              and time.monotonic() - _SYNCHRO_FAITE.get(i, float("-inf")) >= 30 * 60)
-        prochaine = time.monotonic() + SYNCHRO_PRONOTE
+        prochaine = time.monotonic() + intervalle_synchro(dt.datetime.now(pronote.PARIS))
     while _FILE_SYNCHRO and pronote_libre():
         compte_id = _FILE_SYNCHRO.pop(0)
         ok, connecte = _synchro_compte(compte_id)
@@ -1271,6 +1273,28 @@ def synchro_pronote(prochaine: float) -> float:
             noter_connexion_pronote()
             break
     return prochaine
+
+
+def heures_creuses(maintenant: dt.datetime) -> bool:
+    """Nuit (22 h-6 h) ou week-end : Pronote est relu moins souvent (pas de cours, rien ne bouge)."""
+    return maintenant.weekday() >= 5 or not (VERIF_JOURNEE[0] <= maintenant.time() < VERIF_JOURNEE[1])
+
+
+def fin_heures_creuses(maintenant: dt.datetime) -> dt.datetime:
+    """Prochain 6 h d'un jour de semaine (fin de la nuit ou du week-end)."""
+    j = maintenant.date() + dt.timedelta(days=0 if maintenant.time() < VERIF_JOURNEE[0] else 1)
+    while j.weekday() >= 5:
+        j += dt.timedelta(days=1)
+    return dt.datetime.combine(j, VERIF_JOURNEE[0], maintenant.tzinfo)
+
+
+def intervalle_synchro(maintenant: dt.datetime) -> float:
+    """Secondes jusqu'à la synchro complète suivante : 3 h en journée de semaine ; 8 h la nuit et le week-end, sans
+    dépasser 6 h du matin d'un jour de semaine (la journée repart avec une synchro fraîche)."""
+    if not heures_creuses(maintenant) or SYNCHRO_PRONOTE_CREUSE <= SYNCHRO_PRONOTE:
+        return SYNCHRO_PRONOTE
+    reste = (fin_heures_creuses(maintenant) - maintenant).total_seconds()
+    return max(SYNCHRO_PRONOTE, min(SYNCHRO_PRONOTE_CREUSE, reste))
 
 
 def _synchro_compte(compte_id: int) -> tuple[bool, bool]:
@@ -1891,6 +1915,8 @@ VERIF_PRONOTE = dt.timedelta(minutes=(lambda m: m and max(m, VERIF_MIN))(int(os.
 # Jour sans cours ni aujourd'hui ni demain (week-end, vacances, entreprise toute la journée) : une vérification
 # toutes les 2 h suffit (un cours de demain modifié est quand même vu à 30 min près).
 VERIF_CALME = dt.timedelta(minutes=int(os.environ.get("PRONOTE_VERIF_CALME_MIN", "120") or 0))
+# Week-end : une vérification toutes les 4 h (de 6 h à 22 h) suffit, un cours de lundi modifié est vu le dimanche
+VERIF_WEEKEND = dt.timedelta(minutes=int(os.environ.get("PRONOTE_VERIF_WEEKEND_MIN", "240") or 0))
 VERIF_ICAL = dt.timedelta(minutes=30)       # lien iCal de secours (un simple fichier, sans connexion)
 VERIF_JOURNEE = (dt.time(6), dt.time(22))   # la nuit, rien ne bouge sur Pronote (la synchro des 3 h suffit)
 VERIF_NOTES = dt.time(7, 12)                # les notes arrivent en général vers 7 h 10
@@ -1909,16 +1935,18 @@ def ecart_verification() -> dt.timedelta | None:
 
 def verification_due(maintenant: dt.datetime, derniere: dt.datetime | None, calme: bool = False) -> bool:
     """Vérification rapide de Pronote : toutes les 30 min (réglable) de 6 h à 22 h (toutes les 2 h au moins un jour
-    calme), plus une juste après 7 h 10."""
+    calme, 4 h le week-end), plus une juste après 7 h 10 en semaine. La nuit, rien (la synchro complète suffit)."""
     ecart_reglage = ecart_verification()
     if not ecart_reglage:
         return False
     if derniere is None:
         return True
     notes = dt.datetime.combine(maintenant.date(), VERIF_NOTES, maintenant.tzinfo)
-    if derniere < notes <= maintenant:
+    if derniere < notes <= maintenant and maintenant.weekday() < 5:
         return True
     ecart = max(ecart_reglage, VERIF_CALME) if calme else ecart_reglage
+    if maintenant.weekday() >= 5:
+        ecart = max(ecart, VERIF_WEEKEND)
     return VERIF_JOURNEE[0] <= maintenant.time() < VERIF_JOURNEE[1] and maintenant - derniere >= ecart
 
 
@@ -1988,9 +2016,11 @@ def _derniere_synchro(compte_id: int) -> dt.datetime | None:
 
 
 def ical_du(maintenant: dt.datetime, derniere: dt.datetime | None) -> bool:
-    """Lien iCal relu toutes les 30 min de 6 h à 22 h (et tout de suite la première fois)."""
+    """Lien iCal relu toutes les 30 min de 6 h à 22 h, toutes les 4 h le week-end (et tout de suite la première
+    fois)."""
+    ecart = max(VERIF_ICAL, VERIF_WEEKEND) if maintenant.weekday() >= 5 else VERIF_ICAL
     return derniere is None or (VERIF_JOURNEE[0] <= maintenant.time() < VERIF_JOURNEE[1]
-                                and maintenant - derniere >= VERIF_ICAL)
+                                and maintenant - derniere >= ecart)
 
 
 def _pronote_indisponible(compte_id: int) -> bool:

@@ -188,3 +188,28 @@ def test_verification_toutes_les_30_min_et_a_7h12():
     assert worker.verification_due(h(jour, 7, 12), h(jour, 7, 5))            # les notes de 7 h 10
     assert not worker.verification_due(h(jour, 7, 14), h(jour, 7, 12))
     assert not worker.verification_due(h(jour, 5, 30), h(jour, 1))
+
+
+def test_week_end_et_nuit_relus_moins_souvent():
+    samedi, lundi = dt.date(2026, 11, 28), dt.date(2026, 11, 30)
+    assert not worker.verification_due(h(samedi, 10, 30), h(samedi, 10))       # week-end : plus toutes les 30 min
+    assert not worker.verification_due(h(samedi, 13, 59), h(samedi, 10))
+    assert worker.verification_due(h(samedi, 14), h(samedi, 10))               # mais toutes les 4 h
+    assert not worker.verification_due(h(samedi, 7, 12), h(samedi, 7, 5))      # pas de notes de 7 h 10 le samedi
+    assert worker.verification_due(h(lundi, 7, 12), h(lundi, 7, 5))            # en semaine, toujours
+    assert not worker.verification_due(h(samedi, 23), h(samedi, 14))           # la nuit : rien
+    assert not worker.ical_du(h(samedi, 11), h(samedi, 10))
+    assert worker.ical_du(h(samedi, 14), h(samedi, 10))
+
+
+def test_synchro_complete_espacee_la_nuit_et_le_week_end():
+    vendredi, samedi, dimanche = dt.date(2026, 11, 27), dt.date(2026, 11, 28), dt.date(2026, 11, 29)
+    heure = 3600
+    assert not worker.heures_creuses(h(vendredi, 10)) and worker.heures_creuses(h(vendredi, 23))
+    assert worker.heures_creuses(h(samedi, 12)) and worker.heures_creuses(h(dimanche, 5))
+    assert worker.intervalle_synchro(h(vendredi, 10)) == worker.SYNCHRO_PRONOTE           # journée : 3 h
+    assert worker.intervalle_synchro(h(samedi, 6)) == 8 * heure                            # week-end : 8 h
+    assert worker.intervalle_synchro(h(dimanche, 23)) == 7 * heure                         # lundi 6 h, pas plus tard
+    assert worker.intervalle_synchro(h(vendredi, 23)) == 8 * heure                         # vendredi soir = week-end
+    assert worker.intervalle_synchro(h(dt.date(2026, 11, 24), 1)) == 5 * heure                # mardi 1 h → 6 h
+    assert worker.fin_heures_creuses(h(vendredi, 23)) == h(dt.date(2026, 11, 30), 6)
