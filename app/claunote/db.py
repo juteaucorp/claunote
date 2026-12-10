@@ -1751,27 +1751,47 @@ def revisions_en_attente():
 # Clés : « r12 » (fiche, quiz, plan, cartes, modification…), « c3 » (programme de campagne), « f:BTS1 » (référentiel).
 # Une demande qui attend l'accord de l'admin (validation « attente ») ou refusée n'est pas « en cours ».
 _GENERATIONS = """
-    SELECT 'r' || id AS cle, statut, validation FROM revisions
+    SELECT 'r' || id AS cle, statut, validation, genre, sujet, retouche IS NOT NULL AS retouche FROM revisions
      WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'r' || id = ANY(%(suivies)s))
     UNION ALL
-    SELECT 'c' || id, statut, validation FROM campagnes
+    SELECT 'c' || id, statut, validation, 'campagne', titre, false FROM campagnes
      WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'c' || id = ANY(%(suivies)s))
     UNION ALL
-    SELECT 'f:' || niveau, CASE WHEN statut IN ('a_chercher', 'en_cours') THEN 'en_attente' ELSE statut END, NULL
+    SELECT 'f:' || niveau, CASE WHEN statut IN ('a_chercher', 'en_cours') THEN 'en_attente' ELSE statut END, NULL,
+           'formation', niveau, false
       FROM formations
      WHERE compte_id = %(compte)s AND (statut IN ('a_chercher', 'en_cours') OR 'f:' || niveau = ANY(%(suivies)s))"""
 
+# Ce que dit l'info-bulle du logo qui tourne : « Création de la fiche « VLAN »… »
+_QUOI = {"fiche": "de la fiche", "quiz": "du quiz", "cartes": "des flashcards", "examen": "de l'épreuve blanche",
+         "plan": "du plan de révision", "oral": "de l'oral blanc", "copie": "de la copie corrigée"}
+
+
+def libelle_generation(genre: str, sujet: str, retouche: bool = False) -> str:
+    sujet = " ".join(str(sujet or "").split())
+    if len(sujet) > 60:
+        sujet = sujet[:57].rstrip() + "…"
+    nom = f" « {sujet} »" if sujet else ""
+    if genre == "campagne":
+        return f"Programme de la campagne{nom}"
+    if genre == "formation":
+        return f"Recherche du programme officiel ({sujet})" if sujet else "Recherche du programme officiel"
+    quoi = _QUOI.get(genre, "du support")
+    return f"{'Modification' if retouche else 'Création'} {quoi}{nom}"
+
 
 def generations(compte_id: int, suivies: list[str] | tuple = ()) -> dict:
-    """{"actives": clés en cours, "finies": parmi `suivies`, celles maintenant prêtes}. Filtre explicite par compte :
-    l'admin en « Tout voir » ne voit tourner que ses propres demandes."""
+    """{"actives": clés en cours, "finies": parmi `suivies`, celles maintenant prêtes, "quoi": {clé: libellé}}.
+    Filtre explicite par compte : l'admin en « Tout voir » ne voit tourner que ses propres demandes."""
     suivies = [str(c)[:80] for c in suivies][:50]
     with connect() as c:
         lignes = c.execute(_GENERATIONS, {"compte": compte_id, "suivies": suivies}).fetchall()
     actives = sorted(l["cle"] for l in lignes
                      if l["statut"] == "en_attente" and l["validation"] not in ("attente", "refusee"))
     finies = sorted(l["cle"] for l in lignes if l["statut"] == "pret" and l["cle"] in suivies)
-    return {"actives": actives, "finies": finies}
+    garder = set(actives) | set(finies)
+    quoi = {l["cle"]: libelle_generation(l["genre"], l["sujet"], l["retouche"]) for l in lignes if l["cle"] in garder}
+    return {"actives": actives, "finies": finies, "quoi": quoi}
 
 
 def maj_revision(rev_id: int, statut: str, contenu=None, reperes=None, erreur=None, kdrive_id=None, web=None,

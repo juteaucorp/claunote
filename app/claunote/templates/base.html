@@ -167,17 +167,32 @@
   .marque .logo { position: relative; flex: none; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--bord);
     background: #fff; color: #d97757; overflow: hidden; }
   .marque .logo > * { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .3s, transform .3s; }
-  /* Logo animé : une de TES créations IA en cours (fiche, quiz, campagne…) → cercle qui tourne ; finie → coche, puis papillon */
-  .marque .logo .roue, .marque .logo .coche { opacity: 0; transform: scale(.6); padding: 7px; box-sizing: border-box; }
+  /* Logo animé : une de TES créations IA en cours (fiche, quiz, campagne…) → anneau qui tourne ; finie → coche, puis papillon */
+  .marque .logo .anneau, .marque .logo .coche { opacity: 0; transform: scale(.6); padding: 7px; box-sizing: border-box; }
+  /* L'anneau : un rond avec un trou, une traîne qui s'efface derrière une tête arrondie (couleur du thème = currentColor) */
+  .marque .logo .anneau i { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0deg, currentColor 330deg, currentColor 360deg);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); }
+  .marque .logo .anneau::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; border: 3.2px solid currentColor; opacity: .14; }
+  .marque .logo .anneau i::after { content: ""; position: absolute; top: 0; left: 50%; width: 3.2px; height: 3.2px; margin-left: -1.6px;
+    border-radius: 50%; background: currentColor; }
   .marque .logo[data-etat="genere"] img, .marque .logo[data-etat="fini"] img { opacity: 0; transform: scale(.6); }
-  .marque .logo[data-etat="genere"] .roue { opacity: 1; transform: none; animation: roue 0.9s linear infinite; }
+  .marque .logo[data-etat="genere"] .anneau { opacity: 1; transform: none; }
+  .marque .logo[data-etat="genere"] .anneau i { animation: roue .8s linear infinite; }
   .marque .logo[data-etat="fini"] .coche { opacity: 1; transform: none; }
   .marque .logo[data-etat="fini"] .coche path { animation: coche .45s ease-out both; }
-  /* Avec les animations : un cocon qui se balance remplace le cercle pendant la création */
-  .marque .logo .cocon { opacity: 0; transform: scale(.6); padding: 2px; box-sizing: border-box; }
-  .marque .logo .c-balance { transform-box: view-box; transform-origin: 12px 1.5px; }
-  .marque .logo.avec-cocon[data-etat="genere"] .roue { opacity: 0; animation: none; }
-  .marque .logo.avec-cocon[data-etat="genere"] .cocon { opacity: 1; transform: none; }
+  /* Info-bulle : ce qui est en cours (survol sur ordinateur, appui long sur iPhone) */
+  .marque:has(.logo[data-etat]) { -webkit-touch-callout: none; }
+  .bulle-logo { position: fixed; z-index: 85; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px; border-radius: 12px;
+    background: var(--carte, #fff); color: var(--texte); border: 1px solid var(--bord); font-size: .85rem; line-height: 1.35;
+    box-shadow: 0 8px 24px rgba(0,0,0,.16); pointer-events: none; opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s; }
+  .bulle-logo.vue { opacity: 1; transform: none; }
+  .bulle-logo::before { content: ""; position: absolute; top: -6px; left: var(--fleche, 18px); width: 10px; height: 10px; margin-left: -5px;
+    background: inherit; border: inherit; border-width: 1px 0 0 1px; transform: rotate(45deg); }
+  .bulle-logo .bulle-titre { display: block; font-weight: 700; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--doux); margin-bottom: 2px; }
+  .bulle-logo ul { margin: 0; padding: 0; list-style: none; }
+  .bulle-logo li + li { margin-top: 3px; }
   .toile-vol { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 80; pointer-events: none; overflow: visible; }
   .toile-vol path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; opacity: .55; }
   .papillon-vol { position: fixed; left: 0; top: 0; z-index: 81; width: 34px; height: 34px; margin: -17px 0 0 -17px; pointer-events: none;
@@ -189,7 +204,7 @@
   @keyframes roue { to { transform: rotate(360deg); } }
   @keyframes coche { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    .marque .logo[data-etat="genere"] .roue { animation-duration: 2.4s; }
+    .marque .logo[data-etat="genere"] .anneau i { animation-duration: 2.4s; }
     .marque .logo[data-etat="fini"] .coche path { animation: none; }
   }
   nav.haut { display: flex; flex-wrap: nowrap; gap: 2px; white-space: nowrap; }
@@ -245,7 +260,8 @@
     .barre { padding: 8px 12px; }
     .marque { font-size: 1.2rem; }
     .marque .logo { width: 32px; height: 32px; border-radius: 9px; }
-    .marque .logo .roue, .marque .logo .coche { padding: 6px; }
+    .marque .logo .anneau, .marque .logo .coche { padding: 6px; }
+    .marque .logo .anneau::before { inset: 6px; }
     .icone-entete-bloc { display: inline-flex; }
     button.icone-entete { border: 0; background: none; padding: 0; }
     .icone-entete { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; color: var(--texte); }
@@ -696,7 +712,9 @@
 <div class="bord-haut" aria-hidden="true"></div>
 <header>
   <div class="barre">
-    <a class="marque" href="/">{% set gen = generations_actives() %}<span class="logo" id="logo-anime" data-etat="{{ 'genere' if gen }}" data-actives="{{ gen|join(',') }}" data-compte="{{ (moi() or {}).get('id', '') }}" title="{{ 'Création en cours…' if gen }}"><img src="{{ logo(logo_nom) }}" alt=""><svg class="roue" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="3"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><svg class="cocon" viewBox="2 0 20 22" aria-hidden="true"><defs><path class="c-autre" d="M12 5C16.6 7.5 17.2 11.5 16.2 15C15.3 18.3 13.4 20.5 12 20.5C10.6 20.5 9 18.6 8.3 15.2C7.4 11.4 8 7.4 12 5Z"/></defs><g class="c-balance"><path d="M12 1.5V5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path class="c-corps" fill="currentColor" d="M12 5C15.5 7 16.5 11 15.8 14.5C15.2 17.8 13.6 20 12 20C10.4 20 8.8 17.8 8.2 14.5C7.5 11 8.5 7 12 5Z"/><path d="M9.4 10.8Q12 12 14.6 10.8M8.9 14.4Q12 15.7 15.1 14.4" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" opacity=".8"/></g></svg><svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24"/></svg><span class="visuellement-cache" role="status" aria-live="polite">{{ 'Création en cours' if gen }}</span></span>Claunote</a>
+    {% set gen_tout = generations_actives() %}{% set gen = gen_tout.get('actives') or [] %}{% set gen_quoi = gen_tout.get('quoi') or {} %}
+    <a class="marque" href="/" aria-describedby="bulle-logo"><span class="logo" id="logo-anime" data-etat="{{ 'genere' if gen }}" data-actives="{{ gen|join(',') }}" data-compte="{{ (moi() or {}).get('id', '') }}" data-quoi='{{ gen_quoi|tojson }}'><img src="{{ logo(logo_nom) }}" alt=""><span class="anneau" aria-hidden="true"><i></i></span><svg class="coche" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="24"/></svg><span class="visuellement-cache" role="status" aria-live="polite">{% for c in gen %}{{ gen_quoi.get(c, 'Création en cours') }}… {% endfor %}</span></span>Claunote</a>
+    <div class="bulle-logo" id="bulle-logo" role="tooltip" hidden></div>
     <nav class="haut" aria-label="Menu">
       {# PC : toutes les rubriques en haut (de la place), dans l'ordre choisi ; les onglets cochés règlent le téléphone #}
       {% for cle in ap.onglets + ap.caches %}{{ onglet_haut(cle) }}{% endfor %}
@@ -1031,7 +1049,8 @@
   })();
   {% endif %}
   // Logo animé : tant qu'une création IA demandée par CE compte tourne (fiche, quiz, plan, cartes, modification,
-  // programme de campagne, référentiel…), le papillon devient un cercle qui tourne, sur toutes les pages ;
+  // programme de campagne, référentiel…), le papillon devient un anneau qui tourne, sur toutes les pages (survol ou
+  // appui long : ce qui est en cours) ;
   // finie → une coche ~2 s, puis le papillon. Les demandes des autres comptes n'y changent rien.
   (() => {
     const logo = document.getElementById("logo-anime");
@@ -1049,18 +1068,83 @@
     // garde sa coche)
     let suivies = [...new Set([...avant, ...actuelles])];
     let minuteur = null, fin = null, en_cours = false;
+    // Ce qui est en cours, en mots (« Création de la fiche « VLAN » ») : info-bulle et lecteur d'écran
+    let quoi = {};
+    try { quoi = JSON.parse(logo.dataset.quoi || "{}") || {}; } catch (_) {}
+    let lignes = [], titreBulle = "";
+    const dire = (cles, titre) => {
+      lignes = cles.map((c) => quoi[c] || "Création en cours");
+      titreBulle = titre;
+      statut.textContent = lignes.length ? lignes.join(", ") + (titre === "En cours" ? "…" : " : prêt") : "";
+      majBulle();
+    };
     const afficher = (actives, finies) => {
       if (actives.length) {
         clearTimeout(fin); fin = null;
-        logo.dataset.etat = "genere"; logo.title = "Création en cours…"; statut.textContent = "Création en cours";
+        logo.dataset.etat = "genere"; dire(actives, "En cours");
       } else if (finies.length) {
-        logo.dataset.etat = "fini"; logo.title = "C'est prêt !"; statut.textContent = "Création terminée";
+        logo.dataset.etat = "fini"; dire(finies, "C'est prêt");
         clearTimeout(fin);
-        fin = setTimeout(() => { logo.dataset.etat = ""; logo.title = ""; statut.textContent = ""; fin = null; }, 2200);
+        fin = setTimeout(() => { logo.dataset.etat = ""; dire([], ""); fin = null; }, 2200);
       } else if (!fin) {
-        logo.dataset.etat = ""; logo.title = ""; statut.textContent = "";   // erreur, ou en attente de l'accord de l'admin
+        logo.dataset.etat = ""; dire([], "");   // erreur, ou en attente de l'accord de l'admin
       }
     };
+    // Info-bulle sous le logo : au survol (souris), à l'appui long (doigt) ; seulement quand quelque chose tourne
+    const bulle = document.getElementById("bulle-logo"), lien = logo.closest("a");
+    let montree = false, cacher = null;
+    function majBulle() {
+      if (!lignes.length) { fermerBulle(); return; }
+      bulle.replaceChildren();
+      const b = document.createElement("span");
+      b.className = "bulle-titre";
+      b.textContent = titreBulle;
+      const ul = document.createElement("ul");
+      for (const t of lignes) {
+        const li = document.createElement("li");
+        li.textContent = t + (titreBulle === "En cours" ? "…" : "");
+        ul.append(li);
+      }
+      bulle.append(b, ul);
+      if (montree) placer();
+    }
+    function placer() {
+      const r = logo.getBoundingClientRect(), w = bulle.offsetWidth;
+      const x = Math.min(innerWidth - w - 8, Math.max(8, r.left));
+      bulle.style.left = x + "px";
+      bulle.style.top = r.bottom + 10 + "px";
+      bulle.style.setProperty("--fleche", Math.max(12, r.left + r.width / 2 - x) + "px");
+    }
+    function ouvrirBulle() {
+      if (!lignes.length) return;
+      clearTimeout(cacher);
+      bulle.hidden = false; montree = true; placer();
+      requestAnimationFrame(() => bulle.classList.add("vue"));
+    }
+    function fermerBulle() {
+      if (!montree && bulle.hidden) return;
+      montree = false; bulle.classList.remove("vue");
+      clearTimeout(cacher); cacher = setTimeout(() => { if (!montree) bulle.hidden = true; }, 160);
+    }
+    // Souris (le doigt passe par l'appui long, plus bas)
+    lien.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") ouvrirBulle(); });
+    lien.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") fermerBulle(); });
+    lien.addEventListener("focus", () => { if (lien.matches(":focus-visible")) ouvrirBulle(); });
+    lien.addEventListener("blur", fermerBulle);
+    // Doigt : appui long (0,45 s) = la bulle, sans ouvrir l'accueil ni l'aperçu du lien ; un appui court = l'accueil
+    let appui = null, long = false;
+    lien.addEventListener("touchstart", () => {
+      long = false; clearTimeout(appui);
+      if (!lignes.length) return;
+      appui = setTimeout(() => { long = true; ouvrirBulle(); if (navigator.vibrate) navigator.vibrate(8); }, 450);
+    }, { passive: true });
+    const lacher = () => { clearTimeout(appui); if (long) setTimeout(fermerBulle, 2500); };
+    lien.addEventListener("touchend", lacher);
+    lien.addEventListener("touchcancel", lacher);
+    lien.addEventListener("touchmove", () => clearTimeout(appui), { passive: true });
+    lien.addEventListener("contextmenu", (e) => { if (lignes.length) e.preventDefault(); });
+    lien.addEventListener("click", (e) => { if (long) { e.preventDefault(); long = false; } });
+    addEventListener("scroll", () => { if (montree) placer(); }, { passive: true });
     const planifier = (ms) => { clearTimeout(minuteur); minuteur = setTimeout(regarder, ms); };
     async function regarder() {
       if (document.hidden || en_cours) return;
@@ -1070,7 +1154,8 @@
         const r = await fetch("/generations?suivies=" + encodeURIComponent(suivies.join(",")),
                               { credentials: "same-origin", cache: "no-store" });
         if (!r.ok) throw new Error(r.status);
-        const { actives, finies } = await r.json();
+        const { actives, finies, quoi: mots } = await r.json();
+        Object.assign(quoi, mots || {});
         afficher(actives, finies);
         suivies = actives; garder(actives);
         attente = actives.length ? VITE : CALME;
@@ -1086,6 +1171,7 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) planifier(300); });
     window.addEventListener("pageshow", (e) => { if (e.persisted) planifier(300); });
     garder(suivies);
+    dire(actuelles, actuelles.length ? "En cours" : "");
     planifier(avant.some((c) => !actuelles.includes(c)) ? 300 : suivies.length ? VITE : CALME);
   })();
   {% if not sans_nav %}
