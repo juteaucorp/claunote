@@ -51,7 +51,7 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
     entreprise = bool(creneaux) and all(c.get("dispense") for c in creneaux)
 
     def du_jour(genre: str) -> list[dict]:
-        return [e for e in db.evenements_a_venir(genre, delta + 2) if e["le"].astimezone(PARIS).date() == jour]
+        return [e for e in db.evenements_a_venir(genre, delta + 2, meme_passes=True) if e["le"].astimezone(PARIS).date() == jour]
 
     evals, devoirs = du_jour("evaluation"), du_jour("devoir")
     detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max(compte_id))

@@ -122,7 +122,7 @@ def test_siri_ma_journee_et_widget(client, monkeypatch):  # noqa: F811
         {"debut": h(10, 20), "fin": h(12, 15), "matiere": "ANGLAIS", "statut": "Cours annulé"},
         {"debut": h(14, 0), "fin": h(16, 20), "matiere": "MATHS", "controle": True}]}])
     monkeypatch.setattr(journee.emploi_du_temps, "connu", lambda j, d=None: True)
-    monkeypatch.setattr(main.db, "evenements_a_venir", lambda genre=None, jours=60: (
+    monkeypatch.setattr(main.db, "evenements_a_venir", lambda genre=None, jours=60, **_: (
         [{"le": h(14, 0), "matiere": "MATHS", "titre": "DS"}] if genre == "evaluation" else
         [{"le": h(8, 0), "matiere": "ANGLAIS", "titre": "Essay"}] if genre == "devoir" else []))
     monkeypatch.setattr(main.db, "a_revoir_detail", lambda nouvelles_max=None: {"cartes": 10, "points": 2})

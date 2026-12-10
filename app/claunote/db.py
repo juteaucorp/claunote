@@ -2658,12 +2658,21 @@ def resultats_donnees() -> dict:
         }
 
 
-def evenements_a_venir(genre: str | None = None, jours: int = 60):
+# Encore « à venir » : l'heure n'est pas passée. Un événement sans heure (minuit à Paris : devoir à rendre, évaluation
+# datée du jour seulement) le reste jusqu'au soir. Un contrôle de 08h10 ne compte plus à 19h (pastille de Scolarité).
+PAS_PASSE = """(e.le >= now() OR (e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
+                 AND (e.le AT TIME ZONE 'Europe/Paris')::time = '00:00'))"""
+
+
+def evenements_a_venir(genre: str | None = None, jours: int = 60, *, meme_passes: bool = False):
+    """Évaluations/devoirs pas encore passés (meme_passes : tous ceux d'aujourd'hui, pour raconter la journée)."""
+    debut = "e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'" \
+        if meme_passes else PAS_PASSE
     with connect() as c:
         return c.execute(
-            """SELECT e.*, r.statut AS revision_statut, r.genre AS revision_genre FROM pronote_evenements e
+            f"""SELECT e.*, r.statut AS revision_statut, r.genre AS revision_genre FROM pronote_evenements e
                LEFT JOIN revisions r ON r.id = e.revision_id
-               WHERE e.le >= date_trunc('day', now()) AND e.le < now() + make_interval(days => %s)
+               WHERE {debut} AND e.le < now() + make_interval(days => %s)
                  AND (%s::text IS NULL OR e.genre = %s)
                ORDER BY e.le""", (jours, genre, genre)).fetchall()
 
@@ -2687,8 +2696,8 @@ def notes_recentes(limite: int = 20):
 
 def nb_evaluations_proches(jours: int = 7) -> int:
     with connect() as c:
-        return c.execute("SELECT count(*) AS n FROM pronote_evenements WHERE genre = 'evaluation' "
-                         "AND le >= date_trunc('day', now()) AND le < now() + make_interval(days => %s)",
+        return c.execute(f"SELECT count(*) AS n FROM pronote_evenements e WHERE genre = 'evaluation' "
+                         f"AND {PAS_PASSE} AND e.le < now() + make_interval(days => %s)",
                          (jours,)).fetchone()["n"]
 
 
