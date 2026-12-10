@@ -609,6 +609,24 @@ DO $$ BEGIN
     EXECUTE format('GRANT claunote_compte TO %I', current_user);
 EXCEPTION WHEN OTHERS THEN NULL;
 END $$;
+-- Statistiques des notes (resultats.py) : chaque période de notes Pronote (semestre, trimestre, année) avec ses
+-- moyennes officielles ; lu_le NULL = connue mais jamais lue (période finie avant que Claunote ne la suive).
+CREATE TABLE IF NOT EXISTS pronote_periodes (
+    compte_id       INT NOT NULL REFERENCES comptes(id) ON DELETE CASCADE,
+    nom             TEXT NOT NULL,
+    ordre           INT NOT NULL DEFAULT 0,
+    debut           TIMESTAMPTZ,
+    fin             TIMESTAMPTZ,
+    moyenne         JSONB,
+    moyenne_classe  JSONB,
+    moyennes        JSONB NOT NULL DEFAULT '[]',
+    lu_le           TIMESTAMPTZ,
+    PRIMARY KEY (compte_id, nom)
+);
+ALTER TABLE pronote_notes ADD COLUMN IF NOT EXISTS note_min JSONB;
+ALTER TABLE pronote_notes ADD COLUMN IF NOT EXISTS note_max JSONB;
+ALTER TABLE pronote_notes ADD COLUMN IF NOT EXISTS bonus BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE pronote_notes ADD COLUMN IF NOT EXISTS facultative BOOLEAN NOT NULL DEFAULT false;
 GRANT USAGE ON SCHEMA public TO claunote_compte;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO claunote_compte;
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO claunote_compte;
@@ -624,7 +642,7 @@ DECLARE
 BEGIN
     FOREACH t IN ARRAY ARRAY['documents', 'passages', 'revisions', 'campagnes', 'cartes', 'revues_cartes',
                              'conversations', 'messages', 'pieces_jointes', 'pronote_evenements', 'pronote_notes',
-                             'pronote_documents', 'cles_acces', 'sensibles', 'decoupages', 'formations',
+                             'pronote_periodes', 'pronote_documents', 'cles_acces', 'sensibles', 'decoupages', 'formations',
                              'matieres_regles', 'matieres_publiques', 'matieres_distinctes',
                              'import_fichiers', 'import_lots', 'sujets', 'flux', 'articles'] LOOP
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
@@ -2562,17 +2580,62 @@ def enregistrer_pronote(evenements: list[dict], debut, sources: list[str], notes
                      titre = EXCLUDED.titre, description = EXCLUDED.description, le = EXCLUDED.le,
                      fait = EXCLUDED.fait, vu_le = now()""", e)
         if notes is not None:
-            c.execute("DELETE FROM pronote_notes WHERE periode = %s", (periode,))
-            for n in notes:
-                c.execute(
-                    """INSERT INTO pronote_notes (id, matiere, le, valeur, sur, moyenne_classe, coefficient,
-                         commentaire, periode)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (compte_id, id) DO UPDATE SET valeur = EXCLUDED.valeur, sur = EXCLUDED.sur,
-                         moyenne_classe = EXCLUDED.moyenne_classe, commentaire = EXCLUDED.commentaire,
-                         periode = EXCLUDED.periode""",
-                    (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(n["sur"]),
-                     Jsonb(n["moyenne_classe"]), n["coefficient"], n["commentaire"], periode))
+            _remplacer_notes(c, notes, periode)
+
+
+def _remplacer_notes(c, notes: list[dict], periode: str | None):
+    """Les notes d'une période remplacent celles d'avant (les ids Pronote changent à chaque connexion)."""
+    c.execute("DELETE FROM pronote_notes WHERE periode IS NOT DISTINCT FROM %s", (periode,))
+    for n in notes:
+        c.execute(
+            """INSERT INTO pronote_notes (id, matiere, le, valeur, sur, moyenne_classe, coefficient,
+                 commentaire, periode, note_min, note_max, bonus, facultative)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+               ON CONFLICT (compte_id, id) DO UPDATE SET valeur = EXCLUDED.valeur, sur = EXCLUDED.sur,
+                 moyenne_classe = EXCLUDED.moyenne_classe, commentaire = EXCLUDED.commentaire,
+                 periode = EXCLUDED.periode, note_min = EXCLUDED.note_min, note_max = EXCLUDED.note_max,
+                 bonus = EXCLUDED.bonus, facultative = EXCLUDED.facultative""",
+            (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(n["sur"]),
+             Jsonb(n["moyenne_classe"]), n["coefficient"], n["commentaire"], periode,
+             Jsonb(n.get("min")), Jsonb(n.get("max")), bool(n.get("bonus")), bool(n.get("facultative"))))
+
+
+def enregistrer_periodes(periodes: list[dict]):
+    """Liste des périodes de notes du compte (noms, dates, ordre de Pronote), sans toucher à celles déjà lues."""
+    with connect() as c, c.transaction():
+        for i, p in enumerate(periodes):
+            c.execute("""INSERT INTO pronote_periodes (nom, ordre, debut, fin) VALUES (%s, %s, %s, %s)
+                         ON CONFLICT (compte_id, nom) DO UPDATE SET ordre = EXCLUDED.ordre, debut = EXCLUDED.debut,
+                           fin = EXCLUDED.fin""", (p["nom"], i, p.get("debut"), p.get("fin")))
+
+
+def enregistrer_periode_notes(bloc: dict):
+    """Une période lue sur Pronote : ses notes et ses moyennes officielles (élève, classe, par matière)."""
+    with connect() as c, c.transaction():
+        c.execute("""INSERT INTO pronote_periodes (nom, debut, fin, moyenne, moyenne_classe, moyennes, lu_le)
+                     VALUES (%s, %s, %s, %s, %s, %s, now())
+                     ON CONFLICT (compte_id, nom) DO UPDATE SET debut = coalesce(EXCLUDED.debut, pronote_periodes.debut),
+                       fin = coalesce(EXCLUDED.fin, pronote_periodes.fin), moyenne = EXCLUDED.moyenne,
+                       moyenne_classe = EXCLUDED.moyenne_classe, moyennes = EXCLUDED.moyennes, lu_le = now()""",
+                  (bloc["periode"], bloc.get("debut"), bloc.get("fin"), Jsonb(bloc.get("moyenne")),
+                   Jsonb(bloc.get("moyenne_classe")), Jsonb(bloc.get("moyennes") or [])))
+        _remplacer_notes(c, bloc.get("notes") or [], bloc["periode"])
+
+
+def periodes_notes() -> list[dict]:
+    with connect() as c:
+        return c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall()
+
+
+def resultats_donnees() -> dict:
+    """Tout ce qu'il faut à la page Résultats (resultats.py) : périodes et notes du compte."""
+    with connect() as c:
+        return {
+            "periodes": c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall(),
+            "notes": c.execute(
+                """SELECT matiere, le, valeur, sur, moyenne_classe, note_min, note_max, coefficient, commentaire,
+                          periode, bonus, facultative FROM pronote_notes ORDER BY le NULLS FIRST, id""").fetchall(),
+        }
 
 
 def evenements_a_venir(genre: str | None = None, jours: int = 60):

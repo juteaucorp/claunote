@@ -16,7 +16,10 @@ const ROUTES = {
   "POST /connexion/qr": (compte, corps) => compte.connexionQr(corps),
   "POST /connexion/identifiants": (compte, corps) => compte.connexionIdentifiants(corps),
   "POST /deconnexion": (compte) => compte.deconnexion().then(() => ({ ok: true })),
-  "POST /synchro": (compte, corps) => compte.synchro({ jours: Math.min(Number(corps.jours) || 28, 120) }),
+  "POST /synchro": (compte, corps) => compte.synchro({
+    jours: Math.min(Number(corps.jours) || 28, 120),
+    periodes: Array.isArray(corps.periodes) ? corps.periodes.filter((p) => typeof p === "string").slice(0, 4) : [],
+  }),
   "POST /verification": (compte, corps) => compte.verification({ jours: Math.min(Number(corps.jours) || 8, 14) }),
   "POST /documents": (compte, corps) => compte.documents({ deja: Array.isArray(corps.deja) ? corps.deja : [] }),
 };

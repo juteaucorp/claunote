@@ -146,8 +146,8 @@ class Client:
     def deconnexion(self):
         self._appel("POST", "/deconnexion")
 
-    def synchro(self, jours: int = 28) -> dict:
-        return self._appel("POST", "/synchro", {"jours": jours})
+    def synchro(self, jours: int = 28, periodes: list[str] | None = None) -> dict:
+        return self._appel("POST", "/synchro", {"jours": jours, "periodes": periodes or []})
 
     def verification(self, jours: int = 8) -> dict:
         """Emploi du temps des prochains jours et notes, sans le reste : la vérification fréquente."""
@@ -415,18 +415,68 @@ def _synchroniser(client: Client) -> dict:
     etat = client.etat()
     if not etat.get("connecte"):
         return {"connecte": False, "expire": bool(etat.get("expire"))}
-    d = client.synchro(JOURS_SYNCHRO)
+    d = client.synchro(JOURS_SYNCHRO, periodes_a_lire())
     sources = [p for p, cle in (("cours:", "controles"), ("devoir:", "devoirs")) if d.get(cle) is not None]
     notes = d.get("notes")
     evs = evenements(d)
-    db.enregistrer_pronote(evs, date_locale(d["du"]), sources,
-                           notes["notes"] if notes else None, notes["periode"] if notes else None)
+    db.enregistrer_pronote(evs, date_locale(d["du"]), sources, None, None)
+    ranger_notes(notes)
     emploi_du_temps.enregistrer(d.get("emploi_du_temps"), d.get("du"), d.get("au"))  # pour caler les notifications
     _alertes(d)
     db.etat_ecrire(cle("pronote_synchro"), dt.datetime.now(PARIS).isoformat(timespec="minutes"))
     db.etat_ecrire(cle("pronote_erreurs"), " ; ".join(d.get("erreurs") or []) or None)
     preparees = preparer_a_venir() if PREPARATION_AUTO and peut_reviser() else []
     return {"connecte": True, "evenements": len(evs), "preparees": preparees, "erreurs": d.get("erreurs") or []}
+
+
+# --- Périodes de notes (page Résultats) ----------------------------------------------------
+#
+#   synchro complète (toutes les 3 h)  →  période en cours  +  au plus 2 périodes FINIES jamais relues depuis leur fin
+#   vérification fréquente (30 min)    →  période en cours seulement
+#
+# Une période finie est relue une seule fois après sa fin (les dernières notes, moyennes définitives), puis plus
+# jamais : Pronote bloque quand on insiste (#155). Un essai raté n'est retenté que 20 h plus tard.
+
+ESSAI_PERIODE = dt.timedelta(hours=20)
+
+
+def periodes_a_lire(maintenant: dt.datetime | None = None) -> list[str]:
+    import json
+    maintenant = maintenant or dt.datetime.now(PARIS)
+    try:
+        essais = json.loads(db.etat_valeur(cle("pronote_periodes_essais")) or "{}")
+    except (ValueError, TypeError):
+        essais = {}
+    voulues = []
+    for p in db.periodes_notes():
+        fin = p.get("fin")
+        if not fin or fin > maintenant:
+            continue
+        if p.get("lu_le") and p["lu_le"] >= fin + dt.timedelta(days=1):
+            continue   # déjà relue après sa fin : définitive
+        try:
+            if maintenant - dt.datetime.fromisoformat(essais.get(p["nom"], "")) < ESSAI_PERIODE:
+                continue
+        except ValueError:
+            pass
+        voulues.append(p["nom"])
+    voulues = voulues[:2]
+    if voulues:
+        essais.update({n: maintenant.isoformat(timespec="minutes") for n in voulues})
+        db.etat_ecrire(cle("pronote_periodes_essais"), json.dumps(essais))
+    return voulues
+
+
+def ranger_notes(notes: dict | None):
+    """Notes reçues du service : liste des périodes, période en cours (avec moyennes officielles), autres périodes."""
+    if not notes or not notes.get("periode"):
+        return
+    if notes.get("periodes"):
+        db.enregistrer_periodes(notes["periodes"])
+    db.enregistrer_periode_notes(notes)
+    for autre in notes.get("autres") or []:
+        if autre.get("periode"):
+            db.enregistrer_periode_notes(autre)
 
 
 def _alertes(d: dict):
@@ -453,8 +503,7 @@ def _verifier(client: Client) -> dict:
     d = client.verification(JOURS_VERIFICATION)
     emploi_du_temps.enregistrer(d.get("emploi_du_temps"), d.get("du"), d.get("au"))
     notes = d.get("notes")
-    if notes:   # notes à jour sur l'Agenda aussi (aucun contrôle ni devoir touché : sources vides)
-        db.enregistrer_pronote([], date_locale(d["du"]), [], notes["notes"], notes["periode"])
+    ranger_notes(notes)   # notes à jour sur l'Agenda et dans Résultats aussi
     from claunote import alertes
     cours = alertes.suivre_cours(d.get("cours"), d.get("du"), d.get("au"))
     nouvelles = alertes.suivre_notes(notes)

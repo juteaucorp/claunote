@@ -118,6 +118,10 @@ def fausse_base(monkeypatch):
                         lambda evs, debut, sources, notes, periode: base.update(enregistre=(evs, debut, sources, notes, periode)))
     monkeypatch.setattr(db, "etat_ecrire", lambda k, v: base["etat"].update({k: v}))
     monkeypatch.setattr(db, "etat_valeur", lambda k: base["etat"].get(k))
+    base["periodes"], base["blocs"], base["liste"] = [], [], []
+    monkeypatch.setattr(db, "periodes_notes", lambda: base["periodes"])
+    monkeypatch.setattr(db, "enregistrer_periodes", lambda ps: base["liste"].append(ps))
+    monkeypatch.setattr(db, "enregistrer_periode_notes", lambda bloc: base["blocs"].append(bloc))
     monkeypatch.setattr(db, "notification_connue", lambda cle: False)
     monkeypatch.setattr(db, "notifier", lambda *a, **k: True)
     monkeypatch.setattr(db, "abonnements", lambda: [])
@@ -139,9 +143,11 @@ def test_synchroniser(fausse_base, monkeypatch):
     r = pronote.synchroniser(c)
     assert r == {"connecte": True, "evenements": 3, "preparees": [], "erreurs": []}
     evs, debut, sources, notes, periode = fausse_base["enregistre"]
-    assert sources == ["cours:", "devoir:"] and periode == "Semestre 1" and notes[0]["id"] == "g1"
+    assert sources == ["cours:", "devoir:"] and notes is None   # les notes passent par ranger_notes
+    [bloc] = fausse_base["blocs"]
+    assert bloc["periode"] == "Semestre 1" and bloc["notes"][0]["id"] == "g1"
     assert debut.isoformat() == "2026-10-23T00:00:00+02:00"
-    assert ("POST", "/synchro", {"jours": 28}) in c.appels
+    assert ("POST", "/synchro", {"jours": 28, "periodes": []}) in c.appels
 
 
 def test_synchroniser_section_en_erreur(fausse_base, monkeypatch):
@@ -151,6 +157,7 @@ def test_synchroniser_section_en_erreur(fausse_base, monkeypatch):
     pronote.synchroniser(c)
     _, _, sources, notes, _ = fausse_base["enregistre"]
     assert sources == ["devoir:"] and notes is None  # les contrôles déjà connus ne sont pas effacés
+    assert fausse_base["blocs"] == []
     assert fausse_base["etat"]["pronote_erreurs"] == "emploi du temps : boum"
 
 
@@ -258,8 +265,8 @@ def test_verifier_emploi_du_temps_et_notes_seulement(fausse_base):
     c = faux_service({("GET", "/etat"): (200, {"connecte": True}), ("POST", "/verification"): (200, verif)})
     r = pronote.verifier(c)
     assert r["connecte"] and r["erreurs"] == []
-    evs, _, sources, notes, _ = fausse_base["enregistre"]
-    assert evs == [] and sources == [] and notes[0]["id"] == "g1"   # contrôles et devoirs pas touchés
+    assert fausse_base["enregistre"] is None   # contrôles et devoirs pas touchés
+    assert fausse_base["blocs"][0]["notes"][0]["id"] == "g1"
     assert "pronote_cours" in fausse_base["etat"] and "pronote_notes_suivies" in fausse_base["etat"]
     assert ("POST", "/verification", {"jours": 8}) in c.appels
 
@@ -295,3 +302,32 @@ def test_client_presente_le_jeton_du_service_cree_au_premier_appel(tmp_path, mon
 def test_claude_ne_lit_pas_le_jeton_pronote():
     from claunote import agent
     assert "//jeton/**" in agent.LECTURES_INTERDITES
+
+
+def test_periodes_finies_relues_une_fois_deux_au_plus(fausse_base):
+    """Seules les périodes finies et pas relues depuis leur fin sont demandées, 2 au plus, et pas deux fois en 20 h."""
+    P = pronote.PARIS
+    j = lambda m, d: dt.datetime(2027, m, d, tzinfo=P)
+    fausse_base["periodes"] = [
+        {"nom": "Trimestre 1", "fin": j(1, 1), "lu_le": j(1, 5)},        # relue après sa fin : définitive
+        {"nom": "Trimestre 2", "fin": j(3, 31), "lu_le": j(3, 20)},      # lue avant sa fin : à relire
+        {"nom": "Semestre 1", "fin": j(1, 31), "lu_le": None},           # jamais lue
+        {"nom": "Hiver", "fin": j(2, 1), "lu_le": None},                 # 3e : attendra la prochaine fois
+        {"nom": "Trimestre 3", "fin": j(7, 1), "lu_le": None},           # pas finie
+    ]
+    maintenant = j(4, 10)
+    assert pronote.periodes_a_lire(maintenant) == ["Trimestre 2", "Semestre 1"]
+    assert pronote.periodes_a_lire(maintenant + dt.timedelta(hours=1)) == ["Hiver"]
+    assert pronote.periodes_a_lire(maintenant + dt.timedelta(hours=2)) == []
+    assert pronote.periodes_a_lire(maintenant + dt.timedelta(hours=21)) == ["Trimestre 2", "Semestre 1"]
+
+
+def test_ranger_notes_periodes_et_autres(fausse_base):
+    notes = {"periode": "Semestre 2", "notes": [], "periodes": [{"nom": "Semestre 1"}, {"nom": "Semestre 2"}],
+             "autres": [{"periode": "Semestre 1", "notes": []}]}
+    pronote.ranger_notes(notes)
+    assert fausse_base["liste"] == [notes["periodes"]]
+    assert [b["periode"] for b in fausse_base["blocs"]] == ["Semestre 2", "Semestre 1"]
+    pronote.ranger_notes(None)
+    pronote.ranger_notes({"periode": None, "notes": []})
+    assert len(fausse_base["blocs"]) == 2

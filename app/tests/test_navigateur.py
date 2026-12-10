@@ -17,7 +17,7 @@ from playwright.sync_api import Error as ErreurPlaywright, sync_playwright  # no
 
 from tests.test_site import anonyme  # noqa: E402,F401  (mêmes fausses données que les tests HTTP)
 
-PAGES = ["/bibliotheque", "/reviser", "/actualites", "/notes", "/agenda", "/reglages", "/deposer", "/progression", "/cartes", "/etat", "/organiser", "/archives", "/comptes", "/comptes/inviter", "/comptes/1", "/etat/ressources", "/etat/sauvegardes"]
+PAGES = ["/bibliotheque", "/reviser", "/actualites", "/notes", "/agenda", "/agenda/resultats", "/reglages", "/deposer", "/progression", "/cartes", "/etat", "/organiser", "/archives", "/comptes", "/comptes/inviter", "/comptes/1", "/etat/ressources", "/etat/sauvegardes"]
 IPHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 1, "is_mobile": True, "has_touch": True,
           "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
                         "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"}

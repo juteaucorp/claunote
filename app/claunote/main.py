@@ -33,7 +33,7 @@ from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
 from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
-                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression,
+                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
@@ -5334,6 +5334,17 @@ def _connecter(request: Request, connexion) -> HTMLResponse:
 @app.get("/agenda", response_class=HTMLResponse)
 def agenda(request: Request):
     return _agenda(request)
+
+
+@app.get("/agenda/resultats", response_class=HTMLResponse)
+def page_resultats(request: Request, periode: str | None = None):
+    """Statistiques des notes Pronote par semestre / trimestre et sur l'année (lues en base : aucun appel à Pronote)."""
+    maintenant = dt.datetime.now(pronote.PARIS)
+    r = resultats.calculer(db.resultats_donnees(), periode, maintenant)
+    for p in (r["graphe"] or {}).get("points", []):   # bulle de la courbe : noms de matières lisibles
+        for n in p["notes"]:
+            n["matiere"] = matiere_lisible(n["matiere"])
+    return templates.TemplateResponse(request, "resultats.html", {"r": r, "paris": pronote.PARIS})
 
 
 @app.post("/agenda/connexion-qr", response_class=HTMLResponse)
