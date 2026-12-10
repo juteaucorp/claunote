@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titre %}Inviter quelqu'un{% endblock %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 <a class="retour-reglages" href="/comptes">‹ Comptes</a>
 <h1>Inviter quelqu'un</h1>
@@ -83,7 +84,6 @@
   }));
 </script>
 <style>
-  #inviter, .jeton, .carte:has(.jetons), h2 { max-width: 640px; }
   .jeton .valeur code { font-size: clamp(.85rem, 3.6vw, 1.1rem); white-space: nowrap; }
   .jeton .lien input { width: 100%; }
   .droits { border: 1px solid var(--bord); border-radius: 12px; padding: 8px 12px; margin: 0 0 12px; display: grid; gap: 8px; }

@@ -10,6 +10,7 @@
   <span class="chevron">{{ icone('fleche', 16) }}</span>
 </a>
 {%- endmacro %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 <h1>Réglages</h1>
 <p class="doux">Connecté en tant que <strong>{{ moi().nom or moi().identifiant if moi() else 'admin' }}</strong>{% if admin %} · administrateur{% endif %}</p>
@@ -59,7 +60,7 @@
 
 <style>
   .titre-groupe { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--doux); margin: 22px 0 8px 4px; font-family: inherit; }
-  .liste-reglages { padding: 2px 0; max-width: 640px; }
+  .liste-reglages { padding: 2px 0; }
   .ligne-reglage { display: flex; align-items: center; gap: 12px; padding: 11px 16px; margin: 0; color: var(--texte); text-decoration: none; }
   .ligne-reglage + .ligne-reglage { border-top: 1px solid var(--bord); }
   a.ligne-reglage:hover { background: var(--fond-doux); }

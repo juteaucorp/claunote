@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}Ma mémoire IA{% endblock %}
 {% from "_icones.html" import icone %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 <p class="doux retour"><a href="/reglages">‹ Réglages</a></p>
 <h1>Ma mémoire IA</h1>
@@ -66,7 +67,6 @@
 
 <style>
   .retour { margin: 0 0 6px; }
-  .memoire-interrupteur, .memoire-ajout, .souvenirs, .ce-que-lit, .vide { max-width: 680px; }
   .memoire-interrupteur { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .memoire-interrupteur button { min-height: 44px; flex: none; }
   .memoire-ajout { display: flex; flex-direction: column; gap: 8px; }

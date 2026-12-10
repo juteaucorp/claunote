@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}{{ k.nom or k.identifiant }}{% endblock %}
 {% from "_icones.html" import icone %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 {# Un compte, quatre cartes, de la plus consultée à la plus risquée :
    En bref (qui, quand) · Accès (rôle, droits, forfait) · Appareils · Sécurité du compte (désactiver, supprimer en bas) #}
@@ -159,7 +160,6 @@
 </section>
 
 <style>
-  main section.carte, .jeton { max-width: 640px; }
   section.carte h2 { font-size: 1.05rem; margin: 0 0 10px; }
   .entete-compte { margin: -6px 0 14px; line-height: 1.8; }
   .etiquette { display: inline-block; font-size: .78rem; padding: 0 8px; border-radius: 999px; border: 1px solid var(--bord); margin-left: 2px; }

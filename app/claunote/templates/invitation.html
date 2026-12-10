@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titre %}{% if inv and inv.genre == 'mot_de_passe' %}Nouveau mot de passe{% else %}Créer ton compte{% endif %}{% endblock %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 {% from "_turnstile.html" import captcha with context %}
 <div class="connexion invitation">

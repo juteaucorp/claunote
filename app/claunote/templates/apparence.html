@@ -2,6 +2,7 @@
 {% from "_icones.html" import icone %}
 {% import "_saison.html" as saison_tpl %}
 {% block titre %}Apparence{% endblock %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 <p class="doux retour"><a href="/reglages">‹ Réglages</a></p>
 <h1>Apparence</h1>
@@ -156,7 +157,6 @@
   @media (max-width: 360px) {
     .navigation .rubriques-entete, .navigation .rubrique { grid-template-columns: 30px minmax(0, 1fr) 46px 58px 46px; column-gap: 2px; }
   }
-  .apparence { max-width: 640px; }
   .apparence.envoi { opacity: .6; pointer-events: none; transition: opacity .15s; }
   .apparence fieldset { border: 0; padding: 0; margin: 0 0 18px; }
   .apparence legend { font-weight: 600; margin-bottom: 8px; }

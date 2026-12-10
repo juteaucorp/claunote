@@ -2056,3 +2056,11 @@ def test_recherche_fusion_mots_et_sens():
     ordre = rg.fusion([1, 2], [(3, 0.1), (1, 0.2), (4, 0.7)])
     assert ordre[0] == (1, False) and (3, True) in ordre and 4 not in [i for i, _ in ordre]   # 4 : trop loin
     assert len(rg.fusion([], [(i, 0.1) for i in range(30)])) == rg.SENS_MAX
+
+
+def test_pages_menu_centrees(client):
+    """Réglages et ses sous-pages : colonne centrée (main.etroite), plus de liste calée à gauche sur PC."""
+    for url in ("/reglages", "/compte", "/reglages/apparence"):
+        assert '<main class="etroite">' in client.get(url).text, url
+    assert '<main class="">' in client.get("/bibliotheque").text
+    assert "main.etroite { max-width: 760px; }" in client.get("/reglages").text
