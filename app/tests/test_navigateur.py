@@ -450,3 +450,41 @@ def test_pages_lentes_chemins_longs_sur_iphone(site, navigateur, monkeypatch):
         assert page.evaluate("document.documentElement.scrollWidth") <= largeur
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+OBSERVER_TITRE = """
+window.__decode = false;
+new MutationObserver((ms) => { if (ms.some((m) => m.target.parentElement && m.target.parentElement.closest('#contenu h1')
+  && m.target.data.includes('\\u258c'))) window.__decode = true; })
+  .observe(document, { subtree: true, characterData: true });
+"""
+
+
+def test_vigie_titres_decodes_partout_et_sans_saison(site, navigateur):
+    """Style Vigie : le titre de chaque page se « décode » (même rangé dans un en-tête, avec une icône, un lien ou un
+    compteur) puis revient au vrai texte ; la page cachée ne prend pas le fond de la saison choisie."""
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages/apparence")
+    with page.expect_navigation():
+        page.check("input[name=habillage][value=hiver]")
+    page.goto(site + "/actualites/vigie")
+    assert page.evaluate("document.documentElement.dataset.saison") is None
+    assert page.evaluate("document.documentElement.dataset.style") == "vigie"
+    page.goto(site + "/reglages/apparence")
+    with page.expect_navigation():
+        page.check("input[name=habillage][value=vigie]")
+    contexte.add_init_script(OBSERVER_TITRE)
+    manquants = []
+    for chemin in PAGES + ["/actualites/vigie"]:
+        page.goto(site + chemin)
+        page.wait_for_load_state("networkidle")
+        if not page.locator("#contenu h1").count():
+            continue
+        page.wait_for_timeout(1100)
+        texte = page.locator("#contenu h1").first.inner_text()
+        if not page.evaluate("window.__decode") or "▌" in texte:
+            manquants.append(f"{chemin} : {texte!r}")
+    assert not manquants, "titres non décodés :\n" + "\n".join(manquants)
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()

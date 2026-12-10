@@ -11,9 +11,9 @@
   window.Anim = { apparaitre: rien, toast: rien, quiz: rien, confettis: rien, secouer: rien, ecriture: rien, alerte: rien,
                  alerteFin: (el, fini) => fini() };
   // Bibliothèque absente ou d'une autre version (vieux fichier gardé en cache) : la page s'affiche sans animations
-  const besoins = ["animate", "stagger", "spring", "splitText", "scrambleText", "createDrawable", "createTimeline", "set", "random", "remove"];
+  const besoins = ["animate", "stagger", "spring", "splitText", "createDrawable", "createTimeline", "set", "random", "remove"];
   if (calme || !A || besoins.some((f) => typeof A[f] !== "function")) { montrer(); return; }
-  const { animate, stagger, spring, splitText, scrambleText, createDrawable, createTimeline } = A;
+  const { animate, stagger, spring, splitText, createDrawable, createTimeline } = A;
   const utils = { set: A.set, random: A.random };
   const vigie = html.dataset.style === "vigie";
 
@@ -54,7 +54,8 @@
     }
     if (ecran.length) utils.set(ecran, { opacity: 0, translateY: 14 });
     montrer();
-    titre(zone.querySelector(":scope > h1, :scope > section > h1"));
+    // Le titre de la page, même rangé dans un en-tête (Notes, Actualités, Comptes, page cachée…)
+    titre(zone.querySelector("h1"));
     if (ecran.length) {
       animate(ecran, { opacity: 1, translateY: 0, duration: 460, delay: stagger(32), ease: "outQuart",
                        onComplete: nettoyer(ecran) });
@@ -392,17 +393,48 @@
 
   // ── 11. Titre de la page : les lettres montent une à une (style Vigie : elles se « décodent ») ──
   function titre(h1) {
-    if (!h1 || !visible(h1) || h1.textContent.trim().length > 48 || h1.querySelector("svg, img, .math, input")) return;
-    if (vigie) {
-      if (h1.children.length) return;
-      // textContent, jamais innerHTML : scrambleText part du TEXTE du titre (un titre de note « <img onerror=…> »
-      // serait sinon réécrit en vraie balise, donc exécuté)
-      animate(h1, { textContent: scrambleText({ chars: "a-z0-9_#", cursor: "▌", revealRate: 45, settleDuration: 220 }) });
-      return;
-    }
+    if (!h1 || !visible(h1) || h1.querySelector("input, textarea, [contenteditable]")) return;
+    if (vigie) { decoder(h1); return; }
+    if (h1.textContent.trim().length > 48 || h1.querySelector("svg, img, .math")) return;
     const decoupe = splitText(h1, { chars: true });
     animate(decoupe.chars, { opacity: [0, 1], translateY: ["0.5em", "0em"], rotate: [6, 0], delay: stagger(16), ease: rebond(0.45, 560),
                              onComplete: () => decoupe.revert() });
+  }
+
+  // Style Vigie : le texte se « décode » derrière un curseur ▌. Chaque morceau de texte est réécrit à sa place
+  // (node.data, jamais innerHTML : un titre de note « <img onerror=…> » reste du texte), donc les titres avec une
+  // icône, un lien, un compteur « (12) » ou un « ↗ » s'animent aussi. Formules et icônes ne bougent pas.
+  const SIGNES = "abcdefghijklmnopqrstuvwxyz0123456789_#";
+  function decoder(el, dureeMax = 900) {
+    const marche = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => n.data.trim() && !n.parentElement.closest("svg, .math, script, style") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    const noeuds = [];
+    while (marche.nextNode()) noeuds.push(marche.currentNode);
+    const vrais = noeuds.map((n) => n.data);
+    const total = vrais.reduce((t, v) => t + v.length, 0);
+    if (!total) return;
+    const lu = el.getAttribute("aria-label");
+    if (lu === null) el.setAttribute("aria-label", el.textContent.trim());   // lecteur d'écran : le vrai titre
+    // Au moins ~0,45 s (sinon « Notes » se décode pendant que la page apparaît encore), au plus ~0,9 s
+    const pas = Math.min(Math.max(1000 / 45, 450 / total), dureeMax / total), debut = performance.now();
+    const brouille = (c) => !/[\p{L}\p{N}]/u.test(c) ? c : SIGNES[(Math.random() * SIGNES.length) | 0];
+    const image = (t) => {
+      const devoile = Math.floor((t - debut) / pas);
+      let i = 0;
+      noeuds.forEach((n, k) => {
+        const v = vrais[k];
+        let sortie = "";
+        for (let j = 0; j < v.length; j++, i++) {
+          if (i < devoile) sortie += v[j];
+          else if (i === devoile) sortie += "▌";
+          else sortie += brouille(v[j]);
+        }
+        if (n.data !== sortie) n.data = sortie;
+      });
+      if (devoile < total) requestAnimationFrame(image);
+      else { noeuds.forEach((n, k) => { n.data = vrais[k]; }); if (lu === null) el.removeAttribute("aria-label"); }
+    };
+    requestAnimationFrame(image);
   }
 
   // ── 12. Icônes au trait qui se dessinent (onglet actif, menu Plus) ──
