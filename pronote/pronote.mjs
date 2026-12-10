@@ -368,8 +368,8 @@ export function extraireNotes(apercu, periode) {
 /** Périodes de notes du compte (Semestre 1, Semestre 2, Année…), dans l'ordre de Pronote. */
 export const listerPeriodes = (periodes) => periodes.map((p) => ({ nom: p.name, debut: iso(p.startDate), fin: iso(p.endDate) }));
 
-/** Nombre maximal d'autres périodes lues en plus de celle en cours lors d'une synchro (Pronote n'aime pas les rafales). */
-export const MAX_AUTRES_PERIODES = 2;
+/** Nombre maximal d'autres périodes lues en plus de celle du moment lors d'une synchro complète (toutes les 3 h). */
+export const MAX_AUTRES_PERIODES = 4;
 
 /**
  * Compte Pronote unique de Claunote, persisté dans `fichier`.
@@ -424,8 +424,8 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     return brut;
   }, erreurs);
 
-  // Notes de la période en cours. `autres` : noms d'autres périodes à lire aussi (déjà finies et jamais gardées par
-  // Claunote), MAX_AUTRES_PERIODES au plus : chaque période coûte une requête à Pronote.
+  // Notes de la période du moment. `autres` : noms d'autres périodes à lire aussi (choisies par Claunote : en cours,
+  // finies pas encore relues, à venir une fois par jour), MAX_AUTRES_PERIODES au plus.
   const notesDuMoment = (session, maintenant, erreurs, autres = []) => section("notes", async () => {
     const onglet = session.userResource.tabs.get(pawnote.TabLocation.Grades);
     if (!onglet) return null;
@@ -433,17 +433,19 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     // La plus courte des périodes en cours : « Semestre 1 » plutôt que « Année continue » qui la contient
     // Pronote donne la fin d'une période à minuit du dernier jour : ce jour-là compte encore
     const enCours = (p) => p.startDate <= maintenant && maintenant < new Date(p.endDate.getTime() + JOUR);
-    const periode = periodes.filter(enCours)
-      .sort((a, b) => (a.endDate - a.startDate) - (b.endDate - b.startDate))[0]
+    const annee = (p) => (p.endDate - p.startDate) > 250 * JOUR;
+    // Période « du moment » = la dernière COMMENCÉE parmi celles en cours (hors année entière) : c'est là que
+    // tombent les nouvelles notes, même quand l'établissement fait se chevaucher deux semestres (S2 dès décembre)
+    const periode = periodes.filter((p) => enCours(p) && !annee(p)).sort((a, b) => b.startDate - a.startDate)[0]
+      ?? periodes.filter(enCours).sort((a, b) => (a.endDate - a.startDate) - (b.endDate - b.startDate))[0]
       ?? onglet.defaultPeriod ?? periodes.at(-1);
     if (!periode) return null;
     const r = extraireNotes(await pawnote.gradesOverview(session, periode), periode);
     r.periodes = listerPeriodes(periodes);
     r.autres = [];
     const voulues = new Set((Array.isArray(autres) ? autres : []).map(String));
-    // « * » : Claunote ne connaît pas encore les périodes (première synchro) → les périodes déjà finies, sauf l'année
-    const annee = (p) => (p.endDate - p.startDate) > 250 * JOUR;
-    const choisie = (x) => voulues.has(x.name) || (voulues.has("*") && x.endDate < maintenant && !annee(x));
+    // « * » : Claunote ne connaît pas encore les périodes (première synchro) → toutes les autres, sauf l'année
+    const choisie = (x) => voulues.has(x.name) || (voulues.has("*") && !annee(x));
     for (const p of periodes.filter((x) => x !== periode && choisie(x)).slice(0, MAX_AUTRES_PERIODES)) {
       const autre = await section(`notes ${p.name}`, async () => extraireNotes(await pawnote.gradesOverview(session, p), p), erreurs);
       if (autre) r.autres.push(autre);

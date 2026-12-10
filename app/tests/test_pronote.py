@@ -304,22 +304,34 @@ def test_claude_ne_lit_pas_le_jeton_pronote():
     assert "//jeton/**" in agent.LECTURES_INTERDITES
 
 
-def test_periodes_finies_relues_une_fois_deux_au_plus(fausse_base):
-    """Seules les périodes finies et pas relues depuis leur fin sont demandées, 2 au plus, et pas deux fois en 20 h."""
+def test_periodes_a_lire_chevauchement_finies_et_a_venir(fausse_base):
+    """Autonome : en cours (chevauchement) à chaque synchro, finies une fois après leur fin, à venir une fois par
+    jour ; la période du moment (la dernière commencée) jamais en double ; l'année entière seulement une fois finie."""
     P = pronote.PARIS
-    j = lambda m, d: dt.datetime(2027, m, d, tzinfo=P)
+    j = lambda m, d, a=2026: dt.datetime(a, m, d, tzinfo=P)
     fausse_base["periodes"] = [
-        {"nom": "Trimestre 1", "fin": j(1, 1), "lu_le": j(1, 5)},        # relue après sa fin : définitive
-        {"nom": "Trimestre 2", "fin": j(3, 31), "lu_le": j(3, 20)},      # lue avant sa fin : à relire
-        {"nom": "Semestre 1", "fin": j(1, 31), "lu_le": None},           # jamais lue
-        {"nom": "Hiver", "fin": j(2, 1), "lu_le": None},                 # 3e : attendra la prochaine fois
-        {"nom": "Trimestre 3", "fin": j(7, 1), "lu_le": None},           # pas finie
+        {"nom": "Année continue", "debut": j(9, 1), "fin": j(7, 1, 2027), "lu_le": None},
+        {"nom": "Semestre 1", "debut": j(9, 1), "fin": j(1, 31, 2027), "lu_le": j(12, 9)},   # en cours aussi
+        {"nom": "Semestre 2", "debut": j(12, 1), "fin": j(6, 30, 2027), "lu_le": None},      # du moment
+        {"nom": "Stage", "debut": j(5, 1, 2027), "fin": j(6, 1, 2027), "lu_le": None},       # à venir
+        {"nom": "Trimestre 0", "debut": j(6, 1), "fin": j(8, 31), "lu_le": None},            # finie, jamais lue
     ]
-    maintenant = j(4, 10)
-    assert pronote.periodes_a_lire(maintenant) == ["Trimestre 2", "Semestre 1"]
-    assert pronote.periodes_a_lire(maintenant + dt.timedelta(hours=1)) == ["Hiver"]
-    assert pronote.periodes_a_lire(maintenant + dt.timedelta(hours=2)) == []
-    assert pronote.periodes_a_lire(maintenant + dt.timedelta(hours=21)) == ["Trimestre 2", "Semestre 1"]
+    m = j(12, 10)
+    assert pronote.periodes_a_lire(m) == ["Semestre 1", "Stage", "Trimestre 0"]
+    # 1 h plus tard : le semestre en cours encore, mais pas d'insistance sur les autres
+    assert pronote.periodes_a_lire(m + dt.timedelta(hours=1)) == ["Semestre 1"]
+    assert pronote.periodes_a_lire(m + dt.timedelta(hours=21)) == ["Semestre 1", "Stage", "Trimestre 0"]
+    fausse_base["periodes"][4]["lu_le"] = j(9, 2)   # relue après sa fin : définitive
+    assert "Trimestre 0" not in pronote.periodes_a_lire(m + dt.timedelta(hours=45))
+
+
+def test_premiere_lecture_d_un_semestre_les_vieilles_notes_ne_sonnent_pas():
+    recente = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    vieille = "2026-01-05T00:00:00.000Z"
+    notes = {"periode": "Semestre 1", "notes": [{"id": "a", "date": vieille}],
+             "autres": [{"periode": "Semestre 2", "notes": [{"id": "b", "date": recente}, {"id": "c", "date": vieille}]}]}
+    assert [n["id"] for n in pronote.notes_a_suivre(notes)["notes"]] == ["a", "b"]
+    assert pronote.notes_a_suivre(None) is None
 
 
 def test_ranger_notes_periodes_et_autres(fausse_base):
