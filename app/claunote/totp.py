@@ -22,7 +22,7 @@ def main(args: list[str]) -> str:
                    alerte=f"Double authentification de {compte['identifiant']} réinitialisée depuis la VM.")
     if comptes.est_admin(compte) or compte.get("totp_obligatoire"):
         return (f"Double authentification de {compte['identifiant']} réinitialisée : nouveau QR code à scanner à la "
-                "prochaine connexion (ou dans Réglages → Compte ; Face ID / Touch ID marche toujours).")
+                "prochaine connexion (ou dans Réglages → Compte ; l'empreinte ou le visage marche toujours).")
     return f"Double authentification de {compte['identifiant']} retirée : le mot de passe suffit de nouveau."
 
 

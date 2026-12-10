@@ -17,14 +17,14 @@
 
   {% if face_id %}
   <button type="button" class="verrou-faceid" id="verrou-faceid" hidden>
-    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9.5 16a3.5 3.5 0 0 0 5 0"/></svg>
-    <span>Face ID ou Touch ID</span>
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5A7.5 7.5 0 0 1 19.5 12v1.5M4.5 10.5a7.6 7.6 0 0 0-.2 1.5c0 2 .4 3.8 1.2 5.4"/><path d="M8.5 19.5A11 11 0 0 1 7.5 12a4.5 4.5 0 0 1 9 0v1.5c0 2-.3 3.9-.9 5.6"/><path d="M12 12v1.5c0 2.7-.6 5.2-1.6 7.3M19.3 17.2c-.2.9-.5 1.8-.8 2.6"/></svg>
+    <span>Empreinte ou visage</span>
   </button>
   {% endif %}
 
   {% if totp_qr and not a_un_code %}
   <ol class="verrou-etapes">
-    <li>Scanne ce QR code avec ton appli 2FA (Mots de passe d'Apple, Google Authenticator, Authy…).</li>
+    <li>Scanne ce QR code avec ton appli 2FA (Google Authenticator, Authy, Microsoft Authenticator, Mots de passe d'Apple…).</li>
     <li>Tape le code à 6 chiffres qu'elle affiche.</li>
   </ol>
   <div class="verrou-qr" aria-label="QR code de la double authentification">{{ totp_qr|safe }}</div>

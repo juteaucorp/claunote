@@ -267,7 +267,7 @@ def _verrou_admin(request: Request, compte: dict) -> Response | None:
         suite = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return _page_verrou(request, compte, suite)
     retour = f"/verrou?{urlencode({'suite': _retour_verrou(request)})}"
-    texte = "Cadenas refermé : ouvre-le avec Face ID ou ton code admin."
+    texte = "Cadenas refermé : ouvre-le avec l'empreinte, le visage ou ton code admin."
     if request.headers.get("HX-Request"):
         return Response(texte, status_code=403, headers={"HX-Redirect": retour})
     if request.method == "GET" or (request.headers.get("content-type") or "").startswith("application/json"):
@@ -1248,7 +1248,7 @@ def _reponse_options(jeton: str, options: str) -> Response:
 def cles_inscription_options(request: Request):
     host = request.headers.get("host", "")
     if cles.possible(host, _https(request)):
-        raise HTTPException(400, "Face ID demande un nom de site en HTTPS (voir Réglages → Compte)")
+        raise HTTPException(400, "La connexion par empreinte ou visage demande un nom de site en HTTPS (voir Réglages → Compte)")
     return _reponse_options(*cles.options_inscription(host, moi()["identifiant"],
                                                       [k["id"] for k in db.cles_acces()]))
 
@@ -1264,7 +1264,7 @@ async def cles_inscription(request: Request):
     nom = (corps.get("nom") or "Appareil").strip()[:60]
     db.ajouter_cle(cle, nom)
     securite.noter("cle_ajoutee", request, f"« {nom} »", alerte=(
-        f"Clé Face ID « {nom} » ajoutée : elle permet de se connecter sans mot de passe. "
+        f"Clé de connexion (empreinte ou visage) « {nom} » ajoutée : elle permet de se connecter sans mot de passe. "
         "Si ce n'est pas toi : Réglages → Compte → Supprimer."))
     return {"ok": True}
 
@@ -1280,7 +1280,7 @@ def cles_supprimer(request: Request, cle_id: str):
 def cles_connexion_options(request: Request):
     host = request.headers.get("host", "")
     if cles.possible(host, _https(request)):
-        raise HTTPException(400, "Face ID indisponible à cette adresse")
+        raise HTTPException(400, "Connexion par empreinte ou visage indisponible à cette adresse")
     return _reponse_options(*cles.options_connexion(host))
 
 
@@ -1306,7 +1306,7 @@ async def cles_connexion(request: Request):
         securite.echec("faceid_echec", request, str(e)[:200])
         return JSONResponse({"erreur": str(e)}, status_code=400)
     db.cle_utilisee(cle["id"], compteur)
-    securite.reussite(request, f"Face ID « {cle.get('nom') or 'clé'} »")
+    securite.reussite(request, f"Empreinte ou visage « {cle.get('nom') or 'clé'} »")
     r = JSONResponse({"suite": _suite_sure(str(corps.get("suite") or "/"))})
     _cookie_session(request, r, compte)
     r.delete_cookie(COOKIE_DEFI)
@@ -1363,10 +1363,10 @@ def verrou_cle_options(request: Request):
     compte = moi()
     host = request.headers.get("host", "")
     if not comptes.est_admin(compte) or cles.possible(host, _https(request)):
-        raise HTTPException(400, "Face ID indisponible ici")
+        raise HTTPException(400, "Connexion par empreinte ou visage indisponible ici")
     ids = [k["id"] for k in db.cles_du_compte(compte["id"])]
     if not ids:
-        raise HTTPException(400, "Aucun appareil Face ID sur ce compte")
+        raise HTTPException(400, "Aucun appareil avec empreinte ou visage sur ce compte")
     return _reponse_options(*cles.options_connexion(host, ids))
 
 
@@ -1380,11 +1380,11 @@ async def verrou_cle(request: Request):
     try:
         cle = db.cle_acces(cles.identifiant(reponse))
         if cle is None or cle.get("compte_id") != compte["id"]:
-            raise cles.CleRefusee("cet appareil n'est pas une clé Face ID de ton compte")
+            raise cles.CleRefusee("cet appareil n'est pas une clé de connexion de ton compte")
         compteur = cles.verifier_connexion(request.cookies.get(COOKIE_DEFI), reponse, cle,
                                            request.headers.get("host", ""), _origine(request))
     except cles.CleRefusee as e:
-        securite.echec("code_admin_echec", request, f"{compte['identifiant']} : Face ID refusé ({str(e)[:150]})")
+        securite.echec("code_admin_echec", request, f"{compte['identifiant']} : empreinte/visage refusé ({str(e)[:150]})")
         return JSONResponse({"erreur": str(e)}, status_code=400)
     db.cle_utilisee(cle["id"], compteur)
     r = JSONResponse({"suite": _suite_sure(str(corps.get("suite") or "/reglages"))})
@@ -1853,7 +1853,7 @@ def inviter(request: Request, role: str = Form("invite"), droits: list[str] = Fo
             forfait: str = Form(comptes.FORFAIT_INVITE), appareil: str = Form("")):
     appareil = " ".join(appareil.split())[:60]
     if not appareil:
-        return _page_inviter(request, 400, erreur="Donne le nom de l'appareil de la personne (ex. « iPhone de Camille ») : "
+        return _page_inviter(request, 400, erreur="Donne le nom de l'appareil de la personne (ex. « téléphone de Camille ») : "
                                                   "le lien d'invitation l'autorise à ouvrir le site par Internet.")
     jeton, fin = comptes.inviter(moi()["id"], role, comptes.avec_forfait(droits, forfait), note, appareil)
     securite.noter("invitation", request, f"jeton créé ({comptes.ROLES.get(role, role)}, valable "
@@ -2340,7 +2340,7 @@ def deconnecter_partout(request: Request, appareils_aussi: str = Form("")):
         for k in db.comptes():   # raccourcis iPhone (Siri, widget, scan) : eux aussi ouvrent l'accès par Internet
             raccourci.retirer(k["id"])
     detail = "toutes les sessions coupées" + (f", {retires} appareil(s) Internet retiré(s)" if retires else "") \
-        + (", jetons des raccourcis iPhone retirés" if appareils_aussi == "1" else "")
+        + (", jetons des raccourcis iOS retirés" if appareils_aussi == "1" else "")
     securite.noter("deconnexion_partout", request, detail, alerte=detail.capitalize() + ".")
     r = RedirectResponse("/securite?" + urlencode({"message": detail.capitalize() + " (sauf cet appareil)."}),
                          status_code=303)
@@ -2782,7 +2782,7 @@ def raccourci_jeton(request: Request):
     """Nouveau jeton pour le raccourci (l'ancien ne marche plus) : montré une seule fois."""
     jeton = raccourci.creer(moi()["id"])
     securite.noter("raccourci_cree", request, f"compte {moi()['identifiant']}", alerte=(
-        f"Jeton du raccourci iPhone « {raccourci.NOM} » créé pour {moi()['identifiant']}. "
+        f"Jeton du raccourci iOS « {raccourci.NOM} » créé pour {moi()['identifiant']}. "
         "Si ce n'est pas toi : Déposer → « scanner depuis Notes » → « Retirer »."))
     return templates.TemplateResponse(request, "raccourci.html", _contexte_raccourci(request, jeton))
 
@@ -4737,15 +4737,21 @@ def adresse_https() -> str | None:
 
 @app.get("/installer", response_class=HTMLResponse)
 def installer(request: Request):
-    """Pas à pas pour l'iPhone ; ouvert sans connexion (on y arrive avant d'avoir le certificat)."""
-    https = request.url.scheme == "https" or request.headers.get("X-Forwarded-Proto") == "https"
+    """Pas à pas pour iPhone et Android ; ouvert sans connexion (on y arrive avant d'avoir le certificat).
+    Par Cloudflare (adresse Internet), le site a déjà un vrai certificat : les étapes du certificat sont retirées."""
+    tunnel = appareils.par_tunnel(request.headers)
+    https = tunnel or request.url.scheme == "https" or request.headers.get("X-Forwarded-Proto") == "https"
     return templates.TemplateResponse(request, "installer.html", {
-        "sans_nav": True, "https": https, "adresse": adresse_https(), "certificat": bool(certificat_pem())})
+        "sans_nav": True, "https": https, "par_tunnel": tunnel, "adresse": adresse_https(),
+        "certificat": not tunnel and bool(certificat_pem())})
 
 
 @app.get("/certificat.crt")
-def certificat():
-    """Certificat racine de l'autorité locale de Caddy, au format que l'iPhone sait installer."""
+def certificat(request: Request):
+    """Certificat racine de l'autorité locale de Caddy (format DER, installable sur iPhone et Android).
+    Seulement par le VPN/réseau local : par Cloudflare il ne sert à rien, on ne le propose pas."""
+    if appareils.par_tunnel(request.headers):
+        raise HTTPException(404, "inutile par l'adresse Internet : Cloudflare fournit déjà le HTTPS")
     pem = certificat_pem()
     if not pem:
         raise HTTPException(404, "certificat introuvable : le service caddy a-t-il démarré ?")
@@ -4794,7 +4800,7 @@ def retirer_appareil(endpoint: str = Form(...)):
 @app.post("/notifications/test", response_class=HTMLResponse)
 def tester_notification():
     if not db.abonnements():
-        return "Aucun appareil abonné : active d'abord les notifications sur ton iPhone."
+        return "Aucun appareil abonné : active d'abord les notifications sur ton téléphone."
     envoyes, erreurs = notifications.envoyer_a_tous("Claunote", "Les notifications marchent 🎉", "/notifications",
                                                      "test")
     if erreurs and not envoyes:
@@ -4808,13 +4814,13 @@ def tester_ecran_verrouille():
     « Envoyer un test » part du site pendant que le téléphone est réveillé : il arrive toujours, ça ne prouve rien
     pour une alerte qui part quand le téléphone dort."""
     if not db.abonnements():
-        return "Aucun appareil abonné : active d'abord les notifications sur ton iPhone."
+        return "Aucun appareil abonné : active d'abord les notifications sur ton téléphone."
     maintenant = dt.datetime.now(pronote.PARIS)
     db.notifier(f"test-verrouille:{maintenant:%Y%m%d%H%M%S}", "🔒 Test écran verrouillé",
                 f"Programmé à {maintenant:%H:%M:%S}, parti une minute plus tard comme une alerte.", "/notifications",
                 dans=60)
-    return ("Programmé : <strong>verrouille ton iPhone maintenant</strong>. Il part dans 1 min par le même chemin "
-            "que les alertes. S'il n'arrive pas avant que tu rallumes l'écran, c'est l'iPhone qui le retient.")
+    return ("Programmé : <strong>verrouille ton téléphone maintenant</strong>. Il part dans 1 min par le même chemin "
+            "que les alertes. S'il n'arrive pas avant que tu rallumes l'écran, c'est le téléphone qui le retient (Android : vérifie l'économie de batterie).")
 
 
 @app.post("/notifications/reglages")

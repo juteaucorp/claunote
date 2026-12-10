@@ -19,7 +19,7 @@
 <div class="carte">
   <strong>Protections actives</strong>
   <ul class="protections">
-    <li>{{ icone('check', 18) }}<span>Par Internet : <strong>appareil approuvé</strong> obligatoire, puis mot de passe ou Face ID.</span></li>
+    <li>{{ icone('check', 18) }}<span>Par Internet : <strong>appareil approuvé</strong> obligatoire, puis mot de passe, empreinte ou visage.</span></li>
     <li>{{ icone('check', 18) }}<span>Pays acceptés par Internet : <strong>{{ e.pays|join(', ') if e.pays else 'tous (CLAUNOTE_PAYS=*)' }}</strong>, même si la règle Cloudflare saute.</span></li>
     <li>{{ icone('check', 18) }}<span>5 échecs en 5 min : adresse en pause 5 min · 20 en 24 h : <strong>bannie 24 h</strong> · 30 par Internet en 15 min : connexions par Internet fermées 30 min (le VPN marche toujours).</span></li>
     <li>{{ icone('check', 18) }}<span>Mot de passe par défaut <strong>refusé par Internet</strong>.</span></li>
@@ -82,10 +82,10 @@
 </div>
 
 <form method="post" action="/securite/deconnecter-partout" class="carte"
-      onsubmit="return confirm('Déconnecter tous les autres appareils ? Ils devront retaper le mot de passe (ou Face ID).')">
+      onsubmit="return confirm('Déconnecter tous les autres appareils ? Ils devront retaper le mot de passe (ou utiliser l\'empreinte ou le visage).')">
   <strong>Quelque chose de louche ?</strong>
   <p class="doux">Coupe toutes les sessions ouvertes, sauf celle-ci. Change ensuite le mot de passe sur la page <a href="/compte">Compte</a>.</p>
-  <label class="interrupteur"><span>Retirer aussi les appareils approuvés pour Internet{% if par_tunnel %} (sauf celui-ci){% endif %} et les jetons des raccourcis iPhone</span>
+  <label class="interrupteur"><span>Retirer aussi les appareils approuvés pour Internet{% if par_tunnel %} (sauf celui-ci){% endif %} et les jetons des raccourcis iOS</span>
     <input type="checkbox" name="appareils_aussi" value="1"></label>
   <button class="principal">Déconnecter partout</button>
 </form>

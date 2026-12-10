@@ -1,57 +1,91 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
-{% block titre %}Installer sur l'iPhone{% endblock %}
+{% block titre %}Installer sur le téléphone{% endblock %}
 {% block contenu %}
-<div class="installer">
+<div class="installer" id="installer">
   <p class="doux"><a href="/">← Claunote</a></p>
-  <h1>Claunote sur ton iPhone</h1>
-  <p class="doux">Gratuit, sans App Store : Claunote s'installe comme une appli web. Il faut le VPN allumé
-    (ou être sur le même réseau) pour l'ouvrir, mais <strong>les notifications arrivent partout</strong>.</p>
+  <h1>Claunote sur ton téléphone</h1>
+  <p class="doux">Gratuit, sans magasin d'applis : Claunote s'installe comme une appli web, sur iPhone comme sur Android.
+    {% if par_tunnel %}Tu passes par l'adresse Internet du site : rien à installer côté sécurité, le HTTPS est déjà fourni.
+    {% else %}Il faut le VPN allumé (ou être sur le même réseau) pour l'ouvrir.{% endif %}
+    <strong>Les notifications arrivent partout</strong>.</p>
 
-  {% if not adresse %}
+  <div class="choix-systeme" role="group" aria-label="Ton téléphone">
+    <button type="button" data-systeme="ios">iPhone</button>
+    <button type="button" data-systeme="android">Android</button>
+  </div>
+
+  {% if not par_tunnel and not adresse %}
   <p class="carte accent">⚠️ HTTPS n'est pas encore configuré sur le serveur : renseigne <code>CLAUNOTE_HOTE</code>
     dans le <code>.env</code> (voir <code>infra/SETUP.md</code>, section 13), puis
     <code>docker compose up -d</code>.</p>
   {% endif %}
 
   <ol class="etapes">
+    {% if not par_tunnel %}
+    {# Certificat de l'autorité locale de Caddy : seulement par le VPN/réseau local. Par Cloudflare, le site a déjà
+       un vrai certificat : rien à installer (et /certificat.crt n'y est pas servi). #}
     <li class="carte">
       <strong>Installer le certificat de Claunote</strong>
-      <p class="doux">Il permet à l'iPhone de faire confiance à ton serveur (HTTPS sans nom de domaine payant).</p>
+      <p class="doux">Il permet au téléphone de faire confiance à ton serveur (HTTPS sans nom de domaine payant).</p>
       {% if certificat %}<a class="bouton principal" href="/certificat.crt">Télécharger le certificat</a>
       {% else %}<p class="alerte">Certificat pas encore créé : le service <code>caddy</code> doit avoir démarré.</p>{% endif %}
-      <p>Puis <strong>Réglages → Profil téléchargé → Installer</strong> (code de l'iPhone).</p>
+      <p class="ios">Puis <strong>Réglages → Profil téléchargé → Installer</strong> (code du téléphone).</p>
+      <p class="android">Puis <strong>Paramètres</strong> → cherche <strong>« certificat »</strong> →
+        <strong>Installer un certificat → Certificat CA</strong> → choisis <code>claunote.crt</code>.</p>
     </li>
-    <li class="carte">
+    <li class="carte ios">
       <strong>Lui faire confiance</strong>
       <p><strong>Réglages → Général → Informations → Réglages des certificats</strong> (tout en bas) →
         active <strong>Claunote</strong>.</p>
     </li>
     <li class="carte">
-      <strong>Ouvrir Claunote en HTTPS dans Safari</strong>
+      <strong>Ouvrir Claunote en HTTPS</strong>
+      <p class="doux"><span class="ios">Dans Safari.</span><span class="android">Dans Chrome (ou Edge, Firefox, Samsung Internet).</span></p>
       {% if adresse %}<p><a class="bouton" href="{{ adresse }}/">{{ adresse }}</a></p>{% endif %}
       <p class="doux">Pas d'avertissement de sécurité ? Le certificat est bon.</p>
     </li>
+    {% endif %}
     <li class="carte">
       <strong>L'ajouter à l'écran d'accueil</strong>
-      <p>Bouton <strong>Partager</strong> → <strong>Sur l'écran d'accueil</strong> → laisse
+      <p class="ios">Dans Safari : bouton <strong>Partager</strong> → <strong>Sur l'écran d'accueil</strong> → laisse
         <strong>Ouvrir en tant qu'app web</strong> activé → <strong>Ajouter</strong>.</p>
+      <p class="android">Dans le navigateur : menu <strong>⋮</strong> → <strong>Installer l'appli</strong>
+        (ou <strong>Ajouter à l'écran d'accueil</strong>) → <strong>Installer</strong>.</p>
     </li>
     <li class="carte">
       <strong>Activer les notifications</strong>
       <p>Ouvre Claunote <strong>depuis son icône</strong>, puis <strong>Plus → Notifications → Activer</strong>
         et accepte. Touche <strong>Envoyer un test</strong> pour vérifier.</p>
+      <p class="doux android">Sur Android, si elles arrivent en retard : Paramètres → Applis → Claunote (ou ton navigateur)
+        → Batterie → <strong>Sans restriction</strong>.</p>
     </li>
   </ol>
 
-  {% if https %}<p class="doux">Tu es déjà en HTTPS : les étapes 1 à 3 sont faites.</p>{% endif %}
+  {% if https and not par_tunnel %}<p class="doux">Tu es déjà en HTTPS : les étapes du certificat sont faites.</p>{% endif %}
 </div>
 <style>
   .installer { max-width: 560px; margin: 0 auto; }
+  .choix-systeme { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--fond-doux); border: 1px solid var(--bord); }
+  .choix-systeme button { margin: 0; border: 0; border-radius: 999px; background: transparent; min-height: 36px; padding: 0 16px; }
+  .choix-systeme button[aria-pressed="true"] { background: var(--accent-plein); color: var(--sur-accent, #fff); }
+  .installer[data-systeme="ios"] .android, .installer[data-systeme="android"] .ios { display: none; }
   .etapes { list-style: none; counter-reset: etape; padding: 0; margin: 20px 0; }
   .etapes > li { counter-increment: etape; position: relative; padding-left: 60px; }
   .etapes > li::before { content: counter(etape); position: absolute; left: 16px; top: 15px; width: 30px; height: 30px; border-radius: 50%;
     background: var(--accent-plein); color: var(--sur-accent, #fff); font-weight: 700; display: flex; align-items: center; justify-content: center; }
   .etapes p { margin: 8px 0; }
 </style>
+<script>
+(() => {
+  // Le téléphone choisit seul ses étapes ; sur ordinateur, iPhone par défaut (un appui pour basculer)
+  const racine = document.getElementById("installer"), ua = navigator.userAgent;
+  const choisir = (s) => {
+    racine.dataset.systeme = s;
+    racine.querySelectorAll(".choix-systeme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.systeme === s)));
+  };
+  racine.querySelectorAll(".choix-systeme button").forEach((b) => b.addEventListener("click", () => choisir(b.dataset.systeme)));
+  choisir(/Android/.test(ua) ? "android" : "ios");
+})();
+</script>
 {% endblock %}
