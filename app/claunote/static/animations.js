@@ -615,73 +615,6 @@
     else { svg.style.opacity = 0; quandVisible(fig, () => { svg.style.removeProperty("opacity"); jouer(); }); }
   }
 
-  // ── 20. Le papillon de Claunote : vol vers ce qui t'attend (pendant une création, l'anneau de base.html tourne) ──
-  const peutVoler = typeof A.createMotionPath === "function" && typeof A.morphTo === "function";
-  // Onglet visible à l'écran (barre du bas sur téléphone, barre du haut sur PC)
-  const ongletVers = (href) => [...document.querySelectorAll(`nav.onglets a[href="${href}"], nav.haut a[href="${href}"]`)]
-    .find((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; });
-  function voler(cible, texte) {
-    const l = document.getElementById("logo-anime");
-    if (!peutVoler || !l || !cible || document.hidden) return;
-    const a = l.getBoundingClientRect(), b = cible.getBoundingClientRect();
-    if (!a.width || !b.width) return;
-    const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1 = b.left + b.width / 2, y1 = b.top + Math.min(b.height / 2, 18);
-    // Une courbe qui monte un peu avant de piquer sur l'onglet, avec une boucle au milieu
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, ecart = Math.max(60, Math.abs(x1 - x0) * 0.25);
-    const d = `M${x0},${y0} C${x0 + ecart},${y0 - 40} ${mx - ecart},${my - ecart} ${mx},${my} S${x1 + ecart * 0.6},${y1 - ecart} ${x1},${y1}`;
-    const ns = "http://www.w3.org/2000/svg";
-    const toile = document.createElementNS(ns, "svg");
-    toile.setAttribute("class", "toile-vol");
-    toile.setAttribute("aria-hidden", "true");
-    const chemin = document.createElementNS(ns, "path");
-    chemin.setAttribute("d", d);
-    toile.append(chemin);
-    const p = document.createElement("div");
-    p.className = "papillon-vol";
-    p.setAttribute("aria-hidden", "true");
-    const image = document.createElement("img");
-    image.src = l.querySelector("img").getAttribute("src");
-    image.alt = "";
-    p.append(image);
-    document.body.append(toile, p);
-    const ailes = animate(p.querySelector("img"), { scaleX: [1, 0.3], duration: 140, loop: true, alternate: true, ease: "inOutSine" });
-    const trajet = A.createMotionPath(chemin);
-    const trainee = createDrawable(chemin, 0, 0);
-    animate(trainee, { draw: ["0 0", "0 1", "1 1"], duration: 1700, ease: "inOutSine" });
-    animate(p, { translateX: trajet.translateX, translateY: trajet.translateY, scale: [0.6, 1.25, 1], duration: 1500, ease: "inOutSine",
-      onComplete: () => {
-        ailes.pause();
-        const bulle = document.createElement("div");
-        bulle.className = "bulle-papillon";
-        bulle.textContent = texte;
-        document.body.append(bulle);
-        const w = bulle.offsetWidth;
-        bulle.style.left = Math.min(innerWidth - w - 8, Math.max(8, x1 - w / 2)) + "px";
-        bulle.style.top = (y1 > innerHeight / 2 ? y1 - 54 : y1 + 30) + "px";
-        animate(bulle, { opacity: [0, 1], scale: [0.6, 1], ease: rebond(0.55, 420) });
-        animate(cible, { scale: [1, 1.18, 1], duration: 520, ease: "outBack", onComplete: nettoyer(cible) });
-        animate(p, { scale: [1, 0], opacity: [1, 0], delay: 700, duration: 300, ease: "inQuad", onComplete: () => { p.remove(); toile.remove(); } });
-        setTimeout(() => animate(bulle, { opacity: 0, translateY: -8, duration: 300, onComplete: () => bulle.remove() }), 2200);
-      } });
-  }
-  function mascotte() {
-    const l = document.getElementById("logo-anime");
-    if (!l || !peutVoler) return;
-    // Une création IA vient de finir : le papillon file vers Réviser
-    let avant = l.dataset.etat || "";
-    new MutationObserver(() => {
-      const etat = l.dataset.etat || "";
-      if (etat === "fini" && avant === "genere") setTimeout(() => voler(ongletVers("/reviser"), "C'est prêt !"), 650);
-      avant = etat;
-    }).observe(l, { attributes: true, attributeFilter: ["data-etat"] });
-    // Un contrôle approche : une fois par session, il montre l'Agenda
-    const agenda = ongletVers("/agenda");
-    if (!agenda || !agenda.querySelector(".badge") || location.pathname.startsWith("/agenda")) return;
-    try { if (sessionStorage.getItem("claunote-vol-agenda")) return; sessionStorage.setItem("claunote-vol-agenda", "1"); } catch (_) { return; }
-    const n = +agenda.querySelector(".badge").textContent || 1;
-    setTimeout(() => voler(agenda, n > 1 ? `${n} contrôles bientôt` : "Contrôle bientôt"), 1600);
-  }
-
   // ── Outils pour les pages ──
   const ORANGES = ["#d97757", "#e08a6d", "#f0a487", "#f2c14e", "#b5583a", "#fbeee8"];
   function confettis(depuis, nombre = 28) {
@@ -760,7 +693,6 @@
     document.querySelectorAll(".ecriture").forEach(ecriture);
     progression(document);
     document.querySelectorAll("figure.schema").forEach(schema);
-    mascotte();
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", depart, { once: true });
   else depart();

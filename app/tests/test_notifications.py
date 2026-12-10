@@ -57,7 +57,7 @@ def base(monkeypatch):
     monkeypatch.setattr(db, "comptes", lambda: [{"id": 1, "role": "admin", "actif": True}])
     monkeypatch.setattr(db, "abonnements", lambda: list(b.abos))
     monkeypatch.setattr(db, "retirer_abonnement", lambda e: b.abos.remove(next(a for a in b.abos if a["endpoint"] == e)))
-    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60: [
+    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60, **_: [
         e for e in b.evals if e["le"] < LUNDI + dt.timedelta(days=jours)])
     monkeypatch.setattr(db, "nb_cartes_a_revoir", lambda rev_id=None, nouvelles_max=None: b.dues)
     monkeypatch.setattr(db, "a_revoir_detail", lambda nouvelles_max=None: {"cartes": b.dues, "points": b.points})

@@ -94,7 +94,7 @@ def test_oral_dans_une_phrase():
 
 
 def test_rappel_du_jour_avec_les_points_oublies(monkeypatch):
-    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60: [])
+    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60, **_: [])
     monkeypatch.setattr(db, "campagne_du_jour", lambda jour: None)
     monkeypatch.setattr(nt, "avant_les_cours", lambda jour: None)
     detail = {"cartes": 0, "points": 3}

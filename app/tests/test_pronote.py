@@ -190,7 +190,7 @@ def test_preparer_toujours_une_fiche(fausse_base):
 def test_preparer_a_venir_une_seule_par_jour(fausse_base, monkeypatch):
     evs = [ev("cours:c1", "SISR - RESEAUX", "Évaluation", 28), ev("devoir:d5", "SISR - RESEAUX", "VLAN", 28),
            {**ev("cours:c2", "MATHEMATIQUES", "Évaluation", 27), "revision_id": 9}]
-    monkeypatch.setattr(db, "evenements_a_venir", lambda genre, jours: evs)
+    monkeypatch.setattr(db, "evenements_a_venir", lambda genre, jours, **_: evs)
     assert pronote.preparer_a_venir(dt.date(2026, 10, 23)) == [1]
     assert len(fausse_base["revisions"]) == 1
 

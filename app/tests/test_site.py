@@ -27,7 +27,7 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "etat_ecrire", lambda k, v: etat.update({k: v}))
     monkeypatch.setattr(db, "nb_hors_cours", lambda: 2)
     monkeypatch.setattr(db, "nb_documents", lambda: 8)
-    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60: [])
+    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60, **_: [])
     monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])
     monkeypatch.setattr(db, "nb_cartes_a_revoir", lambda rev_id=None, nouvelles_max=None: 0)
     monkeypatch.setattr(db, "points_fiche", lambda rev_id: {"total": 0, "vus": 0, "a_revoir": 0})
@@ -179,7 +179,7 @@ def test_page_reviser(client):
 def test_reviser_met_les_controles_proches_en_premier(client, monkeypatch):
     import datetime as dt
     le = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)
-    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60: [
+    monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60, **_: [
         {"id": "eval:1", "genre": "evaluation", "titre": "Contrôle VLAN", "matiere": "RESEAUX", "le": le,
          "revision_id": None, "revision_statut": None}] if genre == "evaluation" else [])
     r = client.get("/reviser")
@@ -492,7 +492,7 @@ def agenda(client, monkeypatch):
                          "revision_statut": None},
            "devoir:d2": {"id": "devoir:d2", "genre": "devoir", "matiere": "CEJM", "titre": "Lire",
                          "description": "Lire le dossier 4", "le": bientot, "fait": True, "revision_id": None}}
-    monkeypatch.setattr(db, "evenements_a_venir", lambda genre, jours: [e for e in evs.values() if e["genre"] == genre])
+    monkeypatch.setattr(db, "evenements_a_venir", lambda genre, jours, **_: [e for e in evs.values() if e["genre"] == genre])
     monkeypatch.setattr(db, "evenement", lambda i: evs.get(i))
     monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [
         {"le": bientot, "matiere": "MATHEMATIQUES", "commentaire": "DS suites", "coefficient": 2.0,

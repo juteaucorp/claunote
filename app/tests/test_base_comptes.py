@@ -443,3 +443,22 @@ def test_recherche_de_cours_par_l_index_sans_rien_d_un_autre(base, monkeypatch):
     with db.pour_compte(dominique):
         assert db.recherche("motabsent") == [] and db.recherche_total("motabsent") == 0
     assert {d["id"] for d in db.recherche("kerberos")} == {public, prive, sien}   # travail interne : tout
+
+
+def test_controle_passe_ne_compte_plus(base):
+    """Pastille de Scolarité : un contrôle dont l'heure est passée sort de « À venir » et du compteur ; un devoir
+    ou une évaluation sans heure (minuit à Paris) reste jusqu'au soir ; « Ma journée » garde tout le jour."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    maintenant = dt.datetime.now(ZoneInfo("Europe/Paris"))
+    minuit = maintenant.replace(hour=0, minute=0, second=0, microsecond=0)
+    with db.connect() as c:
+        for i, (genre, le) in enumerate([("evaluation", maintenant - dt.timedelta(seconds=30)),
+                                         ("evaluation", minuit), ("evaluation", maintenant + dt.timedelta(hours=1)),
+                                         ("devoir", minuit)]):
+            c.execute("INSERT INTO pronote_evenements (id, genre, matiere, titre, le) VALUES (%s, %s, 'Maths', 't', %s)",
+                      (f"cours:{i}", genre, le))
+    assert [e["id"] for e in db.evenements_a_venir("evaluation", 7)] == ["cours:1", "cours:2"]
+    assert db.nb_evaluations_proches() == 2
+    assert [e["id"] for e in db.evenements_a_venir("devoir", 7)] == ["cours:3"]
+    assert len(db.evenements_a_venir("evaluation", 7, meme_passes=True)) == 3
