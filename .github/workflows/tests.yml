@@ -67,6 +67,9 @@ jobs:
           cache-dependency-path: pronote/package-lock.json
       - run: npm ci && npm test
         working-directory: pronote
+      # Failles connues dans les paquets npm du service Pronote (graves et critiques seulement)
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: pronote
   maintenance:
     # Worker Cloudflare de la page de maintenance (infra/maintenance) : erreurs du tunnel remplacées, le reste intact
     runs-on: ubuntu-latest

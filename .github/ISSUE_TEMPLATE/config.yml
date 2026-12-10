@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔐 Signaler une faille de sécurité (privé)
+    url: https://github.com/juteaucorp/claunote/security/advisories/new
+    about: Ne publie pas une faille dans une issue. Utilise le signalement privé.
+  - name: 📖 Documentation d'installation
+    url: https://github.com/juteaucorp/claunote/blob/main/docs/installation.md
+    about: Prérequis, .env, accès, comptes, mise à jour, dépannage.

@@ -1,0 +1,39 @@
+# Contribuer à Claunote
+
+Merci de ton intérêt ! *English speakers welcome: issues and PRs in English are fine.*
+
+## Avant de commencer
+
+- **Une faille de sécurité ?** Pas d'issue publique : passe par le [signalement privé](SECURITY.md).
+- **Un bug ou une idée ?** Ouvre une [issue](https://github.com/juteaucorp/claunote/issues/new/choose) avec le modèle
+  qui correspond.
+- **Une PR ?** Pour un gros changement, ouvre d'abord une issue pour en discuter.
+
+## Lancer le projet et les tests
+
+Tout est dans **[docs/developpement.md](docs/developpement.md)**. En bref :
+
+```bash
+cd app
+pip install -r requirements.txt -r requirements-dev.txt
+pytest -n auto                         # tests du site et du worker (kDrive et Claude simulés)
+pip-audit -r requirements.txt          # failles connues dans les dépendances
+bandit -r claunote -ll -b bandit-base.json
+cd ../pronote && npm ci && npm test    # service Pronote
+```
+
+## Règles du projet
+
+- **Interface et textes en français**, tutoiement, phrases courtes.
+- **Un test pour chaque correction ou fonction** ; la CI doit être verte avant fusion.
+- **Pas de plafond** sur le nombre de documents, de supports ou de cours.
+- **Le forfait Claude est fermé par défaut** : tout appel à l'IA passe par `comptes.pour(...)` ou
+  `agent.forfait(True)` (voir `app/claunote/agent.py`).
+- **Données par compte** : passe par les fonctions de `db.py`, qui appliquent la sécurité au niveau des lignes
+  (RLS). Jamais de donnée dans un attribut `on…=` d'un gabarit (XSS) : utilise `data-…`.
+- **Réseau** : toute adresse donnée par un utilisateur passe par `claunote/reseau.py` (jamais le réseau local).
+- Pas de secret dans le dépôt (`.env` est ignoré).
+
+## Licence
+
+En contribuant, tu acceptes que ton code soit publié sous la [licence MIT](LICENSE).

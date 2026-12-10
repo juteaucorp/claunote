@@ -1,0 +1,26 @@
+name: 🐞 Bug
+description: Quelque chose ne marche pas comme prévu
+labels: [bug]
+body:
+  - type: textarea
+    id: quoi
+    attributes:
+      label: Ce qui se passe
+      description: Ce que tu as fait, ce que tu attendais, ce qui s'est passé à la place.
+    validations: {required: true}
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Pour le reproduire
+      placeholder: "1. Ouvrir Réviser\n2. …"
+  - type: input
+    id: appareil
+    attributes:
+      label: Appareil et navigateur
+      placeholder: iPhone 16, Safari (appli sur l'écran d'accueil) · PC, Firefox…
+  - type: textarea
+    id: journaux
+    attributes:
+      label: Journaux
+      description: "Sortie de `docker compose logs --tail=80 web worker` (retire mots de passe, jetons et noms)."
+      render: text

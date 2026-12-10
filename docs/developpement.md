@@ -8,7 +8,7 @@
 cd app
 pip install -r requirements.txt -r requirements-dev.txt
 python -m playwright install --with-deps chromium   # une fois, pour tests/test_navigateur.py
-pytest -n auto              # ~1 150 tests en parallèle, sans kDrive (tout est simulé)
+pytest -n auto              # ~1 250 tests en parallèle, sans kDrive (tout est simulé)
 cd ../pronote && npm ci && npm test   # service Pronote
 ```
 
@@ -24,7 +24,7 @@ cd ../pronote && npm ci && npm test   # service Pronote
 Les tests de lecture locale (OCR) se lancent si Tesseract est installé (`apt install tesseract-ocr tesseract-ocr-fra`).
 
 Sur GitHub, ces suites tournent à chaque PR (`.github/workflows/tests.yml`, avec pip-audit et Bandit dans le job
-`securite`), et Dependabot propose chaque mois les mises à jour de dépendances (`.github/dependabot.yml`) : une PR
+`securite`), CodeQL analyse le code (`.github/workflows/codeql.yml`, résultats dans Security → Code scanning), et Dependabot propose chaque mois les mises à jour de dépendances (`.github/dependabot.yml`) : une PR
 verte peut être fusionnée, puis installée par Réglages → Serveur → Mise à jour.
 
 ## Organisation du code
