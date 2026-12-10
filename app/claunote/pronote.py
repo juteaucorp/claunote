@@ -446,13 +446,24 @@ def intervalle_verification(defaut: int = 30) -> int:
 
 # --- Périodes de notes (page Résultats) ----------------------------------------------------
 #
-#   synchro complète (toutes les 3 h)  →  période en cours  +  au plus 2 périodes FINIES jamais relues depuis leur fin
-#   vérification fréquente (30 min)    →  période en cours seulement
+# Autonome pour n'importe quel établissement : semestres, trimestres, périodes qui se chevauchent (S2 dès décembre)
+# ou décalées. Aucune date n'est supposée, tout vient de la liste des périodes de Pronote.
 #
-# Une période finie est relue une seule fois après sa fin (les dernières notes, moyennes définitives), puis plus
-# jamais : Pronote bloque quand on insiste (#155). Un essai raté n'est retenté que 20 h plus tard.
+#   vérification fréquente (30 min)   →  la période du moment seulement (la dernière commencée) : 1 requête
+#   synchro complète (toutes les 3 h) →  + chaque autre période EN COURS (chevauchement)
+#                                         + les périodes FINIES pas encore relues depuis leur fin (une seule fois)
+#                                         + les périodes À VENIR, une fois par jour (des notes y tombent parfois avant)
+#   première synchro (périodes encore inconnues) → « * » : le service lit toutes les autres
+#
+# Un essai raté n'est retenté que 20 h plus tard (périodes finies ou à venir) : Pronote bloque quand on insiste.
 
 ESSAI_PERIODE = dt.timedelta(hours=20)
+JOURS_ANNEE = 250
+
+
+def _couvre_annee(p: dict) -> bool:
+    d, f = p.get("debut"), p.get("fin")
+    return bool(re.search(r"ann[ée]e", p.get("nom") or "", re.I)) or bool(d and f and (f - d).days > JOURS_ANNEE)
 
 
 def periodes_a_lire(maintenant: dt.datetime | None = None) -> list[str]:
@@ -462,31 +473,39 @@ def periodes_a_lire(maintenant: dt.datetime | None = None) -> list[str]:
         essais = json.loads(db.etat_valeur(cle("pronote_periodes_essais")) or "{}")
     except (ValueError, TypeError):
         essais = {}
-    voulues = []
     connues = db.periodes_notes()
     if not connues:
         # Première synchro avec les périodes : Claunote ne les connaît pas encore → le service lit lui-même les
-        # périodes déjà finies (2 au plus), sinon le semestre passé attendrait la synchro suivante (3 h)
+        # autres périodes, sinon elles attendraient la synchro suivante (3 h)
         if _essai(essais, "*", maintenant) < ESSAI_PERIODE:
             return []
         essais["*"] = maintenant.isoformat(timespec="minutes")
         db.etat_ecrire(cle("pronote_periodes_essais"), json.dumps(essais))
         return ["*"]
+    fin_incluse = lambda p: p["fin"] + dt.timedelta(days=1)
+    en_cours = [p for p in connues if p.get("debut") and p.get("fin") and p["debut"] <= maintenant < fin_incluse(p)
+                and not _couvre_annee(p)]
+    du_moment = max(en_cours, key=lambda p: p["debut"])["nom"] if en_cours else None   # lue de toute façon
+    voulues, essayees = [], []
     for p in connues:
-        fin = p.get("fin")
-        if not fin or fin > maintenant:
+        debut, fin = p.get("debut"), p.get("fin")
+        if p["nom"] == du_moment or not debut or not fin:
             continue
-        if p.get("lu_le") and p["lu_le"] >= fin + dt.timedelta(days=1):
-            continue   # déjà relue après sa fin : définitive
-        try:
-            if maintenant - dt.datetime.fromisoformat(essais.get(p["nom"], "")) < ESSAI_PERIODE:
-                continue
-        except ValueError:
-            pass
-        voulues.append(p["nom"])
-    voulues = voulues[:2]
-    if voulues:
-        essais.update({n: maintenant.isoformat(timespec="minutes") for n in voulues})
+        if debut > maintenant:                    # à venir : un coup d'œil par jour
+            if _essai(essais, p["nom"], maintenant) >= ESSAI_PERIODE:
+                voulues.append(p["nom"])
+                essayees.append(p["nom"])
+        elif maintenant < fin_incluse(p):         # en cours aussi (chevauchement) : à chaque synchro complète
+            if not _couvre_annee(p):
+                voulues.append(p["nom"])
+        elif not (p.get("lu_le") and p["lu_le"] >= fin_incluse(p)):   # finie, pas encore relue depuis sa fin
+            if _essai(essais, p["nom"], maintenant) >= ESSAI_PERIODE:
+                voulues.append(p["nom"])
+                essayees.append(p["nom"])
+    voulues = voulues[:4]
+    essayees = [n for n in essayees if n in voulues]
+    if essayees:
+        essais.update({n: maintenant.isoformat(timespec="minutes") for n in essayees})
         db.etat_ecrire(cle("pronote_periodes_essais"), json.dumps(essais))
     return voulues
 
@@ -497,6 +516,20 @@ def _essai(essais: dict, nom: str, maintenant: dt.datetime) -> dt.timedelta:
         return maintenant - dt.datetime.fromisoformat(essais.get(nom, ""))
     except (ValueError, TypeError):
         return dt.timedelta.max
+
+
+JOURS_ALERTE_AUTRES = 10
+
+
+def notes_a_suivre(notes: dict | None) -> dict | None:
+    """Notes pour les alertes « nouvelle note » : celles de la période du moment, plus les RÉCENTES (10 jours) des
+    autres périodes lues (semestres qui se chevauchent). Les vieilles notes d'un semestre lu pour la première fois
+    ne sonnent pas."""
+    if not notes or not notes.get("autres"):
+        return notes
+    limite = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=JOURS_ALERTE_AUTRES)).isoformat()
+    recentes = [n for a in notes["autres"] for n in a.get("notes") or [] if (n.get("date") or "") >= limite]
+    return {**notes, "notes": [*(notes.get("notes") or []), *recentes]}
 
 
 def ranger_notes(notes: dict | None):
@@ -515,7 +548,7 @@ def _alertes(d: dict):
     """Cours modifiés et nouvelles notes, comparés au relevé d'avant (alertes.py)."""
     from claunote import alertes
     alertes.suivre_cours(d.get("cours"), d.get("du"), d.get("au"))
-    alertes.suivre_notes(d.get("notes"))
+    alertes.suivre_notes(notes_a_suivre(d.get("notes")))
 
 
 JOURS_VERIFICATION = 8   # la semaine qui vient, plus le jour même
@@ -538,7 +571,7 @@ def _verifier(client: Client) -> dict:
     ranger_notes(notes)   # notes à jour sur l'Agenda et dans Résultats aussi
     from claunote import alertes
     cours = alertes.suivre_cours(d.get("cours"), d.get("du"), d.get("au"))
-    nouvelles = alertes.suivre_notes(notes)
+    nouvelles = alertes.suivre_notes(notes_a_suivre(notes))
     return {"connecte": True, "changements": len(cours), "notes": len(nouvelles), "erreurs": d.get("erreurs") or []}
 
 

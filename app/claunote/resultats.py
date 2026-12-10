@@ -218,7 +218,10 @@ def onglets(periodes: list[dict], notes: list[dict]) -> list[dict]:
 
 
 def periode_actuelle(liste: list[dict], maintenant: dt.datetime) -> str | None:
-    en_cours = [o for o in liste if o["debut"] and o["fin"] and o["debut"] <= maintenant <= o["fin"] and o["cle"] != ANNEE]
+    # La dernière commencée des périodes en cours (semestres qui se chevauchent : S2 dès décembre)
+    en_cours = sorted((o for o in liste if o["debut"] and o["fin"] and o["cle"] != ANNEE
+                       and o["debut"] <= maintenant < o["fin"] + dt.timedelta(days=1)),
+                      key=lambda o: o["debut"], reverse=True)
     if en_cours and en_cours[0]["a_notes"]:
         return en_cours[0]["cle"]
     avec = [o for o in liste if o["a_notes"] and o["cle"] != ANNEE]

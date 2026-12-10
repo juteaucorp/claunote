@@ -172,13 +172,24 @@ test("notes : moyennes officielles, périodes, et autres périodes seulement sur
   r = await compte.synchro({ maintenant, periodes: ["Semestre 1", "Semestre 2", "Inconnue"] });
   assert.deepEqual(r.notes.autres.map((a) => [a.periode, a.moyenne.points]), [["Semestre 1", 14.2]]);
   assert.deepEqual(pawnote.appels.filter((a) => a[0] === "notes").map((a) => a[1]), ["p2", "p1"]);
-  // « * » (première synchro) : les périodes finies, sans l'année
+  // « * » (première synchro) : toutes les autres périodes, sans l'année
   pawnote.appels.length = 0;
   r = await compte.synchro({ maintenant, periodes: ["*"] });
   assert.deepEqual(r.notes.autres.map((a) => a.periode), ["Semestre 1"]);
   // Dernier jour d'une période (Pronote donne minuit) : elle est encore en cours
   r = await compte.synchro({ maintenant: new Date("2027-01-31T18:00:00") });
   assert.equal(r.notes.periode, "Semestre 1");
+  // Semestres qui se chevauchent (S2 commencé dès décembre, S1 pas fini) : la période du moment = S2
+  const chevauche = await nouveau();
+  chevauche.pawnote.createSessionHandle = () => ({ userResource: { name: "X", tabs: new Map([[198, { periods: [
+    { id: "p1", name: "Semestre 1", startDate: new Date("2026-09-01"), endDate: new Date("2027-01-31") },
+    { id: "p2", name: "Semestre 2", startDate: new Date("2026-12-01"), endDate: new Date("2027-06-30") },
+  ] }]]) } });
+  await chevauche.compte.connexionQr({ qr: QR, pin: "1234" });
+  r = await chevauche.compte.verification({ maintenant: new Date("2026-12-10T12:00:00") });
+  assert.equal(r.notes.periode, "Semestre 2");
+  r = await chevauche.compte.synchro({ maintenant: new Date("2026-12-10T12:00:00"), periodes: ["Semestre 1"] });
+  assert.deepEqual([r.notes.periode, ...r.notes.autres.map((a) => a.periode)], ["Semestre 2", "Semestre 1"]);
   // La vérification fréquente ne lit jamais d'autre période
   pawnote.appels.length = 0;
   await compte.verification({ maintenant });
