@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titre %}Conditions d'utilisation{% endblock %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 {% if compte and not sans_nav %}{% from "_onglets.html" import onglets %}{{ onglets('reglages', 'conditions') }}{% endif %}
 <article class="juridique">

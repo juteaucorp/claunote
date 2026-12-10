@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titre %}Tes données{% endblock %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 {% if compte and not sans_nav %}{% from "_onglets.html" import onglets %}{{ onglets('reglages', 'donnees') }}{% endif %}
 <article class="juridique">

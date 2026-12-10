@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titre %}Mon profil{% endblock %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 <p class="doux retour"><a href="/reglages">‹ Réglages</a></p>
 <h1>Mon profil</h1>
@@ -89,7 +90,6 @@
 
 <style>
   .retour { margin: 0 0 6px; }
-  .profil, .ce-que-lit { max-width: 680px; }
   .profil h2 { font-size: 1.05rem; margin: 6px 0 10px; }
   .profil > label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; font-weight: 600; }
   .profil > label .doux { font-weight: 400; font-size: .88rem; }

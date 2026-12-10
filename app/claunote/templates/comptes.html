@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}Comptes{% endblock %}
 {% from "_icones.html" import icone %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 {% from "_onglets.html" import onglets %}
 {{ onglets('comptes', 'comptes') }}
@@ -51,11 +52,11 @@
 {% endif %}
 
 <style>
-  .titre-comptes { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 640px; }
+  .titre-comptes { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .titre-comptes h1 { margin-bottom: 12px; }
   .titre-comptes h1 .doux { font-size: .6em; font-weight: 400; }
   .titre-comptes .bouton { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-  .liste-comptes { padding: 2px 0; max-width: 640px; }
+  .liste-comptes { padding: 2px 0; }
   .ligne-compte { display: flex; align-items: center; gap: 12px; padding: 11px 16px; color: var(--texte); text-decoration: none; }
   .ligne-compte + .ligne-compte { border-top: 1px solid var(--bord); }
   a.ligne-compte:hover { background: var(--fond-doux); }
@@ -69,7 +70,7 @@
   .etiquette.admin { border-color: var(--accent); color: var(--accent-fonce); background: var(--accent-pale); }
   .etiquette.eteint { color: var(--alerte); border-color: var(--alerte); }
   .etiquette.en-ligne { color: var(--ok); border-color: var(--ok); }
-  .supprimes { max-width: 640px; margin-top: 14px; }
+  .supprimes { margin-top: 14px; }
   .supprimes summary { cursor: pointer; line-height: 1.5; }
   .supprimer { border-top: 1px solid var(--bord); padding-top: 10px; margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .supprimer p { flex-basis: 100%; margin: 0; }

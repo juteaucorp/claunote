@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block titre %}{% if etape %}Installation · {{ noms[etape] }}{% else %}Configuration du site{% endif %}{% endblock %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 {% if not etape %}{% from "_onglets.html" import onglets %}{{ onglets('reglages', 'installation') }}{% endif %}
 
@@ -255,7 +256,6 @@
 {% endif %}
 
 <style>
-  section.carte { max-width: 680px; }
   section.carte h2 { margin-top: 0; font-size: 1.15rem; }
   .etapes { list-style: none; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 6px; counter-reset: e; }
   .etapes li { counter-increment: e; }
@@ -276,7 +276,6 @@
   #stockage form:has(input[value=les_deux]:checked) .seul-kdrive,
   #stockage form:not(:has(input[value=les_deux]:checked)) .seul-les-deux { display: none; }
   .bilan { list-style: none; padding: 0; display: grid; gap: 6px; }
-  .actions.bas { max-width: 680px; justify-content: space-between; }
   .actions.bas form { margin: 0; }
   .sommaire { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
   .sommaire a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--bord); background: var(--carte); color: var(--texte);

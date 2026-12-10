@@ -292,6 +292,9 @@
   }
 
   main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+  /* Pages menu (Réglages et ses sous-pages, Comptes…) : une colonne de lecture centrée au milieu de l'écran,
+     au lieu d'une liste étroite calée à gauche de la zone de 1040 px. Sur téléphone, aucun effet (déjà pleine largeur). */
+  main.etroite { max-width: 760px; }
   /* Un lien ou un mot très long (résumé, titre collé) passe à la ligne au lieu d'élargir la page sur téléphone */
   main { overflow-wrap: break-word; }
   /* Sélection de texte : Safari remplit les blancs d'une sélection jusqu'au bord du bloc « racine » le plus proche
@@ -740,7 +743,7 @@
   </details>
 </nav>
 {% endif %}
-<main>
+<main class="{% block largeur %}{% endblock %}">
   {% set vu = voir_en_tant_que() %}{% if vu %}<form method="post" action="/apercu/quitter" class="carte accent bandeau-apercu">
     <span class="ligne-icone">{{ icone('oeil', 18) }} <span>Tu vois le site <strong>comme {{ vu.compte.nom or vu.compte.identifiant }}</strong> <span class="doux">@{{ vu.compte.identifiant }}</span> :
       <strong>lecture seule</strong>, rien n'est fait à sa place.{% if not vu.compte.actif %} <strong>Compte désactivé</strong> : il ne peut pas se connecter.{% endif %}

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}Compte{% endblock %}
 {% from "_icones.html" import icone %}
+{% block largeur %}etroite{% endblock %}
 {% block contenu %}
 {% from "_onglets.html" import onglets %}
 {{ onglets('reglages', 'compte') }}
@@ -8,7 +9,7 @@
 {% if double_auth %}
 {# Double authentification (verrou.py) : à la connexion pour tous (obligatoire pour les admins et les comptes où
    l'admin l'exige, au choix pour les invités) et au cadenas de l'administration. Configurée une fois ici. #}
-<div class="carte double-auth" id="double-auth" style="max-width: 560px">
+<div class="carte double-auth" id="double-auth">
   <strong>Double authentification</strong>{% if not double_auth_exigee %} <span class="doux">(facultative)</span>{% endif %}
   {% if double_auth == 'actif' %}
   <p class="ligne-icone"><span class="pastille-ok">Active</span> <span class="doux">Le code de ton appli 2FA est demandé à chaque connexion avec le mot de passe{% if double_auth_admin %}, et le cadenas en haut à droite s'ouvre 2 min avec Face ID / Touch ID ou ce code (administration et Mon compte){% endif %}.</span></p>
@@ -62,7 +63,7 @@
   .confirmer-2fa button { margin: 0; }
 </style>
 {% endif %}
-<div class="carte" id="cles" style="max-width: 560px">
+<div class="carte" id="cles">
   <strong>Face ID, Touch ID</strong>
   <p class="doux">Connexion sans mot de passe, avec le déverrouillage de ton appareil.</p>
   {% if cles %}
@@ -105,7 +106,7 @@
   {% endif %}
 </div>
 {% if est_admin() or appareils or par_tunnel %}
-<div class="carte" id="appareils" style="max-width: 560px">
+<div class="carte" id="appareils">
   <strong>Mes appareils par Internet</strong>
   <p class="doux">Hors VPN (adresse Internet du site), ton compte ne s'ouvre que sur ces appareils.
     L'appli ajoutée à l'écran d'accueil de l'iPhone compte comme un <strong>appareil à part</strong> : crée-lui un code.
@@ -148,7 +149,7 @@
   .liste-cles form { margin: 0; }
   .lien-danger { color: var(--alerte); }
 </style>
-<form method="post" action="/compte/export" class="carte" id="export" style="max-width: 560px">
+<form method="post" action="/compte/export" class="carte" id="export">
   <strong>Télécharger toutes mes données</strong>
   <p class="doux">Un zip de <strong>tout ce qui est à toi</strong> : cours (transcriptions), notes, fiches, quiz,
     flashcards (Anki + tableur), campagnes, questions, notes Pronote, sources d'Actualités. En formats ouverts
@@ -160,7 +161,7 @@
   <button class="principal">Télécharger le zip</button>
   <p class="doux">Noté dans le journal de sécurité, et tu reçois une notification.</p>
 </form>
-<form method="post" action="/compte" class="carte" style="max-width: 420px">
+<form method="post" action="/compte" class="carte">
   <strong>Changer le mot de passe</strong>
   {% if erreur %}<p class="alerte">{{ erreur }}</p>{% endif %}
   {% if message %}<p style="color: var(--ok)">{{ message }}</p>{% endif %}
