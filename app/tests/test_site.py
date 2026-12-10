@@ -1917,14 +1917,19 @@ def test_agenda_sans_pronote_mais_avec_lien_ical(agenda, monkeypatch):
 
 
 def test_logo_anime_pendant_une_creation(client, monkeypatch):
-    """Une création IA de CE compte en cours : cercle qui tourne à la place du papillon, sur toutes les pages."""
-    assert 'data-etat=""' in client.get("/reviser").text            # rien en cours : le papillon
+    """Une création IA de CE compte en cours : anneau qui tourne à la place du papillon, sur toutes les pages,
+    avec ce qui est en cours pour l'info-bulle (survol / appui long) et le lecteur d'écran."""
+    r = client.get("/reviser")
+    assert 'data-etat=""' in r.text and 'class="anneau"' in r.text and 'id="bulle-logo"' in r.text   # rien en cours
+    assert "cocon" not in r.text                                        # l'ancien cocon a disparu
     vus = []
     monkeypatch.setattr(db, "generations", lambda compte_id, suivies=(): vus.append((compte_id, list(suivies)))
-                        or {"actives": ["r5"], "finies": [] if suivies else []})
+                        or {"actives": ["r5"], "finies": [], "quoi": {"r5": "Création de la fiche « <b>VLAN</b> »"}})
     for page in ("/reviser", "/bibliotheque", "/agenda"):
         r = client.get(page)
         assert r.status_code == 200 and 'data-etat="genere"' in r.text and 'data-actives="r5"' in r.text
+        assert "Création de la fiche « &lt;b&gt;VLAN&lt;/b&gt; »…" in r.text     # lecteur d'écran, échappé
+        assert "<b>VLAN</b>" not in r.text and "\\u003cb\\u003eVLAN" in r.text  # data-quoi : JSON échappé
     monkeypatch.setattr(db, "generations", lambda compte_id, suivies=(): vus.append((compte_id, list(suivies)))
                         or {"actives": [], "finies": ["r5"]})
     r = client.get("/generations?suivies=r5,c2")
