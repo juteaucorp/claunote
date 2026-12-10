@@ -2,7 +2,7 @@
 //   page ouverte ─► gardée si le site dit X-Claunote-Hors-Ligne (jamais Réglages, Comptes, Sécurité…)
 //   appli ouverte ─► message { synchroniser } ─► /hors-ligne/paquet.json ─► fiches, campagnes, notes changées
 //   compte différent (X-Claunote-Compte), déconnexion, session expirée ─► tout ce qui est gardé est effacé
-const VERSION = "claunote-v10";
+const VERSION = "claunote-v11";
 const PAGES = "claunote-pages";
 const META = "claunote-meta";             // l'empreinte du compte à qui sont les pages gardées
 const CLE_COMPTE = "/__claunote/compte";
