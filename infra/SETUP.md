@@ -320,7 +320,7 @@ Pronote ──► service pronote ──► kDrive : Inbox/<classe>/Pronote/<mat
 
 Réglages dans `.env` :
 
-- `PRONOTE_INTERVALLE_H=3` : fréquence de la synchro.
+- `PRONOTE_INTERVALLE_H=3` : fréquence de la synchro en journée de semaine ; `PRONOTE_INTERVALLE_CREUX_H=8` la nuit (22 h-6 h) et le week-end.
 - `PRONOTE_PREPARATION_AUTO=1` (conseillé) : prépare **tout seul** chaque évaluation à moins de 10 jours
   (consomme ton forfait Claude Pro, mais ta fiche est prête avant que tu y penses). `0` : seulement quand
   tu cliques.
