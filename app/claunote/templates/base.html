@@ -1,7 +1,7 @@
 <!doctype html>
 {% set ap = apparence_forcee or apparence() %}
 {% import "_saison.html" as saison %}
-{% set logo_nom = 'logo-vigie.svg' if ap.style == 'vigie' else ('logo-' ~ ap.saison_active ~ '.svg' if ap.saison_active else 'logo.svg') %}
+{% set logo_nom = logo_theme(ap) %}
 <html lang="fr" data-theme="{{ ap.theme }}" data-style="{{ ap.style }}"{% if ap.saison_active %} data-saison="{{ ap.saison_active }}"{% endif %}>
 <head>
 <meta charset="utf-8">

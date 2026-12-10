@@ -624,16 +624,27 @@ def statique(chemin: str) -> str:
 templates.env.globals["statique"] = statique
 
 
-def logo(nom: str = "logo.svg", quand: dt.datetime | None = None) -> str:
-    """Adresse d'un logo du papillon (logo.svg, logo-<saison>.svg, logo-vigie.svg). En décembre (heure de Paris),
-    sa version avec un petit chapeau de Noël (logo-…-noel.svg), sur tous les thèmes. Les PDF, l'icône de l'appli
-    et la page hors ligne (mise en cache par sw.js) gardent le logo d'origine."""
+def logo_theme(ap: dict | None = None) -> str:
+    """Nom du logo du thème actif du compte : logo-vigie.svg, logo-<saison>.svg ou logo.svg (Claunote)."""
+    ap = ap if ap is not None else apparence.lire(moi())
+    if ap.get("style") == "vigie":
+        return "logo-vigie.svg"
+    return f"logo-{ap['saison_active']}.svg" if ap.get("saison_active") else "logo.svg"
+
+
+def logo(nom: str | None = None, quand: dt.datetime | None = None) -> str:
+    """Adresse d'un logo du papillon (logo.svg, logo-<saison>.svg, logo-vigie.svg). Sans nom : celui du thème actif
+    du compte (en-tête, page Déposer, connexion…), jamais un papillon orange codé en dur. En décembre (heure de
+    Paris), sa version avec un petit chapeau de Noël (logo-…-noel.svg), sur tous les thèmes. Les PDF, l'icône de
+    l'appli et la page hors ligne (mise en cache par sw.js) gardent le logo d'origine."""
+    nom = nom or logo_theme()
     if (quand or dt.datetime.now(pronote.PARIS)).month == 12:
         nom = nom.removesuffix(".svg") + "-noel.svg"
     return statique(nom)
 
 
 templates.env.globals["logo"] = logo
+templates.env.globals["logo_theme"] = logo_theme
 # Pastilles des onglets abrégées à partir de 1000 (1281 → 1,2k), nombre exact au survol
 templates.env.globals["pastille"] = nombres.pastille
 templates.env.filters["abrege"] = nombres.abrege
