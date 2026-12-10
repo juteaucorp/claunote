@@ -202,7 +202,7 @@ def test_delai_identique_avec_l_heure_de_la_reponse():
 # --- Service worker et page : effacement par compte, rien de sensible ---------------------------------------
 
 def test_service_worker():
-    assert 'const VERSION = "claunote-v10"' in SW
+    assert 'const VERSION = "claunote-v11"' in SW
     # Ne garde que ce que le site autorise, efface au changement de compte, à la déconnexion et à la session expirée
     assert 'rep.headers.get("X-Claunote-Hors-Ligne") === "1"' in SW
     assert 'rep.headers.get("X-Claunote-Compte")' in SW and "await effacer();" in SW
