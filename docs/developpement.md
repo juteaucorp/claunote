@@ -53,7 +53,7 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | `app/claunote/maj.py`, `infra/maj/` | Mise à jour depuis le site : le site dépose la demande, le service `maj` l'exécute |
 | `app/claunote/appareils.py` | Accès par Internet : appareils approuvés par code |
 | `app/claunote/static/animations.js` | Animations (Anime.js embarqué) : arrivée des pages, onglets, boutons, menus, chargements, quiz ; coupées si l'appareil demande moins d'animations ; aussi Progression, schémas qui se dessinent, papillon qui vole |
-| `app/claunote/static/gestes.js` | Gestes au doigt : flashcards à glisser, article glissé (lu/favori), À vérifier rangé par glisser-déposer, tirer pour actualiser (Actualités, Agenda) ; marchent aussi sans animations |
+| `app/claunote/static/gestes.js` | Gestes au doigt : flashcards à glisser, article glissé (lu/favori), À vérifier rangé par glisser-déposer, tirer pour actualiser (Actualités, Scolarité) ; marchent aussi sans animations |
 | `infra/` | Caddy (HTTPS local), service de mise à jour et guide d'installation |
 
 <details>

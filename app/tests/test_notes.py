@@ -577,3 +577,14 @@ def test_notes_de_chaque_matiere_dans_l_onglet_cours(client, carnet):
     assert "/notes/nouvelle?matiere=BTS1%7CR%C3%A9seaux" in r.text
     vide = client.get("/bibliotheque/notes?niveau=BTS1&matiere=Physique").text
     assert "Aucune note ici" in vide
+
+
+def test_rubrique_scolarite_au_lieu_d_agenda(client, carnet):
+    """« Agenda » s'appelle « Scolarité » (barre du haut, Plus, titre), avec son icône d'école ; l'adresse reste /agenda."""
+    page = client.get("/notes").text
+    haut = page[page.index('<nav class="haut"'):page.index('</nav>', page.index('<nav class="haut"'))]
+    assert ">Scolarité" in haut and ">Agenda" not in haut
+    plus = page[page.index('<details id="plus"'):]
+    assert 'href="/agenda"' in plus and "Scolarité<small>" in plus and ">Agenda<" not in plus
+    from claunote import apparence
+    assert apparence.RUBRIQUES["agenda"][:2] == ("Scolarité", "/agenda") and apparence.RUBRIQUES["agenda"][3] == "scolarite"

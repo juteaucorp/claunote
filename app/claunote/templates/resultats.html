@@ -10,7 +10,7 @@
 {%- endmacro %}
 {% block contenu %}
 <div class="resultats">
-<p class="fil"><a href="/agenda">Agenda</a> › Résultats</p>
+<p class="fil"><a href="/agenda">Scolarité</a> › Résultats</p>
 <h1>Résultats</h1>
 
 {% if not r.onglets %}
@@ -39,7 +39,7 @@
   <p class="doux">Il commence le {{ jour(o.debut) }} : ses notes apparaîtront ici dès que Pronote les publiera.</p>
   {% elif r.statut == 'a_lire' %}
   <p><strong>{{ r.nom }} pas encore récupéré.</strong></p>
-  <p class="doux">Il est fini : Claunote le lit une fois sur Pronote, à la prochaine synchronisation complète (toutes les 3 h, ou tout de suite avec « Synchroniser » sur l'Agenda).</p>
+  <p class="doux">Il est fini : Claunote le lit une fois sur Pronote, à la prochaine synchronisation complète (toutes les 3 h, ou tout de suite avec « Synchroniser » sur la page Scolarité).</p>
   {% else %}
   <p><strong>Aucune note en {{ r.nom }} pour l'instant.</strong></p>
   <p class="doux">Les notes apparaissent ici dès que Pronote les publie.</p>

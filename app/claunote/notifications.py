@@ -508,7 +508,7 @@ def pronote_bloque(compte_id: int, jusqu: dt.datetime):
     """Pronote vient de bloquer Claunote : une fois par pause, pour dire ce qui continue de marcher."""
     from claunote import ical
     secours = ("ton emploi du temps vient du lien iCal en attendant (sans notes ni documents)."
-               if ical.lien(compte_id) else "ajoute le lien iCal de Pronote sur l'Agenda pour garder ton emploi du temps.")
+               if ical.lien(compte_id) else "ajoute le lien iCal de Pronote sur la page Scolarité pour garder ton emploi du temps.")
     db.notifier_compte(None if compte_id == 1 else compte_id, f"pronote-bloque:{jusqu:%Y-%m-%dT%H}@{compte_id}",
                        "Pronote bloque Claunote", f"Pause jusqu'à {jusqu.astimezone(PARIS):%H:%M} : {secours}",
                        "/agenda")

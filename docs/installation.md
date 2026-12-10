@@ -21,7 +21,7 @@
 | 🤖 **Un abonnement Claude Pro (ou Max)** | **oui** | L'IA passe par Claude Code (`claude -p`) avec **le jeton de ton forfait**, pas par une clé API : **aucune facturation à l'usage** | [claude.ai](https://claude.ai), puis `claude setup-token` (voir l'étape 3) |
 | ☁️ **Un kDrive Infomaniak** | **oui** | Tes scans y arrivent (`Etudes/inbox`) et y sont rangés (`Etudes/archives/…`) | [Jeton API](https://manager.infomaniak.com/v3/ng/accounts/token/list) avec le scope `drive` |
 | 🔒 **Un moyen d'ouvrir le site** | **oui** | Le site n'est **jamais** exposé directement sur Internet | Ton VPN (WireGuard, OpenVPN…), ou Cloudflare Tunnel (voir [plus bas](#ouvrir-le-site--vpn-ou-internet)) |
-| 🎓 **Un compte Pronote** | non | Agenda, devoirs, notes, documents des profs | Se branche depuis le site (page *Agenda*), QR code ou identifiants |
+| 🎓 **Un compte Pronote** | non | Emploi du temps, devoirs, notes, documents des profs | Se branche depuis le site (page *Scolarité*), QR code ou identifiants |
 | 🌐 **Un domaine sur Cloudflare** | non | Seulement pour ouvrir le site **par Internet, sans VPN** | ~10 €/an, voir la [procédure Cloudflare](cloudflare-tunnel.md) |
 | 🔑 **Un jeton GitHub** | si le dépôt est privé | Le bouton *Mise à jour* du site fait un `git pull` | [Jeton fine-grained](https://github.com/settings/personal-access-tokens/new), voir [Mettre à jour](#mettre-à-jour) |
 
@@ -160,7 +160,7 @@ Il reste **sur ta VM** (il est ignoré par git) : ne le partage jamais, il conti
 | `CLAUNOTE_HOTE`, `CLAUNOTE_PUSH_CONTACT` | pour l'iPhone | Adresse VPN de la VM et ton e-mail (`mailto:…`) : appli iPhone en HTTPS et notifications |
 | `COMPOSE_PROFILES=tunnel`, `CLOUDFLARE_TUNNEL_TOKEN` | pour Internet | Active Cloudflare Tunnel ([procédure](cloudflare-tunnel.md)) |
 
-Pronote ne se règle pas dans le `.env` : la connexion se fait sur la page *Agenda* du site, et **ton mot de
+Pronote ne se règle pas dans le `.env` : la connexion se fait sur la page *Scolarité* du site, et **ton mot de
 passe Pronote n'est jamais stocké** (seul un jeton de reconnexion l'est).
 
 ## Ouvrir le site : VPN ou Internet
@@ -177,7 +177,7 @@ Schéma des deux accès : [schémas → VPN ou Internet](schemas.md#ouvrir-le-si
 
 Schéma des invitations et des droits : [schémas → plusieurs comptes](schemas.md#plusieurs-comptes).
 
-- **Droits par fonctionnalité** : Bibliothèque, Déposer, Organiser, Réviser, Agenda Pronote, Actualités, et
+- **Droits par fonctionnalité** : Bibliothèque, Déposer, Organiser, Réviser, Scolarité (Pronote), Actualités, et
   **« Forfait Claude de l'admin »**. Sans ce dernier, le compte ne consomme jamais ton abonnement : ses scans sont
   lus par les modèles locaux, et les fiches ou quiz (qui demandent Claude) lui sont refusés.
 - L'admin désactive, déconnecte, limite dans le temps ou supprime un compte (avec ses données sur le site ; ses

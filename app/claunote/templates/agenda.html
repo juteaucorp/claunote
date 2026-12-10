@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block titre %}Agenda{% endblock %}
+{% block titre %}Scolarité{% endblock %}
 {% block tete %}<script src="/static/jsQR.js"></script>{# jsQR 1.4.0, licence Apache-2.0 #}{% endblock %}
 {% block vivant %}recharger{% endblock %}
 {% block contenu %}
 {% from "_icones.html" import icone %}
 {% set JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."] %}
 {% set MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."] %}
-<h1>Agenda</h1>
+<h1>Scolarité</h1>
 {% if erreur %}<div class="carte accent"><strong>Oups.</strong> {{ erreur }}</div>{% endif %}
 {% if message %}<div class="carte accent">{{ message }}</div>{% endif %}
 {% if etat.connecte and etat.injoignable %}

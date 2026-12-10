@@ -15,7 +15,7 @@
     [["#maj-o-cours", "#maj-h-cours"], "Cours", "Tous les cours rangés par année et par matière, avec la transcription des scans."],
     [["#maj-o-reviser", "#maj-h-reviser"], "Réviser", "Fiches, quiz, flashcards et épreuves blanches faites à partir de tes cours."],
     [["#maj-o-notes", "#maj-h-notes"], "Notes", "Tes notes par matière ou par cours. Elles servent aussi aux révisions."],
-    [["#maj-o-agenda", "#maj-h-agenda"], "Agenda", "Emploi du temps, devoirs et évaluations à venir."],
+    [["#maj-o-agenda", "#maj-h-agenda"], "Scolarité", "Emploi du temps, devoirs et évaluations à venir."],
     [["header a[href='/deposer']", "#maj-o-plus"], "Ajouter", "Dépose une photo ou un scan de cours : il est lu et rangé tout seul."],
     [["#maj-o-plus", "#maj-h-plus"], "Plus", "Ranger, Réglages (apparence, notifications, ton profil) et la visite à revoir."],
   ];
