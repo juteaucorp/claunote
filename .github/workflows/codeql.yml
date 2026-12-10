@@ -1,0 +1,34 @@
+# Analyse de code CodeQL (GitHub) : failles courantes (injection, XSS, chemins…) dans le Python, le JavaScript et
+# les workflows. Résultats dans l'onglet Security → Code scanning ; une alerte ne bloque pas la PR.
+name: CodeQL
+on:
+  push: {branches: [main]}
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"   # chaque lundi, pour les nouvelles règles
+permissions:
+  contents: read
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        langage: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.langage }}
+          build-mode: none
+          # Bibliothèques recopiées telles quelles (voir static/vendor/LISEZMOI.md) : pas notre code
+          config: |
+            paths-ignore:
+              - app/claunote/static/vendor
+              - infra/maintenance/worker.js
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.langage }}

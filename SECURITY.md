@@ -13,6 +13,10 @@ Rappels pour ceux qui l'installent :
 
 Ce que Claunote fait de son côté (pour ceux qui relisent le code) :
 
+- double authentification (TOTP) **obligatoire pour les admins** à la connexion et à chaque ouverture de
+  l'administration, au choix pour les invités ; Face ID / clés d'accès ; essais limités par adresse et par compte ;
+- données de chaque compte séparées par la sécurité au niveau des lignes de PostgreSQL (RLS) ;
+
 - `claude -p` ne lit que **son dossier de travail** (`Read(./**)`), sans les secrets de `.env`, sans écrire ni
   exécuter (voir `app/claunote/agent.py`) : un document piégé ne peut pas lui faire lire les fichiers d'un autre compte ;
 - flux RSS, lien iCal, pages « Lire ici » et vignettes : **jamais le réseau local**, adresse vérifiée au moment de
@@ -20,3 +24,10 @@ Ce que Claunote fait de son côté (pour ceux qui relisent le code) :
 - pages ouvertes sans connexion : formulaires de 1 Mo au plus.
 - conteneurs durcis selon l'ANSSI : site, worker et lecture sans root, aucun privilège système, réseaux séparés
   (la base n'a pas Internet), voir `docs/securite-conteneurs.md`.
+
+Contrôles automatiques à chaque PR : tests, `pip-audit`, `npm audit`, Bandit et CodeQL ; Dependabot propose les
+mises à jour chaque mois.
+
+## Versions suivies
+
+Seule la dernière version de `main` est suivie : mets à jour par Réglages → Serveur → Mise à jour.
