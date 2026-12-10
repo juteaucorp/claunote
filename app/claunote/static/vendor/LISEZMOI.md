@@ -7,7 +7,7 @@ Copiées telles quelles depuis npm, pour que le site marche sans CDN (VPN, hors 
 | `katex/` (js, css, polices woff2, auto-render, mhchem) | `katex@0.19.1` | MIT |
 | `d3.min.js` | `d3@7.9.2` | ISC |
 | `markmap-view.js` | `markmap-view@0.18.13` (dist/browser) | MIT |
-| `anime.min.js` | `animejs@4.5.0`, réduit (voir ci-dessous) | MIT |
+| `anime.min.js` | `animejs@5.0.1`, réduit (voir ci-dessous) | MIT |
 | `idiomorph.min.js` | `idiomorph@0.8.0` (dist/idiomorph.min.js) : rafraîchissement invisible sans tout remplacer (base.html) | 0BSD |
 | `floating-ui.min.js` | `@floating-ui/core@1.8.0` + `@floating-ui/dom@1.8.0` (umd.min, dans cet ordre) : menus ••• (static/menus.js) | MIT |
 | `sortable.min.js` | `sortablejs@1.15.7` (Sortable.min.js) : onglets à glisser (apparence.html) | MIT |
@@ -20,11 +20,11 @@ Copiées telles quelles depuis npm, pour que le site marche sans CDN (VPN, hors 
 
 ## Anime.js réduit
 
-Le paquet complet pèse 118 Ko ; Claunote n'en garde que ce qu'il utilise (55 Ko, 21 Ko compressé).
+Le paquet complet pèse 118 Ko ; Claunote n'en garde que ce qu'il utilise (65 Ko, 26 Ko compressé).
 Pour le refaire (ou ajouter une fonction, puis l'utiliser dans `static/animations.js`) :
 
 ```bash
-mkdir /tmp/anime && cd /tmp/anime && npm i animejs@4.5.0 esbuild
+mkdir /tmp/anime && cd /tmp/anime && npm i animejs@5.0.1 esbuild
 cat > entree.js <<'FIN'
 export { animate } from 'animejs/animation';
 export { createTimeline } from 'animejs/timeline';
