@@ -5,10 +5,11 @@ STATIC = Path(__file__).resolve().parents[1] / "claunote" / "static"
 
 
 def test_titre_vigie_reecrit_en_texte_pas_en_html():
-    """scrambleText part du textContent du titre : l'écrire dans innerHTML exécutait un titre « <img onerror=…> »."""
+    """Le décodage Vigie réécrit les morceaux de texte (node.data) : passer par innerHTML exécutait un titre
+    de note « <img onerror=…> »."""
     js = (STATIC / "animations.js").read_text()
-    assert "innerHTML: scrambleText" not in js
-    assert "textContent: scrambleText" in js
+    decoder = js[js.index("function decoder("):js.index("// ── 12.")]
+    assert "innerHTML" not in decoder and "n.data = " in decoder
 
 
 def test_finitions_sans_html_et_coupees_si_moins_d_animations():

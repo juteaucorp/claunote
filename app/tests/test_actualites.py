@@ -635,6 +635,12 @@ def test_vigie_debloque_le_style(client):
     r = client.get("/actualites/vigie")
     assert "Style Vigie débloqué" in r.text and "Appliquer le style Vigie" in r.text
     assert 'data-theme="sombre" data-style="vigie"' in r.text   # la page cachée est déjà en Vigie sombre
+    # Vigie gagne aussi sur la saison choisie : pas de fond d'hiver (flocons, couleurs) sur la page cachée
+    client.post("/reglages/apparence", data={"mode": "sombre", "habillage": "hiver"})
+    r = client.get("/actualites/vigie")
+    assert 'data-saison' not in r.text and "logo-hiver" not in r.text
+    assert 'data-saison="hiver"' in client.get("/reglages").text
+    client.post("/reglages/apparence", data={"mode": "sombre", "habillage": "claunote"})
     assert "Style Vigie débloqué" not in client.get("/actualites/vigie").text   # une seule fois
     r = client.post("/reglages/apparence", data={"mode": "sombre", "style": "vigie", "suite": "/actualites/vigie"},
                     follow_redirects=False)

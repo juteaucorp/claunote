@@ -5075,9 +5075,11 @@ def page_vigie(request: Request):
     # « Voir en tant que » : l'admin qui regarde ne débloque rien à la place du compte (et la base refuse d'écrire)
     nouveau = False if db.en_lecture_seule() else apparence.debloquer_vigie(moi())
     ap = apparence.lire(moi())
-    return templates.TemplateResponse(request, "vigie.html", {   # la page cachée est toujours en Vigie sombre (aperçu)
+    # La page cachée est toujours en Vigie sombre (aperçu) ; comme partout, Vigie gagne sur la saison (sinon le fond
+    # d'hiver, ses flocons et ses couleurs passaient par-dessus)
+    return templates.TemplateResponse(request, "vigie.html", {
         "url": VIGIE_URL, "nouveau": nouveau, "style": ap["style"],
-        "apparence_forcee": {**ap, "style": "vigie", "theme": "sombre"}})
+        "apparence_forcee": {**ap, "style": "vigie", "theme": "sombre", "saison_active": ""}})
 
 
 VIGIE_URL = "https://vigie.dix-neuf.ovh"
