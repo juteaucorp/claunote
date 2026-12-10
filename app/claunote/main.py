@@ -33,7 +33,7 @@ from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
 from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
-                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression,
+                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
@@ -624,16 +624,27 @@ def statique(chemin: str) -> str:
 templates.env.globals["statique"] = statique
 
 
-def logo(nom: str = "logo.svg", quand: dt.datetime | None = None) -> str:
-    """Adresse d'un logo du papillon (logo.svg, logo-<saison>.svg, logo-vigie.svg). En décembre (heure de Paris),
-    sa version avec un petit chapeau de Noël (logo-…-noel.svg), sur tous les thèmes. Les PDF, l'icône de l'appli
-    et la page hors ligne (mise en cache par sw.js) gardent le logo d'origine."""
+def logo_theme(ap: dict | None = None) -> str:
+    """Nom du logo du thème actif du compte : logo-vigie.svg, logo-<saison>.svg ou logo.svg (Claunote)."""
+    ap = ap if ap is not None else apparence.lire(moi())
+    if ap.get("style") == "vigie":
+        return "logo-vigie.svg"
+    return f"logo-{ap['saison_active']}.svg" if ap.get("saison_active") else "logo.svg"
+
+
+def logo(nom: str | None = None, quand: dt.datetime | None = None) -> str:
+    """Adresse d'un logo du papillon (logo.svg, logo-<saison>.svg, logo-vigie.svg). Sans nom : celui du thème actif
+    du compte (en-tête, page Déposer, connexion…), jamais un papillon orange codé en dur. En décembre (heure de
+    Paris), sa version avec un petit chapeau de Noël (logo-…-noel.svg), sur tous les thèmes. Les PDF, l'icône de
+    l'appli et la page hors ligne (mise en cache par sw.js) gardent le logo d'origine."""
+    nom = nom or logo_theme()
     if (quand or dt.datetime.now(pronote.PARIS)).month == 12:
         nom = nom.removesuffix(".svg") + "-noel.svg"
     return statique(nom)
 
 
 templates.env.globals["logo"] = logo
+templates.env.globals["logo_theme"] = logo_theme
 # Pastilles des onglets abrégées à partir de 1000 (1281 → 1,2k), nombre exact au survol
 templates.env.globals["pastille"] = nombres.pastille
 templates.env.filters["abrege"] = nombres.abrege
@@ -648,7 +659,7 @@ templates.env.globals["turnstile_requis"] = turnstile.requis   # captcha par Int
 templates.env.globals["turnstile_cle"] = turnstile.cle_site
 templates.env.globals["mdp_par_defaut"] = lambda: bool((moi() or {}).get("mdp_defaut"))
 templates.env.globals["moi"] = moi
-templates.env.globals["generations_actives"] = lambda: db.generations(moi()["id"])["actives"] if moi() else []
+templates.env.globals["generations_actives"] = lambda: db.generations(moi()["id"]) if moi() else {}
 templates.env.globals["voir_en_tant_que"] = apercu_en_cours   # « Voir en tant que » en cours (bandeau de base.html)
 templates.env.globals["apparence"] = lambda: apparence.lire(moi())   # thème et style du compte (base.html)
 templates.env.globals["rubriques"] = apparence.RUBRIQUES
@@ -1461,6 +1472,8 @@ def _page_installation(request: Request, etape: str | None, statut: int = 200, *
         "analyse": local.reglages(), "compte_admin": db.compte(moi()["id"]), "a_faire": installation.a_faire(),
         "turnstile_actif": turnstile.actif(), "supervision_active": cloudflare.actif(),
         "hote_public": cles.hote(request.headers.get("host", "")) if appareils.par_tunnel(request.headers) else None,
+        "pronote_rythme": _sans_erreur(pronote.intervalle_verification, 30),
+        "pronote_choix": [(m, _duree_min(m)) for m in pronote.VERIF_CHOIX],
         **plus}, status_code=statut)
 
 
@@ -1479,6 +1492,20 @@ def installation_etape(request: Request, etape: str):
 @app.get("/reglages/installation", response_class=HTMLResponse)
 def reglages_installation(request: Request, message: str = ""):
     return _page_installation(request, None, message=message)
+
+
+@app.post("/reglages/installation/pronote-rythme")
+def reglage_rythme_pronote(request: Request, minutes: int = Form(...)):
+    """Temps entre deux relectures de Pronote (chaque compte, en cascade). 30 min au moins."""
+    if minutes not in pronote.VERIF_CHOIX:
+        raise HTTPException(400, "durée invalide")
+    db.etat_ecrire(pronote.CLE_VERIF, str(minutes))
+    _noter_reglage(request, f"relecture de Pronote toutes les {minutes} min")
+    return RedirectResponse(f"/reglages/installation?message={quote('Relecture de Pronote : toutes les ' + _duree_min(minutes) + '.')}#pronote", status_code=303)
+
+
+def _duree_min(m: int) -> str:
+    return f"{m} min" if m < 60 else (f"{m // 60} h" if m % 60 == 0 else f"{m // 60} h {m % 60:02d}")
 
 
 def _noter_reglage(request: Request, quoi: str):
@@ -5338,6 +5365,17 @@ def agenda(request: Request):
     return _agenda(request)
 
 
+@app.get("/agenda/resultats", response_class=HTMLResponse)
+def page_resultats(request: Request, periode: str | None = None):
+    """Statistiques des notes Pronote par semestre / trimestre et sur l'année (lues en base : aucun appel à Pronote)."""
+    maintenant = dt.datetime.now(pronote.PARIS)
+    r = resultats.calculer(db.resultats_donnees(), periode, maintenant)
+    for p in (r["graphe"] or {}).get("points", []):   # bulle de la courbe : noms de matières lisibles
+        for n in p["notes"]:
+            n["matiere"] = matiere_lisible(n["matiere"])
+    return templates.TemplateResponse(request, "resultats.html", {"r": r, "paris": pronote.PARIS})
+
+
 @app.post("/agenda/connexion-qr", response_class=HTMLResponse)
 def agenda_connexion_qr(request: Request, qr: str = Form(...), pin: str = Form(...)):
     return _connecter(request, lambda: pronote.Client().connexion_qr(qr.strip(), pin.strip()))
@@ -5452,7 +5490,7 @@ def generations_en_cours(suivies: str = ""):
     Toujours le compte de la requête (« Voir en tant que » : celui qu'on regarde), jamais ceux des autres."""
     compte = moi()
     if not compte:
-        return JSONResponse({"actives": [], "finies": []})
+        return JSONResponse({"actives": [], "finies": [], "quoi": {}})
     cles = [c for c in suivies.split(",") if c][:50]
     return JSONResponse(db.generations(compte["id"], cles), headers={"Cache-Control": "no-store"})
 

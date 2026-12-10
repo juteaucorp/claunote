@@ -21,6 +21,7 @@ function fauxPawnote({ refuser = false } = {}) {
       name: "MARTIN Camille", className: "BTS SIO 2", establishmentName: "Lycée Test",
       tabs: new Map([[198, {
         periods: [
+          { id: "pa", name: "Année continue", startDate: new Date("2026-09-01"), endDate: new Date("2027-07-01") },
           { id: "p1", name: "Semestre 1", startDate: new Date("2026-09-01"), endDate: new Date("2027-01-31") },
           { id: "p2", name: "Semestre 2", startDate: new Date("2027-02-01"), endDate: new Date("2027-07-01") },
         ],
@@ -76,7 +77,10 @@ function fauxPawnote({ refuser = false } = {}) {
     async gradesOverview(s, periode) {
       appels.push(["notes", periode.id]);
       return {
-        overallAverage: { kind: 0, points: 14.2 },
+        overallAverage: { kind: 0, points: periode.id === "p1" ? 14.2 : 12 },
+        classAverage: { kind: 0, points: 11.8 },
+        subjectsAverages: [{ subject: maths, student: { kind: 0, points: 15 }, class_average: { kind: 0, points: 11.5 },
+          min: { kind: 0, points: 4 }, max: { kind: 0, points: 18 }, outOf: { kind: 0, points: 20 }, backgroundColor: "#f00" }],
         grades: [{
           id: "g1", subject: maths, date: new Date("2026-10-10T00:00:00Z"), value: { kind: 0, points: 15 },
           outOf: { kind: 0, points: 20 }, average: { kind: 0, points: 11.5 }, coefficient: 2, comment: "DS suites",
@@ -149,6 +153,29 @@ test("synchro : jeton renouvelé, contrôles, devoirs et notes de la période en
   assert.deepEqual(r.erreurs, []);
   const [, debut, fin] = pawnote.appels.find((a) => a[0] === "devoirs");
   assert.equal((fin - debut) / 86400000, 14);
+});
+
+test("notes : moyennes officielles, périodes, et autres périodes seulement sur demande (2 au plus)", async () => {
+  const { compte, pawnote } = await nouveau();
+  await compte.connexionQr({ qr: QR, pin: "1234" });
+  const maintenant = new Date("2027-03-01T12:00:00");
+  let r = await compte.synchro({ maintenant });
+  assert.equal(r.notes.periode, "Semestre 2");
+  assert.deepEqual(r.notes.periodes.map((p) => p.nom), ["Année continue", "Semestre 1", "Semestre 2"]);
+  assert.deepEqual(r.notes.moyenne_classe, { genre: 0, points: 11.8 });
+  assert.deepEqual(r.notes.moyennes[0], { matiere: "MATHEMATIQUES", eleve: { genre: 0, points: 15 },
+    classe: { genre: 0, points: 11.5 }, min: { genre: 0, points: 4 }, max: { genre: 0, points: 18 },
+    sur: { genre: 0, points: 20 }, couleur: "#f00" });
+  assert.deepEqual(r.notes.autres, []);
+  assert.equal(pawnote.appels.filter((a) => a[0] === "notes").length, 1);   // une seule requête de notes
+  pawnote.appels.length = 0;
+  r = await compte.synchro({ maintenant, periodes: ["Semestre 1", "Semestre 2", "Inconnue"] });
+  assert.deepEqual(r.notes.autres.map((a) => [a.periode, a.moyenne.points]), [["Semestre 1", 14.2]]);
+  assert.deepEqual(pawnote.appels.filter((a) => a[0] === "notes").map((a) => a[1]), ["p2", "p1"]);
+  // La vérification fréquente ne lit jamais d'autre période
+  pawnote.appels.length = 0;
+  await compte.verification({ maintenant });
+  assert.equal(pawnote.appels.filter((a) => a[0] === "notes").length, 1);
 });
 
 test("cours suivis : annulés compris, avec salle, prof et statut Pronote", async () => {

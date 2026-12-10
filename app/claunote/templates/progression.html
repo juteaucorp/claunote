@@ -94,6 +94,7 @@
     </tbody>
   </table>
   <p class="doux">Notes ramenées sur 20, coefficients compris. Tendance : moyenne des 3 dernières notes comparée aux 3 d'avant. Ligne pointillée : 10/20.</p>
+  {% if peut('agenda') %}<p><a href="/agenda/resultats">Toutes les statistiques de tes notes, par semestre ›</a></p>{% endif %}
 </div>
 {% endif %}
 

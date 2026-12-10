@@ -33,20 +33,34 @@ def test_chacun_ses_generations(base):
 
     # L'admin, même en « Tout voir », ne voit tourner que les siennes
     with db.pour_compte(admin, True):
-        assert db.generations(admin) == {"actives": sorted([f"r{fiche}", f"c{k}"]), "finies": []}
+        g = db.generations(admin)
+        assert (g["actives"], g["finies"]) == (sorted([f"r{fiche}", f"c{k}"]), [])
+        assert g["quoi"] == {f"r{fiche}": "Création de la fiche « VLAN »", f"c{k}": "Programme de la campagne « BTS blanc »"}
     with db.pour_compte(camille):
-        assert db.generations(camille)["actives"] == sorted([f"r{quiz}", "f:BTS1"])
+        g = db.generations(camille)
+        assert g["actives"] == sorted([f"r{quiz}", "f:BTS1"])
+        assert g["quoi"] == {f"r{quiz}": "Création du quiz « DHCP »", "f:BTS1": "Recherche du programme officiel (BTS1)"}
         assert db.generations(camille, [f"r{fiche}"])["finies"] == []   # pas la sienne
 
     # Finie : la coche une fois, pour qui la suivait
     db.maj_revision(fiche, "pret", contenu="# VLAN")
     db.maj_campagne(k, "erreur", erreur="x")
     with db.pour_compte(admin):
-        assert db.generations(admin, [f"r{fiche}", f"c{k}", f"r{pret}"]) == {"actives": [], "finies": [f"r{fiche}", f"r{pret}"]}
-        assert db.generations(admin) == {"actives": [], "finies": []}
+        g = db.generations(admin, [f"r{fiche}", f"c{k}", f"r{pret}"])
+        assert (g["actives"], g["finies"]) == ([], [f"r{fiche}", f"r{pret}"]) and set(g["quoi"]) == {f"r{fiche}", f"r{pret}"}
+        assert db.generations(admin) == {"actives": [], "finies": [], "quoi": {}}
         # Une modification demandée repart en cours
         assert db.demander_retouche(fiche, "ajoute un schéma")
-        assert db.generations(admin)["actives"] == [f"r{fiche}"]
+        g = db.generations(admin)
+        assert g["actives"] == [f"r{fiche}"] and g["quoi"][f"r{fiche}"] == "Modification de la fiche « VLAN »"
     db.maj_formation(camille, "BTS1", statut="pret")
     with db.pour_compte(camille):
-        assert db.generations(camille, ["f:BTS1"]) == {"actives": [f"r{quiz}"], "finies": ["f:BTS1"]}
+        g = db.generations(camille, ["f:BTS1"])
+        assert (g["actives"], g["finies"]) == ([f"r{quiz}"], ["f:BTS1"])
+
+
+def test_libelle_generation():
+    assert db.libelle_generation("cartes", "  Le   routage ") == "Création des flashcards « Le routage »"
+    assert db.libelle_generation("examen", "") == "Création de l'épreuve blanche"
+    long = db.libelle_generation("fiche", "x" * 200)
+    assert long.endswith("… »") and len(long) < 100

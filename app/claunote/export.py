@@ -43,7 +43,7 @@ COMPTE_CHAMPS = ("id", "identifiant", "nom", "role", "droits", "cree_le", "conne
                  "conditions_version", "conditions_le")
 # Tables avec une colonne compte_id, exportées brutes dans donnees.json (en plus des fichiers lisibles)
 TABLES = ("documents", "notes", "revisions", "cartes", "revues_cartes", "campagnes", "conversations", "messages",
-          "pronote_notes", "pronote_evenements", "formations", "matieres_publiques", "sujets", "flux")
+          "pronote_notes", "pronote_periodes", "pronote_evenements", "formations", "matieres_publiques", "sujets", "flux")
 
 
 def _propre(ligne: dict) -> dict:
@@ -68,7 +68,7 @@ def collecter(compte_id: int) -> dict:
     with db.pour_compte(compte_id, tout_voir=False), db.connect() as c:
         ordres = {"documents": "id", "notes": "id", "revisions": "id", "cartes": "revision_id, id",
                   "revues_cartes": "id", "campagnes": "id", "conversations": "id", "messages": "conversation_id, id",
-                  "pronote_notes": "le", "pronote_evenements": "", "formations": "niveau",
+                  "pronote_notes": "le", "pronote_periodes": "ordre", "pronote_evenements": "", "formations": "niveau",
                   "matieres_publiques": "niveau, matiere", "sujets": "id", "flux": "id"}
         for t in TABLES:
             try:

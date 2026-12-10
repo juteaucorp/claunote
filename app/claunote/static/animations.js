@@ -615,31 +615,8 @@
     else { svg.style.opacity = 0; quandVisible(fig, () => { svg.style.removeProperty("opacity"); jouer(); }); }
   }
 
-  // ── 20. Le papillon de Claunote : cocon pendant une création IA, vol vers ce qui t'attend ──
+  // ── 20. Le papillon de Claunote : vol vers ce qui t'attend (pendant une création, l'anneau de base.html tourne) ──
   const peutVoler = typeof A.createMotionPath === "function" && typeof A.morphTo === "function";
-  function cocon() {
-    const l = document.getElementById("logo-anime");
-    const forme = l && l.querySelector(".cocon .c-corps"), autre = l && l.querySelector(".cocon .c-autre");
-    if (!forme || !autre || !peutVoler) return;
-    l.classList.add("avec-cocon");
-    const base = forme.getAttribute("d");
-    let balance = null;
-    const suivre = () => {
-      if (l.dataset.etat === "genere" && !balance) {
-        balance = [
-          animate(forme, { d: A.morphTo(autre, 1), duration: 900, loop: true, alternate: true, ease: "inOutSine" }),
-          animate(l.querySelector(".cocon"), { rotate: [-9, 9], duration: 1300, loop: true, alternate: true, ease: "inOutSine" }),
-        ];
-      } else if (l.dataset.etat !== "genere" && balance) {
-        balance.forEach((a) => a.pause());
-        balance = null;
-        forme.setAttribute("d", base);
-        l.querySelector(".cocon").style.removeProperty("transform");
-      }
-    };
-    new MutationObserver(suivre).observe(l, { attributes: true, attributeFilter: ["data-etat"] });
-    suivre();
-  }
   // Onglet visible à l'écran (barre du bas sur téléphone, barre du haut sur PC)
   const ongletVers = (href) => [...document.querySelectorAll(`nav.onglets a[href="${href}"], nav.haut a[href="${href}"]`)]
     .find((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight; });
@@ -783,7 +760,6 @@
     document.querySelectorAll(".ecriture").forEach(ecriture);
     progression(document);
     document.querySelectorAll("figure.schema").forEach(schema);
-    cocon();
     mascotte();
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", depart, { once: true });

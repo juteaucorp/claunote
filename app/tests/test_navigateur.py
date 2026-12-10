@@ -17,7 +17,7 @@ from playwright.sync_api import Error as ErreurPlaywright, sync_playwright  # no
 
 from tests.test_site import anonyme  # noqa: E402,F401  (mêmes fausses données que les tests HTTP)
 
-PAGES = ["/bibliotheque", "/reviser", "/actualites", "/notes", "/agenda", "/reglages", "/deposer", "/progression", "/cartes", "/etat", "/organiser", "/archives", "/comptes", "/comptes/inviter", "/comptes/1", "/etat/ressources", "/etat/sauvegardes"]
+PAGES = ["/bibliotheque", "/reviser", "/actualites", "/notes", "/agenda", "/agenda/resultats", "/reglages", "/deposer", "/progression", "/cartes", "/etat", "/organiser", "/archives", "/comptes", "/comptes/inviter", "/comptes/1", "/etat/ressources", "/etat/sauvegardes"]
 IPHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 1, "is_mobile": True, "has_touch": True,
           "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
                         "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"}
@@ -488,3 +488,31 @@ def test_vigie_titres_decodes_partout_et_sans_saison(site, navigateur):
     assert not manquants, "titres non décodés :\n" + "\n".join(manquants)
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+def test_logo_anneau_et_info_bulle(site, navigateur, monkeypatch):
+    """Création IA en cours : l'anneau tourne à la place du papillon ; survol (souris) ou appui long (doigt) = une
+    info-bulle qui dit ce qui est en cours ; un appui court ouvre toujours l'accueil."""
+    from claunote import db
+    monkeypatch.setattr(db, "generations", lambda compte_id, suivies=(): {
+        "actives": ["r5"], "finies": [], "quoi": {"r5": "Création de la fiche « <b>VLAN</b> »"}})
+    for ecran in ("pc", "iphone"):
+        contexte = navigateur.new_context(**(IPHONE if ecran == "iphone" else {"viewport": {"width": 1280, "height": 800}}))
+        page, erreurs = _connecter(contexte, site)
+        page.goto(site + "/reviser")
+        page.wait_for_load_state("networkidle")
+        assert page.locator("#logo-anime .anneau").evaluate("e => getComputedStyle(e).opacity") == "1"
+        bulle = page.locator("#bulle-logo")
+        assert bulle.is_hidden()
+        if ecran == "pc":
+            page.hover("#logo-anime")
+        else:
+            page.dispatch_event(".marque", "touchstart")
+            page.wait_for_timeout(600)
+        bulle.wait_for(state="visible")
+        assert "Création de la fiche « <b>VLAN</b> »…" in bulle.inner_text()   # texte, jamais du HTML
+        assert bulle.locator(".bulle-titre").text_content() == "En cours"
+        boite, logo = bulle.bounding_box(), page.locator("#logo-anime").bounding_box()
+        assert boite["y"] > logo["y"] + logo["height"] and boite["x"] + boite["width"] <= (390 if ecran == "iphone" else 1280)
+        assert not erreurs, "\n".join(erreurs)
+        contexte.close()

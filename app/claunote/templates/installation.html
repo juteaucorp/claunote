@@ -207,6 +207,25 @@
   <p>Agenda, devoirs et notes de Pronote dans Claunote : la connexion se fait sur la page
     <a href="/agenda">Agenda</a> (identifiants de l'ENT ou QR code). Le mot de passe n'est <strong>jamais gardé</strong>,
     seulement un jeton de reconnexion.</p>
+  {% if not etape %}
+  <form method="post" action="/reglages/installation/pronote-rythme" class="rythme-pronote">
+    <label for="rythme-pronote"><strong>Relire Pronote toutes les</strong></label>
+    <div class="rythme-ligne">
+      <select id="rythme-pronote" name="minutes">
+        {% for m, libelle in pronote_choix %}<option value="{{ m }}" {{ 'selected' if m == pronote_rythme }}>{{ libelle }}{{ ' (par défaut)' if m == 30 }}</option>{% endfor %}
+      </select>
+      <button class="principal">Enregistrer</button>
+    </div>
+    <p class="doux">Pour chaque compte relié, de 6 h à 22 h (plus une relecture vers 7 h 10 pour les notes). Les comptes passent
+      <strong>chacun leur tour</strong>, au moins 2 min d'écart, jamais tous en même temps : Pronote ne voit pas de rafale.
+      Moins souvent = moins de risque que Pronote bloque, mais les cours modifiés et les nouvelles notes arrivent plus tard.</p>
+  </form>
+  <style>
+    .rythme-pronote { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--bord); }
+    .rythme-ligne { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+    .rythme-ligne select { min-height: 44px; }
+  </style>
+  {% endif %}
   {% if etape %}<form method="post" action="/installation/pronote">{% call boutons('pronote') %}{% endcall %}</form>{% endif %}
 </section>
 {% endif %}

@@ -330,10 +330,24 @@ export function extraireCours(edt) {
     .sort((a, b) => a.debut.localeCompare(b.debut));
 }
 
+/** Ce que la VM garde d'une période de notes (semestre, trimestre…) : ses dates, toutes ses notes, et les moyennes
+ *  officielles de Pronote (élève, classe, plus haute et plus basse de la classe par matière). */
 export function extraireNotes(apercu, periode) {
   return {
     periode: periode?.name ?? null,
+    debut: iso(periode?.startDate),
+    fin: iso(periode?.endDate),
     moyenne: note(apercu.overallAverage),
+    moyenne_classe: note(apercu.classAverage),
+    moyennes: (apercu.subjectsAverages ?? []).map((m) => ({
+      matiere: m.subject?.name ?? "",
+      eleve: note(m.student),
+      classe: note(m.class_average),
+      min: note(m.min),
+      max: note(m.max),
+      sur: note(m.outOf),
+      couleur: m.backgroundColor ?? null,
+    })),
     notes: apercu.grades.map((g) => ({
       id: g.id,
       matiere: g.subject?.name ?? "",
@@ -341,11 +355,21 @@ export function extraireNotes(apercu, periode) {
       valeur: note(g.value),
       sur: note(g.outOf),
       moyenne_classe: note(g.average),
+      min: note(g.min),
+      max: note(g.max),
       coefficient: g.coefficient,
       commentaire: g.comment ?? "",
+      bonus: Boolean(g.isBonus),
+      facultative: Boolean(g.isOptional),
     })),
   };
 }
+
+/** Périodes de notes du compte (Semestre 1, Semestre 2, Année…), dans l'ordre de Pronote. */
+export const listerPeriodes = (periodes) => periodes.map((p) => ({ nom: p.name, debut: iso(p.startDate), fin: iso(p.endDate) }));
+
+/** Nombre maximal d'autres périodes lues en plus de celle en cours lors d'une synchro (Pronote n'aime pas les rafales). */
+export const MAX_AUTRES_PERIODES = 2;
 
 /**
  * Compte Pronote unique de Claunote, persisté dans `fichier`.
@@ -400,14 +424,26 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     return brut;
   }, erreurs);
 
-  const notesDuMoment = (session, maintenant, erreurs) => section("notes", async () => {
+  // Notes de la période en cours. `autres` : noms d'autres périodes à lire aussi (déjà finies et jamais gardées par
+  // Claunote), MAX_AUTRES_PERIODES au plus : chaque période coûte une requête à Pronote.
+  const notesDuMoment = (session, maintenant, erreurs, autres = []) => section("notes", async () => {
     const onglet = session.userResource.tabs.get(pawnote.TabLocation.Grades);
     if (!onglet) return null;
     const periodes = onglet.periods ?? [];
-    const periode = periodes.find((p) => p.startDate <= maintenant && maintenant <= p.endDate)
+    // La plus courte des périodes en cours : « Semestre 1 » plutôt que « Année continue » qui la contient
+    const periode = periodes.filter((p) => p.startDate <= maintenant && maintenant <= p.endDate)
+      .sort((a, b) => (a.endDate - a.startDate) - (b.endDate - b.startDate))[0]
       ?? onglet.defaultPeriod ?? periodes.at(-1);
     if (!periode) return null;
-    return extraireNotes(await pawnote.gradesOverview(session, periode), periode);
+    const r = extraireNotes(await pawnote.gradesOverview(session, periode), periode);
+    r.periodes = listerPeriodes(periodes);
+    r.autres = [];
+    const voulues = new Set((Array.isArray(autres) ? autres : []).map(String));
+    for (const p of periodes.filter((x) => x !== periode && voulues.has(x.name)).slice(0, MAX_AUTRES_PERIODES)) {
+      const autre = await section(`notes ${p.name}`, async () => extraireNotes(await pawnote.gradesOverview(session, p), p), erreurs);
+      if (autre) r.autres.push(autre);
+    }
+    return r;
   }, erreurs);
 
   async function section(nom, f, erreurs) {
@@ -462,7 +498,7 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     deconnexion: () => enFile(() => rm(fichier, { force: true })),
 
     /** Évaluations et devoirs des `jours` prochains jours, notes de la période en cours. */
-    synchro: ({ jours = 28, maintenant = new Date() } = {}) => enFile(async () => {
+    synchro: ({ jours = 28, maintenant = new Date(), periodes = [] } = {}) => enFile(async () => {
       const session = await ouvrir();
       const debut = new Date(maintenant);
       debut.setHours(0, 0, 0, 0);
@@ -476,7 +512,7 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
       const controles = edt ? extraireControles(edt) : null;
       const emploi_du_temps = edt ? extraireEmploiDuTemps(edt) : null;
       const cours = edt ? extraireCours(edt) : null;
-      const notes = await notesDuMoment(session, maintenant, erreurs);
+      const notes = await notesDuMoment(session, maintenant, erreurs, periodes);
 
       return { devoirs, controles, emploi_du_temps, cours, notes, erreurs, du: iso(debut), au: iso(fin) };
     }),
