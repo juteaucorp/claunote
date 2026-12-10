@@ -231,7 +231,12 @@ async def exiger_connexion(request: Request, call_next):
 
 def _sous_verrou(request: Request, compte: dict) -> bool:
     chemin = request.url.path
-    if not verrou.ACTIF or not comptes.est_admin(compte) or not verrou.protege(chemin):
+    if not verrou.ACTIF or not comptes.est_admin(compte):
+        return False
+    # Toute route réservée à l'admin (droit « admin » dans comptes.PAGES) passe aussi sous cadenas, même hors des
+    # pages listées dans verrou.py : avant, « Réessayer » (/claude/reessayer), /scan, /inbox ou /actualites/defaut
+    # passaient cadenas fermé
+    if not verrou.protege(chemin) and comptes.droit_requis(chemin, request.method) != "admin":
         return False
     if verrou.page_du_compte(chemin):
         # Mon compte : sous cadenas dès qu'il y a de quoi l'ouvrir (code 2FA ou Face ID), sinon on ne pourrait
@@ -528,7 +533,8 @@ def kdrive_indisponible(request: Request, e: KDriveIndisponible):
         return JSONResponse({"erreur": texte}, status_code=503)
     return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
                         f"<body style='font-family:system-ui;margin:24px'><p>{html.escape(texte)}</p>"
-                        f"<p><a href='javascript:history.back()'>Retour</a> · <a href='/etat'>État du service</a></p>",
+                        f"<p><a href='javascript:history.back()'>Retour</a>"
+                        + (" · <a href='/etat'>État du service</a>" if comptes.est_admin(moi()) else "") + "</p>",
                         status_code=503)
 
 
@@ -601,8 +607,21 @@ def bandeau_service() -> tuple[str, str, bool] | None:
     return None
 
 
+def bandeau_compte() -> dict | None:
+    """Bandeau de panne en haut de chaque page (base.html). L'admin : le détail, le lien vers Serveur et le bouton
+    « Réessayer ». Les autres comptes : une phrase neutre, sans lien vers les pages d'administration, sans bouton,
+    sans commande à taper sur la VM ni état du forfait de l'admin."""
+    panne = bandeau_service()
+    if not panne:
+        return None
+    if comptes.est_admin(moi()):
+        return {"texte": panne[0], "detail": panne[1], "reessayer": panne[2], "lien": "/etat"}
+    return {"texte": "L'IA est en pause pour le moment.", "detail": "Rien n'est perdu : tes demandes repartiront toutes seules.",
+            "reessayer": False, "lien": None}
+
+
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
-templates.env.globals["bandeau_service"] = bandeau_service
+templates.env.globals["bandeau_compte"] = bandeau_compte
 
 
 # Fichiers statiques versionnés (« /static/animations.js?v=… ») : après une mise à jour, le navigateur et Cloudflare

@@ -317,7 +317,7 @@
   .math.bloc { display: block; margin: .6em 0; overflow-x: auto; overflow-y: hidden; text-align: center; }
   .math .katex { font-size: 1.06em; }
   .bandeau { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; border-color: var(--alerte); }
-  .bandeau a { flex: 1 1 220px; display: flex; gap: 12px; align-items: flex-start; text-decoration: none; color: var(--texte); }
+  .bandeau a, .bandeau .bandeau-texte { flex: 1 1 220px; display: flex; gap: 12px; align-items: flex-start; text-decoration: none; color: var(--texte); }
   .bandeau svg { flex: none; color: var(--alerte); margin-top: 2px; }
   .bandeau button { flex: none; margin: 0; }
   .fil { color: var(--doux); font-size: .9rem; margin: 0 0 6px; }
@@ -779,8 +779,9 @@
     })();
   </script>{% endif %}
   {% if not sans_nav %}<p id="retour-scan" class="carte accent"></p>
-  {% set panne = bandeau_service() if not chemin.startswith('/etat') else None %}
-  <div id="maj-bandeau" class="maj">{% if panne %}<div class="carte bandeau"><a href="/etat">{{ icone('etat', 20) }}<span><strong>{{ panne[0] }}</strong>{% if panne[1] %}<br><span class="doux">{{ panne[1] }}</span>{% endif %}</span></a>{% if panne[2] %}<button hx-post="/claude/reessayer" hx-target="#retour-scan" hx-swap="innerHTML" title="Un tout petit appel à Claude : s'il répond, la file repart. Aucun crédit acheté.">Réessayer</button>{% endif %}</div>{% endif %}</div>
+  {% set panne = bandeau_compte() if not chemin.startswith('/etat') else None %}
+  {# Admin : détail, lien Serveur et « Réessayer ». Autres comptes : une phrase neutre, sans lien ni bouton admin #}
+  <div id="maj-bandeau" class="maj">{% if panne %}<div class="carte bandeau">{% if panne.lien %}<a href="{{ panne.lien }}">{% else %}<div class="bandeau-texte">{% endif %}{{ icone('etat', 20) }}<span><strong>{{ panne.texte }}</strong>{% if panne.detail %}<br><span class="doux">{{ panne.detail }}</span>{% endif %}</span>{% if panne.lien %}</a>{% else %}</div>{% endif %}{% if panne.reessayer %}<button hx-post="/claude/reessayer" hx-target="#retour-scan" hx-swap="innerHTML" title="Un tout petit appel à Claude : s'il répond, la file repart. Aucun crédit acheté.">Réessayer</button>{% endif %}</div>{% endif %}</div>
   {% if moi() and moi().tout_voir and est_admin() %}<form method="post" action="/comptes/tout-voir" class="carte accent tout-voir">
     <input type="hidden" name="suite" value="{{ chemin }}"><span class="ligne-icone">{{ icone('oeil', 18) }} <span><strong>Tout voir</strong> : tu vois et modifies les données <strong>de tous les comptes</strong>.</span></span>
     <button>Revenir à mes données</button></form>{% endif %}
