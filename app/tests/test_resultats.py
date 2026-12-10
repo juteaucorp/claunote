@@ -168,3 +168,26 @@ def test_reglage_rythme_pronote(client, monkeypatch):
     assert client.post("/reglages/installation/pronote-rythme", data={"minutes": "10"}).status_code == 400
     t = client.get("/reglages/installation").text
     assert "Relire Pronote toutes les" in t and '<option value="60" selected>1 h</option>' in t
+
+
+def test_periode_a_venir_ou_pas_encore_lue_le_dit(client, monkeypatch):
+    d = donnees()
+    d["notes"] = [n for n in d["notes"] if n["periode"] == "Semestre 1"]
+    monkeypatch.setattr(db, "resultats_donnees", lambda: d)
+    avant = dt.datetime(2026, 12, 10, 12, tzinfo=P)
+    r = resultats.calculer(d, "Semestre 2", avant)
+    assert r["statut"] == "a_venir"
+    _fige(monkeypatch)
+    from claunote import main
+
+    class Dec(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return avant.astimezone(tz)
+    monkeypatch.setattr(main.dt, "datetime", Dec)
+    t = client.get("/agenda/resultats?periode=Semestre%202").text
+    assert "n&#39;a pas encore commencé" in t or "n'a pas encore commencé" in t
+    assert "Du 1 févr. au 1 juil." in t
+    d["periodes"][1]["lu_le"] = None
+    r = resultats.calculer({**d, "notes": []}, "Semestre 1", MAINTENANT)
+    assert r["statut"] == "a_lire"

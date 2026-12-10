@@ -28,10 +28,22 @@
   {% endfor %}
 </nav>
 
+{% set o = r.onglet %}
+{% macro jour(d) -%}{{ d.astimezone(paris).day }} {{ MOIS_COURTS[d.astimezone(paris).month - 1] }}{%- endmacro %}
+{% if o.debut and o.fin %}<p class="doux periode-dates">Du {{ jour(o.debut) }} au {{ jour(o.fin) }}{% if o.lu_le %} · lu sur Pronote {{ o.lu_le.isoformat()|quand }}{% endif %}</p>{% endif %}
+
 {% if not r.nb and not r.matieres %}
 <div class="carte vide-resultats">
+  {% if r.statut == 'a_venir' %}
+  <p><strong>{{ r.nom }} n'a pas encore commencé.</strong></p>
+  <p class="doux">Il commence le {{ jour(o.debut) }} : ses notes apparaîtront ici dès que Pronote les publiera.</p>
+  {% elif r.statut == 'a_lire' %}
+  <p><strong>{{ r.nom }} pas encore récupéré.</strong></p>
+  <p class="doux">Il est fini : Claunote le lit une fois sur Pronote, à la prochaine synchronisation complète (toutes les 3 h, ou tout de suite avec « Synchroniser » sur l'Agenda).</p>
+  {% else %}
   <p><strong>Aucune note en {{ r.nom }} pour l'instant.</strong></p>
-  <p class="doux">Les notes apparaissent ici dès que Pronote les publie (vérification toutes les 30 minutes en journée).</p>
+  <p class="doux">Les notes apparaissent ici dès que Pronote les publie.</p>
+  {% endif %}
 </div>
 {% else %}
 
@@ -205,6 +217,7 @@
   .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
   .resultats .mini { font-size: .82rem; margin: 8px 0 0; }
+  .periode-dates { margin: -6px 0 12px; font-size: .84rem; }
   .vide-resultats { text-align: center; padding: 28px 18px; color: var(--doux); }
   .vide-resultats p { margin: 6px 0; }
   .vide-resultats strong { color: var(--texte); }
