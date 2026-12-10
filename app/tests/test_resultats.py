@@ -143,6 +143,7 @@ def test_page_resultats(client, monkeypatch):
     assert "Évolution de ta moyenne" in t and "Par matière" in t and "Mathematiques" in t
     assert "Répartition des notes" in t and "Dernières notes" in t and "Points forts" in t
     assert 'aria-current=page' in t
+    assert 'class="barre" style' not in t   # .barre de base.html a un padding : barre plus épaisse que la piste
     # Noms lisibles dans la bulle de la courbe aussi
     assert "MATHEMATIQUES" not in t.split("data-points=")[1].split("'")[1]
     t = client.get("/agenda/resultats?periode=annee").text
