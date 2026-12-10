@@ -5289,7 +5289,7 @@ def regler_actualites(ia: bool = Form(False), notifs: bool = Form(False), quotid
     return RedirectResponse("/actualites/sources?message=Réglages+enregistrés#reglages", status_code=303)
 
 
-# --- Agenda (Pronote) -------------------------------------------------------
+# --- Scolarité (ex-Agenda, Pronote) -------------------------------------------------------
 
 def _agenda(request: Request, erreur: str | None = None, message: str | None = None):
     try:

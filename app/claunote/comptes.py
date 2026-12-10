@@ -24,7 +24,7 @@ DROITS = {
     "organiser": ("Organiser", "Classer, corriger, « À vérifier », supprimer ses documents"),
     "reviser": ("Réviser", "Fiches, quiz, campagnes, flashcards, questions sur ses cours"),
     "notes": ("Notes", "Prendre ses notes par matière ou par cours, les retrouver, s'en servir pour réviser"),
-    "agenda": ("Agenda Pronote", "Relier son propre Pronote : agenda, notes, emploi du temps, alertes"),
+    "agenda": ("Scolarité (Pronote)", "Relier son propre Pronote : emploi du temps, notes, alertes"),
     "actualites": ("Actualités", "Son propre fil d'actualités (sources, sujets, alertes)"),
     "essentiel": ("L'essentiel du jour", "Le point du jour des actualités fait par Claude (forfait de l'admin, même sans autonomie)"),
     # Le forfait Claude : un choix à trois niveaux (FORFAIT), pas une case. Gardés ici pour les droits enregistrés.

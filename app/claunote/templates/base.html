@@ -664,7 +664,7 @@
 {% elif cle == 'reviser' %}
 {% if peut('reviser') %}<a href="/reviser" id="maj-h-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>Réviser{% if cartes_dues %}{{ pastille(cartes_dues) }}{% endif %}</a>{% endif %}
 {% elif cle == 'agenda' %}
-{% if peut('agenda') %}<a href="/agenda" id="maj-h-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %} title="Pronote">Agenda{% if evals %}{{ pastille(evals) }}{% endif %}</a>{% endif %}
+{% if peut('agenda') %}<a href="/agenda" id="maj-h-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %} title="Pronote">Scolarité{% if evals %}{{ pastille(evals) }}{% endif %}</a>{% endif %}
 {% elif cle == 'notes' %}
 {% if peut('notes') %}<a href="/notes" id="maj-h-notes" class="{{ 'actif' if rubrique == 'notes' }}"{% if rubrique == 'notes' %} aria-current="page"{% endif %}>Notes</a>{% endif %}
 {% endif %}
@@ -677,7 +677,7 @@
 {% elif cle == 'reviser' %}
 {% if peut('reviser') %}<a href="/reviser" id="maj-o-reviser" class="maj {{ 'actif' if rubrique == 'reviser' }}"{% if rubrique == 'reviser' %} aria-current="page"{% endif %}>{{ icone('reviser') }}Réviser{% if cartes_dues %}{{ pastille(cartes_dues) }}{% endif %}</a>{% endif %}
 {% elif cle == 'agenda' %}
-{% if peut('agenda') %}<a href="/agenda" id="maj-o-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %}>{{ icone('agenda') }}Agenda{% if evals %}{{ pastille(evals) }}{% endif %}</a>{% endif %}
+{% if peut('agenda') %}<a href="/agenda" id="maj-o-agenda" class="maj {{ 'actif' if rubrique == 'agenda' }}"{% if rubrique == 'agenda' %} aria-current="page"{% endif %}>{{ icone('scolarite') }}Scolarité{% if evals %}{{ pastille(evals) }}{% endif %}</a>{% endif %}
 {% elif cle == 'notes' %}
 {% if peut('notes') %}<a href="/notes" id="maj-o-notes" class="{{ 'actif' if rubrique == 'notes' }}"{% if rubrique == 'notes' %} aria-current="page"{% endif %}>{{ icone('notes') }}Notes</a>{% endif %}
 {% endif %}
