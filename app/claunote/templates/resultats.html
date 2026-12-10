@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% block titre %}Résultats{% endblock %}
+{% macro n(v, d=1) -%}{{ ('%.' ~ d ~ 'f')|format(v)|replace('.', ',') if v is not none else '–' }}{%- endmacro %}
+{% macro signe(v) -%}{{ '+' if v > 0 else '' }}{{ n(v) }}{%- endmacro %}
+{% macro ecart(v, petit=false) -%}
+{% if v is none %}<span class="doux">–</span>
+{% elif v >= 0.25 %}<span class="ecart hausse">{{ '↗ ' if not petit }}{{ signe(v) }}</span>
+{% elif v <= -0.25 %}<span class="ecart baisse">{{ '↘ ' if not petit }}{{ signe(v) }}</span>
+{% else %}<span class="ecart">= {{ n(v|abs) }}</span>{% endif %}
+{%- endmacro %}
+{% block contenu %}
+<div class="resultats">
+<p class="fil"><a href="/agenda">Agenda</a> › Résultats</p>
+<h1>Résultats</h1>
+
+{% if not r.onglets %}
+<div class="carte vide-resultats">
+  {{ icone('etudiant', 34) }}
+  <p><strong>Pas encore de notes.</strong></p>
+  <p class="doux">Dès que Pronote publie tes notes, Claunote les range ici par semestre ou trimestre, avec tes moyennes, leur évolution et la comparaison avec la classe.</p>
+  <a class="bouton" href="/agenda">Relier ou synchroniser Pronote</a>
+</div>
+{% else %}
+
+<nav class="onglets-page" aria-label="Périodes">
+  {% for o in r.onglets %}
+  <a href="/agenda/resultats?periode={{ o.cle|urlencode }}" class="{{ 'actif' if o.cle == r.cle }}" {{ 'aria-current=page' if o.cle == r.cle }}>{{ o.nom }}</a>
+  {% endfor %}
+</nav>
+
+{% if not r.nb and not r.matieres %}
+<div class="carte vide-resultats">
+  <p><strong>Aucune note en {{ r.nom }} pour l'instant.</strong></p>
+  <p class="doux">Les notes apparaissent ici dès que Pronote les publie (vérification toutes les 30 minutes en journée).</p>
+</div>
+{% else %}
+
+{# --- Moyenne générale ---------------------------------------------------- #}
+<section class="carte heros" aria-label="Moyenne générale">
+  <div class="heros-chiffre">
+    <span class="doux">Moyenne générale · {{ r.nom }}</span>
+    <strong>{{ n(r.moyenne) }}<small>/20</small></strong>
+    <div class="heros-puces">
+      {% if r.classe is not none %}<span class="puce">Classe {{ n(r.classe) }} {{ ecart(r.ecart) }}</span>{% endif %}
+      {% if r.avant %}<span class="puce">depuis {{ r.avant.nom }} {{ ecart(r.avant.ecart) }}</span>{% endif %}
+    </div>
+  </div>
+  {# Jauge 0-20 : toi (barre) et la classe (repère) #}
+  {% if r.moyenne is not none %}
+  <div class="jauge" role="img" aria-label="Ta moyenne {{ n(r.moyenne) }} sur 20{% if r.classe is not none %}, classe {{ n(r.classe) }}{% endif %}">
+    <span class="jauge-moi" style="width: {{ (r.moyenne * 5)|round(1) }}%"></span>
+    {% if r.classe is not none %}<span class="jauge-classe" style="left: {{ (r.classe * 5)|round(1) }}%"></span>{% endif %}
+    <span class="jauge-dix"></span>
+  </div>
+  <div class="jauge-axe doux"><span>0</span><span>10</span><span>20</span></div>
+  {% endif %}
+  {% if not r.officielle %}<p class="doux mini">Calculée par Claunote (Pronote n'a pas encore donné de moyenne générale officielle).</p>{% endif %}
+</section>
+
+<div class="tuiles-res">
+  <div class="carte tuile"><span class="doux">Notes</span><strong>{{ r.nb }}</strong></div>
+  <div class="carte tuile"><span class="doux">Au-dessus de la classe</span>
+    <strong>{% if r.comparables %}{{ r.au_dessus }}<small>/{{ r.comparables }}</small>{% else %}–{% endif %}</strong></div>
+  <div class="carte tuile"><span class="doux">Notes ≥ 10</span><strong>{{ r.sur_10 ~ ' %' if r.sur_10 is not none else '–' }}</strong></div>
+  <div class="carte tuile"><span class="doux">Meilleure note</span>
+    {% if r.meilleure %}<strong>{{ n(r.meilleure.note) }}<small>/20</small></strong><span class="doux mini tronque">{{ r.meilleure.matiere|matiere }}</span>
+    {% else %}<strong>–</strong>{% endif %}</div>
+</div>
+
+{# --- Évolution ------------------------------------------------------------- #}
+{% if r.graphe %}{% set g = r.graphe %}
+<h2>Évolution de ta moyenne</h2>
+<section class="carte">
+  <div class="legende" aria-hidden="true">
+    <span><i class="l-moi"></i>Ta moyenne</span>
+    {% if g.classe %}<span><i class="l-classe"></i>Classe</span>{% endif %}
+    <span><i class="l-note"></i>Une note</span>
+  </div>
+  <div class="evo" data-points='{{ g.points|tojson }}' data-largeur="{{ g.largeur }}" data-hauteur="{{ g.hauteur }}"
+       role="img" aria-label="Moyenne générale de {{ r.nom }} au fil des notes, de {{ n(g.points[0].moi) }} à {{ n(g.points[-1].moi) }} sur 20">
+    <svg viewBox="0 0 {{ g.largeur }} {{ g.hauteur }}" aria-hidden="true">
+      {% for l in g.grille %}<line class="{{ 'dix' if l.moitie else 'grille' }}" x1="{{ g.gauche }}" x2="{{ g.droite }}" y1="{{ l.y }}" y2="{{ l.y }}"/>{% endfor %}
+      {% for p in g.notes %}<circle class="pt-note" cx="{{ p.x }}" cy="{{ p.y }}" r="5"/>{% endfor %}
+      {% if g.classe %}<polyline class="c-classe" points="{{ g.classe }}"/>{% endif %}
+      <polyline class="c-moi" points="{{ g.moi }}"/>
+      <circle class="pt-dernier" cx="{{ g.dernier.x }}" cy="{{ g.dernier.y }}" r="7"/>
+    </svg>
+    {% for l in g.grille %}<span class="axe-y" style="top: calc((100% - 22px) * {{ (l.y / g.hauteur)|round(4) }})">{{ l.v }}</span>{% endfor %}
+    {% for m in g.mois %}<span class="axe-x{{ ' a-droite' if m.x / g.largeur > 0.88 }}" style="left: {{ (100 * m.x / g.largeur)|round(2) }}%">{{ m.nom }}</span>{% endfor %}
+    <span class="viseur" hidden></span>
+    <div class="info-bulle" hidden></div>
+  </div>
+  <p class="doux mini">Après chaque note : moyenne de tes matières à ce moment-là. Touche la courbe pour le détail.</p>
+</section>
+{% endif %}
+
+{# --- Par matière ------------------------------------------------------------ #}
+{% if r.matieres %}
+<h2>Par matière</h2>
+<section class="carte matieres-res">
+  <div class="legende" aria-hidden="true">
+    <span><i class="l-barre"></i>Toi</span><span><i class="l-repere"></i>Classe</span><span><i class="l-plage"></i>De la plus basse à la plus haute</span>
+  </div>
+  <ul class="lignes-matieres">
+  {% for m in r.matieres %}
+    <li>
+      <div class="lm-tete">
+        <span class="lm-nom">{{ m.matiere|matiere }}</span>
+        <span class="lm-val"><strong>{{ n(m.eleve) }}</strong>{% if m.ecart is not none %} {{ ecart(m.ecart, true) }}{% endif %}</span>
+      </div>
+      <div class="piste" role="img" aria-label="{{ m.matiere|matiere }} : {{ n(m.eleve) }} sur 20{% if m.classe is not none %}, classe {{ n(m.classe) }}{% endif %}{% if m.min is not none and m.max is not none %}, de {{ n(m.min) }} à {{ n(m.max) }}{% endif %}">
+        {% if m.min is not none and m.max is not none %}<span class="plage" style="left: {{ (m.min * 5)|round(1) }}%; width: {{ ((m.max - m.min) * 5)|round(1) }}%"></span>{% endif %}
+        {% if m.eleve is not none %}<span class="barre" style="width: {{ (m.eleve * 5)|round(1) }}%"></span>{% endif %}
+        {% if m.classe is not none %}<span class="repere" style="left: {{ (m.classe * 5)|round(1) }}%"></span>{% endif %}
+      </div>
+      <div class="lm-pied doux">{{ m.n }} note{{ 's' if m.n > 1 }}{% if m.classe is not none %} · classe {{ n(m.classe) }}{% endif %}{% if m.min is not none and m.max is not none %} · {{ n(m.min) }} à {{ n(m.max) }}{% endif %}{% if m.avant is defined and m.avant is not none %} · {{ ecart(m.avant, true) }} depuis {{ r.avant.nom if r.avant else 'avant' }}{% endif %}{% if not m.officielle %} · calculée{% endif %}</div>
+    </li>
+  {% endfor %}
+  </ul>
+  <details><summary class="doux">Voir en tableau</summary>
+    <div class="defile"><table class="tableau-res"><thead><tr><th>Matière</th><th>Toi</th><th>Classe</th><th>Écart</th><th>Plus basse</th><th>Plus haute</th><th>Notes</th></tr></thead>
+      <tbody>{% for m in r.matieres %}<tr><td>{{ m.matiere|matiere }}</td><td><strong>{{ n(m.eleve) }}</strong></td><td>{{ n(m.classe) }}</td><td>{{ signe(m.ecart) if m.ecart is not none else '–' }}</td><td>{{ n(m.min) }}</td><td>{{ n(m.max) }}</td><td>{{ m.n }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>
+</section>
+{% endif %}
+
+{% if r.forts or r.faibles %}
+<div class="duo">
+  {% if r.forts %}<section class="carte"><h3>{{ icone('etoile', 16) }} Points forts</h3>
+    <ul class="mini-liste">{% for m in r.forts %}<li><span>{{ m.matiere|matiere }}</span>{{ ecart(m.ecart, true) }}</li>{% endfor %}</ul>
+    <p class="doux mini">Là où tu dépasses le plus la classe.</p></section>{% endif %}
+  {% if r.faibles %}<section class="carte"><h3>{{ icone('reviser', 16) }} À travailler</h3>
+    <ul class="mini-liste">{% for m in r.faibles %}<li><span>{{ m.matiere|matiere }}</span>{{ ecart(m.ecart, true) }}</li>{% endfor %}</ul>
+    {% if peut('reviser') %}<p class="mini"><a href="/reviser">Préparer une révision</a></p>{% endif %}</section>{% endif %}
+</div>
+{% endif %}
+
+{# --- D'une période à l'autre (Année) ------------------------------------------ #}
+{% if r.comparaison %}{% set c = r.comparaison %}
+<h2>D'une période à l'autre</h2>
+<section class="carte">
+  <div class="legende" aria-hidden="true">
+    {% for p in c.periodes %}<span><i class="l-per" style="--o: {{ (0.35 + 0.65 * loop.index0 / (c.periodes|length - 1))|round(2) }}"></i>{{ p }}</span>{% endfor %}
+  </div>
+  <ul class="lignes-matieres">
+  {% for l in c.lignes %}
+    {% set connues = l.valeurs|reject('none')|list %}
+    <li>
+      <div class="lm-tete"><span class="lm-nom">{{ l.matiere|matiere }}</span><span class="lm-val">{{ ecart(l.ecart, true) }}</span></div>
+      <div class="piste fine" role="img" aria-label="{{ l.matiere|matiere }} : {% for v in l.valeurs %}{{ c.periodes[loop.index0] }} {{ n(v) }}{{ ', ' if not loop.last }}{% endfor %}">
+        {% if connues|length > 1 %}<span class="lien-per" style="left: {{ ((connues|min) * 5)|round(1) }}%; width: {{ (((connues|max) - (connues|min)) * 5)|round(1) }}%"></span>{% endif %}
+        {% for v in l.valeurs %}{% if v is not none %}<span class="pt-per" style="left: {{ (v * 5)|round(1) }}%; --o: {{ (0.35 + 0.65 * loop.index0 / (c.periodes|length - 1))|round(2) }}" title="{{ c.periodes[loop.index0] }} : {{ n(v) }}"></span>{% endif %}{% endfor %}
+      </div>
+      <div class="lm-pied doux">{% for v in l.valeurs %}{{ c.periodes[loop.index0] }} {{ n(v) }}{{ ' → ' if not loop.last }}{% endfor %}</div>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{# --- Répartition ----------------------------------------------------------- #}
+{% if r.nb >= 3 %}
+<h2>Répartition des notes</h2>
+<section class="carte">
+  <div class="repartition" role="img" aria-label="{% for t in r.repartition %}{{ t.nom }} : {{ t.n }}{{ ', ' if not loop.last }}{% endfor %}">
+    {% for t in r.repartition %}
+    <div class="colonne">
+      <span class="col-n">{{ t.n or '' }}</span>
+      <span class="col-barre {{ 'basse' if t.bas }}" style="height: {{ (100 * t.n / r.max_tranche)|round(1) }}%"></span>
+      <span class="col-nom doux">{{ t.nom }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{# --- Dernières notes -------------------------------------------------------- #}
+{% if r.dernieres %}
+<h2>Dernières notes</h2>
+<ul class="carte lignes">
+  {% for d in r.dernieres %}
+  <li>
+    <div class="corps"><strong>{{ d.matiere|matiere }}</strong>
+      <div class="doux">{{ d.le.astimezone(paris).strftime('%d/%m') if d.le }}{% if d.commentaire %} · {{ d.commentaire }}{% endif %}{% if d.coef != 1 %} · coef {{ d.coef|round(2)|string|replace('.0', '')|replace('.', ',') }}{% endif %}</div></div>
+    <div class="fin"><strong class="note-valeur">{{ d.brut|note(d.sur) }}</strong>
+      {% if d.classe is not none %}<div class="doux">classe {{ n(d.classe) }}{% if d.sur and d.sur.points and d.sur.points != 20 %} /20{% endif %}</div>{% endif %}</div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<p class="doux mini">Moyennes officielles de Pronote quand il les donne ; sinon calculées sur 20 avec les coefficients. Rien n'est redemandé à Pronote en ouvrant cette page.</p>
+{% endif %}
+{% endif %}
+</div>
+
+<style>
+  .resultats { --classe: color-mix(in srgb, var(--texte) 58%, var(--carte)); --piste: color-mix(in srgb, var(--texte) 7%, transparent); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) .resultats { --classe: color-mix(in srgb, var(--texte) 40%, var(--carte)); } }
+  :root[data-theme="sombre"] .resultats { --classe: color-mix(in srgb, var(--texte) 40%, var(--carte)); }
+  .onglets-page { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 14px; padding: 2px 0; }
+  .onglets-page::-webkit-scrollbar { display: none; }
+  .onglets-page a { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 7px 14px; border-radius: 999px;
+    border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
+  .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
+  @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
+  .resultats .mini { font-size: .82rem; margin: 8px 0 0; }
+  .vide-resultats { text-align: center; padding: 28px 18px; color: var(--doux); }
+  .vide-resultats p { margin: 6px 0; }
+  .vide-resultats strong { color: var(--texte); }
+  .vide-resultats .bouton { display: inline-block; margin-top: 10px; }
+
+  .heros { display: flex; flex-direction: column; gap: 10px; }
+  .heros-chiffre { display: flex; flex-direction: column; gap: 2px; }
+  .heros-chiffre > strong { font-size: 3rem; line-height: 1.05; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .heros-chiffre > strong small { font-size: 1.1rem; color: var(--doux); font-weight: 500; margin-left: 2px; }
+  .heros-puces { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .puce { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .86rem;
+    background: var(--piste); font-variant-numeric: tabular-nums; }
+  .ecart { font-weight: 650; color: var(--doux); white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+  .ecart.hausse { color: var(--ok); }
+  .ecart.baisse { color: var(--alerte); }
+  .jauge { position: relative; height: 12px; border-radius: 999px; background: var(--piste); margin-top: 6px; }
+  .jauge-moi { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); }
+  .jauge-classe { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--classe); box-shadow: 0 0 0 2px var(--carte); }
+  .jauge-dix { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--carte); opacity: .7; }
+  .jauge-axe { display: flex; justify-content: space-between; font-size: .72rem; font-variant-numeric: tabular-nums; }
+
+  .tuiles-res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 4px; }
+  .tuile { display: flex; flex-direction: column; gap: 2px; margin: 0; min-width: 0; }
+  .tuile > .doux:first-child { font-size: .8rem; }
+  .tuile strong { font-size: 1.55rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .tuile strong small { font-size: .9rem; color: var(--doux); font-weight: 500; }
+  .tronque { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 !important; }
+  @media (max-width: 760px) { .tuiles-res { grid-template-columns: 1fr 1fr; } }
+
+  .legende { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .8rem; color: var(--doux); margin-bottom: 10px; }
+  .legende span { display: inline-flex; align-items: center; gap: 6px; }
+  .legende i { display: inline-block; flex: none; }
+  .l-moi { width: 18px; height: 3px; border-radius: 2px; background: var(--accent); }
+  .l-classe { width: 18px; height: 0; border-top: 2px dashed var(--classe); }
+  .l-note { width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .l-barre { width: 14px; height: 8px; border-radius: 4px; background: var(--accent); }
+  .l-repere { width: 3px; height: 12px; border-radius: 2px; background: var(--classe); }
+  .l-plage { width: 14px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--classe) 22%, transparent); }
+  .l-per { width: 10px; height: 10px; border-radius: 50%; background: color-mix(in srgb, var(--accent) calc(var(--o) * 100%), var(--carte)); border: 2px solid var(--carte); box-shadow: 0 0 0 1px var(--accent); }
+
+  .evo { position: relative; max-width: 720px; padding: 0 0 22px 0; touch-action: pan-y; }
+  .evo svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .evo .grille { stroke: var(--bord); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .evo .dix { stroke: var(--classe); stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; opacity: .6; }
+  .evo .c-moi { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .evo .c-classe { fill: none; stroke: var(--classe); stroke-width: 2; stroke-dasharray: 5 5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .evo .pt-note { fill: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .evo .pt-dernier { fill: var(--accent); stroke: var(--carte); stroke-width: 3; vector-effect: non-scaling-stroke; }
+  .axe-y { position: absolute; left: 0; transform: translateY(-55%); font-size: .7rem; color: var(--doux); font-variant-numeric: tabular-nums; pointer-events: none; }
+  .axe-x { position: absolute; bottom: 0; transform: translateX(-10%); font-size: .7rem; color: var(--doux); white-space: nowrap; pointer-events: none; }
+  .axe-x.a-droite { transform: translateX(-90%); }
+  .viseur { position: absolute; top: 0; bottom: 22px; width: 1px; background: var(--bord); pointer-events: none; }
+  .viseur::before, .viseur::after { content: ""; position: absolute; left: -5px; width: 9px; height: 9px; border-radius: 50%; top: var(--y, 0); margin-top: -4.5px;
+    background: var(--accent); box-shadow: 0 0 0 2px var(--carte); }
+  .viseur::after { top: var(--yc, -100px); background: var(--classe); }
+  .info-bulle { position: absolute; top: 0; z-index: 3; min-width: 150px; max-width: 230px; padding: 8px 10px; border-radius: 10px; font-size: .8rem;
+    background: var(--carte); border: 1px solid var(--bord); box-shadow: var(--ombre), 0 6px 20px rgba(0,0,0,.12); pointer-events: none; font-variant-numeric: tabular-nums; }
+  .info-bulle b { display: block; margin-bottom: 2px; }
+  .info-bulle .ib-l { display: flex; justify-content: space-between; gap: 10px; }
+  .info-bulle .ib-n { color: var(--doux); border-top: 1px solid var(--bord); margin-top: 4px; padding-top: 4px; }
+
+  .lignes-matieres { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+  .lm-tete { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .lm-nom { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lm-val { display: inline-flex; gap: 8px; align-items: baseline; font-variant-numeric: tabular-nums; flex: none; }
+  .lm-val strong { font-size: 1.05rem; }
+  .lm-pied { font-size: .78rem; margin-top: 4px; }
+  .piste { position: relative; height: 10px; margin-top: 6px; border-radius: 999px; background: var(--piste); }
+  .piste.fine { height: 4px; margin: 12px 0 10px; }
+  .piste .plage { position: absolute; top: -3px; bottom: -3px; border-radius: 999px; background: color-mix(in srgb, var(--classe) 22%, transparent); }
+  .piste .barre { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--accent); }
+  .piste .repere { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--classe); box-shadow: 0 0 0 2px var(--carte); }
+  .lien-per { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .pt-per { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) calc(var(--o) * 100%), var(--carte)); border: 2px solid var(--carte); box-shadow: 0 0 0 1.5px var(--accent); }
+
+  .duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+  .duo .carte { margin: 0; min-width: 0; }
+  .duo h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 1rem; }
+  .mini-liste { list-style: none; margin: 0; padding: 0; }
+  .mini-liste li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+  .mini-liste li span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 560px) { .duo { grid-template-columns: minmax(0, 1fr); } }
+
+  .repartition { display: flex; align-items: flex-end; gap: 8px; height: 150px; }
+  .colonne { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+  .col-barre { width: 100%; max-width: 46px; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent); }
+  .col-barre.basse { background: color-mix(in srgb, var(--accent) 45%, var(--carte)); }
+  .col-n { font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .col-nom { font-size: .72rem; white-space: nowrap; }
+
+  .defile { overflow-x: auto; }
+  .tableau-res { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .tableau-res th { text-align: left; font-weight: 600; color: var(--doux); font-size: .78rem; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--bord); white-space: nowrap; }
+  .tableau-res td { padding: 7px 10px 7px 0; border-bottom: 1px solid color-mix(in srgb, var(--bord) 60%, transparent); white-space: nowrap; }
+</style>
+<script>
+  // Courbe d'évolution : au doigt ou à la souris, le jour le plus proche (moyenne, classe, notes du jour)
+  (() => {
+    const evo = document.querySelector(".evo[data-points]");
+    if (!evo) return;
+    const pts = JSON.parse(evo.dataset.points), L = +evo.dataset.largeur, H = +evo.dataset.hauteur;
+    const viseur = evo.querySelector(".viseur"), bulle = evo.querySelector(".info-bulle");
+    const f = (v) => v == null ? "–" : v.toFixed(1).replace(".", ",");
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    function montrer(clientX) {
+      const r = evo.querySelector("svg").getBoundingClientRect();
+      const x = (clientX - r.left) / r.width * L;
+      let p = pts[0];
+      for (const q of pts) if (Math.abs(q.x - x) < Math.abs(p.x - x)) p = q;
+      const px = p.x / L * r.width;
+      viseur.hidden = bulle.hidden = false;
+      viseur.style.left = px + "px";
+      viseur.style.setProperty("--y", (p.y / H * r.height) + "px");
+      viseur.style.setProperty("--yc", p.yc == null ? "-100px" : (p.yc / H * r.height) + "px");
+      bulle.innerHTML = `<b>${esc(p.jour)}</b><div class="ib-l"><span>Ta moyenne</span><strong>${f(p.moi)}</strong></div>`
+        + (p.classe == null ? "" : `<div class="ib-l"><span>Classe</span><span>${f(p.classe)}</span></div>`)
+        + p.notes.map((n) => `<div class="ib-l ib-n"><span>${esc(n.matiere)}</span><span>${f(n.note)}/20</span></div>`).join("");
+      const w = bulle.offsetWidth;
+      bulle.style.left = Math.max(0, Math.min(r.width - w, px - w / 2)) + "px";
+      bulle.style.top = (p.y / H * r.height > r.height / 2 ? 0 : r.height * 0.55) + "px";
+    }
+    const cacher = () => { viseur.hidden = bulle.hidden = true; };
+    evo.addEventListener("pointermove", (e) => montrer(e.clientX));
+    evo.addEventListener("pointerdown", (e) => montrer(e.clientX));
+    evo.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") cacher(); });
+    document.addEventListener("pointerdown", (e) => { if (!evo.contains(e.target)) cacher(); });
+  })();
+</script>
+{% endblock %}

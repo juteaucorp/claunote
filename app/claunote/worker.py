@@ -1217,29 +1217,67 @@ def attendre(secondes: int):
         ARRET.wait(5)
 
 
+# --- Cascade : jamais deux comptes connectés à Pronote en même temps ---------------------------------------------
+#
+#   compte 1 ──connexion──┐ 2 min ┌──connexion── compte 3 ┐ 2 min ┌── compte 4 …
+#
+# Chaque connexion (synchro complète ou vérification rapide, tous comptes confondus) attend ESPACE_PRONOTE après la
+# précédente : Pronote voit une connexion à la fois au lieu d'une rafale (#155 : rafale = blocage « DDoS »).
+# Un compte qui n'a pas relié son Pronote ne compte pas (le service répond sans contacter Pronote).
+
+ESPACE_PRONOTE = 2 * 60
+_CASCADE = {"derniere": float("-inf")}
+_CASCADE_VERROU = threading.Lock()
+_FILE_SYNCHRO: list[int] = []
+_SYNCHRO_FAITE: dict[int, float] = {}   # compte → dernière synchro complète (monotonic)
+
+
+def pronote_libre() -> bool:
+    """Assez de temps depuis la dernière connexion à Pronote (d'un compte quelconque) pour en lancer une autre."""
+    with _CASCADE_VERROU:
+        return time.monotonic() - _CASCADE["derniere"] >= ESPACE_PRONOTE
+
+
+def noter_connexion_pronote():
+    with _CASCADE_VERROU:
+        _CASCADE["derniere"] = time.monotonic()
+
+
 def synchro_pronote(prochaine: float) -> float:
-    """Synchronise le Pronote de chaque compte relié si c'est l'heure (ou s'il l'a demandé) ; renvoie l'heure
-    (monotonic) de la suivante."""
+    """Synchronise le Pronote de chaque compte relié si c'est l'heure (ou s'il l'a demandé), en cascade : une seule
+    connexion par passage, 2 min au moins après la précédente ; les autres comptes attendent leur tour dans la file.
+    Renvoie l'heure (monotonic) de la synchro suivante."""
     du = time.monotonic() >= prochaine
-    rate = False
     try:
         relies = pronote.comptes_relies()
     except Exception as e:
         log(f"pronote : comptes illisibles : {e}")
         relies = [1]
     for compte_id in relies:
-        demande = db.etat_consommer(pronote.cle("pronote_demande", compte_id))
-        if du or demande:
-            rate |= not _synchro_compte(compte_id)
-    if not du:
-        return prochaine
-    return time.monotonic() + (REESSAI_PRONOTE if rate else SYNCHRO_PRONOTE)
+        if db.etat_consommer(pronote.cle("pronote_demande", compte_id)) and compte_id not in _FILE_SYNCHRO:
+            _FILE_SYNCHRO.insert(0, compte_id)   # demandée sur le site : passe devant
+    if du:
+        # Un compte synchronisé il y a moins de 30 min (demande du site) ne repasse pas tout de suite
+        _FILE_SYNCHRO.extend(i for i in relies if i not in _FILE_SYNCHRO
+                             and time.monotonic() - _SYNCHRO_FAITE.get(i, float("-inf")) >= 30 * 60)
+        prochaine = time.monotonic() + SYNCHRO_PRONOTE
+    while _FILE_SYNCHRO and pronote_libre():
+        compte_id = _FILE_SYNCHRO.pop(0)
+        ok, connecte = _synchro_compte(compte_id)
+        _SYNCHRO_FAITE[compte_id] = time.monotonic()
+        if not ok:
+            prochaine = min(prochaine, time.monotonic() + REESSAI_PRONOTE)
+        if connecte:
+            noter_connexion_pronote()
+            break
+    return prochaine
 
 
-def _synchro_compte(compte_id: int) -> bool:
+def _synchro_compte(compte_id: int) -> tuple[bool, bool]:
+    """(réussie, Pronote contacté)."""
     qui = "" if compte_id == 1 else f" (compte {compte_id})"
     if pronote.pause(compte_id):   # Pronote bloque : on n'insiste pas (l'emploi du temps vient du lien iCal)
-        return True
+        return True, False
     try:
         r = pronote.synchroniser(compte_id=compte_id)
         if r.get("expire"):
@@ -1254,10 +1292,10 @@ def _synchro_compte(compte_id: int) -> bool:
                 log(f"pronote{qui} : {b['deposes']} document(s) des profs déposé(s) dans l'inbox, {b['liens']} lien(s)"
                     + (f", {b['restant']} au prochain passage" if b["restant"] else "")
                     + (f", erreurs : {b['erreurs']}" if b["erreurs"] else ""))
-        return True
+        return True, bool(r.get("connecte"))
     except Exception as e:
         log(f"pronote{qui} : synchro impossible, nouvel essai dans {REESSAI_PRONOTE // 60} min : {e}")
-        return False
+        return False, True
 
 
 def etape(nom: str, faire, *args):
@@ -1858,17 +1896,29 @@ VERIF_JOURNEE = (dt.time(6), dt.time(22))   # la nuit, rien ne bouge sur Pronote
 VERIF_NOTES = dt.time(7, 12)                # les notes arrivent en général vers 7 h 10
 
 
-def verification_due(maintenant: dt.datetime, derniere: dt.datetime | None, calme: bool = False) -> bool:
-    """Vérification rapide de Pronote : toutes les 30 min de 6 h à 22 h (toutes les 2 h un jour calme),
-    plus une juste après 7 h 10."""
+def ecart_verification() -> dt.timedelta | None:
+    """Temps entre deux vérifications : le réglage de l'admin (Configuration du site › Pronote), 30 min par défaut,
+    jamais moins ; PRONOTE_VERIF_MIN=0 dans .env coupe les vérifications."""
     if not VERIF_PRONOTE:
+        return None
+    try:
+        return dt.timedelta(minutes=pronote.intervalle_verification(int(VERIF_PRONOTE.total_seconds() // 60)))
+    except Exception:
+        return VERIF_PRONOTE
+
+
+def verification_due(maintenant: dt.datetime, derniere: dt.datetime | None, calme: bool = False) -> bool:
+    """Vérification rapide de Pronote : toutes les 30 min (réglable) de 6 h à 22 h (toutes les 2 h au moins un jour
+    calme), plus une juste après 7 h 10."""
+    ecart_reglage = ecart_verification()
+    if not ecart_reglage:
         return False
     if derniere is None:
         return True
     notes = dt.datetime.combine(maintenant.date(), VERIF_NOTES, maintenant.tzinfo)
     if derniere < notes <= maintenant:
         return True
-    ecart = max(VERIF_PRONOTE, VERIF_CALME) if calme else VERIF_PRONOTE
+    ecart = max(ecart_reglage, VERIF_CALME) if calme else ecart_reglage
     return VERIF_JOURNEE[0] <= maintenant.time() < VERIF_JOURNEE[1] and maintenant - derniere >= ecart
 
 
@@ -1883,9 +1933,16 @@ def jour_calme(maintenant: dt.datetime, donnees: dict | None = None) -> bool:
     return True
 
 
+def decalage(rang: int, nb: int, ecart: dt.timedelta) -> dt.timedelta:
+    """Départ de chaque compte étalé sur l'intervalle : avec 3 comptes et 30 min, le 1er à 0, le 2e à 10, le 3e à
+    20 min. Les comptes ne tombent jamais tous à la même minute."""
+    return ecart * rang / nb if nb > 1 else dt.timedelta(0)
+
+
 def verification_boucle():
     """Cours modifiés et nouvelles notes de chaque compte relié, vérifiés à côté du worker (une longue analyse ne
-    les retarde pas). Chaque compte a son rythme (jour calme d'après SON emploi du temps)."""
+    les retarde pas). Chaque compte a son rythme (jour calme d'après SON emploi du temps), décalé des autres, et une
+    seule connexion à Pronote à la fois (cascade, voir pronote_libre)."""
     debut = dt.datetime.now(pronote.PARIS)   # la synchro complète du démarrage vient de tout relever
     dernieres: dict[int, dt.datetime] = {}
     icals: dict[int, dt.datetime] = {}
@@ -1895,22 +1952,30 @@ def verification_boucle():
             relies = pronote.comptes_relies()
         except Exception:
             relies = [1]
-        for compte_id in relies:
+        ecart = ecart_verification() or VERIF_PRONOTE or dt.timedelta(minutes=VERIF_MIN)
+        for rang, compte_id in enumerate(relies):
             if _secours_ical(compte_id, maintenant, icals):
                 continue
-            # Une synchro complète vient de passer : elle vaut une vérification (une connexion de moins)
-            derniere = max(dernieres.setdefault(compte_id, debut), _derniere_synchro(compte_id) or debut)
+            # Départ décalé selon le rang du compte ; une synchro complète vient de passer : elle vaut une vérification
+            derniere = max(dernieres.setdefault(compte_id, debut + decalage(rang, len(relies), ecart)),
+                           _derniere_synchro(compte_id) or debut)
             if not (verification_due(maintenant, derniere)
                     and verification_due(maintenant, derniere, _calme(maintenant, compte_id))):
                 continue
+            if not pronote_libre():
+                break   # un autre compte vient de se connecter : celui-ci passe dans 1 min au moins
             dernieres[compte_id] = maintenant
             qui = "" if compte_id == 1 else f" (compte {compte_id})"
             try:
                 r = pronote.verifier(compte_id=compte_id)
+                if r.get("connecte"):
+                    noter_connexion_pronote()
                 if r.get("connecte") and (r["changements"] or r["notes"] or r["erreurs"]):
                     log(f"pronote{qui} : {r['changements']} cours modifié(s), {r['notes']} nouvelle(s) note(s)"
                         + (f", erreurs : {r['erreurs']}" if r["erreurs"] else ""))
             except Exception as e:
+                if not isinstance(e, pronote.PronoteEnPause):
+                    noter_connexion_pronote()   # une connexion ratée a quand même frappé à la porte de Pronote
                 log(f"pronote{qui} : vérification rapide impossible : {e}")
         ARRET.wait(60)
 

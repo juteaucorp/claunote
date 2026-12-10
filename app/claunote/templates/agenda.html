@@ -91,6 +91,9 @@
   </section>
 
   <section class="agenda-vue" data-vue="notes" aria-label="Dernières notes">
+  <a class="carte lien-resultats" href="/agenda/resultats">{{ icone('graphique', 20) }}
+    <span><strong>Statistiques de tes notes</strong><span class="doux">Moyennes par semestre, évolution, comparaison avec la classe</span></span>
+    {{ icone('fleche', 18) }}</a>
   {% if notes %}
   <ul class="carte lignes">
     {% for n in notes %}
@@ -212,6 +215,10 @@
   .avenir li.fait { opacity: .55; }
   .carte.evenement .lignes.avenir { margin: 0; padding: 0; }
   .carte.evenement .lignes.avenir > li { padding: 6px 0 10px; }
+  .lien-resultats { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--texte); min-height: 44px; }
+  .lien-resultats > span { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .lien-resultats > svg:first-child { color: var(--accent-fonce); flex: none; }
+  .lien-resultats > svg:last-child { color: var(--doux); flex: none; }
   /* Vues : À venir / Notes / Documents */
   .agenda-vues { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 22px 0 12px; padding: 2px 0; }
   .agenda-vues button { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; min-height: 40px;
