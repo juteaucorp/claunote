@@ -24,9 +24,9 @@ plus ta veille d'actualités triée pour toi. Sur ton propre serveur.**
 
 <br>
 
-<img src="docs/captures/actualites-telephone.png" alt="Actualités sur téléphone : L'essentiel du jour" width="260">
-&nbsp;
-<img src="docs/captures/apercu-telephone.png" alt="Fiche de révision et chat « Une question » sur téléphone" width="520">
+<img src="docs/captures/apercu.png" alt="Claunote sur téléphone : L'essentiel du jour, fiche de révision, éditeur de notes, résultats" width="100%">
+
+<sub>Données de démonstration fictives.</sub>
 
 </div>
 
@@ -65,7 +65,7 @@ des podcasts, des chaînes YouTube et des sujets à suivre. **Claude trie, résu
 seulement ce qui compte.
 
 <p align="center">
-  <img src="docs/captures/actualites-pc.png" alt="Page Actualités sur PC : L'essentiel, alertes, liens vers tes cours" width="820">
+  <img src="docs/captures/actualites-pc.jpg" alt="Page Actualités sur PC : L'essentiel, alertes, liens vers tes cours" width="900">
 </p>
 
 | | |
@@ -148,16 +148,16 @@ modèle local doute, pour créer le contenu (Opus 5.5) et pour vérifier 1 fichi
 ## Captures
 
 <p align="center">
-  <img src="docs/captures/reviser-telephone.png" alt="Campagne, quiz, agenda scolaire et fiche synthèse en thème sombre" width="900">
+  <img src="docs/captures/sombre.png" alt="Thème sombre : Actualités, fiche de révision, résultats" width="100%">
 </p>
 
-| Réglages | Réviser |
-| --- | --- |
-| <img src="docs/captures/reglages.jpg" alt="Page Réglages"> | <img src="docs/captures/reviser.jpg" alt="Page Réviser"> |
-| **Activité** : pause, arrêt, qui fait le travail | **Ranger → Matières** |
-| <img src="docs/captures/analyses.jpg" alt="Page Activité"> | <img src="docs/captures/matieres.jpg" alt="Page Matières"> |
+| 📚 Cours · 🧠 Réviser · 🎨 Apparence |
+| :---: |
+| <img src="docs/captures/cours-reviser-apparence.png" alt="Bibliothèque par année et matière, page Réviser, Apparence avec les thèmes de saison"> |
+| **🎓 Résultats** (notes Pronote par semestre) |
+| <img src="docs/captures/resultats-pc.jpg" alt="Page Résultats sur PC : moyenne du semestre, comparaison avec la classe, évolution"> |
 
-<sub>Données de démonstration fictives.</sub>
+<p align="center"><sub>Données de démonstration fictives.</sub></p>
 
 ## Démarrer en 5 minutes
 
