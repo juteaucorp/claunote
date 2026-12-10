@@ -1461,6 +1461,8 @@ def _page_installation(request: Request, etape: str | None, statut: int = 200, *
         "analyse": local.reglages(), "compte_admin": db.compte(moi()["id"]), "a_faire": installation.a_faire(),
         "turnstile_actif": turnstile.actif(), "supervision_active": cloudflare.actif(),
         "hote_public": cles.hote(request.headers.get("host", "")) if appareils.par_tunnel(request.headers) else None,
+        "pronote_rythme": _sans_erreur(pronote.intervalle_verification, 30),
+        "pronote_choix": [(m, _duree_min(m)) for m in pronote.VERIF_CHOIX],
         **plus}, status_code=statut)
 
 
@@ -1479,6 +1481,20 @@ def installation_etape(request: Request, etape: str):
 @app.get("/reglages/installation", response_class=HTMLResponse)
 def reglages_installation(request: Request, message: str = ""):
     return _page_installation(request, None, message=message)
+
+
+@app.post("/reglages/installation/pronote-rythme")
+def reglage_rythme_pronote(request: Request, minutes: int = Form(...)):
+    """Temps entre deux relectures de Pronote (chaque compte, en cascade). 30 min au moins."""
+    if minutes not in pronote.VERIF_CHOIX:
+        raise HTTPException(400, "durée invalide")
+    db.etat_ecrire(pronote.CLE_VERIF, str(minutes))
+    _noter_reglage(request, f"relecture de Pronote toutes les {minutes} min")
+    return RedirectResponse(f"/reglages/installation?message={quote('Relecture de Pronote : toutes les ' + _duree_min(minutes) + '.')}#pronote", status_code=303)
+
+
+def _duree_min(m: int) -> str:
+    return f"{m} min" if m < 60 else (f"{m // 60} h" if m % 60 == 0 else f"{m // 60} h {m % 60:02d}")
 
 
 def _noter_reglage(request: Request, quoi: str):

@@ -158,3 +158,13 @@ def test_page_resultats_vide(client, monkeypatch):
 
 def test_page_resultats_reservee_au_droit_agenda(anonyme):
     assert anonyme.get("/agenda/resultats", follow_redirects=False).status_code in (303, 307, 401)
+
+
+def test_reglage_rythme_pronote(client, monkeypatch):
+    from claunote import main, pronote
+    monkeypatch.setattr(main, "_noter_reglage", lambda *a: None)
+    r = client.post("/reglages/installation/pronote-rythme", data={"minutes": "60"}, follow_redirects=False)
+    assert r.status_code == 303 and pronote.intervalle_verification() == 60
+    assert client.post("/reglages/installation/pronote-rythme", data={"minutes": "10"}).status_code == 400
+    t = client.get("/reglages/installation").text
+    assert "Relire Pronote toutes les" in t and '<option value="60" selected>1 h</option>' in t

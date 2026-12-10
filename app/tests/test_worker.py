@@ -1228,17 +1228,51 @@ def test_referentiels_en_attente(worker, monkeypatch):
     assert maj == [("BTS1", "en_cours"), ("BTS1", "a_chercher")]
 
 
-def test_synchro_pronote_de_chaque_compte(monkeypatch):
+def test_synchro_pronote_en_cascade(monkeypatch):
+    """Une connexion à Pronote par passage, 2 min au moins entre deux, la demande du site passe devant."""
     from claunote import db, pronote, worker
     vus, demandes = [], {"pronote_demande:3"}
-    monkeypatch.setattr(pronote, "comptes_relies", lambda: [1, 3, 4])
+    horloge = [1000.0]
+    monkeypatch.setattr(worker.time, "monotonic", lambda: horloge[0])
+    monkeypatch.setattr(worker, "_CASCADE", {"derniere": float("-inf")})
+    monkeypatch.setattr(worker, "_FILE_SYNCHRO", [])
+    monkeypatch.setattr(worker, "_SYNCHRO_FAITE", {})
+    monkeypatch.setattr(pronote, "comptes_relies", lambda: [1, 3, 4, 5])
     monkeypatch.setattr(db, "etat_consommer", lambda k: k in demandes and not demandes.discard(k))
-    monkeypatch.setattr(worker, "_synchro_compte", lambda i: vus.append(i) or i != 4)
-    prochaine = worker.time.monotonic() + 999
+    # 5 n'a pas relié son Pronote : passé sans compter comme une connexion ; 4 rate
+    monkeypatch.setattr(worker, "_synchro_compte", lambda i: vus.append(i) or (i != 4, i != 5))
+    prochaine = horloge[0] + 999
     assert worker.synchro_pronote(prochaine) == prochaine and vus == [3]   # pas l'heure : seulement la demande
-    vus.clear()
-    suivante = worker.synchro_pronote(0)
-    assert vus == [1, 3, 4] and suivante - worker.time.monotonic() <= worker.REESSAI_PRONOTE + 1   # le 4 a raté
+    horloge[0] += 30
+    assert worker.synchro_pronote(0) > horloge[0] and vus == [3]           # l'heure, mais 3 vient de passer : attente
+    horloge[0] += worker.ESPACE_PRONOTE
+    worker.synchro_pronote(10 ** 9)
+    assert vus == [3, 1]
+    horloge[0] += worker.ESPACE_PRONOTE
+    suivante = worker.synchro_pronote(10 ** 9)
+    assert vus == [3, 1, 4] and suivante <= horloge[0] + worker.REESSAI_PRONOTE   # le 4 a raté : nouvel essai
+    horloge[0] += worker.ESPACE_PRONOTE
+    worker.synchro_pronote(10 ** 9)
+    assert vus == [3, 1, 4, 5] and worker._FILE_SYNCHRO == []
+
+
+def test_decalage_des_comptes():
+    import datetime as dt
+    from claunote import worker
+    e = dt.timedelta(minutes=30)
+    assert [worker.decalage(i, 3, e).seconds // 60 for i in range(3)] == [0, 10, 20]
+    assert worker.decalage(0, 1, e) == dt.timedelta(0)
+
+
+def test_rythme_de_verification_regle_par_l_admin(monkeypatch):
+    from claunote import db, pronote, worker
+    etat = {}
+    monkeypatch.setattr(db, "etat_valeur", lambda k: etat.get(k))
+    assert worker.ecart_verification().seconds == 30 * 60
+    etat[pronote.CLE_VERIF] = "90"
+    assert worker.ecart_verification().seconds == 90 * 60
+    etat[pronote.CLE_VERIF] = "5"   # jamais sous 30 min, même trafiqué
+    assert worker.ecart_verification().seconds == 30 * 60
 
 
 def test_synchro_previent_si_pronote_deconnecte(monkeypatch):
@@ -1246,14 +1280,14 @@ def test_synchro_previent_si_pronote_deconnecte(monkeypatch):
     vus = []
     monkeypatch.setattr(pronote, "synchroniser", lambda compte_id=None: {"connecte": False, "expire": True})
     monkeypatch.setattr(notifications, "pronote_deconnecte", vus.append)
-    assert worker._synchro_compte(5) and vus == [5]
+    assert worker._synchro_compte(5) == (True, False) and vus == [5]
 
 
 def test_pas_de_synchro_pronote_pendant_la_pause(monkeypatch):
     from claunote import pronote, worker
     monkeypatch.setattr(pronote, "pause", lambda i=None, m=None: {"jusqu": None})
     monkeypatch.setattr(pronote, "synchroniser", lambda compte_id=None: pytest.fail("Pronote appelé pendant la pause"))
-    assert worker._synchro_compte(1)   # pas un échec : pas de nouvel essai dans 15 min
+    assert worker._synchro_compte(1) == (True, False)   # pas un échec, et Pronote pas contacté
 
 
 def test_lien_ical_quand_pronote_indisponible(monkeypatch):

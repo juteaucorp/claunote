@@ -429,6 +429,21 @@ def _synchroniser(client: Client) -> dict:
     return {"connecte": True, "evenements": len(evs), "preparees": preparees, "erreurs": d.get("erreurs") or []}
 
 
+# --- Rythme des vérifications (réglage de l'admin) ----------------------------------------------------------
+
+VERIF_CHOIX = (30, 45, 60, 90, 120, 180)   # minutes ; jamais moins de 30 (Pronote bloque au-delà)
+CLE_VERIF = "pronote_verif_min"            # réglage du site (commun à tous les comptes)
+
+
+def intervalle_verification(defaut: int = 30) -> int:
+    """Minutes entre deux vérifications rapides de chaque compte : le réglage du site, sinon `defaut` (.env)."""
+    try:
+        v = int(db.etat_valeur(CLE_VERIF) or 0)
+    except (TypeError, ValueError):
+        v = 0
+    return max(v or defaut, 30)
+
+
 # --- Périodes de notes (page Résultats) ----------------------------------------------------
 #
 #   synchro complète (toutes les 3 h)  →  période en cours  +  au plus 2 périodes FINIES jamais relues depuis leur fin
