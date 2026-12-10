@@ -4769,6 +4769,22 @@ def matieres_notes():
                          "GROUP BY niveau, matiere ORDER BY niveau DESC NULLS LAST, matiere").fetchall()
 
 
+def notes_par_matiere() -> dict:
+    """Pour l'onglet Cours : {(niveau, matière): {"miennes": n, "publiques": n}} des notes en cours (pas archivées).
+    « miennes » suit la règle du compte (ses notes ; tout en « Tout voir ») ; « publiques » : celles que les AUTRES
+    comptes ont rendues publiques (jamais une note privée d'un autre)."""
+    par: dict = {}
+    with connect() as c:
+        for r in c.execute("SELECT niveau, matiere, count(*) AS n FROM notes WHERE archive_le IS NULL "
+                           "AND matiere IS NOT NULL GROUP BY niveau, matiere").fetchall():
+            par.setdefault((r["niveau"], r["matiere"]), {"miennes": 0, "publiques": 0})["miennes"] = r["n"]
+    with partages(), connect() as c:
+        for r in c.execute("SELECT niveau, matiere, count(*) AS n FROM notes WHERE archive_le IS NULL AND public "
+                           "AND matiere IS NOT NULL AND compte_id <> claunote_compte() GROUP BY niveau, matiere").fetchall():
+            par.setdefault((r["niveau"], r["matiere"]), {"miennes": 0, "publiques": 0})["publiques"] = r["n"]
+    return par
+
+
 def nb_notes() -> dict:
     with connect() as c:
         return c.execute("SELECT count(*) FILTER (WHERE archive_le IS NULL) AS actives, "

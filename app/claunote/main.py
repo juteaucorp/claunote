@@ -2512,7 +2512,6 @@ def bibliotheque(request: Request):
     arbre = defaultdict(lambda: defaultdict(list))
     for r in db.bibliotheque():
         arbre[r["niveau"]][r["matiere"]].append(r)
-    niveaux = [n for n in reversed(NIVEAUX) if n in arbre]  # le plus récent (BTS2) en haut, le collège en bas
     # « Tout voir » mélange les comptes : les boutons Public / Privé des matières restent sur ses propres données
     partage = db.plusieurs_comptes() and not (moi() or {}).get("tout_voir")
     # Chacun voit ici, en plus des siens, les cours publics des autres comptes (lecture seule), admin compris.
@@ -2521,11 +2520,46 @@ def bibliotheque(request: Request):
     if not (moi() or {}).get("tout_voir"):
         for r in db.bibliotheque_partagee():
             autres[r["niveau"]][r["matiere"]].append(r)
-    niveaux_autres = [n for n in reversed(NIVEAUX) if n in autres] + sorted(n for n in autres if n not in NIVEAUX)
+    # Les notes de chaque matière (onglet Notes) : un lien « Notes · n » sur sa carte. Une matière qui n'a encore
+    # que des notes a quand même sa carte ; les notes publiques des autres vont sur leur carte de cours publics,
+    # ou sur la sienne s'il a la même matière.
+    notes_matiere: dict = {}
+    if comptes.peut(moi(), "notes"):
+        tout_voir = bool((moi() or {}).get("tout_voir"))
+        for (niv, mat), n in db.notes_par_matiere().items():
+            total = n["miennes"] + (0 if tout_voir else n["publiques"])
+            if not total:
+                continue
+            notes_matiere[(niv, mat)] = total
+            if n["miennes"] or mat in arbre[niv]:
+                arbre[niv][mat]                       # carte créée si elle n'a encore aucun cours
+            elif mat not in autres[niv]:
+                autres[niv][mat]
+        arbre = {niv: dict(sorted(m.items(), key=lambda x: x[0].lower())) for niv, m in arbre.items() if m}
+        autres = {niv: dict(sorted(m.items(), key=lambda x: x[0].lower())) for niv, m in autres.items() if m}
+    niveaux = [n for n in reversed(NIVEAUX) if n in arbre]  # le plus récent (BTS2) en haut, le collège en bas
+    niveaux_autres = [n for n in reversed(NIVEAUX) if n in autres] + sorted(n for n in autres if n and n not in NIVEAUX)
     return templates.TemplateResponse(request, "bibliotheque.html", {
         "arbre": arbre, "niveaux": niveaux, "nb_hors_cours": db.nb_hors_cours(),
         "partage": partage, "publiques": db.matieres_publiques() if partage else set(),
-        "autres": autres, "niveaux_autres": niveaux_autres})
+        "autres": autres, "niveaux_autres": niveaux_autres, "notes_matiere": notes_matiere})
+
+
+@app.get("/bibliotheque/notes", response_class=HTMLResponse)
+def notes_de_la_matiere(request: Request, niveau: str = "", matiere: str = ""):
+    """Onglet Cours › une matière › ses notes : les siennes (prises dans l'onglet Notes) et celles que les autres
+    comptes ont rendues publiques, en lecture seule. Mêmes règles que l'onglet Notes (la base filtre par compte)."""
+    if not comptes.peut(moi(), "notes"):
+        raise HTTPException(403)
+    niveau, matiere = niveau.strip()[:40] or None, matiere.strip()[:120]
+    if not matiere:
+        return RedirectResponse("/bibliotheque", status_code=303)
+    liste = db.notes("", niveau, matiere)
+    publiques = [] if (moi() or {}).get("tout_voir") else db.notes("", niveau, matiere, publiques_des_autres=True)
+    return templates.TemplateResponse(request, "bibliotheque_notes.html", {
+        "niveau": niveau, "matiere": matiere, "liste": liste, "publiques": publiques, "groupes": [], "q": "",
+        "m": f"{niveau or ''}|{matiere}", "vue": "", "par_groupe": NOTES_PAR_GROUPE, "sans_matiere": True,
+        "moi_id": (moi() or {}).get("id")})
 
 
 @app.get("/liste", response_class=HTMLResponse)

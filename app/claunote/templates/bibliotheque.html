@@ -35,6 +35,7 @@
       {% for t in types %}
       <a href="/liste?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}&type={{ t.type|urlencode }}">{{ t.type }} · {{ t.n }}</a>
       {% endfor %}
+      {% if notes_matiere[(niveau, matiere)] %}<a class="pastille-notes" href="/bibliotheque/notes?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}">{{ icone('notes', 14) }} Notes · {{ notes_matiere[(niveau, matiere)] }}</a>{% endif %}
     {% if partage %}{% set pub = (niveau, matiere) in publiques %}
     <form method="post" action="/bibliotheque/visibilite" class="vis-matiere"><input type="hidden" name="niveau" value="{{ niveau }}"><input type="hidden" name="matiere" value="{{ matiere }}">
       <button name="valeur" value="{{ 'prive' if pub else 'public' }}" class="pastille-vis {{ 'publique' if pub }}" title="{{ 'Publique : les autres comptes lisent ses cours (sans les modifier). Cliquer pour la rendre privée.' if pub else 'Privée : toi seul. Cliquer pour la rendre publique : les autres comptes liront ses cours, sans les modifier.' }}" aria-label="{{ 'Matière publique, rendre privée' if pub else 'Matière privée, rendre publique' }}">{{ '🌐 Publique' if pub else '🔒 Privée' }}</button></form>{% endif %}
@@ -55,6 +56,7 @@
       {% for t in types %}
       <a href="/partages/liste?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}&type={{ t.type|urlencode }}">{{ t.type }} · {{ t.n }}</a>
       {% endfor %}
+      {% if notes_matiere[(niveau, matiere)] and matiere not in arbre.get(niveau, {}) %}<a class="pastille-notes" href="/bibliotheque/notes?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}">{{ icone('notes', 14) }} Notes · {{ notes_matiere[(niveau, matiere)] }}</a>{% endif %}
     </div>
   </div>
   {% endfor %}
@@ -74,6 +76,8 @@
   .grille > .carte { display: flex; flex-direction: column; }
   .carte > .pastilles { display: flex; flex-wrap: wrap; align-items: center; margin-top: auto; }
   .vis-matiere { margin: 6px 0 0 auto; }
+  .pastilles a.pastille-notes { display: inline-flex; align-items: center; gap: 5px; }
+  .pastille-notes svg { flex: none; }
   .pastille-vis { display: inline-block; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-doux);
                   color: var(--doux); font-size: .8rem; font-weight: 500; white-space: nowrap; }
   button.pastille-vis:hover { border-color: var(--accent); color: var(--accent-fonce); }

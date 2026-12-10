@@ -36,12 +36,12 @@
   {% endfor %}
 {% else %}
   <p class="doux">{{ liste|length }} note{{ 's' if liste|length > 1 }}</p>
-  <div class="grille-notes">{% for n in liste %}{{ carte_note(n) }}{% endfor %}</div>
+  <div class="grille-notes">{% for n in liste %}{{ carte_note(n, not sans_matiere) }}{% endfor %}</div>
 {% endif %}
 {% if publiques %}
 <section class="groupe-notes notes-publiques">
   <h2>🌐 Notes publiques des autres <span class="doux">· {{ publiques|length }}</span> <span class="pastille-vis">Lecture seule</span></h2>
-  <div class="grille-notes">{% for n in publiques %}{{ carte_note(n, true, true) }}{% endfor %}</div>
+  <div class="grille-notes">{% for n in publiques %}{{ carte_note(n, not sans_matiere, true) }}{% endfor %}</div>
 </section>
 {% endif %}
 <style>
