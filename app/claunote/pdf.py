@@ -13,7 +13,7 @@ import markdown
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from claunote import code_couleur, formules, profil, revision, schemas
+from claunote import balises, code_couleur, formules, profil, revision, schemas
 
 _env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=select_autoescape())
 # Couleurs des blocs de code (static/code.css : seules les règles claires s'appliquent dans un PDF)
@@ -33,9 +33,8 @@ def md(texte: str | None, dense: bool = False) -> Markup:
     texte, figures = schemas.proteger(revision.aerer_listes(texte or ""))
     texte, maths = formules.proteger(texte)
     texte = texte.replace("&", "&amp;").replace("<", "&lt;")
-    rendu = formules.restaurer(markdown.markdown(texte, extensions=["tables", "fenced_code"]), maths,
-                               texte=True)
-    rendu = schemas.code_lisible(re.sub(r"&lt;br\s*/?&gt;", "<br>", rendu, flags=re.I))   # retour à la ligne dans une case de tableau
+    rendu = formules.restaurer(markdown.markdown(texte, **balises.OPTIONS_MARKDOWN), maths, texte=True)
+    rendu = schemas.code_lisible(balises.restaurer(rendu))   # <br> dans une case de tableau, <u>, <sub>, <sup>
     rendu = code_couleur.colorer(rendu)   # commandes en couleur, comme sur le site
     if dense:
         rendu = re.sub(r"\s*\[IA\]", ' <span class="ia">✚</span>', rendu)

@@ -36,8 +36,9 @@ class LectureIndisponible(Exception):
 
 # --- Bureautique : Docling dans ce conteneur -----------------------------------------------
 
-def office(chemin: Path) -> str | None:
-    """Markdown structuré d'un .docx/.pptx/.xlsx, ou None (Docling absent, fichier qu'il ne sait pas lire)."""
+def office(chemin: Path, balises_html: bool = False) -> str | None:
+    """Markdown structuré d'un .docx/.pptx/.xlsx, ou None (Docling absent, fichier qu'il ne sait pas lire).
+    `balises_html` (notes) : souligné, indice, exposant gardés en <u>, <sub>, <sup> (voir balises.py)."""
     global _convertisseur
     if chemin.suffix.lower() not in OFFICE or ressources.locaux_eteints():
         return None
@@ -54,7 +55,8 @@ def office(chemin: Path) -> str | None:
     try:
         with _verrou:   # un seul convertisseur, partagé entre les fils du worker
             _convertisseur = _convertisseur or DocumentConverter()
-            texte = _convertisseur.convert(chemin).document.export_to_markdown()
+            doc = _convertisseur.convert(chemin).document
+            texte = doc.export_to_markdown(formatting_fallback_mode="html") if balises_html else doc.export_to_markdown()
     except Exception as e:
         print(f"Docling n'a pas lu {chemin.name} : {e}", flush=True)
         return None

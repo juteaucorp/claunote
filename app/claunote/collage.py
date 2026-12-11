@@ -10,7 +10,8 @@
 Ce que Word met en plus dans le HTML est ignoré : styles, commentaires conditionnels, <o:p>, polices.
 Ses listes « à l'ancienne » (paragraphes MsoListParagraph + style mso-list:l0 level2) redeviennent de
 vraies listes, imbriquées au bon niveau. Google Docs entoure tout d'un <b style="font-weight:normal"> :
-ce n'est pas du gras. Images et formes : laissées de côté (le texte seulement).
+ce n'est pas du gras. Le soulignement devient <u>…</u> (affiché souligné, voir balises.py). Une liste
+numérotée coupée par un tableau garde ses vrais numéros (« 8. » après le tableau, pas « 1. »). Images et formes : laissées de côté (le texte seulement).
 
 Fichier .docx importé : docx_en_markdown() (Docling, comme pour les cours ; sinon le texte, paragraphe
 par paragraphe).
@@ -42,6 +43,9 @@ RE_STYLE_GRAS = re.compile(r"font-weight\s*:\s*(bold|bolder|[6-9]00)", re.I)
 RE_STYLE_MAIGRE = re.compile(r"font-weight\s*:\s*(normal|lighter|[1-5]00)", re.I)
 RE_STYLE_ITALIQUE = re.compile(r"font-style\s*:\s*italic", re.I)
 RE_STYLE_PAS_ITALIQUE = re.compile(r"font-style\s*:\s*normal", re.I)
+RE_STYLE_SOULIGNE = re.compile(r"text-decoration(?:-line)?\s*:[^;]*\bunderline|text-underline\s*:\s*(?!none)[a-z]", re.I)
+RE_STYLE_PAS_SOULIGNE = re.compile(r"text-decoration(?:-line)?\s*:\s*none|text-underline\s*:\s*none", re.I)
+RE_NUMERO_WORD = re.compile(r"^\(?(\d{1,4})[.)]")
 RE_STYLE_MONO = re.compile(r"font-family\s*:[^;]*\b(courier|consolas|monospace|menlo|monaco|source code)", re.I)
 RE_STYLE_CACHE = re.compile(r"display\s*:\s*none|mso-hide\s*:\s*all", re.I)
 RE_COMMENTAIRES = re.compile(r"<!--.*?-->|<!\[if[^\]]*\]>|<!\[endif\]>", re.S | re.I)
@@ -165,6 +169,13 @@ def _ecrire_morceaux(morceaux: list[tuple[str, dict]]) -> str:
                 continue
             avant, apres = brut[: len(brut) - len(brut.lstrip())], brut[len(brut.rstrip()):]   # espaces hors du lien
             sortie.append(avant + (f"<{lien}>" if texte_lien == lien else f"[{dedans}]({lien})") + apres)
+        elif fusion[i][1].get("souligne"):   # « <u>le **routeur**</u> » : un seul <u> autour des morceaux voisins
+            groupe = []
+            while i < len(fusion) and fusion[i][1].get("souligne") and not fusion[i][1].get("lien") \
+                    and fusion[i][0] != "\n":
+                groupe.append(fusion[i])
+                i += 1
+            sortie.append(_souligner("".join(_forme(t, f) for t, f in groupe)))
         else:
             sortie.append(_forme(*fusion[i]))
             i += 1
@@ -182,12 +193,21 @@ def _forme(texte: str, forme: dict) -> str:
         return _entourer(texte.replace(t, f"{bord}{t}{bord}", 1), "")
     t = _echapper(texte)
     if forme.get("gras") and forme.get("italique"):
-        return _entourer(t, "***")
-    if forme.get("gras"):
-        return _entourer(t, "**")
-    if forme.get("italique"):
-        return _entourer(t, "_")
-    return t
+        t = _entourer(t, "***")
+    elif forme.get("gras"):
+        t = _entourer(t, "**")
+    elif forme.get("italique"):
+        t = _entourer(t, "_")
+    return t   # souligné : posé autour du groupe par _ecrire_morceaux (un lien, déjà souligné, n'en a pas)
+
+
+def _souligner(texte: str) -> str:
+    """« <u> mot </u> » : les espaces restent dehors, comme pour le gras."""
+    if not texte.strip():
+        return texte
+    debut = texte[: len(texte) - len(texte.lstrip())]
+    fin = texte[len(texte.rstrip()):]
+    return f"{debut}<u>{texte.strip()}</u>{fin}"
 
 
 def _forme_de(n: Noeud, forme: dict) -> dict:
@@ -199,6 +219,12 @@ def _forme_de(n: Noeud, forme: dict) -> dict:
         f["italique"] = True
     if n.balise in ("code", "kbd", "samp", "tt"):
         f["code"] = True
+    if n.balise in ("u", "ins"):
+        f["souligne"] = True
+    if RE_STYLE_SOULIGNE.search(style):
+        f["souligne"] = True
+    elif RE_STYLE_PAS_SOULIGNE.search(style):
+        f.pop("souligne", None)
     if RE_STYLE_GRAS.search(style):
         f["gras"] = True
     elif RE_STYLE_MAIGRE.search(style):
@@ -311,8 +337,9 @@ class _Ecrivain:
             if b == "p" and liste:
                 niveau = int(liste.group(1))
                 puce = _puce_word(n)
+                numero = RE_NUMERO_WORD.match(puce or "")
                 self._contenu(n, forme)
-                self.finir("    " * (niveau - 1) + ("1. " if puce else "- "))
+                self.finir("    " * (niveau - 1) + (f"{int(numero.group(1))}. " if numero else "1. " if puce else "- "))
                 return
             self._contenu(n, _sans_gras(forme) if niveau_titre else forme)
             self.finir("#" * niveau_titre + " " if niveau_titre else None)
@@ -328,8 +355,9 @@ def _sans_gras(forme: dict) -> dict:
     return {k: v for k, v in forme.items() if k != "gras"}
 
 
-def _puce_word(p: Noeud) -> bool:
-    """Liste Word à l'ancienne : True si la puce dessinée est un numéro (« 1. », « a) »), False pour « • »."""
+def _puce_word(p: Noeud) -> str | None:
+    """Liste Word à l'ancienne : le numéro dessiné (« 8. », « a) ») si la liste est numérotée, None pour « • ».
+    Le vrai numéro est gardé : une liste coupée par un tableau reprend à 8 après le tableau, pas à 1."""
     def cherche(n):
         for e in n.enfants:
             if isinstance(e, Noeud):
@@ -339,8 +367,8 @@ def _puce_word(p: Noeud) -> bool:
                 if r is not None:
                     return r
         return None
-    marque = cherche(p)
-    return bool(marque and RE_PUCE_ORDONNEE.match(RE_ESPACES.sub(" ", marque).strip()))
+    marque = RE_ESPACES.sub(" ", cherche(p) or "").strip()
+    return marque if marque and RE_PUCE_ORDONNEE.match(marque) else None
 
 
 def _texte_brut(n) -> str:
@@ -369,6 +397,8 @@ def _liste(n: Noeud, niveau: int, forme: dict) -> list[str]:
             continue
         if e.balise != "li":
             continue
+        if ordonnee and (e.attrs.get("value") or "").strip().isdigit():   # <li value="8"> : la liste reprend à 8
+            numero = int(e.attrs["value"])
         ecrivain, sous = _Ecrivain(), []
         for x in e.enfants:
             if isinstance(x, Noeud) and x.balise in ("ul", "ol"):
@@ -526,7 +556,8 @@ def _renumeroter(bloc: str) -> str:
 
 def utile(source: str) -> bool:
     """Le HTML apporte-t-il une mise en forme ? Sinon le texte brut du presse-papiers suffit."""
-    return bool(re.search(r"<(h[1-6]|table|ul|ol|li|b|strong|i|em|pre|code|a)\b|font-weight|mso-list|font-style",
+    return bool(re.search(r"<(h[1-6]|table|ul|ol|li|b|strong|i|em|u|ins|pre|code|a)\b|font-weight|mso-list|font-style"
+                          r"|underline",
                           source or "", re.I))
 
 
@@ -555,7 +586,7 @@ def docx_en_markdown(chemin: Path) -> str:
     du document.xml (titres, gras, puces, tableaux), toujours possible même sans Docling."""
     from claunote import lecture
     _verifier_zip(chemin)
-    texte = lecture.office(chemin)
+    texte = lecture.office(chemin, balises_html=True)   # souligné, indice, exposant en <u>, <sub>, <sup>
     if texte and texte.strip():
         return _nettoyer_docling(texte)
     return _docx_simple(chemin)
@@ -572,6 +603,7 @@ def _docx_simple(chemin: Path) -> str:
         with zipfile.ZipFile(chemin) as z:
             # Sans danger : expat récent (≥ 2.4) bloque les entités en boucle, ElementTree ne charge aucune entité externe
             racine = ElementTree.fromstring(z.read("word/document.xml"))   # nosec B314
+            numeros = _Numerotation(z)
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, OSError) as e:
         raise ValueError("ce fichier n'est pas un document Word (.docx) lisible") from e
     corps = racine.find(f"{W}body")
@@ -580,9 +612,9 @@ def _docx_simple(chemin: Path) -> str:
     morceaux = []
     for e in corps:
         if e.tag == f"{W}p":
-            morceaux.append(_paragraphe_docx(e))
+            morceaux.append(_paragraphe_docx(e, numeros))
         elif e.tag == f"{W}tbl":
-            morceaux.append(_tableau_docx(e))
+            morceaux.append(_tableau_docx(e, numeros))
     return html_en_markdown("".join(morceaux))
 
 
@@ -602,14 +634,77 @@ def _runs_docx(p) -> str:
             texte = f"<b>{texte}</b>"
         if actif("i"):
             texte = f"<i>{texte}</i>"
+        u = rpr.find(f"{W}u") if rpr is not None else None
+        if u is not None and u.get(f"{W}val", "single") not in ("none", "0", "false"):
+            texte = f"<u>{texte}</u>"
         sortie.append(texte)
     return "".join(sortie)
 
 
-def _paragraphe_docx(p) -> str:
+class _Numerotation:
+    """Numéros des listes Word (word/numbering.xml) : « 8. » après un tableau si la liste continue, « • » pour
+    une liste à puces. Compté comme Word : par liste (numId) et par niveau, un niveau repart sous son parent."""
+
+    def __init__(self, z: zipfile.ZipFile | None = None):
+        self.formats: dict[tuple[str, int], tuple[str, int]] = {}   # (numId, niveau) → (format, départ)
+        self.compteurs: dict[str, dict[int, int]] = {}
+        self.styles: dict[str, tuple[str, int]] = {}   # style « Liste numérotée » → (numId, niveau)
+        try:
+            styles = ElementTree.fromstring(z.read("word/styles.xml")) if z else None   # nosec B314
+        except (KeyError, ElementTree.ParseError):
+            styles = None
+        for st in (styles.findall(f"{W}style") if styles is not None else []):
+            num = st.find(f"{W}pPr/{W}numPr")
+            nid = num.find(f"{W}numId") if num is not None else None
+            if nid is not None:
+                ilvl = num.find(f"{W}ilvl")
+                try:
+                    self.styles[(st.get(f"{W}styleId") or "").lower()] = (
+                        nid.get(f"{W}val"), int(ilvl.get(f"{W}val") or 0) if ilvl is not None else 0)
+                except ValueError:
+                    pass
+        try:
+            racine = ElementTree.fromstring(z.read("word/numbering.xml")) if z else None   # nosec B314
+        except (KeyError, ElementTree.ParseError):
+            racine = None
+        if racine is None:
+            return
+        abstraits = {}
+        for a in racine.findall(f"{W}abstractNum"):
+            niveaux = {}
+            for lvl in a.findall(f"{W}lvl"):
+                fmt, depart = lvl.find(f"{W}numFmt"), lvl.find(f"{W}start")
+                try:
+                    niveaux[int(lvl.get(f"{W}ilvl") or 0)] = (
+                        (fmt.get(f"{W}val") if fmt is not None else "decimal") or "decimal",
+                        int(depart.get(f"{W}val") or 1) if depart is not None else 1)
+                except ValueError:
+                    continue
+            abstraits[a.get(f"{W}abstractNumId")] = niveaux
+        for n in racine.findall(f"{W}num"):
+            ref = n.find(f"{W}abstractNumId")
+            for niveau, info in abstraits.get(ref.get(f"{W}val") if ref is not None else None, {}).items():
+                self.formats[(n.get(f"{W}numId"), niveau)] = info
+
+    def marque(self, num_id: str | None, niveau: int) -> str | None:
+        """La puce dessinée par Word pour cet élément : « 8. », « a. », « • », ou None (format inconnu)."""
+        info = self.formats.get((num_id, niveau))
+        if not info:
+            return None
+        fmt, depart = info
+        if fmt in ("bullet", "none"):
+            return "•"
+        compte = self.compteurs.setdefault(num_id, {})
+        for k in [k for k in compte if k > niveau]:
+            del compte[k]
+        compte[niveau] = compte.get(niveau, depart - 1) + 1
+        return f"{compte[niveau]}." if fmt.startswith("decimal") else "a."   # lettres, romains : renumérotés
+
+
+def _paragraphe_docx(p, numeros: _Numerotation | None = None) -> str:
     ppr = p.find(f"{W}pPr")
     style = ""
-    niveau_liste = None
+    niveau_liste = num_id = None
     if ppr is not None:
         s = ppr.find(f"{W}pStyle")
         style = (s.get(f"{W}val") or "").lower() if s is not None else ""
@@ -617,6 +712,11 @@ def _paragraphe_docx(p) -> str:
         if num is not None:
             ilvl = num.find(f"{W}ilvl")
             niveau_liste = int(ilvl.get(f"{W}val") or 0) + 1 if ilvl is not None else 1
+            nid = num.find(f"{W}numId")
+            num_id = nid.get(f"{W}val") if nid is not None else None
+    if niveau_liste is None and numeros and style in numeros.styles:   # numérotation portée par le style
+        num_id, niveau = numeros.styles[style]
+        niveau_liste = niveau + 1
     contenu = _runs_docx(p)
     m = re.match(r"^(heading|titre)\s*(\d)$", style)
     if m:
@@ -624,11 +724,13 @@ def _paragraphe_docx(p) -> str:
     if style in ("title", "titre"):
         return f"<h1>{contenu}</h1>"
     if niveau_liste or style.startswith(("listparagraph", "paragraphedeliste")):
-        return f"<p style='mso-list:l0 level{niveau_liste or 1}'>{contenu}</p>"
+        marque = numeros.marque(num_id, (niveau_liste or 1) - 1) if numeros else None
+        puce = f"<span style='mso-list:Ignore'>{marque}</span>" if marque else ""
+        return f"<p style='mso-list:l0 level{niveau_liste or 1}'>{puce}{contenu}</p>"
     return f"<p>{contenu}</p>"
 
 
-def _tableau_docx(t) -> str:
+def _tableau_docx(t, numeros: _Numerotation | None = None) -> str:
     rangs = []
     for tr in t.findall(f"{W}tr"):
         cases = []
@@ -636,6 +738,6 @@ def _tableau_docx(t) -> str:
             tcpr = tc.find(f"{W}tcPr")
             span = tcpr.find(f"{W}gridSpan") if tcpr is not None else None
             colspan = f" colspan='{span.get(f'{W}val')}'" if span is not None else ""
-            cases.append(f"<td{colspan}>" + "".join(_paragraphe_docx(p) for p in tc.findall(f"{W}p")) + "</td>")
+            cases.append(f"<td{colspan}>" + "".join(_paragraphe_docx(p, numeros) for p in tc.findall(f"{W}p")) + "</td>")
         rangs.append("<tr>" + "".join(cases) + "</tr>")
     return "<table>" + "".join(rangs) + "</table>"
