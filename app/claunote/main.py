@@ -32,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
-from claunote import (nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
+from claunote import (balises, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
                       stockage_local, turnstile, verrou, version)
@@ -788,14 +788,11 @@ def rendu_markdown(texte: str | None) -> str:
     texte, maths = formules.proteger(texte)
     # Le HTML brut éventuel de la transcription est neutralisé avant le rendu
     texte = texte.replace("&", "&amp;").replace("<", "&lt;")
-    rendu = formules.restaurer(markdown.markdown(texte, extensions=["tables", "fenced_code"]), maths)
-    rendu = RE_SAUT.sub("<br>", rendu)   # « <br> » écrit dans une case de tableau : un retour à la ligne (seule balise permise)
+    rendu = formules.restaurer(markdown.markdown(texte, **balises.OPTIONS_MARKDOWN), maths)
+    rendu = balises.restaurer(rendu)   # <br> dans une case de tableau, <u> souligné, <sub>/<sup> (seules balises permises)
     rendu = schemas.code_lisible(rendu)   # « a < b » dans du code : affiché tel quel, pas « &lt; »
     rendu = code_couleur.colorer(rendu)   # ```bash, ```cisco… en couleur (Pygments, voir code_couleur.py)
     return schemas.restaurer(liens_surs(rendu), figures)
-
-
-RE_SAUT = re.compile(r"&lt;br\s*/?&gt;", re.I)
 
 
 SCHEMA_URL = re.compile(r"^\s*([a-z][a-z0-9+.\-]*)\s*:", re.I)

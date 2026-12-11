@@ -49,6 +49,7 @@
     <button type="button" data-md="titre" title="Titre (appuie encore : plus petit, puis texte normal)" aria-label="Titre"><span class="g">H</span></button>
     <button type="button" data-md="gras" title="Gras (Ctrl+B)" aria-label="Gras"><span class="g">G</span></button>
     <button type="button" data-md="italique" title="Italique (Ctrl+I)" aria-label="Italique"><i>I</i></button>
+    <button type="button" data-md="souligne" title="Souligné (Ctrl+U)" aria-label="Souligné"><u>S</u></button>
     <button type="button" data-md="liste" title="Liste à puces" aria-label="Liste à puces">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg></button>
     <button type="button" data-md="numero" title="Liste numérotée" aria-label="Liste numérotée">
@@ -514,7 +515,7 @@
   }
 
   // Barre de mise en forme. Tout passe par inserer() : Annuler / Rétablir (et Ctrl+Z) marchent après chaque bouton.
-  const autour = { gras: ["**", "**", "gras"], italique: ["_", "_", "italique"], code: ["`", "`", "commande"], formule: ["$", "$", "x^2"] };
+  const autour = { gras: ["**", "**", "gras"], italique: ["_", "_", "italique"], souligne: ["<u>", "</u>", "souligné"], code: ["`", "`", "commande"], formule: ["$", "$", "x^2"] };
   const PREFIXES = { liste: /^(\s*)[-*+] (?!\[[ xX]\] )/, case: /^(\s*)[-*+] \[[ xX]\] /, numero: /^(\s*)\d+[.)] /, citation: /^(\s*)> ?/ };
   const RIEN = /^(\s*)(?:[-*+] \[[ xX]\] |[-*+] |\d+[.)] |> ?)?/;
   // Les lignes touchées par la sélection : [début, fin, lignes]
@@ -579,10 +580,10 @@
     try { ok = document.execCommand(b.dataset.histo); } catch (e) {}
     if (ok) { ajuster(); compter(); plusTard(); }
   }));
-  // Raccourcis : Ctrl/⌘ + B (gras), I (italique), K (lien)
+  // Raccourcis : Ctrl/⌘ + B (gras), I (italique), U (souligné), K (lien)
   texte.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-    const quoi = { b: "gras", i: "italique", k: "lien" }[e.key.toLowerCase()];
+    const quoi = { b: "gras", i: "italique", u: "souligne", k: "lien" }[e.key.toLowerCase()];
     if (quoi) { e.preventDefault(); appliquer(quoi); }
   });
 

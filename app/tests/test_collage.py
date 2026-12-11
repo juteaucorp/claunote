@@ -101,7 +101,7 @@ DOCX = _docx(
 
 
 def test_docx_sans_docling(tmp_path, monkeypatch):
-    monkeypatch.setattr(lecture, "office", lambda chemin: None)
+    monkeypatch.setattr(lecture, "office", lambda chemin, **k: None)
     f = tmp_path / "cours.docx"
     f.write_bytes(DOCX)
     md = collage.docx_en_markdown(f)
@@ -111,7 +111,7 @@ def test_docx_sans_docling(tmp_path, monkeypatch):
 
 
 def test_docx_avec_docling(tmp_path, monkeypatch):
-    monkeypatch.setattr(lecture, "office", lambda chemin: "# Titre\n\n<!-- image -->\n\n\n\nTexte")
+    monkeypatch.setattr(lecture, "office", lambda chemin, **k: "# Titre\n\n<!-- image -->\n\n\n\nTexte")
     f = tmp_path / "x.docx"
     f.write_bytes(DOCX)
     assert collage.docx_en_markdown(f) == "# Titre\n\nTexte"
@@ -119,7 +119,7 @@ def test_docx_avec_docling(tmp_path, monkeypatch):
 
 def test_routes_coller_et_importer(client, monkeypatch):
     FaussesNotes().installer(monkeypatch)
-    monkeypatch.setattr(lecture, "office", lambda chemin: None)
+    monkeypatch.setattr(lecture, "office", lambda chemin, **k: None)
     r = client.post("/notes/coller", data={"html": "<h2>Titre</h2><ul><li><b>un</b></li></ul>"})
     assert r.status_code == 200 and r.json() == {"markdown": "## Titre\n\n- **un**"}
     r = client.post("/notes/importer", files={"fichier": ("Mon cours.docx", DOCX)})
@@ -170,3 +170,101 @@ def test_docx_bombe_zip_refusee(tmp_path):
     assert chemin.stat().st_size < 2_000_000
     with pytest.raises(ValueError, match="décompressé"):
         collage.docx_en_markdown(chemin)
+
+
+# --- Liste numérotée coupée par un tableau, soulignement (demande d'Anto 2026-12-11) -------------------
+
+def test_word_liste_coupee_par_un_tableau_garde_ses_numeros():
+    """Capture d'Anto : « 7. Tableau », le tableau, puis la liste repartait à 1 au lieu de 8."""
+    li = "<p style='mso-list:l0 level1 lfo1'><span style='mso-list:Ignore'>{n}.<span>&nbsp; </span></span>{t}</p>"
+    html = (li.format(n=6, t="Limites") + li.format(n=7, t="Tableau")
+            + "<table><tr><td>Fonction</td><td>Apport</td></tr><tr><td>Collecter</td><td>vols</td></tr></table>"
+            + li.format(n=8, t="Processus") + li.format(n=9, t="Standardisation"))
+    md = collage.html_en_markdown(html)
+    assert "6. Limites\n7. Tableau\n\n| Fonction" in md
+    assert md.endswith("| Collecter | vols   |\n\n8. Processus\n9. Standardisation")
+    rendu = main.rendu_markdown(md)
+    assert '<ol start="6">' in rendu and '<ol start="8">' in rendu
+
+
+def test_html_li_value_et_numeros_rendus():
+    assert collage.html_en_markdown("<ol><li value='8'>huit</li><li>neuf</li></ol>") == "8. huit\n9. neuf"
+    rendu = main.rendu_markdown("1. a\n2. b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\n3. c\n4. d")
+    assert rendu.count("<ol") == 2 and '<ol start="3">' in rendu and "<ol>" in rendu   # une liste qui part de 1 : sans start
+
+
+def test_soulignement_word_google_docs_et_html():
+    word = ("<p class=MsoNormal>Le <u>pare-feu</u> et <span style='text-decoration:underline;text-underline:single'>"
+            "le <b>routeur</b></span> <span style='text-underline:none'>rien</span></p>")
+    assert collage.html_en_markdown(word) == "Le <u>pare-feu</u> et <u>le **routeur**</u> rien"
+    gdocs = ('<b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr">'
+             '<span style="text-decoration:underline;text-decoration-skip-ink:none">Titre souligné</span> '
+             '<a href="https://ex.org"><span style="text-decoration:underline">lien</span></a></p></b>')
+    assert collage.html_en_markdown(gdocs) == "<u>Titre souligné</u> [lien](https://ex.org)"   # lien : déjà souligné
+    assert collage.utile("<span style='text-decoration:underline'>x</span>")
+
+
+def test_rendu_souligne_indice_exposant_et_pieges():
+    rendu = main.rendu_markdown("Le <u>**VLAN**</u> H<sub>2</sub>O m<sup>2</sup> <U>maj</U>")
+    assert "<u><strong>VLAN</strong></u>" in rendu and "H<sub>2</sub>O" in rendu and "m<sup>2</sup>" in rendu
+    assert "<u>maj</u>" in rendu
+    # Mal imbriqué, attribut, autre balise, code : laissés écrits tels quels
+    rendu = main.rendu_markdown('<u>a **b</u> c** <u onclick="x">y</u> <b>z</b> `<u>code</u>`\n\n<u>début\n\nfin</u>')
+    assert "<u>" not in rendu and "onclick" not in rendu.replace("&lt;u onclick", "") and "<b>" not in rendu
+    assert "&lt;u&gt;a" in rendu and "<code>&lt;u&gt;code&lt;/u&gt;</code>" in rendu
+
+
+def test_pdf_garde_souligne_et_numeros():
+    from claunote import pdf
+    rendu = str(pdf.md("7. sept\n\n| a | b |\n|---|---|\n| c | d |\n\n8. huit <u>clé</u>"))
+    assert '<ol start="8">' in rendu and "<u>clé</u>" in rendu
+
+
+NUMEROTATION = ('<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/></w:lvl>'
+                '<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/></w:lvl></w:abstractNum>'
+                '<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum>'
+                '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>'
+                '</w:numbering>')
+STYLES = ('<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+          '<w:style w:styleId="ListNumber"><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style></w:styles>')
+
+
+def _num(texte: str, num: int = 1, niveau: int = 0) -> str:
+    return (f'<w:p><w:pPr><w:numPr><w:ilvl w:val="{niveau}"/><w:numId w:val="{num}"/></w:numPr></w:pPr>'
+            f'<w:r><w:t>{texte}</w:t></w:r></w:p>')
+
+
+def test_docx_sans_docling_numeros_apres_tableau_puces_et_souligne(tmp_path, monkeypatch):
+    monkeypatch.setattr(lecture, "office", lambda chemin, **k: None)
+    corps = (_num("un") + _num("détail", niveau=1) + '<w:p><w:pPr><w:pStyle w:val="ListNumber"/></w:pPr><w:r><w:t>deux</w:t></w:r></w:p>'
+             + '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+             + _num("trois") + _num("puce", num=2)
+             + '<w:p><w:r><w:t xml:space="preserve">Mot </w:t></w:r><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>clé</w:t></w:r>'
+             + '<w:r><w:rPr><w:u w:val="none"/></w:rPr><w:t xml:space="preserve"> fin</w:t></w:r></w:p>')
+    b = io.BytesIO()
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("word/document.xml", f"<w:document {w}><w:body>{corps}</w:body></w:document>")
+        z.writestr("word/numbering.xml", NUMEROTATION)
+        z.writestr("word/styles.xml", STYLES)
+    f = tmp_path / "td.docx"
+    f.write_bytes(b.getvalue())
+    md = collage.docx_en_markdown(f)
+    assert md.startswith("1. un\n    1. détail\n2. deux\n\n| A   | B   |")
+    assert "\n\n3. trois\n\n- puce\n\nMot <u>clé</u> fin" in md
+
+
+def test_docx_docling_demande_les_balises(tmp_path, monkeypatch):
+    vu = {}
+    monkeypatch.setattr(lecture, "office", lambda chemin, **k: vu.update(k) or "Texte <u>souligné</u>")
+    f = tmp_path / "x.docx"
+    f.write_bytes(DOCX)
+    assert collage.docx_en_markdown(f) == "Texte <u>souligné</u>" and vu == {"balises_html": True}
+
+
+def test_editeur_bouton_souligne(client, monkeypatch):
+    FaussesNotes().installer(monkeypatch)
+    monkeypatch.setattr(main, "_matieres_note", lambda: [])
+    r = client.get("/notes/nouvelle")
+    assert 'data-md="souligne"' in r.text and 'souligne: ["<u>", "</u>"' in r.text and 'u: "souligne"' in r.text
