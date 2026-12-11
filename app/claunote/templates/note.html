@@ -299,6 +299,20 @@
   const boite = document.createElement("div");
   boite.className = "boite-overtype";
   ancien.before(boite);
+  // OverType remet sa hauteur à « auto » pour la mesurer : la page raccourcit d'un coup et le navigateur la
+  // ramène tout en haut (à chaque gras, liste, titre, case cochée…). La boîte garde sa hauteur pendant la mesure.
+  const mesurer = OverType.prototype._updateAutoHeight;
+  if (mesurer && !mesurer.garde) {
+    OverType.prototype._updateAutoHeight = function () {
+      const cadre = this.container, x = window.scrollX, y = window.scrollY;
+      cadre.style.minHeight = cadre.offsetHeight + "px";
+      try { return mesurer.apply(this, arguments); } finally {
+        cadre.style.minHeight = "";
+        if (window.scrollY !== y || window.scrollX !== x) window.scrollTo(x, y);
+      }
+    };
+    OverType.prototype._updateAutoHeight.garde = true;
+  }
   const v = (nom) => `var(--${nom})`;
   const [editeur] = new OverType(boite, {
     value: ancien.value, placeholder: ancien.placeholder, autofocus: ancien.autofocus,
@@ -478,7 +492,7 @@
     bascule.parentElement.classList.toggle("en-lecture", montrer);
     bascule.textContent = montrer ? "Écrire" : "Aperçu";
     try { localStorage.setItem("claunote-notes-mode", montrer ? "apercu" : "ecrire"); } catch (err) {}
-    if (!montrer && e.isTrusted) texte.focus();
+    if (!montrer && e.isTrusted) texte.focus({ preventScroll: true });
   }, true);
   // Une note déjà écrite s'ouvre comme la dernière fois sur cet appareil (lue en aperçu, ou en écriture)
   try {
@@ -571,11 +585,11 @@
     inserer(a + mot + z, debut, fin);
     texte.setSelectionRange(debut + a.length, debut + a.length + mot.length);
   }
-  const appliquer = (quoi) => { (autour[quoi] || quoi === "lien") ? entourer(quoi) : formeLignes(quoi); texte.focus(); };
+  const appliquer = (quoi) => { (autour[quoi] || quoi === "lien") ? entourer(quoi) : formeLignes(quoi); texte.focus({ preventScroll: true }); };
   form.querySelectorAll("[data-md]").forEach((b) => b.addEventListener("click", () => appliquer(b.dataset.md)));
   // Annuler / Rétablir : l'historique du navigateur (il garde aussi la frappe au clavier)
   form.querySelectorAll("[data-histo]").forEach((b) => b.addEventListener("click", () => {
-    texte.focus();
+    texte.focus({ preventScroll: true });
     let ok = false;
     try { ok = document.execCommand(b.dataset.histo); } catch (e) {}
     if (ok) { ajuster(); compter(); plusTard(); }
@@ -616,7 +630,7 @@
 
   // Insère du texte à la place de la sélection en gardant l'annulation (Ctrl+Z) du navigateur
   function inserer(contenu, debut, fin) {
-    texte.focus();
+    texte.focus({ preventScroll: true });   // le bouton de la barre avait le focus : on revient au texte sans défiler
     texte.setSelectionRange(debut, fin);
     const attendu = texte.value.slice(0, debut) + contenu + texte.value.slice(fin);
     try {
@@ -681,11 +695,11 @@
       .replace(/\\sqrt\s*([0-9a-zA-Z])(?![a-zA-Z])/g, "\\sqrt{$1}");
     fermerFormule();
     if (latex) inserer(`$${latex}$`, choixFormule[0], choixFormule[1]);
-    texte.focus();
+    texte.focus({ preventScroll: true });
   });
   document.getElementById("formule-latex").addEventListener("click", () => {
     fermerFormule();
-    texte.focus();
+    texte.focus({ preventScroll: true });
     texte.setSelectionRange(choixFormule[0], choixFormule[1]);
     entourer("formule");
   });
