@@ -516,3 +516,35 @@ def test_logo_anneau_et_info_bulle(site, navigateur, monkeypatch):
         assert boite["y"] > logo["y"] + logo["height"] and boite["x"] + boite["width"] <= (390 if ecran == "iphone" else 1280)
         assert not erreurs, "\n".join(erreurs)
         contexte.close()
+
+
+@pytest.mark.parametrize("ecran", ["pc", "iphone"])
+def test_note_mise_en_forme_sans_remonter(site, navigateur, ecran):
+    """Gras, liste, titre… au milieu d'une longue note : la page reste où elle est. OverType remettait sa hauteur
+    à « auto » pour la mesurer, la page raccourcissait d'un coup et le navigateur la ramenait tout en haut."""
+    contexte = navigateur.new_context(**(IPHONE if ecran == "iphone" else {"viewport": {"width": 1100, "height": 800}}))
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/notes/nouvelle")
+    page.wait_for_load_state("networkidle")
+    page.locator("#texte-note").fill("\n\n".join(f"Paragraphe {i} avec du texte pour remplir la note." for i in range(120)))
+    page.wait_for_timeout(200)
+    placer = """() => { const t = document.getElementById('texte-note'), i = t.value.indexOf('Paragraphe 80');
+      t.focus({ preventScroll: true }); t.setSelectionRange(i, i + 10);
+      window.scrollTo(0, scrollY + t.getBoundingClientRect().top + t.offsetHeight * .66 - 300); return scrollY; }"""
+    actions = [f"[data-md={q}]" for q in ("gras", "italique", "souligne", "liste", "numero", "case", "citation", "titre",
+                                          "code")] + ["[data-histo=undo]", "Control+b"]
+    for action in actions:
+        avant, contenu = page.evaluate(placer), page.locator("#texte-note").input_value()
+        page.wait_for_timeout(100)
+        if action.startswith("["):
+            bouton = page.locator(action)
+            bouton.tap() if ecran == "iphone" else bouton.click()
+        else:
+            page.keyboard.press(action)
+        page.wait_for_timeout(250)
+        apres = page.evaluate("scrollY")
+        assert avant > 1000, f"note trop courte pour le test ({avant})"
+        assert abs(apres - avant) < 50, f"{action} : la page a sauté de {avant} à {apres}"
+        assert page.locator("#texte-note").input_value() != contenu, f"{action} : rien n'a changé"
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
