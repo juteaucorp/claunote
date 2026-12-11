@@ -3719,6 +3719,20 @@ def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte
                LIMIT 1""", {"cles": cles, "cves": cves, "jours": jours, "compte": compte_id}).fetchone() is not None
 
 
+def notifications_recentes(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
+    """Notifications de ce compte (« actuel » : le compte en cours ; None : les admins) dont la clé commence par
+    `prefixe`, des dernières heures, parties ou non (statut « ignore » : notées sans sonner), les plus anciennes
+    d'abord. Sert à reconnaître une histoire déjà annoncée sous une autre clé."""
+    compte = "claunote_compte()" if compte_id == "actuel" else "%(compte)s::int"
+    with connect() as c, _proprietaire(c):
+        return c.execute(
+            f"""SELECT cle, titre, corps, statut, cree_le FROM notifications
+               WHERE cle LIKE %(prefixe)s || '%%' AND cree_le > now() - make_interval(hours => %(heures)s)
+                 AND compte_id IS NOT DISTINCT FROM {compte} ORDER BY cree_le, id""",
+            {"prefixe": prefixe, "heures": heures,
+             "compte": None if compte_id == "actuel" else compte_id}).fetchall()
+
+
 def comptes_actualites() -> list[int]:
     """Comptes qui ont un fil d'actualités à relever : actifs, pas expirés, admin ou avec le droit « actualites »
     (l'admin d'origine d'abord : ses verdicts de l'IA servent aux comptes sans forfait)."""

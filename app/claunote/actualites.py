@@ -55,6 +55,7 @@ RELEVE = 30 * 60          # secondes entre deux relevés des flux
 LOT = 40                  # articles par appel à l'IA
 FRAIS = 14                # jours : au-delà, un article n'est pas envoyé à l'IA (mots-clés seulement)
 SANS_IA_APRES = 3 * 3600  # Claude absent plus longtemps : tri par mots-clés pour ne pas bloquer
+SEUIL_ALERTE = 0.8        # une alerte que l'IA elle-même ne note pas au moins 0,8 n'en est pas une (trop de 🚨 noyaient les vraies)
 SEUIL_IMPORTANT = 0.75   # badge « Important » sur la page (les notifications, elles, ne partent que pour une alerte)
 AGE_NOTIF = 2             # jours : un article plus vieux ne sonne jamais (flux qui republie ses archives)
 POINT_TOUTES = 3 * 3600   # « L'essentiel » refait au plus toutes les 3 h (ou tout de suite pour une alerte)
@@ -175,7 +176,9 @@ Pour chaque article :
   (ANSSI, CERT-FR, NSA, CISA, NCSC…) qui demande d'agir tout de suite sur une technologie que tout le monde
   utilise (chiffrement, TLS, VPN, Wi-Fi, Windows…) ou qui remet en cause leur sécurité (« passer au chiffrement
   post-quantique immédiatement »), décision officielle qui change ses examens.
-  Quelques-unes par semaine au plus. Un tutoriel, une mise à jour courante, une faille non exploitée, une
+  Une alerte a toujours un score de 0,8 au moins. Quelques-unes par semaine au plus : dans le doute, false (une
+  alerte de trop noie les vraies). La suite d'une information déjà en alerte (nouveau site, nouveau détail) garde
+  l'étiquette de cette alerte. Un tutoriel, une mise à jour courante, une faille non exploitée, une
   revendication de pirates non confirmée, une petite structure locale : false ;
 - "evenement" : une étiquette courte de l'information en minuscules avec tirets (« fuite-france-travail »,
   « fortios-cve-2026-24858 », « windows-server-2025-maj-novembre »), LA MÊME pour tous les articles qui
@@ -268,10 +271,13 @@ def _cle_notif(base: str) -> str:
     return base if _origine() else f"{base}@{int(db.compte_actuel())}"[:400]
 
 
-def notifier(base: str, titre: str, corps: str, url: str) -> bool:
-    """Dans la file du compte du fil, avec une clé à lui : la même alerte sonne chez chacun, une fois."""
+def notifier(base: str, titre: str, corps: str, url: str, statut: str = "attente") -> bool:
+    """Dans la file du compte du fil, avec une clé à lui : la même alerte sonne chez chacun, une fois.
+    statut « ignore » : notée sans sonner (la suite d'une histoire déjà annoncée)."""
     cle_n = _cle_notif(base)
     with db.pour_compte(destinataire()):
+        if statut != "attente":
+            return db.notifier(cle_n, titre, corps, url, statut=statut)
         return db.notifier(cle_n, titre, corps, url)
 
 
@@ -947,7 +953,7 @@ def lire_reponse(texte: str, ids: set[int], codes: dict[str, int]) -> dict[int, 
         if i not in ids:
             continue
         sujets = [codes[c] for c in (d.get("sujets") or []) if isinstance(c, str) and c in codes]
-        alerte = d.get("alerte") is True and bool(sujets)
+        alerte = d.get("alerte") is True and bool(sujets) and score >= SEUIL_ALERTE
         hors_sujet = not sujets and score < 0.3
         notion = re.sub(r"\s+", " ", str(d.get("notion") or "")).strip(" .«»\"'")[:60]
         titre = re.sub(r"\s+", " ", str(d.get("titre") or "")).strip(" «»\"'")[:140]
@@ -1638,11 +1644,93 @@ def _cles_alerte(a: dict) -> tuple[list[str], list[str]]:
     return [f"actu-alerte:{a.get('evenement') or a['cle']}"[:400]], []
 
 
+# Une histoire = une seule alerte. L'IA étiquette les articles lot par lot : la même fuite reprise par quatre sites
+# pouvait recevoir quatre étiquettes (« fuite-free », « free-cyberattaque »…) et sonner quatre fois. Avant de
+# sonner, l'alerte est comparée à celles des derniers jours : même CVE, ou mêmes mots distinctifs dans l'étiquette
+# ou le titre. La même histoire est notée sans sonner ; elle ne resonne qu'une fois, en « Suite », si elle apporte
+# vraiment du neuf (fuite confirmée, faille exploitée, correctif, ampleur chiffrée) au moins une heure après.
+HISTOIRE_HEURES = 72
+SUITE_APRES = dt.timedelta(hours=1)
+ALERTES_JOUR = 3          # histoires qui sonnent par 24 h ; au-delà, seules les plus graves sonnent encore
+SCORE_TRES_GRAVE = 0.9
+MOTS_GENERIQUES = set("""
+fuite fuites donnee donnees faille failles critique critiques cyberattaque cyberattaques attaque attaques piratage
+pirate pirates pirate hack hacker hackers panne pannes mondiale mondial alerte alertes vulnerabilite vulnerabilites
+exploitee exploitees exploite exploitation exploit mise mises jour maj correctif correctifs patch patchs urgent urgente
+urgence france francais francaise millions million milliards milliard clients client comptes compte personnes
+utilisateurs usagers massive massif grave graves securite cve avis agence officiel officielle confirme confirmee
+confirmation touche touches touchee touchees victime victimes nouvelle nouveau nouvelles grande grand
+les des une aux chez sur pour par dans avec sans est sont son ses leur leurs qui que quoi apres avant plus moins
+tres tout tous toute toutes the and for with from new data breach leak attack critical
+""".split())
+FAITS_NEUFS = {
+    "confirmée": re.compile(r"\bconfirm", re.I),
+    "exploitée": re.compile(r"\bexploit[ée]e?s?\b|activement|in the wild", re.I),
+    "correctif": re.compile(r"\bcorrectif|\bpatch|\bcorrig|mise à jour (?:disponible|de sécurité)", re.I),
+    "ampleur": re.compile(r"\b\d[\d\s.,]*\s*(?:millions?|milliards?|%|personnes|clients|comptes|utilisateurs)", re.I),
+}
+
+
+def _mots(texte) -> set[str]:
+    mots = re.findall(r"[a-z0-9]+", _sans_accents(str(texte or "")).lower())
+    return {m for m in mots if len(m) >= 3 and m not in MOTS_GENERIQUES and not m.isdigit()}
+
+
+def _proches(a: set[str], b: set[str], inclus: bool = False) -> bool:
+    """Mêmes mots distinctifs : au moins 2 en commun couvrant les 2/3 du plus court, ou exactement les mêmes.
+    `inclus` (étiquettes, courtes) : aussi quand tous les mots de l'une sont dans l'autre (« free » et
+    « free-mobile-piratage »)."""
+    if not a or not b:
+        return False
+    communs = len(a & b)
+    return (communs >= 2 and communs >= 2 * min(len(a), len(b)) / 3) or a == b or (inclus and communs == min(len(a), len(b)))
+
+
+def _etiquette_de(cle: str) -> str:
+    e = cle.split(":", 1)[1] if ":" in cle else cle
+    e = e.removeprefix("suite:")
+    return e.rsplit("@", 1)[0]
+
+
+def _meme_histoire_que(a: dict, cves: list[str], deja: list[dict]) -> dict | None:
+    """La première alerte des derniers jours (`deja` : notifications actu-alerte, les plus anciennes d'abord) qui
+    raconte la même histoire que l'article `a`, ou None."""
+    ev = _mots((a.get("evenement") or "").replace("-", " "))
+    titre = _mots(a.get("titre_ia") or a.get("titre"))
+    # Celles qui ont sonné d'abord : la suite se rattache à l'alerte annoncée plutôt qu'à un article noté en silence
+    for n in sorted(deja, key=lambda x: x["statut"] == "ignore"):
+        texte = f"{n['titre']} {n.get('corps') or ''}"
+        etiquette = _etiquette_de(n["cle"])
+        siennes = {c.upper() for c in CVE.findall(texte)} | ({etiquette.upper()} if etiquette.startswith("cve-") else set())
+        if cves and siennes & set(cves):
+            return n
+        if cves and siennes:
+            continue   # deux failles aux CVE différentes : deux histoires, même chez le même éditeur
+        if a.get("evenement") and a["evenement"] == etiquette:
+            return n
+        if not etiquette.startswith("cve-") and _proches(ev, _mots(etiquette.replace("-", " ")), inclus=True):
+            return n
+        if _proches(titre, _mots(n["titre"])):
+            return n
+    return None
+
+
+def _du_neuf(a: dict, deja_dit: str) -> str | None:
+    """Le fait vraiment nouveau qu'apporte cet article à ce qui a déjà sonné, ou None."""
+    texte = " ".join(str(a.get(k) or "") for k in ("titre_ia", "titre", "pourquoi"))
+    for nom, motif in FAITS_NEUFS.items():
+        if motif.search(texte) and not motif.search(deja_dit):
+            return nom
+    return None
+
+
 def annoncer(maintenant: dt.datetime | None = None) -> int:
     """Décide, pour chaque article trié, s'il sonne.
 
-    Sonne : une alerte (rare et grave, jugée par l'IA) d'un sujet « à notifier », une seule fois par événement
-    même si plusieurs sites en parlent ; ou chaque nouveauté d'un flux marqué « tout m'intéresse ».
+    Sonne : une alerte (rare et grave, jugée par l'IA) d'un sujet « à notifier », une seule fois par histoire
+    même si plusieurs sites en parlent sous des étiquettes différentes (au plus une « Suite » si l'information
+    change vraiment) ; ou chaque nouveauté d'un flux marqué « tout m'intéresse ». Au-delà de ALERTES_JOUR
+    histoires en 24 h, seule une alerte très grave sonne encore : les autres restent sur la page et en pop-up.
     Une alerte de moins de 2 jours reste candidate même déjà décidée (relue après un changement de sujet,
     venue d'un flux à son premier relevé) : seule une notification déjà partie pour elle l'arrête.
     Sans l'IA, rien ne sonne pour les sujets : les mots-clés ne savent pas juger de la gravité.
@@ -1656,7 +1744,7 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
     actif = pref and appareils
     sujets = {s["id"]: s for s in db.sujets(comptes=False)}
     notifiants = {i for i, s in sujets.items() if s["notifier"]}
-    n, vus = 0, set()
+    n, vus, deja = 0, set(), None
     for a in sorted(articles, key=lambda a: -(a["score"] or 0)):
         neuf = not a.get("annonce")
         recent = a["publie_le"] >= maintenant - dt.timedelta(days=AGE_NOTIF)
@@ -1671,12 +1759,30 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
                     log(f"alerte non notifiée ({pourquoi_pas}) : {a['titre'][:80]}")
                 continue
             cles, cves = _cles_alerte(a)
-            if vus & set(cles) or db.alerte_deja_envoyee([_cle_notif(k) for k in cles], cves, compte_id=destinataire()):
-                vus.update(cles)
+            if vus & set(cles):
                 continue
             vus.update(cles)
-            if notifier(cles[0], f"🚨 {a['titre']}"[:120], f"{resume} ({a['source']})"[:300], url):
+            if deja is None:
+                deja = list(db.notifications_recentes("actu-alerte:", HISTOIRE_HEURES, compte_id=destinataire()))
+            titre = f"🚨 {a.get('titre_ia') or a['titre']}"[:120]
+            corps = f"{resume} ({a['source']})"[:300]
+            note = {"cle": _cle_notif(cles[0]), "base": cles[0], "titre": titre, "corps": corps, "statut": "ignore", "cree_le": maintenant}
+            histoire = _meme_histoire_que(a, cves, deja)
+            if histoire:
+                n += _suite(a, histoire, deja, note, url, maintenant)
+                continue
+            if db.alerte_deja_envoyee([_cle_notif(k) for k in cles], cves, compte_id=destinataire()):
+                continue   # annoncée il y a plus de HISTOIRE_HEURES
+            sonnees = {x["cle"] for x in deja if x["statut"] != "ignore" and not x["cle"].startswith("actu-alerte:suite:")
+                       and x["cree_le"] > maintenant - dt.timedelta(hours=24)}
+            if len(sonnees) >= ALERTES_JOUR and (a["score"] or 0) < SCORE_TRES_GRAVE:
+                notifier(cles[0], titre, corps, url, statut="ignore")
+                deja.append(note)
+                log(f"alerte notée sans sonner ({len(sonnees)} déjà en 24 h, pas assez grave) : {a['titre'][:80]}")
+                continue
+            if notifier(cles[0], titre, corps, url):
                 n += 1
+                deja.append({**note, "statut": "attente"})
                 log(f"alerte notifiée : {a['titre'][:80]}")
         elif neuf and actif and recent and a["flux_notifier"] and (
                 a["tri"] != "ia" or (a["score"] or 0) >= 0.3 or not a["sujets"]):
@@ -1684,6 +1790,28 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
                              (f"{a['source']} : {resume}" if resume else a["source"])[:300], url)
     db.articles_annonces([a["id"] for a in articles if not a.get("annonce")])
     return n
+
+
+def _suite(a: dict, histoire: dict, deja: list[dict], note: dict, url: str, maintenant: dt.datetime) -> int:
+    """`a` raconte une histoire déjà annoncée : noté sans sonner, sauf une seule « Suite » si l'information change
+    vraiment (et pas dans l'heure qui suit la première alerte). Renvoie 1 si la suite sonne."""
+    racine = _etiquette_de(histoire["cle"])
+    meme = [x for x in deja if x is histoire or _etiquette_de(x["cle"]) == racine or x.get("racine") == racine]
+    dit = " ".join(f"{x['titre']} {x.get('corps') or ''}" for x in meme if x["statut"] != "ignore")
+    fait = _du_neuf(a, dit)
+    suite = f"actu-alerte:suite:{racine}"[:400]
+    suite_faite = any(x["cle"].startswith("actu-alerte:suite:") for x in meme)
+    if fait and histoire["statut"] != "ignore" and not suite_faite and maintenant - (histoire.get("cree_le") or maintenant) >= SUITE_APRES:
+        titre = f"🚨 Suite : {a.get('titre_ia') or a['titre']}"[:120]
+        if notifier(suite, titre, note["corps"], url):
+            deja.append({**note, "cle": _cle_notif(suite), "titre": titre, "statut": "attente", "racine": racine})
+            log(f"alerte : suite de « {racine} » ({fait}) : {a['titre'][:80]}")
+            return 1
+    if not any(x["cle"] == note["cle"] for x in deja):   # déjà noté à un tour précédent : rien à refaire
+        notifier(note["base"], note["titre"], note["corps"], url, statut="ignore")
+        deja.append({**note, "racine": racine})
+        log(f"alerte regroupée avec « {racine} » (sans notification) : {a['titre'][:80]}")
+    return 0
 
 
 # --- Boucle du worker -----------------------------------------------------------------
