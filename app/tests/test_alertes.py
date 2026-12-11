@@ -100,6 +100,8 @@ def base(monkeypatch):
         b["file"][cle] = {"titre": titre, "corps": corps, "statut": statut}
         return True
     monkeypatch.setattr(db, "notifier", notifier)
+    monkeypatch.setattr(db, "notifications_recentes", lambda prefixe, heures=72, compte_id="actuel": [
+        {"cle": k, **v} for k, v in b["file"].items() if k.startswith(prefixe)])
     return b
 
 
@@ -213,3 +215,21 @@ def test_synchro_complete_espacee_la_nuit_et_le_week_end():
     assert worker.intervalle_synchro(h(vendredi, 23)) == 8 * heure                         # vendredi soir = week-end
     assert worker.intervalle_synchro(h(dt.date(2026, 11, 24), 1)) == 5 * heure                # mardi 1 h → 6 h
     assert worker.fin_heures_creuses(h(vendredi, 23)) == h(dt.date(2026, 11, 30), 6)
+
+
+def test_meme_annulation_vue_par_pronote_et_ical_une_seule_notification(base):
+    """Pronote et le lien iCal relèvent chacun l'emploi du temps : la même annulation sonnait deux fois (la
+    matière parfois écrite autrement dans l'iCal)."""
+    r = releve(*SEMAINE)
+    annule = [cours(LUNDI, 8, annule=True, statut="Prof. absent"), *SEMAINE[1:]]
+    ical_avant = [{**c, "matiere": "Réseaux"} for c in r["cours"]]
+    ical_apres = [{**c, "matiere": "Réseaux"} for c in annule]
+    alertes.suivre_cours(r["cours"], r["du"], r["au"], VENDREDI)
+    alertes.suivre_cours(ical_avant, r["du"], r["au"], VENDREDI, cle=alertes.CLE_ICAL)
+    alertes.suivre_cours(annule, r["du"], r["au"], VENDREDI)
+    alertes.suivre_cours(ical_apres, r["du"], r["au"], VENDREDI, cle=alertes.CLE_ICAL)
+    assert envoyees(base) == ["Cours annulé : SISR - RESEAUX"]
+    # Une autre vraie modification vue par la même source sonne toujours
+    salle = [annule[0], cours(LUNDI, 10, "MATHEMATIQUES", "C10", "Mme Calcul"), *SEMAINE[2:]]
+    alertes.suivre_cours(salle, r["du"], r["au"], VENDREDI)
+    assert envoyees(base) == ["Cours annulé : SISR - RESEAUX", "Changement de salle : MATHEMATIQUES"]

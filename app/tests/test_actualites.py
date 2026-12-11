@@ -57,7 +57,20 @@ class Base:
         monkeypatch.setattr(db, "alerte_deja_envoyee", lambda cles, cves, **k: bool(self.envoyees & set(cles)))
         monkeypatch.setattr(db, "articles_annonces", lambda ids: self.annonces.extend(ids))
         monkeypatch.setattr(db, "abonnements_de", lambda compte_id: [{"endpoint": "x"}] if self.abonnes else [])
-        monkeypatch.setattr(db, "notifier", lambda *a, **k: self.notifs.append(a) or True)
+        self.silencieuses, self.cles = [], set()
+
+        def notifier(cle, titre, corps="", url="/", statut="attente", dans=0):
+            if cle in self.cles:
+                return False
+            self.cles.add(cle)
+            (self.notifs if statut == "attente" else self.silencieuses).append((cle, titre, corps, url))
+            self.historique.append({"cle": cle, "titre": titre, "corps": corps, "statut": statut,
+                                    "cree_le": self.horloge})
+            return True
+        self.historique, self.horloge = [], MAINTENANT
+        monkeypatch.setattr(db, "notifier", notifier)
+        monkeypatch.setattr(db, "notifications_recentes", lambda prefixe, heures=72, compte_id=None: [
+            h for h in self.historique if h["cle"].startswith(prefixe)])
         monkeypatch.setattr(db, "etat_valeur", lambda k: None)
         monkeypatch.setattr(db, "formations_actuelles", lambda: ["BTS Services informatiques aux organisations"])
         monkeypatch.setattr(db, "alertes_recentes", lambda jours=7: ["fuite-france-travail"])
@@ -1158,3 +1171,72 @@ def test_regrouper_ne_melange_pas_deux_informations():
                            carte(3, titre="Patch Tuesday de décembre : 60 failles corrigées"),
                            carte(4, titre="Patch Tuesday de novembre : 90 failles corrigées")])
     assert len(cartes) == 4
+
+
+# --- Une histoire = une seule alerte (Anto : « 4 notifications urgentes sur le même événement ») ----------------
+
+def _alerte(i, titre, evenement, score=0.9, **k):
+    return article(i, titre, tri="ia", sujets=[7], score=score, alerte=True, evenement=evenement, **k)
+
+
+def test_meme_fuite_sous_quatre_etiquettes_ne_sonne_qu_une_fois(monkeypatch):
+    b = Base(SUJETS, [
+        _alerte(1, "Fuite de données chez Free : des abonnés touchés", "fuite-free", score=0.95),
+        _alerte(2, "Free confirme une cyberattaque", "free-cyberattaque", source="Numerama"),
+        _alerte(3, "Free Mobile piraté : les données de clients en vente", "free-mobile-piratage", source="01net"),
+        _alerte(4, "Cyberattaque chez l'opérateur Free", "cyberattaque-operateur-free", source="Clubic"),
+        _alerte(5, "Faille critique Cisco ASA CVE-2026-5555 exploitée", "cisco-asa"),   # autre histoire : sonne
+    ])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 2
+    assert [t for _, t, _, _ in b.notifs] == ["🚨 Fuite de données chez Free : des abonnés touchés",
+                                              "🚨 Faille critique Cisco ASA CVE-2026-5555 exploitée"]
+    assert len(b.silencieuses) == 3   # notées (pour reconnaître la suite), sans sonner
+    # Tour suivant (les alertes restent candidates 2 jours) : rien de plus, rien de renoté
+    assert ac.annoncer(MAINTENANT) == 0 and len(b.notifs) == 2 and len(b.silencieuses) == 3
+
+
+def test_une_seule_suite_si_l_info_change_vraiment(monkeypatch):
+    b = Base(SUJETS, [_alerte(1, "Fuite de données chez Free", "fuite-free")])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 1
+    # Dans l'heure : même un fait nouveau attend (les premiers sites se répètent)
+    b.articles_.append(_alerte(2, "Free : 19 millions d'abonnés touchés", "free-abonnes", source="Numerama"))
+    assert ac.annoncer(MAINTENANT + dt.timedelta(minutes=20)) == 0
+    # Deux heures après, une nouvelle source qui ne dit rien de neuf : silence
+    b.articles_.append(_alerte(3, "Fuite chez Free : ce que l'on sait", "fuite-free-2", source="Clubic"))
+    b.articles_.remove(b.articles_[1])
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=2)) == 0
+    # Puis une vraie nouveauté (l'ampleur) : UNE suite
+    b.articles_.append(_alerte(4, "Free : 19 millions d'abonnés touchés", "free-ampleur", source="01net"))
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=3)) == 1
+    assert b.notifs[-1][0] == "actu-alerte:suite:fuite-free" and b.notifs[-1][1].startswith("🚨 Suite : Free")
+    # Une autre nouveauté ensuite (confirmation) : notée, plus de son
+    b.articles_.append(_alerte(5, "Free confirme la fuite", "free-confirme", source="Le Monde"))
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=5)) == 0 and len(b.notifs) == 2
+
+
+def test_cve_differentes_meme_editeur_deux_histoires(monkeypatch):
+    b = Base(SUJETS, [_alerte(1, "Cisco : faille CVE-2026-1111 exploitée", "cisco-faille"),
+                      _alerte(2, "Cisco : faille CVE-2026-2222 exploitée", "cisco-faille-2")])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 2
+
+
+def test_au_dela_de_trois_histoires_par_jour_seules_les_tres_graves_sonnent(monkeypatch):
+    b = Base(SUJETS, [_alerte(1, "Panne mondiale Cloudflare", "panne-cloudflare", score=0.97),
+                      _alerte(2, "Fuite à la BRED", "fuite-bred", score=0.96),
+                      _alerte(3, "Faille Exchange exploitée", "exchange-faille", score=0.95),
+                      _alerte(4, "Fuite chez Decathlon", "fuite-decathlon", score=0.85),       # notée sans sonner
+                      _alerte(5, "Avis ANSSI : couper les VPN Ivanti", "anssi-ivanti", score=0.92)])  # très grave
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 4
+    assert "🚨 Fuite chez Decathlon" not in [t for _, t, _, _ in b.notifs]
+    assert [t for _, t, _, _ in b.silencieuses] == ["🚨 Fuite chez Decathlon"]
+
+
+def test_alerte_exige_un_score_de_0_8():
+    r = ac.lire_reponse('[{"id": 1, "sujets": ["S1"], "score": 0.7, "alerte": true, "evenement": "x"},'
+                        ' {"id": 2, "sujets": ["S1"], "score": 0.85, "alerte": true, "evenement": "y"}]',
+                        {1, 2}, {"S1": 7})
+    assert r[1]["alerte"] is False and r[2]["alerte"] is True

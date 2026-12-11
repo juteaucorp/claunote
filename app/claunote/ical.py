@@ -26,7 +26,7 @@ PARIS = emploi_du_temps.PARIS
 JOURS = 28                # comme la synchro Pronote
 TAILLE_MAX = 5_000_000    # un emploi du temps d'une année fait quelques centaines de Ko
 UA = "Mozilla/5.0 (compatible; Claunote/1.0; agenda personnel)"
-CLE_RELEVE = "ical_cours"  # relevé des alertes de cours modifiés, à part de celui de Pronote
+CLE_RELEVE = "ical_cours"  # = alertes.CLE_ICAL ; relevé des alertes de cours modifiés, à part de celui de Pronote
 
 ANNULE = re.compile(r"annul|prof\.? absent|absence (du |de l')?prof|supprim", re.I)
 DISPENSE = re.compile(r"dispens", re.I)

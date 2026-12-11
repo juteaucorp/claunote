@@ -25,6 +25,9 @@ from claunote import db, emploi_du_temps, journal
 PARIS = emploi_du_temps.PARIS
 SEMAINE = dt.timedelta(days=7)
 GROUPER = 3   # à partir de 3 changements le même jour (prof absent toute la journée) : une seule notification
+CLE_ICAL = "ical_cours"   # relevé du lien iCal de secours (ical.CLE_RELEVE ; ical importe ce module)
+MARQUE_ICAL = ":ical"     # fin de clé d'une alerte vue par le lien iCal
+DEJA_HEURES = 24
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
 
 
@@ -168,6 +171,20 @@ def _du_compte(cle: str) -> str:
     return cle if _origine() else f"{cle}@{int(db.compte_actuel())}"[:400]
 
 
+def _creneau(c: dict) -> str:
+    """« |2026-11-23T08:00: », tel que dans la clé (changements() garde le début en heure de Paris)."""
+    return f"|{c['debut']:%Y-%m-%dT%H:%M}:"
+
+
+def _deja_signale(c: dict, deja: list[dict], ical: bool) -> bool:
+    """Le même changement (même créneau, même genre : « Cours annulé »…) déjà signalé par l'AUTRE source : Pronote
+    et le lien iCal relèvent chacun l'emploi du temps et voyaient tous deux l'annulation (deux notifications, la
+    matière parfois écrite autrement). Une seconde vraie modification vue par la même source sonne toujours."""
+    creneau = _creneau(c)
+    return any(creneau in n["cle"] and (MARQUE_ICAL in n["cle"]) != ical
+               and n["titre"].split(" : ")[0] == c["quoi"] for n in deja)
+
+
 def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
                  maintenant: dt.datetime | None = None, cle: str = "pronote_cours") -> list[dict]:
     """Relevé reçu → alertes des cours modifiés ; garde le relevé pour la prochaine fois. Renvoie les changements.
@@ -191,8 +208,19 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
     garde["cours"] = [c for c in garde["cours"] if (_date(c.get("debut")) or aujourd_hui) >= aujourd_hui]
     db.etat_ecrire(db.cle_du_compte(cle), json.dumps(garde))
     if trouves and _actif():
-        for jour in sorted({c["jour"] for c in trouves}):
-            du_jour = [c for c in trouves if c["jour"] == jour]
+        ical = cle == CLE_ICAL
+        deja = db.notifications_recentes("edt:", DEJA_HEURES)
+        a_dire = []
+        for c in trouves:
+            if ical:
+                c["cle"] += MARQUE_ICAL
+            if _deja_signale(c, deja, ical):
+                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda", statut="ignore")
+                log(f"déjà signalé par {'Pronote' if ical else 'le lien iCal'} : {c['titre']}")
+            else:
+                a_dire.append(c)
+        for jour in sorted({c["jour"] for c in a_dire}):
+            du_jour = [c for c in a_dire if c["jour"] == jour]
             if len(du_jour) < GROUPER:
                 for c in du_jour:
                     db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda")
@@ -204,6 +232,8 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
                      else f"{len(du_jour)} cours modifiés {quand}")
             corps = " · ".join(f"{c['debut']:%H:%M} {c['matiere']} : {c['quoi'].lower()}" for c in du_jour)
             db.notifier(_du_compte(f"edt:{jour}:groupe:{empreinte}"), titre, corps[:300], "/agenda")
+            for c in du_jour:   # chaque changement est connu : l'autre source ne le redira pas seul
+                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda", statut="ignore")
     return trouves
 
 
