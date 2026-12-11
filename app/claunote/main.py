@@ -38,7 +38,7 @@ from claunote import (nombres, code_couleur, article_complet, mesure, restaurati
                       stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
 from claunote.kdrive import KDrive, KDriveIndisponible
-from claunote.jsonrapide import ReponseJSON as JSONResponse   # orjson (voir jsonrapide.py)
+from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
 
 INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID", "0"))
 ETUDES_ID = int(os.environ.get("KDRIVE_ETUDES_ID", "0"))
