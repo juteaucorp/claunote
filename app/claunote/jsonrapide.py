@@ -1,41 +1,46 @@
-"""JSON rapide (orjson, 5 à 10 fois plus rapide que le module json) aux deux endroits où il en passe beaucoup :
+"""JSON des colonnes jsonb et des réponses JSON, par le module json de Python.
 
-    PostgreSQL ── colonnes jsonb (articles, révisions, réglages…) ──► psycopg ──► loads/dumps orjson
+    PostgreSQL ── colonnes jsonb (articles, révisions, réglages…) ──► psycopg ──► loads/dumps
     pages ──────── réponses JSON (hors ligne, Actualités, HTMX…) ──► ReponseJSON
 
-Même résultat qu'avant : UTF-8 sans \\uXXXX, clés non textuelles (ex. {1: …}) converties en texte comme json,
-dates écrites en ISO. Repli sur le module json pour ce qu'orjson refuse (entiers géants, sous-classes exotiques).
+orjson (ajouté en #191-#193) est RETIRÉ le 2026-12-11 : quatre failles publiées sans version corrigée
+(CVE-2026-111182, -111186, -111189, -120506 : débordement de tampon dans dumps() sur des chaînes choisies
+par un attaquant, clés confondues dans loads()). Ici passent des articles RSS et des textes d'autres comptes :
+le module json, plus lent mais sûr, le remplace. Même sortie qu'avant : UTF-8 sans \\uXXXX, compact,
+clés non textuelles converties en texte, dates en ISO (« 2026-12-11T09:00:00+00:00 »).
 """
+import datetime as dt
 import json
+import uuid
 
-import orjson
 from fastapi.responses import JSONResponse
 
-OPTIONS = orjson.OPT_NON_STR_KEYS
+
+def _autre(obj):
+    """Ce que json ne sait pas écrire : dates en ISO (comme orjson), UUID et le reste en texte."""
+    if isinstance(obj, (dt.datetime, dt.date, dt.time)):
+        return obj.isoformat()
+    if isinstance(obj, uuid.UUID):
+        return str(obj)
+    return str(obj)
 
 
 def dumps(obj) -> str:
-    try:
-        return orjson.dumps(obj, option=OPTIONS).decode()
-    except TypeError:
-        return json.dumps(obj, ensure_ascii=False, default=str)
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=_autre)
 
 
 def loads(texte):
-    return orjson.loads(texte)
+    return json.loads(texte)
 
 
 class ReponseJSON(JSONResponse):
-    """JSONResponse de FastAPI, sérialisé par orjson."""
+    """JSONResponse de FastAPI, qui écrit aussi les dates (en ISO)."""
     def render(self, content) -> bytes:
-        try:
-            return orjson.dumps(content, option=OPTIONS)
-        except TypeError:
-            return super().render(content)
+        return dumps(content).encode()
 
 
 def installer_psycopg():
-    """Colonnes json/jsonb lues et écrites par orjson (pour toutes les connexions, appelé à l'import de db)."""
+    """Colonnes json/jsonb lues et écrites par ce module (pour toutes les connexions, appelé à l'import de db)."""
     from psycopg.types.json import set_json_dumps, set_json_loads
     set_json_dumps(dumps)
     set_json_loads(loads)
