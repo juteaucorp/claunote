@@ -26,8 +26,6 @@ pillow-heif==1.9.0
 rapidfuzz==3.14.7
 # « Lire ici » dans Actualités : texte complet d'un article sans pub ni menus (voir article_complet.py)
 trafilatura==2.4.0
-# JSON 5 à 10 fois plus rapide : colonnes jsonb et réponses JSON (voir jsonrapide.py)
-orjson==3.13.0
 # Journaux lisibles et filtrables par compte et par tâche (voir journal.py)
 structlog==26.1.0
 # Double authentification des admins : QR code de l'appli 2FA (voir verrou.py)
