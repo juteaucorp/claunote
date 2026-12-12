@@ -315,6 +315,8 @@
   .bandeau { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; border-color: var(--alerte); }
   .bandeau a, .bandeau .bandeau-texte { flex: 1 1 220px; display: flex; gap: 12px; align-items: flex-start; text-decoration: none; color: var(--texte); }
   .bandeau svg { flex: none; color: var(--alerte); margin-top: 2px; }
+  .bandeau-mise { border-color: var(--accent); }
+  .bandeau-mise svg { color: var(--accent-plein, var(--accent)); }
   .bandeau button { flex: none; margin: 0; }
   .fil { color: var(--doux); font-size: .9rem; margin: 0 0 6px; }
   .fil a { color: var(--doux); }
@@ -775,6 +777,23 @@
     })();
   </script>{% endif %}
   {% if not sans_nav %}<p id="retour-scan" class="carte accent"></p>
+  {# Mise à jour en cours : tous les comptes la voient, avec le temps restant (fin retenue pour la page de maintenance) #}
+  {% set mise = bandeau_mise_a_jour() %}
+  <div id="maj-mise-a-jour" class="maj" data-fin="{{ mise.fin if mise else '' }}">{% if mise %}<div class="carte bandeau bandeau-mise"><div class="bandeau-texte">{{ icone('etat', 20) }}<span><strong>{{ mise.texte }}</strong><br><span class="doux">{{ mise.detail }}</span></span></div></div>{% endif %}</div>
+  <script>
+    // La page de maintenance (servie site arrêté, même origine) relit cette fin estimée si elle ne peut pas la demander
+    (() => {
+      const retenir = () => {
+        const el = document.getElementById("maj-mise-a-jour");
+        try {
+          if (el && el.dataset.fin) localStorage.setItem("claunote-maj", JSON.stringify({ fin: el.dataset.fin, le: Date.now() }));
+          else if (el) localStorage.removeItem("claunote-maj");
+        } catch (_) {}
+      };
+      retenir();
+      document.addEventListener("claunote:maj", (e) => { if (e.detail && e.detail.id === "maj-mise-a-jour") retenir(); });
+    })();
+  </script>
   {% set panne = bandeau_compte() if not chemin.startswith('/etat') else None %}
   {# Admin : détail, lien Serveur et « Réessayer ». Autres comptes : une phrase neutre, sans lien ni bouton admin #}
   <div id="maj-bandeau" class="maj">{% if panne %}<div class="carte bandeau">{% if panne.lien %}<a href="{{ panne.lien }}">{% else %}<div class="bandeau-texte">{% endif %}{{ icone('etat', 20) }}<span><strong>{{ panne.texte }}</strong>{% if panne.detail %}<br><span class="doux">{{ panne.detail }}</span>{% endif %}</span>{% if panne.lien %}</a>{% else %}</div>{% endif %}{% if panne.reessayer %}<button hx-post="/claude/reessayer" hx-target="#retour-scan" hx-swap="innerHTML" title="Un tout petit appel à Claude : s'il répond, la file repart. Aucun crédit acheté.">Réessayer</button>{% endif %}</div>{% endif %}</div>

@@ -14,6 +14,9 @@
 // (un test vérifie qu'il est à jour). Déploiement : docs/page-de-maintenance.md.
 
 const PAGE = "__PAGE__";
+// Version du Worker, transmise au site à chaque requête (en-tête x-claunote-worker) : la page Réglages → Serveur →
+// Mise à jour dit s'il est installé et à jour. À augmenter à chaque changement (et dans appareils.WORKER_VERSION).
+const VERSION = "2";
 const EN_TETES = {
   "cache-control": "no-store",
   "retry-after": "15",
@@ -52,7 +55,9 @@ export default {
   async fetch(request) {
     let reponse;
     try {
-      reponse = await fetch(request);
+      const versSite = new Request(request);
+      versSite.headers.set("x-claunote-worker", VERSION);
+      reponse = await fetch(versSite);
     } catch (e) {
       return maintenance(request, "injoignable");
     }

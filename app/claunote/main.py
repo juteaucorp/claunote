@@ -350,6 +350,8 @@ async def garde_internet(request: Request, call_next):
         raison = securite.refus_internet(request)
         if raison:
             return Response(f"accès refusé ({raison})", status_code=403)
+        if appareils.source_cloudflare(request):
+            appareils.noter_worker(request)
     return await call_next(request)
 
 
@@ -622,6 +624,27 @@ def bandeau_compte() -> dict | None:
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.globals["bandeau_compte"] = bandeau_compte
+
+
+def bandeau_mise_a_jour() -> dict | None:
+    """Bandeau de tous les comptes (invités compris) pendant une mise à jour lancée par l'admin : ce qui se passe et
+    le temps restant estimé. La fin estimée est aussi retenue sur l'appareil pour la page de maintenance."""
+    m = maj.en_cours_pour_tous()
+    if not m:
+        return None
+    texte = "Claunote redémarre" if m["redemarrage"] else "Mise à jour de Claunote en cours"
+    if m["reste"] is None:
+        detail = "Le site peut se couper un instant : rien n'est perdu, la page revient toute seule."
+    elif m["reste"] == 0:
+        detail = "Presque fini : un peu plus long que d'habitude. Rien n'est perdu."
+    else:
+        fin = _heure_fr(m["fin"].astimezone(pronote.PARIS))
+        detail = (f"Encore environ {m['reste']} min (fin vers {fin}). Le site peut se couper un instant : "
+                  "rien n'est perdu, la page revient toute seule.")
+    return {"texte": texte, "detail": detail, "fin": m["fin"].isoformat() if m["fin"] else ""}
+
+
+templates.env.globals["bandeau_mise_a_jour"] = bandeau_mise_a_jour
 
 
 # Fichiers statiques versionnés (« /static/animations.js?v=… ») : après une mise à jour, le navigateur et Cloudflare
@@ -2199,6 +2222,7 @@ def page_tes_donnees(request: Request):
 
 def _contexte_maj(request: Request, **plus) -> dict:
     return {"present": maj.present(), "e": maj.etat(), "journal": maj.journal(),
+            "worker_cf": appareils.worker_maintenance(),
             "heure": lambda d: _heure_fr(d.astimezone(pronote.PARIS)), **plus}
 
 

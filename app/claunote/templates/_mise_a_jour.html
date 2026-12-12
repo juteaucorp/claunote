@@ -15,10 +15,12 @@
 {% if e.en_cours %}
   <div class="carte action-maj">
     <strong>{{ 'En attente du service maj…' if e.en_attente else (e.message or 'En cours…') }}</strong>
-    {% if e.debut %}<p class="doux">Commencée {{ heure(e.debut) }}.</p>{% endif %}
+    {% if e.debut %}<p class="doux">Commencée {{ heure(e.debut) }}.{% if e.fin_estimee %} <strong>Fin estimée vers {{ heure(e.fin_estimee) }}</strong>
+      (d'après la durée des mises à jour précédentes).{% endif %}</p>{% endif %}
     <p><strong>N'exécute aucune commande sur la VM pendant ce temps</strong> (même si une page te le propose) :
       deux constructions en même temps peuvent saturer la machine.</p>
-    <p class="doux">Le site se coupe une minute au redémarrage : cette page se reconnecte toute seule. Le worker finit
+    <p class="doux">Tous les comptes voient un bandeau avec le temps restant, puis la page de maintenance pendant la
+      coupure. Le site se coupe une minute au redémarrage : cette page se reconnecte toute seule. Le worker finit
       le document en cours avant de redémarrer. Une mise à jour qui reconstruit le service lecture peut prendre
       plus de 10 minutes.</p>
   </div>
@@ -74,6 +76,22 @@
     <button {{ 'disabled' if e.en_cours or not present }}>Vérifier maintenant</button>
   </form>
 </div>
+
+{% if worker_cf %}
+<div class="carte">
+  <strong>Page de maintenance par Internet</strong>
+  {% if worker_cf.etat == 'ok' %}
+    <p style="color: var(--ok)">Worker Cloudflare installé et à jour (version {{ worker_cf.version }}).</p>
+  {% else %}
+    <p class="alerte"><strong>Worker Cloudflare {{ "à mettre à jour (version " ~ worker_cf.version ~ ")" if worker_cf.etat == 'ancien' else "pas installé" }}.</strong></p>
+    <p class="doux">Pendant une mise à jour, la page de maintenance s'affiche déjà par Internet. Sans le Worker, une
+      <strong>erreur Cloudflare</strong> remplace encore la page quand le tunnel ou la VM sont coupés :
+      <a href="https://github.com/juteaucorp/claunote/blob/main/docs/page-de-maintenance.md#installer-le-worker-cloudflare-une-fois-10-minutes" target="_blank" rel="noopener">l'installer
+      ou recoller son code (10 min)</a>.</p>
+  {% endif %}
+  <p class="doux">D'après la dernière visite par Internet ({{ heure(worker_cf.le) }}).</p>
+</div>
+{% endif %}
 
 <form class="carte admin-maj" hx-post="/mise-a-jour/mettre_a_jour" hx-target="#bloc-maj" hx-swap="outerHTML">
   <strong>Actions admin</strong>

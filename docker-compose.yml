@@ -7,14 +7,17 @@ x-journaux: &journaux
 # Sécurité des conteneurs (recommandations ANSSI pour Docker) :
 #   - aucun conteneur en root quand l'image le permet (web, worker, lecture, pronote, cloudflared), sinon root
 #     sans aucun privilège système (cap_drop: ALL) ; personne ne peut en gagner (no-new-privileges) ;
-#   - disque du conteneur en lecture seule là où rien n'y écrit (caddy, cloudflared, pronote, permissions) ;
+#   - disque du conteneur en lecture seule là où rien n'y écrit (caddy, relais, cloudflared, pronote, permissions) ;
 #   - nombre de processus borné (pids_limit) : une boucle folle ne peut pas étouffer la VM ;
 #   - réseaux séparés : chacun ne voit que les services auxquels il parle.
 #
-#   Internet / VPN                                                       Internet (sortie seulement)
-#        │                                                                        ▲
-#   ┌────┴──────── exposition ─────────┐                     ┌──────────── sortie ────────────┐
-#   │ caddy   cloudflared   web ───────┼──┐               ┌──┼─ worker  pronote  ollama  lecture │  (+ maj)
+#   Internet ─▶ ┌── cloudflare ──────────┐
+#               │ cloudflared ─▶ relais  │
+#               └──────────────────┬─────┘
+#   VPN                            │                                        Internet (sortie seulement)
+#        │                         │                                                     ▲
+#   ┌────┴──────── exposition ─────┴───┐                     ┌──────────── sortie ────────────┐
+#   │ caddy   relais          web ─────┼──┐               ┌──┼─ worker  pronote  ollama  lecture │  (+ maj)
 #   └──────────────────────────────────┘  │               │  └────────────────────────────────┘
 #                     ┌──────── base (interne, sans Internet) ────────┐
 #                     │  web   worker   db                            │
@@ -22,7 +25,8 @@ x-journaux: &journaux
 #                     ┌──────── services (interne, sans Internet) ────┐
 #                     │  web   worker   pronote   ollama   lecture    │
 #                     └───────────────────────────────────────────────┘
-#   La base ne parle qu'au site et au worker, jamais à Internet ; Caddy et cloudflared ne voient que le site.
+#   La base ne parle qu'au site et au worker, jamais à Internet ; Caddy et le relais ne voient que le site ;
+#   cloudflared ne voit que le relais.
 x-durci: &durci
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -95,11 +99,17 @@ services:
     # Sécurité : utilisateur claunote (pas root, voir app/Dockerfile), aucun privilège système, aucun moyen d'en gagner
     <<: *durci
     pids_limit: 1024   # sessions Claude, OCR et PDF en même temps : large
-    networks: [exposition, base, services]
+    networks:
+      exposition:
+        aliases: [claunote-site]   # nom unique pour le relais (qui porte lui-même le nom « web » côté tunnel)
+      base:
+      services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db/${POSTGRES_DB}
       CACHE_DIR: /cache
+      # Par Internet, les requêtes arrivent du relais (devant cloudflared) : lui seul peut porter les en-têtes cf-*
+      CLAUNOTE_CLOUDFLARED: ${CLAUNOTE_CLOUDFLARED:-relais}
     ports:
       - "${BIND_ADDR:-127.0.0.1}:8000:8000"   # IP de la VM sur ton VPN, jamais 0.0.0.0
     volumes:
@@ -145,7 +155,7 @@ services:
     <<: *durci   # image sans root (utilisateur nonroot)
     read_only: true
     pids_limit: 256
-    networks: [exposition]   # Cloudflare et le site, rien d'autre
+    networks: [cloudflare]   # Internet et le relais, rien d'autre
     command: tunnel --no-autoupdate run
     environment:
       # Jeton du tunnel : celui du .env s'il y en a un (prioritaire), sinon celui réglé sur le site
@@ -153,8 +163,32 @@ services:
       TUNNEL_TOKEN_FILE: /tunnel/token
     volumes:
       - tunnel:/tunnel:ro
-    depends_on: [web]
-    # pas de port publié : il joint web:8000 sur le réseau Docker
+    depends_on: [relais]
+    # pas de port publié : il joint « web:8000 » sur le réseau Docker… qui est le relais (voir ci-dessous)
+
+  relais:
+    # Entre cloudflared et le site : quand le site redémarre (mise à jour), c'est lui qui répond par Internet avec
+    # la page de maintenance et le temps restant, au lieu de l'erreur Cloudflare « 502 Bad gateway ».
+    #   Cloudflare ─▶ cloudflared ─▶ relais (« web:8000 » sur le réseau cloudflare) ─▶ site (claunote-site:8000)
+    #                                   └─ site muet : page de maintenance (infra/maintenance)
+    # Il garde le nom « web » côté tunnel : la route du tableau de bord Cloudflare (HTTP web:8000) ne change pas.
+    # Il transmet les en-têtes cf-* tels quels : le site le reconnaît comme cloudflared (CLAUNOTE_CLOUDFLARED).
+    # Ne dépend pas du site : il reste allumé quand le site redémarre.
+    image: caddy:2.11-alpine
+    profiles: [tunnel]
+    restart: unless-stopped
+    logging: *journaux
+    <<: *durci   # port 8000 : aucun privilège système nécessaire
+    read_only: true
+    tmpfs: [/tmp, /config, /data]
+    pids_limit: 256
+    networks:
+      cloudflare:
+        aliases: [web]
+      exposition:
+    volumes:
+      - ./infra/caddy/Caddyfile.relais:/etc/caddy/Caddyfile:ro
+      - ./infra/maintenance:/srv/maintenance:ro
 
   worker:
     build: ./app
@@ -268,7 +302,8 @@ services:
       - maj:/maj
 
 networks:
-  exposition:   # Caddy, cloudflared → site (ports publiés ici)
+  exposition:   # Caddy, relais → site (ports publiés ici)
+  cloudflare:   # cloudflared → relais (et Internet pour joindre Cloudflare)
   base:         # site, worker → base de données
     internal: true
   services:     # site, worker → Pronote, Ollama, lecture
