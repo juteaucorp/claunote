@@ -17,7 +17,8 @@
 </div>
 
 <div class="carte">
-  <strong>Protections actives</strong>
+  <details class="protections-repli">
+  <summary><strong>Protections actives</strong> <span class="doux">· 5</span></summary>
   <ul class="protections">
     <li>{{ icone('check', 18) }}<span>Par Internet : <strong>appareil approuvé</strong> obligatoire, puis mot de passe, empreinte ou visage.</span></li>
     <li>{{ icone('check', 18) }}<span>Pays acceptés par Internet : <strong>{{ e.pays|join(', ') if e.pays else 'tous (CLAUNOTE_PAYS=*)' }}</strong>, même si la règle Cloudflare saute.</span></li>
@@ -25,6 +26,7 @@
     <li>{{ icone('check', 18) }}<span>Mot de passe par défaut <strong>refusé par Internet</strong>.</span></li>
     <li>{{ icone('check', 18) }}<span>Requêtes venues d'un autre site refusées (CSRF), pas de script ni d'image venus d'ailleurs (CSP).</span></li>
   </ul>
+  </details>
   {% if e.verrou or e.bannis %}
   <p class="alerte">{% if e.verrou %}Connexions par Internet fermées encore {{ e.verrou // 60 + 1 }} min. {% endif %}
     {% if e.bannis %}Adresses bannies : {% for ip, reste in e.bannis %}<code>{{ ip }}</code> ({{ reste // 3600 }} h {{ (reste % 3600) // 60 }} min){{ ', ' if not loop.last }}{% endfor %}.{% endif %}</p>
@@ -34,9 +36,10 @@
 
 <div class="carte">
   <strong>Alertes sur le téléphone</strong>
+  <details class="aide-repliee"><summary>Lesquelles ?</summary>
   <p class="doux">Tout de suite, même pendant les heures de silence : nouvel appareil, connexion par Internet, échecs répétés,
-    pays non autorisé, cookie refusé, requête d'un autre site, erreurs du serveur en rafale…
-    {% if not abonnes %}<br><strong>Aucun appareil abonné aux notifications</strong> : active-les sur la page <a href="/notifications">Notifications</a>.{% endif %}</p>
+    pays non autorisé, cookie refusé, requête d'un autre site, erreurs du serveur en rafale…</p></details>
+  <p class="doux">{% if not abonnes %}<strong>Aucun appareil abonné aux notifications</strong> : active-les sur la page <a href="/notifications">Notifications</a>.{% endif %}</p>
   <div class="actions" style="margin: 0">
     <form method="post" action="/securite/alertes" style="margin: 0">
       <input type="hidden" name="actives" value="{{ '0' if alertes_actives else '1' }}">
@@ -49,9 +52,7 @@
 <div class="carte" id="cloudflare">
   <strong>Cloudflare : arrêté avant ta VM</strong>
   {% if not cf_actif %}
-  <p class="doux">Éteint. Avec un jeton Cloudflare <strong>en lecture seule</strong>, tu vois ici ce que Cloudflare bloque
-    (géoblocage, limite de débit sur la connexion, robots), avec une alerte sur un pic d'attaques.
-    À régler dans <a href="/reglages/installation#cloudflare">Réglages → Configuration du site → Accès par Internet</a>.</p>
+  <p class="doux">Éteint. À régler dans <a href="/reglages/installation#cloudflare">Réglages → Configuration du site → Accès par Internet</a>.</p>
   {% else %}
   {% set r = cf.resume %}
   {% if cf.erreur %}<p class="alerte">{{ cf.erreur }}</p>{% endif %}
@@ -125,6 +126,10 @@
   .tuile strong { font-size: 1.6rem; }
   .tuile span { color: var(--doux); font-size: .9rem; }
   .tuile.rouge strong { color: var(--alerte); }
+  .protections-repli > summary { cursor: pointer; list-style: none; }
+  .protections-repli > summary::-webkit-details-marker { display: none; }
+  .protections-repli > summary::after { content: "›"; display: inline-block; margin-left: 6px; color: var(--doux); transition: transform .2s; }
+  .protections-repli[open] > summary::after { transform: rotate(90deg); }
   .protections { list-style: none; padding: 0; margin: 8px 0 0; }
   .protections li { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
   .protections svg { flex: none; color: var(--ok); margin-top: 2px; }

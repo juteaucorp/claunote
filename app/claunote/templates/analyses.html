@@ -10,7 +10,7 @@
 
 <div class="carte en-ce-moment">
   <div class="rangee">
-    <span class="point {{ 'pause' if r.pause else ('actif' if s.en_cours else 'ok') }}"></span>
+    <span class="point {{ 'pause' if r.pause else ('actif' if s.en_cours else ('ko' if not s.vivant else 'ok')) }}"></span>
     <div class="corps">
       {% if r.pause %}<strong>Analyses en pause</strong>
         <div class="doux">{% if s.en_cours %}Fin en cours : {{ s.en_cours|join(', ') }}{% else %}Rien ne tourne. Les révisions et les rangements continuent.{% endif %}</div>
