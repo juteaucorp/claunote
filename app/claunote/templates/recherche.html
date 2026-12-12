@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}Recherche{% if q %} : {{ q }}{% endif %}{% endblock %}
 {% block contenu %}
 {% macro lien(cle, nom) %}<a href="/recherche?{{ ({'q': q, 'dans': cle} if cle else {'q': q})|urlencode }}" class="{{ 'actif' if dans == cle }}"{% if dans == cle %} aria-current="page"{% endif %}>{{ nom }}{% if cle in trouves %} <span class="nb">{{ (trouves[cle] ~ ('+' if trouves[cle] >= 40 and cle != 'cours' else '')) if trouves[cle] < 1000 else trouves[cle]|abrege }}</span>{% endif %}</a>{% endmacro %}
 {% macro sens(r) %}{% if r.par_sens %}<span class="pastille-sens" title="Trouvé par le sens, sans forcément les mêmes mots">≈ par le sens</span>{% endif %}{% endmacro %}
-{% macro partage(r) %}{% if r.compte_id and moi_id and r.compte_id != moi_id %}<span class="pastille-partage">🌐 {{ r.auteur or 'Partagé' }}</span>{% endif %}{% endmacro %}
+{% macro partage(r) %}{% if r.compte_id and moi_id and r.compte_id != moi_id %}<span class="pastille-partage">{{ icone('public', 12) }} {{ r.auteur or 'Partagé' }}</span>{% endif %}{% endmacro %}
 {% macro carte_cours(r) %}
 <div class="carte resultat">
   <a href="/doc/{{ r.id }}"><strong>{{ r.titre or r.nom }}</strong></a>{{ sens(r) }}{{ partage(r) }}

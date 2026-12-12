@@ -10,7 +10,7 @@
   {% if rev.matiere %}<span class="doux">{{ rev.matiere }}{% if rev.niveau %} · {{ rev.niveau }}{% endif %}</span>{% endif %}
 </div>
 <h1>{{ rev.sujet }}</h1>
-<p class="doux meta">🌐 Partagé par <strong>{{ rev.auteur }}</strong> · lecture seule
+<p class="doux meta">{{ icone('public', 14) }} Partagé par <strong>{{ rev.auteur }}</strong> · lecture seule
   {% if rev.cree_le %}· créé le {{ (rev.cree_le|paris)[:10] }}{% endif %}</p>
 {% set base = '/partages/revision/' ~ rev.id %}
 {% set nom_pdf = (genres[rev.genre] ~ ' ' ~ rev.sujet)|replace('/', '-') ~ '.pdf' %}

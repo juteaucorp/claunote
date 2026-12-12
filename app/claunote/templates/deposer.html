@@ -8,7 +8,7 @@
 {% if envoyes %}
 <div class="carte accent">
   <strong>{{ envoyes|length }} fichier{{ 's' if envoyes|length > 1 }} envoyé{{ 's' if envoyes|length > 1 }} dans l'inbox.</strong>
-  L'analyse démarre dans quelques secondes ; les documents apparaîtront dans la Bibliothèque
+  L'analyse démarre dans quelques secondes ; les documents apparaîtront dans Cours
   ou dans « À vérifier ».
   <details><summary>Voir la liste</summary><ul>{% for e in envoyes %}<li>{{ e }}</li>{% endfor %}</ul></details>
 </div>

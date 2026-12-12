@@ -849,7 +849,7 @@ def test_page_recherche_filtres_et_categories(client, monkeypatch):
     assert 'el.disabled = true' in r.text   # les filtres vides ne partent plus dans l'adresse
     r = client.get("/actualites/sources")
     assert r.status_code == 200
-    assert r.text.index(">IT<") < r.text.index(">Podcast<") and "🎙 Tech Café" in r.text
+    assert r.text.index(">IT<") < r.text.index(">Podcast<") and "</svg> Tech Café" in r.text
 
 
 def test_ranger_une_source_dans_une_categorie(client, monkeypatch):

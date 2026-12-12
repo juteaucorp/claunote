@@ -91,7 +91,7 @@
   <ul class="carte lignes flux">
     {% for f in liste %}
     <li id="f{{ f.id }}">
-      <div class="corps"><a href="/actualites?flux={{ f.id }}"><strong>{% if f.media == 'audio' %}🎙 {% elif f.media == 'video' %}▶ {% endif %}{{ f.titre or f.url }}</strong></a>
+      <div class="corps"><a href="/actualites?flux={{ f.id }}"><strong>{% if f.media == 'audio' %}{{ icone('micro', 14) }} {% elif f.media == 'video' %}{{ icone('video', 14) }} {% endif %}{{ f.titre or f.url }}</strong></a>
         <div class="doux">{% if f.sujet %}recherche du sujet « {{ f.sujet }} » · {% endif %}{{ f.n }} article{{ 's' if f.n > 1 }}{% if f.non_lus %} · {{ f.non_lus }} non lu{{ 's' if f.non_lus > 1 }}{% endif %}{% if f.dernier %} · dernier le {{ f.dernier.astimezone(paris).strftime('%d/%m') }}{% endif %}
           {% if f.releve_le %} · relevé {{ f.releve_le.astimezone(paris).strftime('%d/%m %H:%M') }}{% else %} · premier relevé en attente{% endif %}</div>
         {% if f.erreur %}<div class="alerte">{{ f.erreur }}{% if f.echecs > 1 %} ({{ f.echecs }} fois de suite){% endif %}</div>{% endif %}

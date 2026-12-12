@@ -21,7 +21,7 @@
   {% if rev.score %}<span class="etat ok">Dernier score : {{ rev.score.bonnes }}/{{ rev.score.total }}</span>
   {% elif rev.fait_le %}<span class="etat ok">Fait le {{ (rev.fait_le|paris)[:10] }}</span>{% endif %}
   {% if matieres_ailleurs %}<a class="etat" href="#sources" title="Avant le web, l'IA a cherché dans tes autres matières : ce qu'elle en a repris est cité avec son repère">📚 Aussi vu en {{ matieres_ailleurs|join(', ') }}</a>{% endif %}
-  {% if web %}<a class="etat" href="#sources" title="Tes cours restent la base ; le web a servi à compléter ou vérifier">🌐 Complété avec le web · {{ web|length }}</a>{% endif %}
+  {% if web %}<a class="etat" href="#sources" title="Tes cours restent la base ; le web a servi à compléter ou vérifier">{{ icone('public', 14) }} Complété avec le web · {{ web|length }}</a>{% endif %}
   {% if ajout_ia %}<span class="etat" title="Tes cours ne couvraient pas tout : l'IA a complété, chaque ajout est marqué">✚ Complété hors de tes cours</span>{% endif %}
   {% if rev.strict %}<span class="etat" title="Demandé sans rien ajouter hors de tes cours">Strictement tes cours</span>{% endif %}
 </p>

@@ -2,11 +2,11 @@
 {# Liste des notes : en sections (épinglées, puis par matière) sans recherche ni filtre, sinon à plat #}
 {% macro carte_note(n, avec_matiere=true, partagee=false) %}
 <a class="note-carte carte{{ ' carte-partagee' if partagee }}" href="{{ '/partages/note/' if partagee else '/notes/' }}{{ n.id }}">
-  <strong class="note-titre">{% if n.epinglee %}📌 {% endif %}{{ n|titre_note }}</strong>
+  <strong class="note-titre">{% if n.epinglee %}{{ icone('epingle', 14) }} {% endif %}{{ n|titre_note }}</strong>
   {% set texte = n|extrait_carte %}{% if texte %}<span class="note-extrait">{{ texte }}</span>{% endif %}
   <span class="note-meta doux">
     {% if avec_matiere %}{{ n.matiere or 'Sans matière' }}{% if n.niveau %} · {{ n.niveau }}{% endif %} · {% endif %}{{ n.maj_le|date_note }}
-    {% if n.document_id %} · 📎 {{ n.cours_titre or 'cours lié' }}{% endif %}{% if n.public %} · 🌐 publique{% endif %}
+    {% if n.document_id %} · {{ icone('trombone', 14) }} {{ n.cours_titre or 'cours lié' }}{% endif %}{% if n.public %} · {{ icone('public', 14) }} publique{% endif %}
     {% if moi_id and n.compte_id != moi_id %} · {{ n.auteur }}{% endif %}
   </span>
 </a>
@@ -40,7 +40,7 @@
 {% endif %}
 {% if publiques %}
 <section class="groupe-notes notes-publiques">
-  <h2>🌐 Notes publiques des autres <span class="doux">· {{ publiques|length }}</span> <span class="pastille-vis">Lecture seule</span></h2>
+  <h2 class="ligne-icone">{{ icone('public', 18) }} Notes publiques des autres <span class="doux">· {{ publiques|length }}</span> <span class="pastille-vis">Lecture seule</span></h2>
   <div class="grille-notes">{% for n in publiques %}{{ carte_note(n, not sans_matiere, true) }}{% endfor %}</div>
 </section>
 {% endif %}

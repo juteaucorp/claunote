@@ -126,7 +126,7 @@
 {% endif %}
 
 {% if campagnes_publiques or revisions_publiques %}
-<h2 class="titre-publiques">🌐 Publiques des autres <span class="pastille-vis">Lecture seule</span></h2>
+<h2 class="titre-publiques">{{ icone('public', 18) }} Publiques des autres <span class="pastille-vis">Lecture seule</span></h2>
 {% if campagnes_publiques %}
 <div class="defile">
   {% for k in campagnes_publiques %}

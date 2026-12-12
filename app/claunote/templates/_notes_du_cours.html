@@ -9,11 +9,11 @@
     <a class="bouton" href="/notes/nouvelle?doc={{ doc.id }}">Prendre une note</a></div>
   {% if notes_cours %}
   <ul class="liste-ndc">
-    {% for n in notes_cours %}<li><a href="/notes/{{ n.id }}">{% if n.epinglee %}📌 {% endif %}{{ n|titre_note }}</a> <span class="doux">· {{ n.maj_le|date_note }}</span>
+    {% for n in notes_cours %}<li><a href="/notes/{{ n.id }}">{% if n.epinglee %}{{ icone('epingle', 14) }} {% endif %}{{ n|titre_note }}</a> <span class="doux">· {{ n.maj_le|date_note }}</span>
       <form method="post" action="/notes/{{ n.id }}/lier" class="en-ligne"><input type="hidden" name="suite" value="{{ request.url.path }}#notes-du-cours">
         <button class="lien" title="Ne plus lier cette note à ce cours (elle reste dans tes notes)">Délier</button></form></li>{% endfor %}
   </ul>
-  {% elif not publiques %}<p class="doux">Ce que le prof a dit à l'oral, tes questions, un résumé à ta façon : lié à ce cours, retrouvé dans <a href="/notes">Notes</a>.</p>{% endif %}
+  {% endif %}
   {% if publiques %}
   <p class="doux sous-ndc">Notes publiques des autres</p>
   <ul class="liste-ndc">
@@ -30,7 +30,9 @@
     </ul>
   </details>
   {% endif %}
-  <p class="doux pied-ndc">L'IA lit ces notes quand tu révises ce cours (fiche, quiz, flashcards, épreuve, question).</p>
+  <details class="aide-repliee pied-ndc"><summary>À quoi ça sert</summary>
+    <p class="doux">Ce que le prof a dit à l'oral, tes questions, un résumé à ta façon : lié à ce cours, retrouvé dans <a href="/notes">Notes</a>.
+      L'IA lit ces notes quand tu révises ce cours (fiche, quiz, flashcards, épreuve, question).</p></details>
 </div>
 <style>
   .tete-ndc { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }

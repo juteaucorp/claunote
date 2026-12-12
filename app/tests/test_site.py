@@ -2057,7 +2057,7 @@ def test_recherche_globale_une_barre_pour_tout(client, monkeypatch):
     t = client.get("/recherche", params={"q": "trunk"}).text
     for rubrique in ("Cours", "Notes", "Révisions", "Actualités"):
         assert f"<h2>{rubrique}</h2>" in t
-    assert 'href="/notes/7"' in t and 'href="/partages/note/8"' in t and "🌐 camille" in t
+    assert 'href="/notes/7"' in t and 'href="/partages/note/8"' in t and "</svg> camille" in t
     assert 'href="/revision/3"' in t and 'href="/actualites/11/lire"' in t and "/actualites/12/" not in t   # trop loin
     assert t.count("≈ par le sens") == 2                         # la note 8 et l'article 11 (la note 7 a les mots)
     assert "dans=notes" in t and "<b>trunk</b>" in t
@@ -2079,3 +2079,17 @@ def test_pages_menu_centrees(client):
         assert '<main class="etroite">' in client.get(url).text, url
     assert '<main class="">' in client.get("/bibliotheque").text
     assert "main.etroite { max-width: 760px; }" in client.get("/reglages").text
+
+
+def test_revue_cours_noms_fils_et_onglets(client, monkeypatch):
+    """Revue des menus (Cours) : un seul nom « Cours », fil d'Ariane commun, bon onglet allumé, liste incomplète
+    renvoyée vers Cours, /health réservée à l'admin."""
+    from claunote import comptes
+    t = client.get("/bibliotheque").text
+    assert "<h1>Cours</h1>" in t and "<h1>Bibliothèque</h1>" not in t
+    r = client.get("/liste?matiere=R%C3%A9seau", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/bibliotheque"
+    assert comptes.droit_requis("/health") == "admin"
+    # Onglet allumé : la recherche globale n'allume aucun onglet (Hors cours = Plus, vérifié dans un navigateur)
+    t = client.get("/recherche?q=x").text
+    assert 'class="maj actif"' not in t

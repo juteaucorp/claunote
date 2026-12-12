@@ -3,21 +3,20 @@
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
 {% if doc.niveau and doc.matiere and doc.type %}
-<p class="doux"><a href="/bibliotheque">Bibliothèque</a> › {{ doc.niveau }} ›
+<p class="fil"><a href="/bibliotheque">Cours</a> › {{ doc.niveau }} ›
   <a href="/liste?niveau={{ doc.niveau|urlencode }}&matiere={{ doc.matiere|urlencode }}&type={{ doc.type|urlencode }}">{{ doc.matiere }} · {{ doc.type }}</a></p>
 {% endif %}
 <h1>{{ doc.titre or doc.nom }}</h1>
-<p class="doux meta-doc">
-  <a href="/doc/{{ doc.id }}/fichier" target="_blank">original</a>
-  {% if doc.variante_kdrive_id %} · <a href="/doc/{{ doc.id }}/fichier?variante=1" target="_blank">version {{ (doc.variante_nom or '').rsplit('.', 1)[-1]|upper }}</a>{% endif %}
-  {% if doc.transcription %} · <a href="/doc/{{ doc.id }}/carte-mentale">carte mentale</a>{% endif %}
-  {% if doc.chapitre and doc.chapitre != doc.titre %} · {{ doc.chapitre }}{% endif %}
-  {% if doc.date_doc %} · {{ doc.date_doc.strftime('%d/%m/%Y') }}{% endif %}
-  {% if doc.statut == 'hors_cours' %} · <a href="/hors-cours">hors cours</a>
-  {% elif doc.statut != 'classe' %} · <span class="alerte">{{ doc.statut|replace('_', ' ') }}</span>{% endif %}
-  {% if doc.modele == 'local' %} · lu sans Claude{% if doc.relire %} (relecture par Claude prévue){% endif %}
-  {% elif doc.modele %} · lu par {{ doc.modele|capitalize }}{% endif %}
-</p>
+{# L'original s'ouvre depuis le bloc « Original » en bas de page (plus de lien en double ici) #}
+{% set meta = [] %}
+{% if doc.transcription %}{% set _ = meta.append(('<a href="/doc/' ~ doc.id ~ '/carte-mentale">carte mentale</a>')|safe) %}{% endif %}
+{% if doc.chapitre and doc.chapitre != doc.titre %}{% set _ = meta.append(doc.chapitre|e) %}{% endif %}
+{% if doc.date_doc %}{% set _ = meta.append(doc.date_doc.strftime('%d/%m/%Y')) %}{% endif %}
+{% if doc.statut == 'hors_cours' %}{% set _ = meta.append('<a href="/hors-cours">hors cours</a>'|safe) %}
+{% elif doc.statut != 'classe' %}{% set _ = meta.append(('<span class="alerte">' ~ (doc.statut|replace('_', ' ')|e) ~ '</span>')|safe) %}{% endif %}
+{% if doc.modele == 'local' %}{% set _ = meta.append('lu sans Claude' ~ (' (relecture par Claude prévue)' if doc.relire else '')) %}
+{% elif doc.modele %}{% set _ = meta.append('lu par ' ~ (doc.modele|capitalize|e)) %}{% endif %}
+{% if meta %}<p class="doux meta-doc">{{ meta|join(' · ') }}</p>{% endif %}
 {% if doc.statut == 'classe' and partage_possible() and a_moi(doc) %}{% from "_visibilite.html" import visibilite with context %}
 {{ visibilite('/doc/' ~ doc.id ~ '/visibilite', doc.public, matiere_publique, 'ce cours') }}{% endif %}
 {% if doc.avis %}<p class="doux">{{ doc.avis }}</p>{% endif %}
@@ -64,6 +63,7 @@
 <div class="carte transcription">{{ transcription|safe }}</div>
 <h2>Original</h2>
 {% set url = '/doc/' ~ doc.id ~ '/fichier' ~ ('?variante=1' if variante else '') %}
+{% if doc.variante_kdrive_id and not variante %}<p class="doux">Aussi en <a href="/doc/{{ doc.id }}/fichier?variante=1" target="_blank">version {{ (doc.variante_nom or '').rsplit('.', 1)[-1]|upper }}</a>.</p>{% endif %}
 {% if apercu == 'image' %}
 <a href="{{ url }}" target="_blank"><img class="scan-image" src="{{ url }}" alt="Scan original" loading="lazy"></a>
 {% elif apercu == 'pdf' %}
