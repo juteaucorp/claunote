@@ -39,6 +39,9 @@ def test_page_et_jeton_montre_une_fois(client):  # noqa: F811
     assert jeton.startswith("1.")
     page = client.get("/raccourci").text
     assert jeton not in page and "Ouvrir Notes" in page and "Nouveau jeton" in page
+    # revue des menus : fil d'Ariane au lieu de « ‹ Déposer », étape 2 repliée une fois le jeton en place, pas d'émojis
+    assert 'href="/deposer">Ajouter</a> › Scanner avec Apple' in page and "‹ Déposer" not in page
+    assert '<details class="carte repli" >' in page and "📷" not in page
     assert jeton.split(".")[1] not in str(client.etat)   # la base ne garde que l'empreinte
     assert any(j["type"] == "raccourci_cree" for j in client.journal)
     page = client.get("/deposer").text
