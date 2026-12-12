@@ -51,7 +51,7 @@
 
 {% if attend_admin(campagne) %}
 <div class="carte accent generation">
-  <strong>⏳ En attente de l'accord de l'admin</strong>
+  <strong class="ligne-icone">{{ icone('historique', 16) }} En attente de l'accord de l'admin</strong>
   <div class="doux">Ton compte n'utilise pas le forfait Claude : la campagne ({{ revs|length }} support{{ 's' if revs|length > 1 }} et le programme) part dès que l'admin dit oui. Une notification te préviendra.</div>
 </div>
 {% elif en_attente %}

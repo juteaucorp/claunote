@@ -10,7 +10,8 @@
   {% if rev.matiere %}<span class="doux">{{ rev.matiere }}{% if rev.niveau %} · {{ rev.niveau }}{% endif %}</span>{% endif %}
 </div>
 <h1>{{ rev.sujet }}</h1>
-<details class="renommer"><summary>Renommer</summary>
+{# Renommer : ouvert depuis le menu ••• (barre d'actions) ; sans JavaScript, le lien reste sous le titre #}
+<details class="renommer" id="renommer"><summary>Renommer</summary>
   <form method="post" action="/revision/{{ rev.id }}/renommer">
     <input name="sujet" value="{{ rev.sujet }}" maxlength="120" required aria-label="Nouveau titre">
     <button class="principal">Enregistrer</button></form>
@@ -20,15 +21,15 @@
   {% if rev.date_eval %}<span>· Évaluation le {{ rev.date_eval.strftime('%d/%m/%Y') }}</span>{% endif %}
   {% if rev.score %}<span class="etat ok">Dernier score : {{ rev.score.bonnes }}/{{ rev.score.total }}</span>
   {% elif rev.fait_le %}<span class="etat ok">Fait le {{ (rev.fait_le|paris)[:10] }}</span>{% endif %}
-  {% if matieres_ailleurs %}<a class="etat" href="#sources" title="Avant le web, l'IA a cherché dans tes autres matières : ce qu'elle en a repris est cité avec son repère">📚 Aussi vu en {{ matieres_ailleurs|join(', ') }}</a>{% endif %}
+  {% if matieres_ailleurs %}<a class="etat" href="#sources" title="Avant le web, l'IA a cherché dans tes autres matières : ce qu'elle en a repris est cité avec son repère">{{ icone('cours', 14) }} Aussi vu en {{ matieres_ailleurs|join(', ') }}</a>{% endif %}
   {% if web %}<a class="etat" href="#sources" title="Tes cours restent la base ; le web a servi à compléter ou vérifier">{{ icone('public', 14) }} Complété avec le web · {{ web|length }}</a>{% endif %}
-  {% if ajout_ia %}<span class="etat" title="Tes cours ne couvraient pas tout : l'IA a complété, chaque ajout est marqué">✚ Complété hors de tes cours</span>{% endif %}
+  {% if ajout_ia %}<span class="etat" title="Tes cours ne couvraient pas tout : l'IA a complété, chaque ajout est marqué">{{ icone('nouveau', 14) }} Complété hors de tes cours</span>{% endif %}
   {% if rev.strict %}<span class="etat" title="Demandé sans rien ajouter hors de tes cours">Strictement tes cours</span>{% endif %}
 </p>
 {% if rev.statut == 'pret' and partage_possible() and a_moi(rev) and rev.genre != 'oral' %}{% from "_visibilite.html" import visibilite with context %}
 {{ visibilite('/revision/' ~ rev.id ~ '/visibilite', rev.public, genre='cette révision') }}{% endif %}
 {% if ajout_ia and rev.genre != 'oral' %}<p class="doux">Les passages marqués {{ HORS_COURS }} ou dans un encadré « Hors de tes cours » ne viennent pas de tes cours : l'IA les a ajoutés d'après le programme officiel. À vérifier avec ton prof en cas de doute.</p>{% endif %}
-{% if sans_texte %}<details class="carte"><summary>⚠️ {{ sans_texte|length }} cours pas encore lu{{ 's' if sans_texte|length > 1 }} par l'IA : ignoré{{ 's' if sans_texte|length > 1 }} ici</summary>
+{% if sans_texte %}<details class="carte"><summary>{{ icone('attention', 16) }} {{ sans_texte|length }} cours pas encore lu{{ 's' if sans_texte|length > 1 }} par l'IA : ignoré{{ 's' if sans_texte|length > 1 }} ici</summary>
   <p class="doux">Classé{{ 's' if sans_texte|length > 1 }} sans transcription (analyse en erreur ou classement à la main). Ouvre-le{{ 's' if sans_texte|length > 1 }} et relance l'analyse pour qu'il{{ 's' if sans_texte|length > 1 }} serve{{ 'nt' if sans_texte|length > 1 }} aux prochaines révisions.</p>
   <ul>{% for d in sans_texte %}<li><a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a></li>{% endfor %}</ul>
 </details>{% endif %}
@@ -50,8 +51,6 @@
   <a class="bouton" href="#" data-partager data-pdf="/revision/{{ rev.id }}/pdf" data-nom="{{ nom_pdf }}" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager</span></a>
   {% endif %}
   {% if rev.genre == 'quiz' and partage_possible() %}<a class="bouton" href="/duels?quiz={{ rev.id }}">{{ icone('duel', 18) }}<span>Défier quelqu'un</span></a>{% endif %}
-  {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="#modifier">{{ icone('relancer', 18) }}<span>Modifier</span></a>{% endif %}
-  {% if rev.genre in ('fiche', 'examen', 'plan') %}<a class="bouton" href="/revision/{{ rev.id }}/carte-mentale">{{ icone('carte_mentale', 18) }}<span>Carte mentale</span></a>{% endif %}
   {% if rev.genre not in ('quiz', 'oral') %}
   <form method="post" action="/revision/{{ rev.id }}/fait"><input type="hidden" name="fait" value="{{ '0' if rev.fait_le else '1' }}">
     <button class="{{ 'deja-fait' if rev.fait_le }}">{{ icone('check', 18) }}<span>{{ 'Fait' if rev.fait_le else 'Marquer comme fait' }}</span></button></form>
@@ -59,6 +58,12 @@
   <details class="menu-actions">
     <summary aria-label="Plus d'actions">{{ icone('plus', 20) }}</summary>
     <div class="feuille-menu">
+      {# Moins utilisés : dans le menu, la barre garde PDF · Partager · Fait #}
+      {% if rev.genre in ('fiche', 'examen', 'plan') %}
+      <a href="#modifier">{{ icone('bulle', 18) }} Demander une modification</a>
+      <a href="/revision/{{ rev.id }}/carte-mentale">{{ icone('carte_mentale', 18) }} Carte mentale</a>
+      {% endif %}
+      {% if a_moi(rev) %}<a href="#renommer" data-renommer>{{ icone('notes', 18) }} Renommer</a>{% endif %}
       {% if rev.genre in ('quiz', 'examen') %}
       <a href="/revision/{{ rev.id }}/pdf?corrige=0" target="_blank">{{ icone('examen', 18) }} PDF du sujet seul</a>
       <a href="#" data-partager data-pdf="/revision/{{ rev.id }}/pdf?corrige=0" data-nom="{{ nom_pdf[:-4] }} (sujet).pdf" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager le sujet seul</span></a>
@@ -74,7 +79,7 @@
 
 {% set chez_admin = attend_admin(rev) %}
 {% if chez_admin %}
-<div class="carte accent rangee-attente"><span>⏳ <strong>En attente de l'accord de l'admin.</strong> Ton compte n'utilise pas le forfait Claude :
+<div class="carte accent rangee-attente"><span>{{ icone('historique', 16) }} <strong>En attente de l'accord de l'admin.</strong> Ton compte n'utilise pas le forfait Claude :
   {{ 'ta modification' if rev.retouche else 'ta ' ~ genres[rev.genre]|lower }} part dès que l'admin dit oui. Une notification te préviendra.</span>
   {% if rev.retouche and contenu %}<form method="post" action="/revision/{{ rev.id }}/annuler-modification"><button>Annuler</button></form>
   {% else %}<form method="post" action="/revision/{{ rev.id }}/supprimer" onsubmit="return confirm('Annuler cette demande ?')"><button>Annuler</button></form>{% endif %}</div>
@@ -202,6 +207,19 @@
     });
     nav.hidden = false;
   })();
+</script>
+<script>
+  // Menu ••• › Renommer : ouvre le champ sous le titre, prêt à taper
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("[data-renommer]");
+    const d = a && document.getElementById("renommer");
+    if (!d) return;
+    e.preventDefault();
+    a.closest("details")?.removeAttribute("open");
+    d.open = true;
+    const champ = d.querySelector("input[name=sujet]");
+    champ?.focus(); champ?.select();
+  });
 </script>
 {% if rev.statut == 'pret' and rev.genre in ('fiche', 'examen', 'plan') %}
 <form class="carte modifier" id="modifier" method="post" action="/revision/{{ rev.id }}/modifier">
