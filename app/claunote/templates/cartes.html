@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}Flashcards{% endblock %}
 {% block contenu %}
+<p class="fil"><a href="/reviser">Réviser</a> › Flashcards</p>
 <h1>Flashcards</h1>
 {% if not paquets %}
 <div class="carte">Pas encore de flashcards. Va dans <a href="/reviser">Réviser</a>, choisis une matière et « Flashcards » :
@@ -12,9 +13,10 @@
   {% if total_dues %}<a class="bouton principal" href="/cartes/session">Tout réviser</a>{% endif %}
   <a class="bouton" href="/cartes/anki" download>Tout exporter vers Anki</a>
 </div>
+<details class="aide-repliee"><summary>Comment ça marche</summary>
 <p class="doux">Répétition espacée : une carte bien sue revient dans quelques jours, puis de plus en plus tard ;
   une carte ratée revient tout de suite. Les fiches testées (« Mémoriser cette fiche ») sont ici aussi. L'export Anki (.apkg) s'ouvre dans Anki ou AnkiDroid ;
-  réimporter met à jour les cartes sans doublons.</p>
+  réimporter met à jour les cartes sans doublons.</p></details>
 {% if delaisses %}
 <div class="carte rangee">
   <div class="corps"><strong>{{ delaisses|length }} paquet{{ 's' if delaisses|length > 1 }} délaissé{{ 's' if delaisses|length > 1 }}</strong>

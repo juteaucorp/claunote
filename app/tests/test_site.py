@@ -2093,3 +2093,18 @@ def test_revue_cours_noms_fils_et_onglets(client, monkeypatch):
     # Onglet allumé : la recherche globale n'allume aucun onglet (Hors cours = Plus, vérifié dans un navigateur)
     t = client.get("/recherche?q=x").text
     assert 'class="maj actif"' not in t
+
+
+def test_revue_reviser_pastilles_et_campagne():
+    """Revue des menus (Réviser) : accueil en pastilles, étapes de campagne numérotées par CSS (pas de trou),
+    fiche : Modifier / Carte mentale / Renommer dans le menu •••."""
+    from pathlib import Path
+    t = Path(__file__).resolve().parent.parent / "claunote" / "templates"
+    reviser = (t / "reviser.html").read_text()
+    assert '<nav class="liens-rapides"' in reviser and "Autrement :" not in reviser
+    campagne = (t / "campagne_nouvelle.html").read_text()
+    assert '<span class="num">' not in campagne and "counter-increment: etape" in campagne
+    revision = (t / "revision.html").read_text()
+    barre = revision.split('<div class="barre-actions">')[1].split('<details class="menu-actions">')[0]
+    assert "carte-mentale" not in barre and "#modifier" not in barre
+    assert "data-renommer" in revision
