@@ -63,8 +63,8 @@ Le jeton donne accès à tout ton kDrive : **ne le commite jamais** (`.env` est 
 ```bash
 cp .env.example .env   # remplir le mot de passe Postgres
 docker compose up -d --build
-curl localhost:8000/health   # {"ok":true,"kdrive":true}
-curl localhost:8000/inbox    # liste les fichiers de ton inbox kDrive
+curl localhost:8000/vivant   # le site répond (seule vérification sans connexion)
+# Connecté en admin dans le navigateur : /health (kDrive joignable ?) et /inbox (fichiers de l'inbox)
 ```
 
 ## 4. Accès distant

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
-{% block titre %}Bibliothèque{% endblock %}
+{% block titre %}Cours{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
-<h1>Bibliothèque</h1>
+<h1>Cours</h1>
 {% set attente = nb_a_verifier() %}
 {% if attente %}
 <a class="carte accent ligne-alerte" href="/a-verifier"><strong>{{ attente }} document{{ 's' if attente > 1 }} à vérifier</strong> ›</a>
@@ -38,14 +38,14 @@
       {% if notes_matiere[(niveau, matiere)] %}<a class="pastille-notes" href="/bibliotheque/notes?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}">{{ icone('notes', 14) }} Notes · {{ notes_matiere[(niveau, matiere)] }}</a>{% endif %}
     {% if partage %}{% set pub = (niveau, matiere) in publiques %}
     <form method="post" action="/bibliotheque/visibilite" class="vis-matiere"><input type="hidden" name="niveau" value="{{ niveau }}"><input type="hidden" name="matiere" value="{{ matiere }}">
-      <button name="valeur" value="{{ 'prive' if pub else 'public' }}" class="pastille-vis {{ 'publique' if pub }}" title="{{ 'Publique : les autres comptes lisent ses cours (sans les modifier). Cliquer pour la rendre privée.' if pub else 'Privée : toi seul. Cliquer pour la rendre publique : les autres comptes liront ses cours, sans les modifier.' }}" aria-label="{{ 'Matière publique, rendre privée' if pub else 'Matière privée, rendre publique' }}">{{ '🌐 Publique' if pub else '🔒 Privée' }}</button></form>{% endif %}
+      <button name="valeur" value="{{ 'prive' if pub else 'public' }}" class="pastille-vis {{ 'publique' if pub }}" title="{{ 'Publique : les autres comptes lisent ses cours (sans les modifier). Cliquer pour la rendre privée.' if pub else 'Privée : toi seul. Cliquer pour la rendre publique : les autres comptes liront ses cours, sans les modifier.' }}" aria-label="{{ 'Matière publique, rendre privée' if pub else 'Matière privée, rendre publique' }}">{{ icone('public' if pub else 'prive', 13) }} {{ 'Publique' if pub else 'Privée' }}</button></form>{% endif %}
     </div>
   </div>
   {% endfor %}
 </div>
 {% endfor %}
 {% if niveaux_autres %}
-<h2 class="titre-partages">🌐 Cours publics des autres <span class="pastille-vis">Lecture seule</span></h2>
+<h2 class="titre-partages">{{ icone('public', 18) }} Cours publics des autres <span class="pastille-vis">Lecture seule</span></h2>
 {% for niveau in niveaux_autres %}
 <h3>{{ niveau }}</h3>
 <div class="grille">

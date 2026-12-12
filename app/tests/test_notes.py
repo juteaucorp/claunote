@@ -146,7 +146,7 @@ def test_page_vide_puis_premiere_note_enregistree_pendant_la_frappe(client, carn
     assert r.status_code == 200 and "maj_le" in r.json()
     assert carnet.notes[1]["contenu"].endswith("revoir STP") and carnet.notes[1]["matiere"] == "Réseaux"
     page = client.get("/notes").text
-    assert "Trunk" in page and "Réseaux" in page and "📎 cours" in page
+    assert "Trunk" in page and "Réseaux" in page and "</svg> cours" in page
     assert "Ouvrir le cours" in client.get("/notes/1").text
 
 
@@ -405,7 +405,7 @@ def test_lier_une_note_au_cours_depuis_sa_page(client, carnet):
     assert carnet.notes[1]["document_id"] == 1
     page = client.get("/doc/1").text
     assert "Questions STP" in page and "Délier" in page and "Lier une de tes notes" not in page
-    assert "📎 " in client.get("/notes").text                       # la liste des notes montre le cours lié
+    assert "m21 11.5-8.6 8.6" in client.get("/notes").text                       # la liste des notes montre le cours lié
     assert client.post("/notes/1/lier", data={"document_id": "42"}).status_code == 404   # cours illisible
     client.post("/notes/1/lier", data={"document_id": ""})          # « Délier »
     assert carnet.notes[1]["document_id"] is None and carnet.notes[1]["matiere"] == "Réseaux"

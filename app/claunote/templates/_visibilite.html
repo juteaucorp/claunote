@@ -1,3 +1,4 @@
+{% from "_icones.html" import icone %}
 {# Public ou privé d'un élément à soi : choix en deux (ou trois) boutons, celui en cours mis en évidence.
    public : True, False, ou None (cours : comme sa matière, matiere_publique). Le style est DANS la macro :
    un {% from … import %} n'affiche rien de ce qui est en dehors. #}
@@ -24,10 +25,10 @@
 <form method="post" action="{{ action }}" class="visibilite" aria-label="Qui peut voir {{ genre }}">
   <span class="titre-vis">Qui peut voir {{ genre }} ?</span>
   <span class="choix-vis" role="group">
-    <button name="valeur" value="prive" class="prive {{ 'actif' if not effectif and not suit }}" aria-pressed="{{ 'true' if not effectif and not suit else 'false' }}">🔒 Moi seul</button>
-    <button name="valeur" value="public" class="{{ 'actif' if effectif and not suit }}" aria-pressed="{{ 'true' if effectif and not suit else 'false' }}">🌐 Tous les comptes</button>
+    <button name="valeur" value="prive" class="prive {{ 'actif' if not effectif and not suit }}" aria-pressed="{{ 'true' if not effectif and not suit else 'false' }}">{{ icone('prive', 15) }} Moi seul</button>
+    <button name="valeur" value="public" class="{{ 'actif' if effectif and not suit }}" aria-pressed="{{ 'true' if effectif and not suit else 'false' }}">{{ icone('public', 15) }} Tous les comptes</button>
     {% if matiere_publique is not none %}<button name="valeur" value="matiere" class="{{ 'actif' if suit }} {{ 'prive' if suit and not effectif }}" aria-pressed="{{ 'true' if suit else 'false' }}">Comme la matière ({{ 'publique' if matiere_publique else 'privée' }})</button>{% endif %}
   </span>
-  <span class="explication">{% if effectif %}<strong>Public</strong> : les autres comptes le voient dans {{ 'leur Bibliothèque' if genre == 'ce cours' else 'leurs Notes' if genre == 'cette note' else 'leur page Réviser' }}, sans pouvoir le modifier.{% else %}<strong>Privé</strong> : toi seul{{ ' (et l’admin)' if not est_admin() }}.{% endif %}</span>
+  <span class="explication">{% if effectif %}<strong>Public</strong> : les autres comptes le voient dans {{ 'leurs Cours' if genre == 'ce cours' else 'leurs Notes' if genre == 'cette note' else 'leur page Réviser' }}, sans pouvoir le modifier.{% else %}<strong>Privé</strong> : toi seul{{ ' (et l’admin)' if not est_admin() }}.{% endif %}</span>
 </form>
 {% endmacro %}

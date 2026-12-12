@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from claunote import agent, auth, db
 
 DROITS = {
-    "bibliotheque": ("Bibliothèque", "Voir et chercher dans ses cours"),
+    "bibliotheque": ("Cours", "Voir et chercher dans ses cours"),
     "deposer": ("Déposer", "Envoyer des scans et des fichiers"),
     "organiser": ("Organiser", "Classer, corriger, « À vérifier », supprimer ses documents"),
     "reviser": ("Réviser", "Fiches, quiz, campagnes, flashcards, questions sur ses cours"),
@@ -61,6 +61,7 @@ COURANTS = {"motdepasse", "password", "azerty", "qwerty", "soleil", "bonjour", "
 PAGES = [
     ("/comptes", "admin"), ("/demandes", "admin"), ("/securite", "admin"), ("/mise-a-jour", "admin"),
     ("/analyses", "admin"), ("/inbox", "admin"), ("/scan", "admin"),
+    ("/health", "admin"),   # état de kDrive avec le texte d'erreur : rien à montrer aux invités
     # Serveur (État, Ressources, Sauvegardes…) et le bouton « Réessayer » de Claude : admin seulement (avant : la page État
     # était ouverte à tous et le bandeau de panne y menait chaque compte)
     ("/claude/reessayer", "admin"), ("/etat", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),

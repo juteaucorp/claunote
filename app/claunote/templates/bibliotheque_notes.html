@@ -3,7 +3,7 @@
 {% block titre %}Notes · {{ matiere }}{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
-<p class="doux"><a href="/bibliotheque">Bibliothèque</a> › {% if niveau %}{{ niveau }} › {% endif %}{{ matiere }}</p>
+<p class="fil"><a href="/bibliotheque">Cours</a> › {% if niveau %}{{ niveau }} › {% endif %}{{ matiere }}</p>
 <div class="tete-notes-matiere">
   <h1>Notes de {{ matiere }}{% if niveau %} <span class="doux">({{ niveau }})</span>{% endif %}</h1>
   <a class="bouton principal" href="/notes/nouvelle?matiere={{ m|urlencode }}">{{ icone('notes', 18) }} Nouvelle note</a>

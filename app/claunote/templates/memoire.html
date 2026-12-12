@@ -34,7 +34,7 @@
   {% for s in liste %}
   <li class="souvenir">
     <div class="texte">
-      <span>{% if s.epingle %}<span class="epingle" title="Épinglé">📌</span> {% endif %}{% if s.matiere %}<strong>{{ s.matiere }}</strong> · {% endif %}{{ s.texte }}</span>
+      <span>{% if s.epingle %}<span class="epingle" title="Épinglé">{{ icone('epingle', 14) }}</span> {% endif %}{% if s.matiere %}<strong>{{ s.matiere }}</strong> · {% endif %}{{ s.texte }}</span>
       <small class="doux">{{ sources[s.source] }}{% if s.poids > 1 %} · {{ s.poids }} fois{% endif %} · {{ s.maj_le.strftime('%d/%m') }}{% if s.id in lus %} · <span class="lu">lu par l'IA</span>{% endif %}</small>
     </div>
     <div class="actions-souvenir">

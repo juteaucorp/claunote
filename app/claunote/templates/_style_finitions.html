@@ -108,6 +108,9 @@
   .ligne-icone > svg { flex: none; margin-top: .18em; color: var(--accent-fonce); }
   p.ligne-icone, strong.ligne-icone { display: flex; }
   .carte.accent.ligne-icone, .carte.alerte.ligne-icone { align-items: center; }
+  {# Petite icône au fil du texte (ex-émojis 🌐 📎 📌 🎙 remplacés par les icônes de l'appli) : posée sur la ligne #}
+  :where(p, span, li, label, summary, strong, a, button, h2) > svg[width="12"], :where(p, span, li, label, summary, strong, a, button, h2) > svg[width="13"],
+  :where(p, span, li, label, summary, strong, a, button, h2) > svg[width="14"], :where(p, span, li, label, summary, strong, a, button, h2) > svg[width="15"] { vertical-align: -.16em; }
   .carte.accent.ligne-icone > svg, .carte.alerte.ligne-icone > svg { margin-top: 0; }
   .carte.alerte.ligne-icone > svg { color: var(--alerte); }
   .bandeau-apercu .ligne-icone { flex: 1 1 260px; }

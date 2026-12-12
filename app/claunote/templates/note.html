@@ -16,7 +16,7 @@
 {# Lecture seule : note d'un autre compte vue avec « Tout voir », ou « Voir en tant que » #}
 <h1>{{ n|titre_note }}</h1>
 <p class="doux">{% if not a_moi_note %}📝 Note de <strong>{{ n.auteur }}</strong> · {% endif %}modifiée le {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m/%Y à %H:%M') }}
-  {% if cours %} · 📎 <a href="/{{ 'doc' if cours.compte_id == moi_id or est_admin() else 'partages/doc' }}/{{ cours.id }}">{{ cours.titre or cours.nom }}</a>{% endif %} · lecture seule</p>
+  {% if cours %} · {{ icone('trombone', 14) }} <a href="/{{ 'doc' if cours.compte_id == moi_id or est_admin() else 'partages/doc' }}/{{ cours.id }}">{{ cours.titre or cours.nom }}</a>{% endif %} · lecture seule</p>
 <div class="carte transcription rendu-note">{{ rendu if n.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
 {% else %}
 
@@ -137,7 +137,7 @@
   {% if not lecture %}
   <div class="actions">
     {% if not n.archive_le %}
-    <form method="post" action="/notes/{{ n.id }}/{{ 'detacher' if n.epinglee else 'epingler' }}"><button>📌 {{ 'Désépingler' if n.epinglee else 'Épingler' }}</button></form>
+    <form method="post" action="/notes/{{ n.id }}/{{ 'detacher' if n.epinglee else 'epingler' }}"><button>{{ icone('epingle', 16) }} {{ 'Désépingler' if n.epinglee else 'Épingler' }}</button></form>
     {% endif %}
     <form method="post" action="/notes/{{ n.id }}/dupliquer"><button title="Une copie de cette note, à modifier sans toucher à l'originale">{{ icone('nouveau', 18) }} Dupliquer</button></form>
     {% if peut('reviser') and n.matiere %}<a class="bouton" href="/reviser/nouvelle?{{ {'note': n.id, 'matiere': n.matiere}|urlencode }}">{{ icone('fiche', 18) }} Fiche ou quiz avec cette note</a>{% endif %}

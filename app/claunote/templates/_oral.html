@@ -76,7 +76,7 @@
   <div>
     <strong>Le jury</strong>
     <p class="parole-jury">{{ oral.accueil or ("Bonjour. Nous allons vous poser " ~ nb ~ " questions. Prenez le temps de répondre, à voix haute.") }}</p>
-    <p class="doux">Réponds à voix haute, sans tes notes : touche <strong>🎙 Parler</strong>, ou le micro du clavier de ton téléphone. Une question à la fois, le jury peut relancer.</p>
+    <p class="doux">Réponds à voix haute, sans tes notes : touche <strong>Parler</strong>, ou le micro du clavier de ton téléphone. Une question à la fois, le jury peut relancer.</p>
     <div class="actions"><button type="button" class="principal" id="commencer-oral">{{ 'Reprendre' if reponses else 'Commencer' }} l'oral</button>
       <button type="button" class="ecouter" data-dire="{{ oral.accueil }}">{{ icone('ecouter', 18) }} Écouter</button></div>
   </div>

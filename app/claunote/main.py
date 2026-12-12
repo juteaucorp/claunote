@@ -2630,7 +2630,9 @@ def notes_de_la_matiere(request: Request, niveau: str = "", matiere: str = ""):
 
 
 @app.get("/liste", response_class=HTMLResponse)
-def liste(request: Request, niveau: str, matiere: str, type: str):
+def liste(request: Request, niveau: str = "", matiere: str = "", type: str = ""):
+    if not (niveau and matiere and type):   # adresse incomplète (lien tronqué, ancien favori) : retour à Cours, pas une erreur brute
+        return RedirectResponse("/bibliotheque", status_code=303)
     return templates.TemplateResponse(request, "liste.html", {
         "niveau": niveau, "matiere": matiere, "type": type, "docs": db.liste(niveau, matiere, type)})
 
@@ -5403,7 +5405,7 @@ def _connecter(request: Request, connexion) -> HTMLResponse:
         return _agenda(request, erreur=str(e))
     _demander_documents()
     return _agenda(request, message=f"Connecté à Pronote : {r.get('evenements', 0)} évaluation(s) et devoir(s) récupérés. "
-                                    "Les documents des profs arrivent dans la bibliothèque dans quelques minutes.")
+                                    "Les documents des profs arrivent dans Cours dans quelques minutes.")
 
 
 @app.get("/agenda", response_class=HTMLResponse)

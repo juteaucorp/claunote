@@ -647,7 +647,8 @@
 {% set evals = nb_evaluations_proches() if peut('agenda') else 0 %}
 {% set a_importer = nb_import_a_confirmer() if peut('organiser') else 0 %}
 {% set attente = nb_a_verifier() + a_importer %}
-{% set rubrique = 'actualites' if chemin.startswith('/actualites') else 'cours' if chemin.startswith(('/bibliotheque', '/liste', '/doc', '/recherche', '/hors-cours', '/partages')) else 'reviser' if chemin.startswith(('/revis', '/cartes', '/campagne', '/demander', '/progression')) else 'agenda' if chemin.startswith('/agenda') else 'notes' if chemin.startswith(('/notes', '/partages/note')) else 'plus' %}
+{# Recherche globale : aucun onglet (elle couvre tout) ; Hors cours : rangé dans Plus › Ranger #}
+{% set rubrique = 'recherche' if chemin.startswith('/recherche') else 'actualites' if chemin.startswith('/actualites') else 'cours' if chemin.startswith(('/bibliotheque', '/liste', '/doc', '/partages')) and not chemin.startswith(('/partages/note', '/partages/revision', '/partages/campagne')) else 'reviser' if chemin.startswith(('/revis', '/cartes', '/campagne', '/demander', '/progression', '/duel', '/archives', '/partages/revision', '/partages/campagne')) else 'agenda' if chemin.startswith('/agenda') else 'notes' if chemin.startswith(('/notes', '/partages/note')) else 'plus' %}
 {% set admin = est_admin() %}
 {% set actus = nb_actualites() if peut('actualites') else 0 %}
 {% set nb_cours = nb_cours_total() if peut('bibliotheque') else 0 %}
