@@ -1453,7 +1453,7 @@ def exporter_donnees(request: Request, mot_de_passe: str = Form(""), originaux: 
     if limiteur.bloque(ip) or not auth.verifier_compte(compte, mot_de_passe):
         limiteur.echec(ip)
         securite.echec("connexion_echec", request, "mot de passe faux (export des données)")
-        return RedirectResponse("/compte?" + urlencode({"erreur_export": "Mot de passe incorrect : rien n'a été exporté."})
+        return RedirectResponse("/tes-donnees?" + urlencode({"erreur_export": "Mot de passe incorrect : rien n'a été exporté."})
                                 + "#export", status_code=303)
     donnees = export.collecter(compte["id"])
     avec_originaux = bool(originaux)
@@ -2213,11 +2213,12 @@ def accepter_conditions(request: Request, accepte: str = Form("")):
 
 
 @app.get("/tes-donnees", response_class=HTMLResponse)
-def page_tes_donnees(request: Request):
+def page_tes_donnees(request: Request, erreur_export: str = ""):
     compte = getattr(request.state, "compte", None)
     return templates.TemplateResponse(request, "tes_donnees.html", {
         "compte": compte, "sans_nav": not compte or comptes.doit_accepter(compte), "droits": comptes.DROITS,
-        "version": comptes.CONDITIONS_VERSION})
+        "version": comptes.CONDITIONS_VERSION, "erreur_export": erreur_export[:200],
+        "utilisateur": (compte or {}).get("identifiant", "")})
 
 
 def _contexte_maj(request: Request, **plus) -> dict:

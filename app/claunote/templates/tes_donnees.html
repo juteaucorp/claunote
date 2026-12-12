@@ -6,8 +6,22 @@
 <article class="juridique">
 <h1>Tes données</h1>
 <p class="doux">Ce que Claunote garde sur toi, où, pour combien de temps, et qui peut le voir. Version {{ version }}.</p>
-{% if compte and not sans_nav %}<p class="carte accent"><strong>Tout récupérer :</strong> tes cours, notes, fiches,
-  flashcards et campagnes en un zip, formats ouverts. <a href="/compte#export">Télécharger toutes mes données</a></p>{% endif %}
+{# L'export vit ici (Réglages › Mes données : « Tout télécharger en zip ») ; le formulaire envoie toujours vers /compte/export
+   (mot de passe, cadenas admin, journal) #}
+{% if compte and not sans_nav %}
+<form method="post" action="/compte/export" class="carte accent export" id="export">
+  <strong>Tout récupérer en un zip</strong>
+  <p class="doux">Un zip de <strong>tout ce qui est à toi</strong> : cours (transcriptions), notes, fiches, quiz,
+    flashcards (Anki + tableur), campagnes, questions, notes Pronote, sources d'Actualités. En formats ouverts
+    (Markdown, JSON, CSV, OPML) : tu peux tout reprendre ailleurs.</p>
+  {% if erreur_export %}<p class="alerte">Mot de passe incorrect : rien n'a été exporté.</p>{% endif %}{# texte fixe : pas de message dicté par l'adresse #}
+  <input type="text" name="utilisateur" value="{{ utilisateur }}" autocomplete="username" hidden>
+  <p><label>Ton mot de passe<br><input type="password" name="mot_de_passe" autocomplete="current-password" required style="width: 100%"></label></p>
+  <p><label class="case"><input type="checkbox" name="originaux" value="1"> Ajouter les fichiers d'origine (scans, PDF) : plus long et plus lourd</label></p>
+  <button class="principal">Télécharger le zip</button>
+  <p class="doux">Noté dans le journal de sécurité, et tu reçois une notification.</p>
+</form>
+{% endif %}
 
 <div class="carte schema" aria-label="Où vont tes données">
 <pre>

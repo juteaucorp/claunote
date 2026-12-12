@@ -17,8 +17,15 @@
 {% endif %}
 {# Réglages : un lien de retour vers la page Réglages (qui mène à tout) ; les pages de l'Administration
    regroupées (Comptes, Serveur) ont en plus leurs onglets #}
-{% if groupe in ('reglages', 'comptes', 'serveur') %}
-<a class="retour-reglages" href="/reglages">‹ Réglages</a>
+{# Même fil d'Ariane gris que le reste de l'appli (.fil, base.html) : « Réglages › Mon compte » #}
+{% set NOMS_REGLAGES = {'compte': 'Mon compte', 'donnees': 'Mes données', 'notifications': 'Notifications', 'securite': 'Sécurité',
+                        'installation': 'Configuration du site', 'conditions': "Conditions d'utilisation"} %}
+{% if groupe == 'reglages' %}
+<p class="fil"><a href="/reglages">Réglages</a> › {{ NOMS_REGLAGES.get(actif, '') }}</p>
+{% elif groupe == 'comptes' %}
+<p class="fil"><a href="/reglages">Réglages</a> › Comptes</p>
+{% elif groupe == 'serveur' %}
+<p class="fil"><a href="/reglages">Réglages</a> › Serveur</p>
 {% endif %}
 {% if liste %}
 <nav class="onglets-page" aria-label="Pages de la rubrique">
@@ -34,7 +41,6 @@
     border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
   .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   .onglets-page .badge { margin: 0; }
-  .retour-reglages { display: inline-block; margin: 0 0 8px; font-weight: 500; text-decoration: none; }
   @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
 </style>
 {%- endmacro %}

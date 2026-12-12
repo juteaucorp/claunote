@@ -2,7 +2,7 @@
 {% block titre %}Inviter quelqu'un{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-<a class="retour-reglages" href="/comptes">‹ Comptes</a>
+<p class="fil"><a href="/reglages">Réglages</a> › <a href="/comptes">Comptes</a> › Inviter</p>
 <h1>Inviter quelqu'un</h1>
 <p class="doux">Tu crées un <strong>jeton valable {{ duree_min }} min, une seule fois</strong>. Avec lui, la personne crée son compte, qui a <strong>ses propres données</strong>.</p>
 {% if message %}<p class="carte accent">{{ message }}</p>{% endif %}
@@ -95,6 +95,5 @@
   .jetons { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
   .jetons li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
   .jetons form { margin: 0; }
-  .retour-reglages { display: inline-block; margin: 0 0 8px; font-weight: 500; text-decoration: none; }
 </style>
 {% endblock %}

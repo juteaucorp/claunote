@@ -135,27 +135,32 @@
 {% if n %}
 <section class="options-note" id="options-note">
   {% if not lecture %}
-  <div class="actions">
-    {% if not n.archive_le %}
-    <form method="post" action="/notes/{{ n.id }}/{{ 'detacher' if n.epinglee else 'epingler' }}"><button>{{ icone('epingle', 16) }} {{ 'Désépingler' if n.epinglee else 'Épingler' }}</button></form>
-    {% endif %}
-    <form method="post" action="/notes/{{ n.id }}/dupliquer"><button title="Une copie de cette note, à modifier sans toucher à l'originale">{{ icone('nouveau', 18) }} Dupliquer</button></form>
+  {# En vue : réviser avec la note ; le reste dans le menu ••• (comme sur une fiche) #}
+  <div class="actions actions-note">
     {% if peut('reviser') and n.matiere %}<a class="bouton" href="/reviser/nouvelle?{{ {'note': n.id, 'matiere': n.matiere}|urlencode }}">{{ icone('fiche', 18) }} Fiche ou quiz avec cette note</a>{% endif %}
-    {% if peut('reviser') %}<a class="bouton" href="/demander?{{ {'niveau': n.niveau or '', 'matiere': n.matiere or ''}|urlencode }}">Poser une question</a>{% endif %}
-    <a class="bouton" href="/notes/{{ n.id }}/pdf" target="_blank" rel="noopener">{{ icone('pdf', 18) }} PDF</a>
-    <a class="bouton" href="/notes/{{ n.id }}/telecharger" title="Le texte de la note, à ouvrir dans un autre éditeur (Obsidian, Notion…)">Texte (.md)</a>
-    <a class="bouton" href="/notes/{{ n.id }}/historique" title="Les versions précédentes de la note, pour voir ce qui a changé ou y revenir">{{ icone('historique', 18) }} Historique</a>
+    {% if peut('reviser') %}<a class="bouton" href="/demander?{{ {'niveau': n.niveau or '', 'matiere': n.matiere or ''}|urlencode }}">{{ icone('bulle', 18) }} Poser une question</a>{% endif %}
+    <details class="menu-note" data-menu>
+      <summary aria-label="Plus d'actions sur la note">{{ icone('plus', 20) }}</summary>
+      <div class="feuille-menu-note">
+        {% if not n.archive_le %}
+        <form method="post" action="/notes/{{ n.id }}/{{ 'detacher' if n.epinglee else 'epingler' }}"><button>{{ icone('epingle', 18) }} {{ 'Désépingler' if n.epinglee else 'Épingler' }}</button></form>
+        {% endif %}
+        <form method="post" action="/notes/{{ n.id }}/dupliquer"><button title="Une copie de cette note, à modifier sans toucher à l'originale">{{ icone('nouveau', 18) }} Dupliquer</button></form>
+        <a href="/notes/{{ n.id }}/pdf" target="_blank" rel="noopener">{{ icone('pdf', 18) }} PDF</a>
+        <a href="/notes/{{ n.id }}/telecharger" title="Le texte de la note, à ouvrir dans un autre éditeur (Obsidian, Notion…)">{{ icone('document', 18) }} Texte (.md)</a>
+        <a href="/notes/{{ n.id }}/historique" title="Les versions précédentes de la note, pour voir ce qui a changé ou y revenir">{{ icone('historique', 18) }} Historique</a>
+        {% if n.archive_le %}
+        <form method="post" action="/notes/{{ n.id }}/restaurer"><button>{{ icone('archive', 18) }} Restaurer</button></form>
+        {% else %}
+        <form method="post" action="/notes/{{ n.id }}/archiver"><button title="Sortie de la liste, de la recherche et des révisions, sans être supprimée">{{ icone('archive', 18) }} Archiver</button></form>
+        {% endif %}
+        <form method="post" action="/notes/{{ n.id }}/supprimer" onsubmit="return confirm('Supprimer cette note pour de bon ?')"><button class="danger">{{ icone('corbeille', 18) }} Supprimer</button></form>
+      </div>
+    </details>
   </div>
   {% if partage_possible() and a_moi_note and not n.archive_le %}{% from "_visibilite.html" import visibilite with context %}
   {{ visibilite('/notes/' ~ n.id ~ '/visibilite', n.public, none, 'cette note') }}{% endif %}
-  <div class="actions actions-fin">
-    {% if n.archive_le %}
-    <form method="post" action="/notes/{{ n.id }}/restaurer"><button class="principal">Restaurer</button></form>
-    {% else %}
-    <form method="post" action="/notes/{{ n.id }}/archiver"><button title="Sortie de la liste, de la recherche et des révisions, sans être supprimée">Archiver</button></form>
-    {% endif %}
-    <form method="post" action="/notes/{{ n.id }}/supprimer" onsubmit="return confirm('Supprimer cette note pour de bon ?')"><button class="danger">Supprimer</button></form>
-  </div>
+  {% if n.archive_le %}<div class="actions actions-fin"><form method="post" action="/notes/{{ n.id }}/restaurer"><button class="principal">Restaurer</button></form></div>{% endif %}
   {% else %}
   <div class="actions"><a class="bouton" href="/notes/{{ n.id }}/pdf" target="_blank" rel="noopener">{{ icone('pdf', 18) }} PDF</a>
     <a class="bouton" href="/notes/{{ n.id }}/telecharger">Texte (.md)</a>
@@ -213,6 +218,17 @@
   .options-note { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
   .options-note form { margin: 0; }
   .actions-fin { padding-top: 10px; border-top: 1px solid var(--bord); }
+  .actions-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .menu-note { position: relative; margin: 0; }
+  .menu-note > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; box-sizing: border-box;
+    padding: 8px 12px; border: 1px solid var(--bord); border-radius: 999px; color: var(--texte); background: var(--carte); cursor: pointer; }
+  .menu-note > summary::-webkit-details-marker { display: none; }
+  .feuille-menu-note { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5; min-width: 230px; padding: 6px; border-radius: 16px;
+    background: var(--carte); border: 1px solid var(--bord); box-shadow: var(--verre-ombre); display: flex; flex-direction: column; }
+  .feuille-menu-note a, .feuille-menu-note button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px;
+    background: none; color: var(--texte); text-decoration: none; font: inherit; text-align: left; cursor: pointer; min-height: 44px; box-sizing: border-box; }
+  .feuille-menu-note a:hover, .feuille-menu-note button:hover { background: var(--fond-doux); }
+  .feuille-menu-note .danger { color: var(--alerte); }
   button.danger { color: var(--alerte); }  /* comme les autres pages : lisible aussi en sombre */
   .barre-outils.en-lecture > :not(.apercu-bouton) { display: none !important; }   /* aperçu : seul « Écrire » reste */
   .barre-outils.en-lecture { justify-content: flex-end; border-color: transparent; background: transparent; padding: 0; position: static; }
@@ -281,8 +297,8 @@
     .barre-outils .apercu-bouton { flex: 1 0 70px; padding: 4px 10px; margin-left: 0; }
     .rattache .puce { flex: 1 1 100%; }
     .texte-note { min-height: 50vh; font-size: 1.02rem; padding: 12px; }
-    .options-note .actions > * { flex: 1 1 auto; }
-    .options-note .actions a.bouton, .options-note .actions button { width: 100%; justify-content: center; }
+    .options-note .actions-note > a.bouton { flex: 1 1 100%; justify-content: center; }
+    .options-note .actions-note > .menu-note { margin-left: auto; }
   }
 </style>
 
@@ -374,7 +390,13 @@
   compter();
   ajuster();
 
-  const dire = (t, attention = false) => { etat.textContent = t; etat.classList.toggle("attention", attention); };
+  // Enregistrement automatique : le bouton « Enregistrer » ne sert que s'il y a un souci (hors ligne, conflit)
+  const boutonEnregistrer = document.getElementById("enregistrer");
+  if (boutonEnregistrer) boutonEnregistrer.hidden = true;
+  const dire = (t, attention = false) => {
+    etat.textContent = t; etat.classList.toggle("attention", attention);
+    if (boutonEnregistrer) boutonEnregistrer.hidden = !attention;
+  };
   const vide = () => !texte.value.trim() && !titre.value.trim();
 
   function donnees(forcer = false) {

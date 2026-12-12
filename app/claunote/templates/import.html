@@ -15,11 +15,11 @@
 </ol>
 
 {% if not lots and not inutiles and not groupes and not doutes and not decoupages and not corbeille %}
+{# Le schéma en 4 étapes au-dessus explique déjà le tri : ici, seulement quoi faire #}
 <div class="carte">
   <strong>Aucun import pour l'instant.</strong>
-  <p class="doux">{% if est_admin() %}Copie un dossier entier (avec ses sous-dossiers) dans l'inbox kDrive, ou dépose-le{% else %}Dépose un dossier entier (avec ses sous-dossiers){% endif %} sur la page
-  <a href="/deposer">Déposer</a>. Je lis l'ancienne organisation, j'écarte le code et les fichiers de config,
-  je relie les PDF à leur version Word et je regroupe les scans page par page.</p>
+  <p class="doux">{% if est_admin() %}Copie un dossier entier dans l'inbox kDrive, ou dépose-le{% else %}Dépose un dossier entier{% endif %} sur la page
+  <a href="/deposer">Déposer</a>.</p>
 </div>
 {% endif %}
 

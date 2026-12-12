@@ -921,7 +921,7 @@ def test_page_reglages_mene_a_tout(client):
     assert '"/comptes"' in onglets and '"/demandes"' in onglets
     # Les pages de réglages ont un retour vers Réglages au lieu d'une rangée d'onglets
     page = client.get("/compte").text
-    assert 'href="/reglages">‹ Réglages' in page and 'class="onglets-page"' not in page
+    assert 'href="/reglages">Réglages</a> ›' in page and 'class="onglets-page"' not in page
 
 
 def test_reglages_sans_administration_pour_un_invite(client, faux_comptes):
@@ -1208,7 +1208,7 @@ def test_bandeau_et_page_etat(client, monkeypatch):
     assert "Épreuve blanche" in page and "Opus" in page and "Limite de ton forfait" not in page
     # Onglets de Serveur (État · Ressources · Sauvegardes · Analyses · Mise à jour, #200), retour vers Réglages ;
     # le disque est sur Ressources (plus sur État, ni dans Comptes)
-    assert 'href="/reglages">‹ Réglages' in page
+    assert 'href="/reglages">Réglages</a> ›' in page
     onglets = page.split('class="onglets-page"')[1].split("</nav>")[0]
     assert all(u in onglets for u in ('"/etat"', '"/etat/ressources"', '"/etat/sauvegardes"', '"/analyses"', '"/mise-a-jour"'))
     assert 'id="disque"' not in page and 'id="sante"' not in page
@@ -1979,7 +1979,7 @@ def test_etat_vide_illustre(client, monkeypatch):
     monkeypatch.setattr(main.db, "bibliotheque", lambda: [])
     monkeypatch.setattr(main.db, "nb_hors_cours", lambda: 0)
     page = client.get("/bibliotheque").text
-    assert 'class="carte vide"' in page and 'class="vide-icone"' in page and "Déposer des documents" in page
+    assert 'class="carte vide"' in page and 'class="vide-icone"' in page and "Ajouter des documents" in page
 
 
 def test_fichiers_fixes_gardes_en_cache(client):

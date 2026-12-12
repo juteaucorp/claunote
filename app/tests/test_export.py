@@ -111,10 +111,11 @@ def test_export_demande_le_mot_de_passe(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(export, "collecter", lambda i: _donnees())
     notes = []
     monkeypatch.setattr(main.securite, "noter", lambda t, *a, **k: notes.append((t, k)))
-    page = client.get("/compte").text
-    assert 'action="/compte/export"' in page
+    # Le formulaire est sur Réglages › Mes données (plus sur Mon compte)
+    page = client.get("/tes-donnees").text
+    assert 'action="/compte/export"' in page and 'action="/compte/export"' not in client.get("/compte").text
     r = client.post("/compte/export", data={"mot_de_passe": "faux"}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/compte?erreur_export=")
+    assert r.status_code == 303 and r.headers["location"].startswith("/tes-donnees?erreur_export=")
     assert not any(t == "export_donnees" for t, _ in notes)
     assert "Mot de passe incorrect" in client.get(r.headers["location"]).text
     r = client.post("/compte/export", data={"mot_de_passe": "claunote"})

@@ -6,7 +6,7 @@
 {# Un compte, quatre cartes, de la plus consultée à la plus risquée :
    En bref (qui, quand) · Accès (rôle, droits, forfait) · Appareils · Sécurité du compte (désactiver, supprimer en bas) #}
 {% set dernier = derniere_fois(k) %}
-<a class="retour-reglages" href="/comptes">‹ Comptes</a>
+<p class="fil"><a href="/reglages">Réglages</a> › <a href="/comptes">Comptes</a> › {{ k.nom or k.identifiant }}</p>
 <h1>{{ k.nom or k.identifiant }}</h1>
 <p class="entete-compte"><span class="doux">@{{ k.identifiant }}</span>
   <span class="etiquette {{ 'admin' if k.role == 'admin' }}">{{ roles[k.role] }}</span>
@@ -196,7 +196,6 @@
   .acces { border-top: 1px solid var(--bord); margin-top: 14px; padding-top: 6px; }
   .supprimer { border-top: 1px solid var(--bord); margin-top: 14px; padding-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .supprimer p { flex-basis: 100%; margin: 0; }
-  .retour-reglages { display: inline-block; margin: 0 0 8px; font-weight: 500; text-decoration: none; }
   @media (max-width: 480px) { #en-bref dl { grid-template-columns: 1fr; gap: 2px; } #en-bref dd { margin-bottom: 6px; } .deux-champs { grid-template-columns: 1fr; } }
 </style>
 {% endblock %}
