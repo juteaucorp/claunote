@@ -44,7 +44,7 @@
 <p class="doux">Une seule barre pour {{ rubriques_recherche|map('last')|map('lower')|join(', ') }} : par les mots, et par le sens (« comment marche un VLAN » trouve aussi ta note sur le trunk 802.1Q).</p>
 {% else %}
 {% if rubriques_recherche|length > 1 %}
-<nav class="puces rubriques_recherche-recherche" aria-label="Où chercher">{{ lien('', 'Tout') }}{% for cle, nom in rubriques_recherche %}{{ lien(cle, nom) }}{% endfor %}</nav>
+<nav class="puces rubriques_recherche-recherche" aria-label="Où chercher">{{ lien('', 'Tout') }}{% for cle, nom in rubriques_recherche %}{% if dans == cle or trouves.get(cle) != 0 %}{{ lien(cle, nom) }}{% endif %}{% endfor %}</nav>
 {% endif %}
 {% set rien = not resultats and not proches and not (sections.values()|select|list) %}
 {% if rien %}<p class="doux">Rien trouvé{% if dans %} dans {{ dict(rubriques_recherche)[dans]|lower }}{% endif %} : essaie d'autres mots, ou <strong>Demander à l'IA</strong>, elle lit tous tes documents.</p>{% endif %}

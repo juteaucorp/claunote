@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}Scanner avec Apple{% endblock %}
 {% block contenu %}
 {% from "_onglets.html" import onglets %}
 {{ onglets('ajouter', 'deposer') }}
-<p class="fil"><a href="/deposer">‹ Déposer</a></p>
+<p class="fil"><a href="/deposer">Ajouter</a> › Scanner avec Apple</p>
 <h1>Scanner avec Apple</h1>
 <p class="doux">Le scanner de documents de l'iPhone (recadrage auto, plusieurs pages, PDF net) n'est pas ouvert par une
 appli web : il est dans <strong>Notes</strong> et <strong>Fichiers</strong>. Le scan arrive ensuite dans Claunote en
 deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de partage.</p>
 
 <div class="carte schema" aria-label="Chemin d'un scan">
-  <span>📷 <strong>Scanner</strong><br><small>Notes ou Fichiers</small></span><b aria-hidden="true">→</b>
-  <span>⬆️ <strong>Partager</strong><br><small>« {{ nom }} »</small></span><b aria-hidden="true">→</b>
-  <span>📥 <strong>Claunote</strong><br><small>analysé et rangé</small></span>
+  <span>{{ icone('deposer', 20) }}<br><strong>Scanner</strong><br><small>Notes ou Fichiers</small></span><b aria-hidden="true">→</b>
+  <span>{{ icone('partager', 20) }}<br><strong>Partager</strong><br><small>« {{ nom }} »</small></span><b aria-hidden="true">→</b>
+  <span>{{ icone('dossier', 20) }}<br><strong>Claunote</strong><br><small>analysé et rangé</small></span>
 </div>
 
 {% if jeton %}
@@ -29,11 +30,11 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
 <div class="carte">
   <h2>Scanner maintenant</h2>
   <p class="boutons">
-    <a class="bouton principal" href="mobilenotes://">📝 Ouvrir Notes</a>
-    <a class="bouton" href="shareddocuments://">📁 Ouvrir Fichiers</a>
+    <a class="bouton principal" href="mobilenotes://">{{ icone('notes', 18) }} Ouvrir Notes</a>
+    <a class="bouton" href="shareddocuments://">{{ icone('dossier', 18) }} Ouvrir Fichiers</a>
   </p>
   <ol class="etapes">
-    <li><strong>Notes</strong> : nouvelle note → 📎 (ou 📷) → <strong>Scanner des documents</strong> → Enregistrer.
+    <li><strong>Notes</strong> : nouvelle note → trombone (ou appareil photo) → <strong>Scanner des documents</strong> → Enregistrer.
       Touche le scan → <strong>Partager</strong> → <strong>{{ nom }}</strong>.</li>
     <li><strong>Fichiers</strong> : <strong>•••</strong> en haut → <strong>Scanner des documents</strong> → Enregistrer.
       Appui long sur le PDF → <strong>Partager</strong> → <strong>{{ nom }}</strong>.</li>
@@ -58,8 +59,8 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
   </form>
 </div>
 
-<div class="carte">
-  <h2>2. Créer le raccourci (une fois, 2 min)</h2>
+<details class="carte repli" {{ 'open' if jeton or not racc }}>
+  <summary><h2>2. Créer le raccourci (une fois, 2 min)</h2></summary>
   <ol class="etapes">
     <li>App <strong>Raccourcis</strong> → <strong>+</strong> → nomme-le <strong>{{ nom }}</strong>.</li>
     <li>Touche <strong>ⓘ</strong> en bas → active <strong>Afficher dans la feuille de partage</strong>. En haut du
@@ -83,32 +84,32 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
     jetons refusés bloquent l'adresse comme un mauvais mot de passe.{% else %}Cette adresse est celle du VPN : le
     raccourci marche quand le VPN est allumé. Pour envoyer aussi sans VPN, refais l'étape 4 depuis l'appli ouverte par
     Internet.{% endif %}</p>
-</div>
+</details>
 
 <div class="carte" id="siri-widget">
   <h2>3. Siri et le widget « Ma journée »</h2>
   <p class="doux">Le même jeton sert aussi à <strong>lire le résumé de ta journée</strong> (cours, contrôles, devoirs,
   cartes à revoir) et à <strong>ajouter une note dictée</strong>. Avant 18 h : aujourd'hui ; après : demain.</p>
 
-  <h3>« Dis Siri, ma journée »</h3>
+  <details class="repli"><summary><h3>« Dis Siri, ma journée »</h3></summary>
   <ol class="etapes">
     <li>App <strong>Raccourcis</strong> → <strong>+</strong> → nomme-le <strong>Ma journée</strong> (c'est la phrase à dire à Siri).</li>
     <li>Ajoute <strong>Obtenir le contenu de l'URL</strong> : URL <span class="copie"><code id="adresse-jour">{{ origine }}/raccourci/jour</code>
       <button type="button" data-copier="adresse-jour">Copier</button></span>, en-tête <code>Authorization</code> = ton jeton (« Bearer … »).</li>
     <li>Ajoute <strong>Énoncer le texte</strong> (« Contenu de l'URL »). Siri lit par exemple : « Demain, mardi 8 décembre :
       4 cours de 8 h 10 à 16 h 20, en commençant par Réseaux en salle B12 ; contrôle de Maths ; 12 cartes à revoir… »</li>
-  </ol>
+  </ol></details>
 
-  <h3>« Dis Siri, note dans Claunote »</h3>
+  <details class="repli"><summary><h3>« Dis Siri, note dans Claunote »</h3></summary>
   <ol class="etapes">
     <li>Nouveau raccourci <strong>Note dans Claunote</strong> → action <strong>Dicter le texte</strong>.</li>
     <li><strong>Obtenir le contenu de l'URL</strong> : URL <span class="copie"><code id="adresse-note">{{ origine }}/raccourci/note</code>
       <button type="button" data-copier="adresse-note">Copier</button></span>, Méthode <strong>POST</strong>, en-tête
       <code>Authorization</code> = ton jeton, Corps <strong>Formulaire</strong> : champ <code>texte</code> = « Texte dicté ».</li>
     <li><strong>Afficher la notification</strong> (« Contenu de l'URL ») : « ✅ Noté dans « Notes dictées » ».</li>
-  </ol>
+  </ol></details>
 
-  <h3>Widget sur l'écran d'accueil</h3>
+  <details class="repli"><summary><h3>Widget sur l'écran d'accueil</h3></summary>
   <p>Les applis web ne peuvent pas avoir de widget : on passe par l'appli gratuite <strong>Scriptable</strong>
     (App Store), qui affiche le résumé et se met à jour toute seule (toutes les 30 min environ).</p>
   <ol class="etapes">
@@ -120,11 +121,19 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
     déjà rempli, ou remplace <code>COLLE_TON_JETON_ICI</code> à la main.</p>{% endif %}
   <p class="copie"><button type="button" data-copier="script-widget">Copier le script</button></p>
   <pre class="script" id="script-widget">{% include "_widget_scriptable.js" %}</pre>
+  </details>
 </div>
 
 <style>
   .script { max-height: 260px; overflow: auto; font-size: .78rem; padding: 10px; border-radius: 10px; background: var(--fond-doux); white-space: pre; }
-  #siri-widget h3 { margin: 18px 0 4px; font-size: 1rem; }
+  #siri-widget h3 { margin: 0; font-size: 1rem; display: inline; }
+  #siri-widget .repli { border-top: 1px solid var(--bord, rgba(0,0,0,.08)); padding: 12px 0 0; margin-top: 12px; }
+  .repli > summary { cursor: pointer; list-style: none; }
+  .repli > summary::-webkit-details-marker { display: none; }
+  .repli > summary h2 { display: inline; }
+  .repli > summary::after { content: "›"; display: inline-block; margin-left: 8px; color: var(--doux); transition: transform .2s; }
+  .repli[open] > summary::after { transform: rotate(90deg); }
+  .schema svg { color: var(--accent); }
   .schema { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: center; }
   .schema span { flex: 1; padding: 8px 4px; border-radius: 12px; background: var(--fond-doux); line-height: 1.3; }
   .schema small { color: var(--doux); }
