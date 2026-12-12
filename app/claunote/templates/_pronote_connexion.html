@@ -1,3 +1,4 @@
+{% from "_icones.html" import icone %}
 {# Relier ou reconnecter Pronote : QR code (marche via EduConnect et les ENT) ou identifiants Pronote #}
   <form method="post" action="/agenda/connexion-qr" class="carte" id="form-qr">
     <h2 style="margin-top:0">Avec le QR code (recommandé : marche avec EduConnect et l'ENT)</h2>
@@ -7,7 +8,9 @@
       <li>Choisis un <strong>code à 4 chiffres</strong> et valide : le QR code s'affiche (valable 10 minutes).</li>
       <li>Fais une <strong>capture d'écran</strong> du QR code et colle-la ici (Ctrl+V) ou choisis l'image. Sur téléphone, prends-le en photo.</li>
     </ol>
-    <p><label>Image du QR code<br><input type="file" accept="image/*" id="image-qr"></label></p>
+    {# Bouton aux couleurs de l'appli (le sélecteur brut du navigateur reste caché derrière) #}
+    <p><input type="file" accept="image/*" id="image-qr" hidden>
+      <button type="button" class="bouton-qr" onclick="document.getElementById('image-qr').click()">{{ icone('deposer', 18) }} Choisir l'image du QR code</button></p>
     <p id="statut-qr" class="doux">Aucun QR code lu pour l'instant.</p>
     <details><summary>Ou colle le contenu du QR code</summary>
       <p><textarea name="qr" id="qr" rows="3" style="width:100%" placeholder='{"avecPageConnexion":false,"jeton":"…","login":"…","url":"https://…/pronote/mobile.eleve.html"}'></textarea></p>

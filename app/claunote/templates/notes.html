@@ -15,7 +15,7 @@
   <input type="search" name="q" value="{{ q }}" placeholder="Chercher dans tes notes…" aria-label="Chercher dans tes notes" enterkeyhint="search" autocomplete="off">
   {% if vue != 'archives' %}
   <select name="m" aria-label="Matière">
-    <option value="">Toutes les matières</option>
+    <option value="">Matière</option>
     {% for x in matieres %}<option value="{{ x.niveau or '' }}|{{ x.matiere }}" {{ 'selected' if m == (x.niveau or '') ~ '|' ~ x.matiere }}>{{ x.matiere }}{% if x.niveau %} · {{ x.niveau }}{% endif %} ({{ x.n }})</option>{% endfor %}
     {% if nb.libres %}<option value="libres" {{ 'selected' if m == 'libres' }}>Sans matière ({{ nb.libres }})</option>{% endif %}
   </select>

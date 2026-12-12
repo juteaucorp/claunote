@@ -14,9 +14,9 @@
 {% endif %}
 {% if not niveaux and not niveaux_autres %}
 <div class="carte vide"><span class="vide-icone">{{ icone('cours', 26) }}</span>
-  <p><strong>Ta bibliothèque est vide.</strong></p>
+  <p><strong>Aucun cours pour l’instant.</strong></p>
   <p class="doux">Dépose des scans ici, ou dans <code>Etudes/inbox</code> sur kDrive : je les lis et je les range.</p>
-  <a class="bouton principal" href="/deposer">Déposer des documents</a></div>
+  <a class="bouton principal" href="/deposer">Ajouter des documents</a></div>
 {% endif %}
 {% if niveaux %}
 <a class="carte ligne-alerte lien-carte-notions" href="/bibliotheque/carte">{{ icone('carte_mentale', 20) }} <span><strong>Carte des notions</strong>

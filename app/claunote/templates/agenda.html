@@ -10,8 +10,9 @@
 {% if erreur %}<div class="carte accent"><strong>Oups.</strong> {{ erreur }}</div>{% endif %}
 {% if message %}<div class="carte accent">{{ message }}</div>{% endif %}
 {% if etat.connecte and etat.injoignable %}
-<div class="carte accent">Le service <code>pronote</code> ne répond pas : voici l'agenda de la dernière synchronisation.
-  <span class="doux">Sur la VM : <code>docker compose up -d</code>.</span></div>
+<div class="carte accent">{% if est_admin() %}Le service <code>pronote</code> ne répond pas : voici l'agenda de la dernière synchronisation.
+  <span class="doux">Sur la VM : <code>docker compose up -d</code>.</span>{% else %}Pronote est momentanément indisponible :
+  voici l'agenda de la dernière synchronisation. Réessaie plus tard.{% endif %}</div>
 {% endif %}
 
 {% if pause %}
@@ -22,7 +23,8 @@
 {% endif %}
 {% if not etat.connecte %}
   {% if etat.injoignable %}
-  <div class="carte">Le service <code>pronote</code> ne tourne pas. Sur la VM : <code>docker compose up -d --build</code>.</div>
+  {% if est_admin() %}<div class="carte">Le service <code>pronote</code> ne tourne pas. Sur la VM : <code>docker compose up -d --build</code>.</div>
+  {% else %}<div class="carte">Pronote est momentanément indisponible. Réessaie plus tard.</div>{% endif %}
   {% else %}
   <p class="doux">Relie <strong>ton</strong> compte Pronote : Claunote récupère tes évaluations, devoirs, notes et ton emploi du temps
     toutes les 3 heures, te prévient d'un cours modifié et prépare tes révisions. Rien que pour toi : les autres comptes ne voient pas ton Pronote.</p>
@@ -40,7 +42,7 @@
   <div class="agenda-synchro">
     <span class="doux">{{ icone('relancer', 15) }} Pronote · {{ synchro|quand if synchro else 'jamais synchronisé' }}</span>
     {% if erreurs_synchro %}<a class="alerte" href="#pronote">{{ erreurs_synchro }}</a>{% endif %}
-    <form method="post" action="/agenda/synchroniser"><button class="petit" {{ "disabled title=\"Pronote bloque Claunote : nouvel essai automatique plus tard\"" if pause }}>Synchroniser</button></form>
+    <form method="post" action="/agenda/synchroniser"><button class="petit" {{ "disabled title=\"Pronote bloque Claunote : nouvel essai automatique plus tard\"" if pause else "disabled title=\"Pronote ne répond pas pour le moment\"" if etat.injoignable }}>Synchroniser</button></form>
   </div>
 
   {% include "_agenda_edt.html" %}
@@ -133,7 +135,7 @@
   </section>
 
   <details class="carte" id="pronote" {{ 'open' if erreurs_synchro }}>
-    <summary><strong>Compte Pronote</strong> <span class="doux">· {{ etat.nom }}{% if etat.classe %} · {{ etat.classe }}{% endif %}</span></summary>
+    <summary><strong>Compte Pronote</strong>{% if etat.nom %} <span class="doux">· {{ etat.nom }}{% if etat.classe %} · {{ etat.classe }}{% endif %}</span>{% endif %}</summary>
     {% if etat.etablissement %}<p class="doux">{{ etat.etablissement }}</p>{% endif %}
     <p class="doux">Dernière synchronisation : {{ synchro|quand if synchro else 'jamais' }}
       {% if erreurs_synchro %} · <span class="alerte">{{ erreurs_synchro }}</span>{% endif %}</p>

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
-{% block titre %}Déposer{% endblock %}
+{% block titre %}Ajouter des documents{% endblock %}
 {% block contenu %}
 {% from "_onglets.html" import onglets %}
 {{ onglets('ajouter', 'deposer') }}
-<h1>Déposer des documents</h1>
+<h1>Ajouter des documents</h1>
 {% if envoyes %}
 <div class="carte accent">
   <strong>{{ envoyes|length }} fichier{{ 's' if envoyes|length > 1 }} envoyé{{ 's' if envoyes|length > 1 }} dans l'inbox.</strong>
@@ -27,7 +27,7 @@
   </label>
   <p class="boutons">
     {# Sans « capture » : iOS ouvre son propre menu (Photothèque, Prendre une photo, Choisir un fichier) #}
-    <button type="button" class="principal photo" onclick="document.getElementById('photo').click()">{{ icone('deposer', 20) }} Photo ou scan</button>
+    <button type="button" class="photo" onclick="document.getElementById('photo').click()">{{ icone('deposer', 20) }} Photo ou scan</button>
     <input type="file" id="photo" accept="image/*,application/pdf" multiple hidden>
     <button type="button" onclick="document.getElementById('fichiers').click()">Choisir des fichiers</button>
     <button type="button" class="dossier-seul" onclick="document.getElementById('dossier').click()">Choisir un dossier</button>
@@ -69,12 +69,12 @@
   <button class="principal" id="envoyer">Envoyer</button>
 </form>
 
-<div class="carte">
-  <strong>Astuce : dépose un dossier entier, même mal rangé.</strong>
-  <p class="doux">Je lis les noms des dossiers (« BTS1 », « 2022-2023 », « Maths », « TP »…) pour comprendre ton ancienne
+<details class="aide-repliee">
+  <summary>Comment ça marche</summary>
+  <p class="doux"><strong>Dépose un dossier entier, même mal rangé.</strong> Je lis les noms des dossiers (« BTS1 », « 2022-2023 », « Maths », « TP »…) pour comprendre ton ancienne
   organisation. Un PDF et son Word ne sont analysés qu'une fois, les scans d'une page par fichier sont regroupés en un PDF.
   Ce qui semble inutile ou incertain t'attend sur la page <a href="/import">Import</a> : rien n'est supprimé sans ton accord.</p>
-</div>
+</details>
 
 <style>
   .zone { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 36px 16px;
@@ -89,7 +89,9 @@
   #progression { margin-bottom: 12px; }
   progress { width: 100%; height: 10px; accent-color: var(--accent); }
   @media (max-width: 760px), (pointer: coarse) {
-    .photo { display: block; width: 100%; }
+    /* Photo ou scan : bouton secondaire à côté de « Choisir des fichiers » (« Envoyer » reste le seul orange) */
+    .photo { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .boutons > button { flex: 1 1 140px; }
     .scan-apple:not([hidden]) { display: block; margin-top: 0; }
     .zone { padding: 16px 12px; }
     .zone img, .dossier-seul { display: none; }

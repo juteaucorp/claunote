@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block titre %}Organiser{% endblock %}
+{% block titre %}Tous les documents{% endblock %}
 {% block contenu %}
 {% from "_onglets.html" import onglets %}
 {{ onglets('ranger', 'organiser') }}
-<h1>Organiser</h1>
+<h1>Tous les documents</h1>
 {% if message %}<div class="carte accent">{{ message }}</div>{% endif %}
 
 <details class="carte filtres-carte" {{ 'open' if nb_filtres }}>

@@ -16,7 +16,7 @@
   </div>
 
   {% if not par_tunnel and not adresse %}
-  <p class="carte accent">⚠️ HTTPS n'est pas encore configuré sur le serveur : renseigne <code>CLAUNOTE_HOTE</code>
+  <p class="carte accent">{{ icone('attention', 16) }} HTTPS n'est pas encore configuré sur le serveur : renseigne <code>CLAUNOTE_HOTE</code>
     dans le <code>.env</code> (voir <code>infra/SETUP.md</code>, section 13), puis
     <code>docker compose up -d</code>.</p>
   {% endif %}
