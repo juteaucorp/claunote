@@ -5198,7 +5198,7 @@ def ajouter_flux(request: Request, url: str = Form(...), notifier: bool = Form(F
     n = db.articles_ajouter(flux_id, items, annonce=True)
     db.flux_maj(flux_id, releve_le=dt.datetime.now(dt.timezone.utc), erreur=None, echecs=0)
     return RedirectResponse("/actualites/sources?" + urlencode(
-        {"message": f"« {infos['titre'] or adresse} » ajouté : {n} article{'s' if n > 1 else ''}."}), status_code=303)
+        {"message": f"« {infos['titre'] or adresse} » ajouté : {n} article{'s' if n > 1 else ''}."}) + "#flux", status_code=303)
 
 
 @app.post("/actualites/flux/{flux_id}/notifier")
@@ -5260,7 +5260,7 @@ def ajouter_sujet(request: Request, nom: str = Form(...), description: str = For
     _recherche_sujet(sujet_id, recherche)
     db.articles_retrier()   # les articles de la semaine sont relus avec ce nouveau sujet (sans renotifier)
     return RedirectResponse("/actualites/sources?" + urlencode(
-        {"message": f"Sujet « {nom} » ajouté : les articles de la semaine sont relus avec lui."}), status_code=303)
+        {"message": f"Sujet « {nom} » ajouté : les articles de la semaine sont relus avec lui."}) + "#sujets", status_code=303)
 
 
 @app.post("/actualites/sujets/{sujet_id}")

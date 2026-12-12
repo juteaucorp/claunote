@@ -996,9 +996,28 @@ def test_haut_de_page_allege(client, monkeypatch):
     # une seule rangée : Pour toi / Tout / Favoris, sujets et catégories repliés, sans compteurs
     assert '<details class="panneau-filtres">' in t and ">Linux</a>" in t and ">Linux<span" not in t
     assert t.index("panneau-filtres") > t.index(">Favoris")
-    assert "<button type=\"button\" class=\"petit\" data-ouvrir-recherche" in t   # la recherche se déplie à la demande
+    # Une seule loupe : celle de l'en-tête ouvre la recherche des articles (plus de bouton « Chercher » en double)
+    assert 'class="icone-entete" aria-label="Rechercher" data-ouvrir-recherche' in t
+    assert "class=\"petit\" data-ouvrir-recherche" not in t and 'placeholder="Rechercher dans Actualités…"' in t
+    assert '<form class="recherche-actu" method="get" action="/actualites" role="search" hidden>' in t
     t = client.get(f"/actualites?sujet={SUJETS[0]['id']}").text
-    assert 'class="actif">Cybersécurité</a>' in t and "class=\"petit\" data-ouvrir-recherche" not in t
+    assert 'class="actif">Cybersécurité</a>' in t and '<form class="recherche-actu" method="get" action="/actualites" role="search">' in t
+    # Ailleurs, la loupe garde la recherche globale
+    t = client.get("/reglages").text
+    assert "data-ouvrir-recherche" not in t and 'placeholder="Rechercher partout…"' in t
+
+
+def test_sources_en_onglets(client, monkeypatch):
+    """Sources et sujets : quatre volets en onglets (Pour tous : admin seulement), explications repliées."""
+    monkeypatch.setattr(db, "sujets", lambda **k: [{**SUJETS[0], "n": 1, "recherche_id": None, "recherche_erreur": None}])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [{"id": 1, "titre": "Ex", "url": "https://ex.fr/feed", "releve_le": None,
+                                                     "sujet": None, "sujet_id": None, "notifier": False, "n": 0,
+                                                     "dernier": None, "erreur": None, "echecs": 0, "site": "ex.fr"}])
+    t = client.get("/actualites/sources").text
+    for cle in ("sujets", "flux", "reglages", "defaut"):
+        assert f'<section class="volet" data-volet="{cle}">' in t and f'href="#{cle}" data-volet="{cle}"' in t
+    assert 'data-volet-defaut="sujets"' in t and t.count('<details class="aide-repliee"><summary>Comment ça marche') >= 1
+    assert "Tu es admin : choisis" not in t
 
 
 def test_cache_des_vignettes_borne(tmp_path, monkeypatch):
