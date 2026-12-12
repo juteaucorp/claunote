@@ -7,7 +7,6 @@
 {% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
 {% if erreur %}<p class="carte alerte">{{ erreur }}</p>{% endif %}
 {% if suivi is not none %}
-<p class="carte doux">Tu es admin : choisis le <a href="#defaut"><strong>fil par défaut</strong></a> que reçoivent tous les comptes.</p>
 {% elif not personnalise %}
 <p class="carte etat-fil">{{ icone('actualites', 18) }}<span>Tu suis le <strong>fil par défaut</strong>, choisi par l'admin : il se met
   à jour tout seul, avec les <strong>alertes urgentes activées</strong>. Change une source ou un sujet et ton fil devient le tien.</span></p>
@@ -18,10 +17,22 @@
   <button>Revenir au fil par défaut</button></form>
 {% endif %}
 
+{# Quatre volets en onglets (une seule page, sans rechargement) : sans JavaScript, tout reste affiché à la suite #}
+{% set volet_defaut = 'flux' if saisie.url else 'sujets' %}
+<nav class="onglets-page volets" aria-label="Rubriques" data-volet-defaut="{{ volet_defaut }}" hidden>
+  <a href="#sujets" data-volet="sujets">Sujets</a>
+  <a href="#flux" data-volet="flux">Sources</a>
+  <a href="#reglages" data-volet="reglages">Réglages</a>
+  {% if suivi is not none %}<a href="#defaut" data-volet="defaut" title="Fil par défaut de tous les comptes">Pour tous</a>{% endif %}
+</nav>
+
+<section class="volet" data-volet="sujets">
 <h2 id="sujets">Sujets suivis</h2>
+<details class="aide-repliee"><summary>Comment ça marche</summary>
 <p class="doux">L'IA lit chaque nouvel article, le résume en une phrase et garde dans « Pour toi » ceux qui touchent
   vraiment un de ces sujets. Elle ne te notifie que les <strong>alertes</strong> : le rare et le grave (grosse fuite de
   données, faille critique exploitée chez Fortinet ou Cisco…), une seule fois par événement, jamais pendant le silence.</p>
+</details>
 {% for s in sujets %}
 <details class="carte sujet">
   <summary><span class="nom"><strong>{{ s.nom }}</strong>
@@ -57,6 +68,9 @@
   </form>
 </details>
 
+</section>
+
+<section class="volet" data-volet="flux">
 <h2 id="flux">Sources</h2>
 <form method="post" action="/actualites/flux" class="carte ajout-flux">
   <label>Site, flux RSS, chaîne YouTube ou podcast
@@ -103,10 +117,14 @@
 </details>
 {% endfor %}
 {% if flux_liste %}
+<details class="aide-repliee"><summary>Comment ça marche</summary>
 <p class="doux">Interrupteur : {{ icone('cloche', 14) }} chaque nouveauté de cette source sonne, même hors de tes sujets (ex. les alertes CERT-FR).
   Une source qui ne répond plus est recherchée sur son site et se répare toute seule quand c'est possible.</p>
+</details>
 {% endif %}
+</section>
 
+<section class="volet" data-volet="reglages">
 <h2 id="reglages">Réglages</h2>
 <form method="post" action="/actualites/reglages" class="carte reglages">
   <label class="interrupteur"><span><strong>Tri par l'IA</strong><br>
@@ -130,8 +148,11 @@
   <button class="principal">Enregistrer</button>
 </form>
 
+</section>
+
 {% if suivi is not none %}
 {% set suivent, perso = suivi %}
+<section class="volet" data-volet="defaut">
 <h2 id="defaut">Fil par défaut pour tout le monde</h2>
 <div class="carte defaut">
   <p>Tout compte qui n'a rien changé reçoit ce fil, et le suit quand tu le changes.
@@ -157,9 +178,20 @@
     {% if not defaut.depart %}<button name="depuis" value="depart">Revenir à la sélection de départ</button>{% endif %}
   </form>
 </div>
+</section>
 {% endif %}
 
 <style>
+  /* Mêmes onglets que les pages regroupées (_onglets.html) */
+  .onglets-page { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 6px 0 14px; padding: 2px 0; }
+  .onglets-page::-webkit-scrollbar { display: none; }
+  .onglets-page a { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
+    border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
+  .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
+  @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
+    .onglets-page a { padding: 7px 13px; } }
+  .avec-volets .volet:not(.ouvert) { display: none; }
+  .avec-volets .volet > h2:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .etat-fil { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
   .etat-fil > svg { flex: none; }
   .etat-fil span { flex: 1 1 240px; }
@@ -207,4 +239,40 @@
   .choix-quotidien select:has(option[value=heure]:checked) + input { display: inline-block; }
   .choix-quotidien input[type=time] { display: none; }
 </style>
+<script>
+  // Volets : l'onglet suit l'ancre de l'adresse (#sujets, #flux, #f12 → Sources, #reglages, #defaut)
+  (() => {
+    const nav = document.querySelector(".volets");
+    if (!nav) return;
+    const volets = [...document.querySelectorAll("section.volet")];
+    const choisir = (cle) => {
+      if (!volets.some((v) => v.dataset.volet === cle)) cle = nav.dataset.voletDefaut;
+      volets.forEach((v) => v.classList.toggle("ouvert", v.dataset.volet === cle));
+      nav.querySelectorAll("a").forEach((a) => {
+        const actif = a.dataset.volet === cle;
+        a.classList.toggle("actif", actif);
+        actif ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+      });
+    };
+    const depuisAncre = () => {
+      const h = location.hash.slice(1);
+      if (!h) return choisir(nav.dataset.voletDefaut);
+      const cible = document.getElementById(h);
+      const volet = cible && cible.closest("section.volet");
+      choisir(volet ? volet.dataset.volet : h);
+      if (cible && !/^(sujets|flux|reglages|defaut)$/.test(h)) cible.scrollIntoView({ block: "center" });
+    };
+    nav.hidden = false;
+    document.querySelector("main")?.classList.add("avec-volets");
+    nav.addEventListener("click", (e) => {
+      const a = e.target.closest("a[data-volet]");
+      if (!a) return;
+      e.preventDefault();
+      history.replaceState(null, "", "#" + a.dataset.volet);
+      choisir(a.dataset.volet);
+    });
+    window.addEventListener("hashchange", depuisAncre);
+    depuisAncre();
+  })();
+</script>
 {% endblock %}
