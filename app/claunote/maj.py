@@ -72,7 +72,7 @@ def present() -> bool:
 
 def etat() -> dict:
     e = _etat_brut()
-    for cle in ("debut", "fin", "verifie"):
+    for cle in ("debut", "fin", "verifie", "fin_estimee"):
         e[cle] = _instant(e.get(cle))
     if e.get("version"):
         e["version"]["le"] = _instant(e["version"].get("le"))
@@ -85,6 +85,22 @@ def etat() -> dict:
     if e.get("statut") == "en_cours" and not e["en_cours"]:   # coupée net (redémarrage de la machine…)
         e["statut"], e["message"] = "erreur", "La dernière action a été interrompue (redémarrage ?) : relance-la."
     return e
+
+
+def en_cours_pour_tous() -> dict | None:
+    """Mise à jour (ou redémarrage) en cours, pour le bandeau de TOUS les comptes : temps restant estimé par le
+    service maj d'après la durée des précédentes (infra/maj/action.sh). Aucun détail technique : ni étape, ni journal.
+
+    {"fin": instant estimé (ou None), "reste": minutes arrondies au-dessus (0 = dépassé), "redemarrage": bool}"""
+    e = _etat_brut()
+    if e.get("action") not in ("mettre_a_jour", "redemarrer") or not action_en_cours():
+        return None
+    fin = _instant(e.get("fin_estimee"))
+    reste = None
+    if fin:
+        secondes = (fin - dt.datetime.now(dt.timezone.utc)).total_seconds()
+        reste = max(0, -int(-secondes // 60))
+    return {"fin": fin, "reste": reste, "redemarrage": e.get("action") == "redemarrer"}
 
 
 def journal(lignes: int = 60) -> str:

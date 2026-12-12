@@ -1,0 +1,49 @@
+# Relais entre cloudflared et le site (service « relais » de docker-compose.yml), par Internet seulement.
+#
+#   Cloudflare ─▶ cloudflared ─▶ relais :8000 ─▶ site (claunote-site:8000)
+#                                  └─ site muet (mise à jour, redémarrage) : page de maintenance + temps restant
+#
+# Sans lui, quand le site redémarre, cloudflared répond « 502 » et Cloudflare affiche sa page d'erreur (sauf si le
+# Worker de docs/page-de-maintenance.md est installé). Le Worker reste utile quand la VM ou le tunnel sont coupés.
+# Il ne touche à rien : en-têtes cf-* et X-Forwarded-* de cloudflared transmis tels quels (le site s'en sert pour
+# reconnaître Internet, l'adresse du visiteur et le HTTPS).
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		# cloudflared est sur un réseau Docker privé : ses X-Forwarded-For/Proto sont gardés tels quels
+		trusted_proxies static private_ranges
+	}
+}
+
+:8000 {
+	# Avancement de la mise à jour (écrit par infra/maj/action.sh), lu par la page de maintenance : temps restant
+	handle /__maintenance/etat.json {
+		root * /srv/maintenance
+		rewrite * /etat-maj.json
+		header Cache-Control "no-store"
+		file_server
+	}
+	handle {
+		reverse_proxy claunote-site:8000 {
+			# Le site redémarre : jusqu'à 5 s d'attente pour qu'il revienne avant d'afficher la page
+			lb_try_duration 5s
+			# Envoi immédiat (duel en direct, réponses de l'IA au fil de l'eau)
+			flush_interval -1
+		}
+	}
+	handle_errors 502 503 504 {
+		root * /srv/maintenance
+		rewrite * /maintenance.html
+		header {
+			Cache-Control "no-store"
+			Retry-After "15"
+			X-Claunote-Maintenance "1"
+			Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		}
+		file_server {
+			status 503
+		}
+	}
+}

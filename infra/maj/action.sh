@@ -42,7 +42,8 @@ ecrire() {  # ecrire <filtre jq> [args jq...] : modifie l'état sans perdre le r
   { jq "$@" "$f" "$ETAT" 2>/dev/null || jq -n "$@" "{} | $f"; } | sur "$ETAT"
 }
 fin() {  # fin <ok|erreur> <message>
-  ecrire '.statut=$s | .message=$m | .fin=$t' --arg s "$1" --arg m "$2" --arg t "$(maintenant)"
+  ecrire '.statut=$s | .message=$m | .fin=$t | .fin_estimee=null' --arg s "$1" --arg m "$2" --arg t "$(maintenant)"
+  publier
   echo "== $2"
   [ "$1" = ok ] || exit 1
 }
@@ -95,7 +96,44 @@ modeles_inutiles() {  # modèles Ollama téléchargés qui ne sont plus ceux ré
 }
 DEBUT=$(date +%s)
 duree() { s=$(( $(date +%s) - ${1:-$DEBUT} )); [ $s -ge 60 ] && echo "$((s / 60)) min $((s % 60)) s" || echo "$s s"; }
-etape() { echo "== $1 ($(duree))"; ecrire '.message=$m' --arg m "$1"; }
+etape() { echo "== $1 ($(duree))"; ecrire '.message=$m' --arg m "$1"; publier; }
+
+# Temps restant d'une mise à jour, d'après la durée des précédentes (/maj/durees.json : 10 dernières de chaque étape).
+# Écrit dans l'état (page Mise à jour, bandeau de tous les comptes) et dans infra/maintenance/etat-maj.json, que Caddy
+# et le relais servent à la page de maintenance (/__maintenance/etat.json) même quand le site est arrêté.
+#
+#   construction de chaque service ─▶ redémarrage ─▶ vérification     fin estimée = maintenant + reste des étapes
+DUREES=/maj/durees.json
+PUBLIC="$DEPOT/infra/maintenance/etat-maj.json"
+estime() {  # estime <clé, ex. build.web> <secondes par défaut> : médiane des 5 dernières fois
+  [ -L "$DUREES" ] && rm -f "$DUREES"   # jamais lire au travers d'un lien posé par un autre service
+  v=$(jq -r --arg c "$1" 'getpath($c | split(".")) // [] | .[-5:] | sort
+        | if length == 0 then empty else .[length / 2 | floor] end' "$DUREES" 2>/dev/null)
+  case "$v" in ''|*[!0-9]*) echo "$2" ;; *) echo "$v" ;; esac
+}
+estime_build() {  # estime_build <service> : premières fois sans historique, ordre de grandeur de chaque image
+  case "$1" in web) d=240 ;; worker) d=60 ;; lecture) d=600 ;; pronote) d=120 ;; *) d=120 ;; esac
+  estime "build.$1" "$d"
+}
+prevoir() {  # prevoir <secondes restantes> : fin estimée de l'action en cours
+  [ "$1" -ge 15 ] 2>/dev/null || set -- 15
+  ecrire '.fin_estimee=$f' --arg f "$(date -Iseconds -d "@$(( $(date +%s) + $1 ))")"
+  publier
+}
+publier() {  # copie publique (aucun détail technique) pour la page de maintenance, lisible par Caddy
+  [ -d "$DEPOT/infra/maintenance" ] || return 0
+  f=$(mktemp "$DEPOT/infra/maintenance/.etat-maj.XXXXXX") || return 0
+  jq '(.statut == "en_cours" and (.action == "mettre_a_jour" or .action == "redemarrer")) as $e
+       | if $e then {en_cours: true, debut, fin_estimee, etape: .message} else {en_cours: false} end' "$ETAT" > "$f" 2>/dev/null || echo '{"en_cours": false}' > "$f"
+  chmod 644 "$f" && mv -f "$f" "$PUBLIC"
+}
+retenir() {  # retenir <clé> <secondes> : ajoute une durée mesurée à l'historique
+  t=$(mktemp /tmp/durees.XXXXXX)
+  { jq --arg c "$1" --argjson d "$2" 'setpath($c | split("."); ((getpath($c | split(".")) // []) + [$d])[-10:])' \
+      "$DUREES" 2>/dev/null || jq -n --arg c "$1" --argjson d "$2" 'setpath($c | split("."); [$d])'; } > "$t"
+  [ -s "$t" ] && sur "$DUREES" < "$t"
+  rm -f "$t"
+}
 
 # Ce qui tourne vraiment : pour chaque service, la version du code avec laquelle il a été construit et
 # (re)démarré la dernière fois, notée dans le volume maj. On compare le code à CETTE version, pas à celle
@@ -249,10 +287,11 @@ revenir() {  # revenir <commit d'avant> <commit refusé> : appelé quand la nouv
 ( while :; do date -Iseconds | sur /maj/action-vu; sleep 10; done ) &
 BATTEMENT=$!
 EN_PAUSE=""   # services mis en pause pour la construction : toujours relancés à la sortie, même après un échec
-trap 'kill $BATTEMENT 2>/dev/null; rm -f /maj/action-vu; [ -n "$EN_PAUSE" ] && docker compose up -d $EN_PAUSE >/dev/null 2>&1' EXIT
+trap 'kill $BATTEMENT 2>/dev/null; rm -f /maj/action-vu; [ -n "$EN_PAUSE" ] && docker compose up -d $EN_PAUSE >/dev/null 2>&1; publier' EXIT
 
-ecrire '.action=$a | .statut="en_cours" | .debut=$t | .fin=null | .message=null' \
+ecrire '.action=$a | .statut="en_cours" | .debut=$t | .fin=null | .message=null | .fin_estimee=null' \
   --arg a "$action" --arg t "$(maintenant)"
+publier
 echo "== $action ($(maintenant))"
 appliquer_locaux
 appliquer_tunnel
@@ -269,7 +308,14 @@ case "$action" in
     apres=$(git_ rev-parse HEAD)
     construire="" ; relancer=""
     for svc in $CONSTRUITS; do a_jour "$svc" || construire="$construire $svc"; done
-    a_jour caddy || relancer="caddy"   # Caddyfile changé : « up -d » ne le voit pas, il faut redémarrer
+    # Caddyfile changé : « up -d » ne le voit pas, il faut redémarrer (le relais du tunnel aussi, s'il tourne)
+    if ! a_jour caddy; then
+      relancer="caddy"
+      [ -n "$(docker compose ps -q relais 2>/dev/null)" ] && relancer="caddy relais"
+    fi
+    reste=$(( $(estime redemarrage 40) + $(estime sante 60) ))
+    for svc in $construire; do reste=$(( reste + $(estime_build "$svc") )); done
+    prevoir "$reste"
     if [ -n "$construire" ]; then
       # Mémoire basse : Ollama (~2,3 Go) et le service lecture (~1,5 Go) en pause le temps de construire ;
       # « up -d » plus bas les relance. Une construction (pip, PyTorch) à côté de tout le reste peut sinon
@@ -283,15 +329,21 @@ case "$action" in
       # Un service à la fois : plusieurs constructions en parallèle multiplient la mémoire utilisée.
       garder_images $construire   # pour revenir en une minute si la nouvelle version ne démarre pas
       t=$(date +%s)
+      MESURES=""   # « service=secondes » retenus une fois la mise à jour réussie
       for svc in $construire; do
         etape "Construction de $svc…"
+        prevoir "$reste"
+        ts=$(date +%s)
         docker compose build "$svc" || { oublier_images; fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."; }
+        MESURES="$MESURES $svc=$(( $(date +%s) - ts ))"
+        reste=$(( reste - $(estime_build "$svc") ))
       done
       echo "== construit en $(duree $t)"
     else
       echo "== rien à reconstruire : ce qui tourne correspond déjà au code"
     fi
     etape "Redémarrage des services modifiés…"
+    prevoir $(( $(estime redemarrage 40) + $(estime sante 60) ))
     t=$(date +%s)
     # up -d ne recrée que les conteneurs dont l'image ou la configuration a changé
     if ! docker compose up -d --remove-orphans $(services); then
@@ -301,8 +353,14 @@ case "$action" in
       panne="échec du redémarrage de $relancer"; revenir "$avant" "$apres"
     fi
     echo "== redémarré en $(duree $t)"
+    d_redemarrage=$(( $(date +%s) - t ))
     etape "Vérification que la nouvelle version démarre bien…"
+    prevoir "$(estime sante 60)"
+    t=$(date +%s)
     sante_ok || revenir "$avant" "$apres"
+    retenir sante $(( $(date +%s) - t ))
+    retenir redemarrage "$d_redemarrage"
+    for m in ${MESURES:-}; do retenir "build.${m%%=*}" "${m#*=}"; done
     echo "== santé OK : le site répond, $CRITIQUES tournent sans redémarrer"
     oublier_images
     ecrire '.retour=null'
@@ -321,7 +379,10 @@ case "$action" in
     fi
     fin ok "Mis à jour en $(duree) : $quoi$([ -n "$installes" ] && echo " (reconstruits : $installes)")." ;;
   redemarrer)
+    prevoir "$(estime redemarrage 40)"
+    t=$(date +%s)
     docker compose restart web worker || fin erreur "Échec du redémarrage (voir le journal)."
+    retenir redemarrage $(( $(date +%s) - t ))
     fin ok "Site et worker redémarrés." ;;
   nettoyer)
     avant=$(df -h / | awk 'NR==2 {print $4}')

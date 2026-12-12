@@ -8,27 +8,29 @@ dès que Claunote répond de nouveau.
 ## Qui affiche la page, selon la panne
 
 ```
-                         ┌──────────────── Cloudflare ────────────────┐
-  Par Internet ─────────►│ Worker « claunote-maintenance »            │──► tunnel ──► cloudflared ──► web:8000
-  (claunote.domaine.fr)  │  erreur 1033/530, 52x, 502-504 ?           │
-                         │  ──► page de maintenance (Worker)  ①       │
-                         └────────────────────────────────────────────┘
+                  ┌────────── Cloudflare ──────────┐
+  Par Internet ──►│ Worker « claunote-maintenance » │──► tunnel ──► cloudflared ──► relais ──► web:8000
+                  │  tunnel coupé, VM éteinte ?     │                                 │
+                  │  ──► page de maintenance  ①     │              site qui redémarre ? ──► page de maintenance ②
+                  └─────────────────────────────────┘
 
   Par le VPN ───────────► Caddy (https://CLAUNOTE_HOTE) ──► web:8000
-                            site arrêté ? ──► page de maintenance (Caddy)  ②
+                            site arrêté ? ──► page de maintenance  ③
 ```
 
 | Panne | Par Internet | Par le VPN |
 |---|---|---|
-| Le site redémarre (mise à jour, `docker compose restart web`) | ① Worker : « Claunote redémarre » | ② Caddy |
-| `cloudflared` arrêté, tunnel coupé (erreur **1033**) | ① Worker : « le serveur ne répond pas » | — (le VPN ne passe pas par le tunnel) |
+| **Mise à jour**, redémarrage du site | ② **relais** : page + temps restant, **rien à installer** | ③ Caddy |
+| `cloudflared` arrêté, tunnel coupé (erreur **1033**) | ① Worker | — (le VPN ne passe pas par le tunnel) |
 | VM éteinte ou sans réseau | ① Worker | navigateur : pas de connexion (page « Hors ligne » de l'appli) |
 
-- **② Caddy** marche tout seul, rien à faire : il est configuré dans `infra/caddy/Caddyfile` et lit la page dans
-  `infra/maintenance/maintenance.html`.
-- **① Le Worker** doit être installé **une fois** dans Cloudflare (10 minutes, gratuit) : voir plus bas.
-  Seul le réseau Cloudflare peut répondre quand ta machine est injoignable, et les pages d'erreur
-  personnalisées de Cloudflare ne couvrent pas l'erreur 1033 du tunnel : un Worker, si.
+- **② Le relais** (service `relais` de `docker-compose.yml`, démarré avec le tunnel) est un petit Caddy entre
+  `cloudflared` et le site. Il ne redémarre pas avec le site : pendant une mise à jour, c'est lui qui répond.
+  Il porte le nom `web` côté tunnel, donc **la route du tunnel dans Cloudflare (`HTTP web:8000`) ne change pas**.
+- **③ Caddy** marche tout seul : `infra/caddy/Caddyfile`, page lue dans `infra/maintenance/maintenance.html`.
+- **① Le Worker** doit être installé **une fois** dans Cloudflare (10 minutes, gratuit) : voir plus bas. Seul le
+  réseau Cloudflare peut répondre quand ta machine est injoignable. **Réglages → Serveur → Mise à jour** dit
+  s'il est installé et à jour (d'après la dernière visite par Internet).
 
 **Un vrai message d'erreur de Claunote n'est jamais caché** : les réponses du site portent l'en-tête
 `X-Claunote-App`, et le Worker ne remplace que les erreurs venues de Cloudflare ou du tunnel. Un « kDrive ne
@@ -36,10 +38,22 @@ répond pas » (503 de Claunote) reste affiché tel quel.
 
 ## Pendant une mise à jour (Réglages → Serveur → Mise à jour)
 
-Rien à activer : la construction se fait **site allumé**, et le site n'est coupé que pendant le redémarrage
-(quelques secondes à une minute). Pendant ce temps, la page de maintenance s'affiche toute seule puis la
-page d'origine revient. Caddy attend aussi jusqu'à 5 s que le site revienne avant d'afficher la page : un
-redémarrage éclair passe sans qu'on la voie.
+```
+  construction (site allumé)                         redémarrage            vérification
+  ─────────────────────────────────────────────────┬───────────────────┬──────────────────▶
+  bandeau pour TOUS les comptes :                   │ page de maintenance│ le site revient
+  « Mise à jour en cours · encore environ 6 min »   │ « encore 1 min »   │ tout seul
+```
+
+- **Tous les comptes** (invités compris) voient un bandeau avec **le temps restant estimé** et l'heure de fin.
+- Pendant la coupure, **la page de maintenance affiche le même compte à rebours** : elle le lit sur le serveur
+  (`/__maintenance/etat.json`, servi par Caddy et le relais même site arrêté), sinon sur l'appareil (retenu par
+  le bandeau juste avant la coupure, utile quand c'est le Worker qui répond).
+- **L'estimation** vient de la durée des mises à jour précédentes : médiane des 5 dernières constructions de
+  chaque service, du redémarrage et de la vérification (`/maj/durees.json`). Les premières fois, un ordre de
+  grandeur par service. Si c'est plus long que prévu : « Presque fini ».
+- La construction se fait **site allumé** ; le site n'est coupé que pendant le redémarrage (quelques secondes à
+  une minute). Caddy et le relais attendent jusqu'à 5 s que le site revienne avant d'afficher la page.
 
 ## Appli iPhone et notifications
 
@@ -102,9 +116,9 @@ Ouvre `https://claunote.ton-domaine.fr` en 4G : **la page « Claunote revient da
 
 ```bash
 docker compose start cloudflared     # la page se recharge seule et Claunote revient (≈ 10-30 s)
-docker compose stop web              # simule une mise à jour : « Claunote redémarre »
-docker compose start web
 ```
+
+`docker compose stop web` (simule une mise à jour) affiche la page même **sans** le Worker : c'est le relais.
 
 Si tu vois encore « Error 1033 » : la route de l'étape 3 ne correspond pas exactement à l'adresse (vérifie le
 `/*` à la fin et le sous-domaine), ou le nom DNS n'est pas « proxifié » (nuage orange dans **DNS** →
@@ -134,4 +148,11 @@ Puis vérifie une fois le **Failure mode** de la route dans le tableau de bord (
   charger). Servie par Caddy telle quelle.
 - `infra/maintenance/worker.src.js` : le code du Worker. `worker.js` est **fabriqué** à partir des deux par
   `python3 infra/maintenance/assembler.py` (à relancer après toute modification ; un test vérifie qu'il est à jour).
-- Tests : `node --test` dans `infra/maintenance` (Worker), `app/tests/test_maintenance.py` (page, Caddy, en-tête).
+- `infra/caddy/Caddyfile.relais` : le relais entre `cloudflared` et le site (en-têtes cf-* transmis tels quels ;
+  le site le reconnaît comme cloudflared par `CLAUNOTE_CLOUDFLARED`, par défaut `relais`).
+- Temps restant : `infra/maj/action.sh` (`prevoir`, `retenir`, `publier` → `infra/maintenance/etat-maj.json`,
+  ignoré par git) ; bandeau : `maj.en_cours_pour_tous` + `bandeau_mise_a_jour` dans `main.py`.
+- Le Worker signe chaque requête (`x-claunote-worker: <VERSION>`) ; changer `VERSION` dans `worker.src.js` **et**
+  `appareils.WORKER_VERSION` à chaque modification du Worker.
+- Tests : `node --test` dans `infra/maintenance` (Worker), `app/tests/test_maintenance.py` et
+  `app/tests/test_maintenance_maj.py`.

@@ -67,3 +67,10 @@ test("requête htmx ou fetch d'une page ouverte : réponse courte, pas la page e
   assert.equal(tete.status, 503);
   assert.equal(await tete.text(), "");
 });
+
+test("signe chaque requête transmise au site (x-claunote-worker) : la page Mise à jour sait qu'il est installé", async () => {
+  let recue;
+  globalThis.fetch = async (req) => { recue = req; return new Response("ok", { headers: { "x-claunote-app": "1" } }); };
+  await demander();
+  assert.match(recue.headers.get("x-claunote-worker"), /^\d+$/);
+});

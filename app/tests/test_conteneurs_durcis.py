@@ -27,12 +27,15 @@ RESEAUX = _blocs("networks")
 
 def _reseaux(bloc: str) -> set[str]:
     m = re.search(r"^    networks: \[([^\]]*)\]", bloc, re.M)
-    return {r.strip() for r in m.group(1).split(",")} if m else set()
+    if m:
+        return {r.strip() for r in m.group(1).split(",")}
+    m = re.search(r"^    networks:\n((?:      .*\n)+)", bloc, re.M)   # forme détaillée (alias)
+    return set(re.findall(r"^      ([\w-]+):", m.group(1), re.M)) if m else set()
 
 
 def test_tous_les_services_sont_connus():
-    assert set(SERVICES) == {"permissions", "db", "web", "caddy", "cloudflared", "worker", "ollama", "lecture",
-                             "pronote", "maj"}
+    assert set(SERVICES) == {"permissions", "db", "web", "caddy", "cloudflared", "relais", "worker", "ollama",
+                             "lecture", "pronote", "maj"}
 
 
 @pytest.mark.parametrize("nom", [n for n in SERVICES if n != "maj"])
@@ -64,19 +67,21 @@ def test_privileges_rendus_au_strict_minimum():
 
 
 def test_disque_en_lecture_seule_la_ou_rien_n_y_ecrit():
-    for nom in ("permissions", "caddy", "cloudflared", "pronote"):
+    for nom in ("permissions", "caddy", "relais", "cloudflared", "pronote"):
         assert "read_only: true" in SERVICES[nom], nom
 
 
 def test_reseaux_separes():
     assert "internal: true" in RESEAUX["base"] and "internal: true" in RESEAUX["services"]
     assert "internal" not in RESEAUX["exposition"] and "internal" not in RESEAUX["sortie"]
+    assert "internal" not in RESEAUX["cloudflare"]   # cloudflared joint Cloudflare par là
     # Pas d'enable_icc=false sur « sortie » : le DNS de Docker y rendrait parfois l'adresse de Pronote sur ce réseau,
     # et le worker ne le joindrait plus (vérifié sur un vrai Docker)
     assert "enable_icc" not in COMPOSE
     attendus = {
         "db": {"base"},                                  # jamais Internet, seulement le site et le worker
-        "caddy": {"exposition"}, "cloudflared": {"exposition"},   # ne voient que le site
+        "caddy": {"exposition"}, "relais": {"exposition", "cloudflare"},   # ne voient que le site
+        "cloudflared": {"cloudflare"},                   # Internet et le relais, jamais le site directement
         "web": {"exposition", "base", "services"},
         "worker": {"base", "services", "sortie"},
         "pronote": {"services", "sortie"}, "ollama": {"services", "sortie"}, "lecture": {"services", "sortie"},

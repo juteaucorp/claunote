@@ -70,6 +70,7 @@
     border-radius: 12px; padding: 11px 16px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   button:hover, button:focus-visible { background: var(--accent-fonce); border-color: var(--accent-fonce); }
   .petit { margin: 16px 0 0; font-size: .8rem; color: var(--doux); }
+  .reste { font-weight: 600; margin: -4px 0 14px; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -80,6 +81,7 @@
   </svg>
   <h1>Claunote revient dans un instant</h1>
   <p class="doux" id="cause">Claunote redémarre, sûrement pour une mise à jour. Rien n'est perdu.</p>
+  <p class="reste" id="reste" hidden></p>
   <div class="etat" role="status" aria-live="polite"><span class="point"></span><span id="suivi">Nouvel essai automatique…</span></div>
   <button type="button" id="reessayer">Réessayer maintenant</button>
   <p class="petit">Cette page se recharge d'elle-même dès que Claunote répond.</p>
@@ -108,6 +110,44 @@
     // Retour sur l'appli (iPhone : l'appli rouverte depuis l'écran d'accueil) : essai immédiat
     document.addEventListener("visibilitychange", function () { if (!document.hidden) verifier(); });
     minuterie = setTimeout(verifier, attente);
+  })();
+
+  // Temps restant de la mise à jour : estimé par le serveur d'après les précédentes (/__maintenance/etat.json, servi
+  // même site arrêté), sinon la fin retenue sur cet appareil par le bandeau du site avant la coupure.
+  (function () {
+    var fin = null, el = document.getElementById("reste");
+    function deux(n) { return (n < 10 ? "0" : "") + n; }
+    function locale() {
+      try {
+        var m = JSON.parse(localStorage.getItem("claunote-maj") || "null");
+        if (m && m.fin && Date.now() - m.le < 3 * 3600000) return new Date(m.fin);
+      } catch (e) {}
+      return null;
+    }
+    function afficher() {
+      var s = fin ? Math.round((fin.getTime() - Date.now()) / 1000) : NaN;
+      if (isNaN(s) || s < -1800) { el.hidden = true; return; }   // rien de connu, ou une vieille estimation
+      el.hidden = false;
+      if (s <= 0) { el.textContent = "Presque fini : un peu plus long que d'habitude…"; return; }
+      var m = Math.floor(s / 60);
+      el.textContent = "Mise à jour : encore " + (m ? "environ " + (m + (s % 60 >= 30 ? 1 : 0)) + " min" : s + " s") +
+        " (vers " + fin.getHours() + " h " + deux(fin.getMinutes()) + ")";
+    }
+    function demander() {
+      fetch("/__maintenance/etat.json?t=" + Date.now(), { cache: "no-store", credentials: "same-origin" })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (e) {
+          if (e && e.en_cours && e.fin_estimee) fin = new Date(e.fin_estimee);
+          else if (e && e.en_cours === false) fin = null;   // aucune mise à jour : la coupure vient d'ailleurs
+          else fin = locale();
+          afficher();
+        })
+        .catch(function () { fin = locale(); afficher(); });   // par le Worker Cloudflare (tunnel coupé) : pas de serveur
+    }
+    fin = locale(); afficher();
+    demander();
+    setInterval(afficher, 1000);
+    setInterval(demander, 10000);
   })();
 </script>
 </body>

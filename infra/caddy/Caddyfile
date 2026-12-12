@@ -17,6 +17,13 @@
 https://{$CLAUNOTE_HOTE} {
 	tls internal
 	encode zstd gzip
+	# Avancement de la mise à jour (écrit par infra/maj/action.sh), lu par la page de maintenance : temps restant
+	handle /__maintenance/etat.json {
+		root * /srv/maintenance
+		rewrite * /etat-maj.json
+		header Cache-Control "no-store"
+		file_server
+	}
 	# Le site redémarre (mise à jour) : jusqu'à 5 s d'attente pour qu'il revienne avant de répondre
 	reverse_proxy web:8000 {
 		lb_try_duration 5s

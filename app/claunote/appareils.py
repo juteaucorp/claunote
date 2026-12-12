@@ -62,14 +62,18 @@ def par_tunnel(headers) -> bool:
 
 
 def ips_cloudflared(age_max: float = 60) -> set[str]:
-    """Adresses du conteneur cloudflared sur le réseau Docker (relues toutes les minutes).
+    """Adresses de ce qui transmet les requêtes du tunnel au site (relues toutes les minutes) : le relais devant
+    cloudflared (docker-compose.yml), ou cloudflared lui-même s'il parle directement au site (ancienne installation).
 
-    CLAUNOTE_CLOUDFLARED : son nom ou son adresse s'il ne tourne pas dans ce docker-compose."""
+    CLAUNOTE_CLOUDFLARED : son nom ou son adresse s'il ne tourne pas dans ce docker-compose (plusieurs : virgules)."""
     if time.monotonic() - _cloudflared["le"] > age_max:
-        try:
-            ips = {a[4][0] for a in socket.getaddrinfo(os.environ.get("CLAUNOTE_CLOUDFLARED") or "cloudflared", None)}
-        except OSError:
-            ips = set()
+        ips = set()
+        noms = os.environ.get("CLAUNOTE_CLOUDFLARED") or "relais,cloudflared"
+        for nom in filter(None, (n.strip() for n in noms.split(","))):
+            try:
+                ips |= {a[4][0] for a in socket.getaddrinfo(nom, None)}
+            except OSError:
+                pass
         _cloudflared.update(le=time.monotonic(), ips=ips)
     return _cloudflared["ips"]
 
@@ -83,6 +87,26 @@ def ips_caddy(age_max: float = 60) -> set[str]:
             ips = set()
         _caddy.update(le=time.monotonic(), ips=ips)
     return _caddy["ips"]
+
+
+# Worker Cloudflare « page de maintenance » (infra/maintenance/worker.src.js) : il signe chaque requête qu'il laisse
+# passer. La dernière requête venue d'Internet dit s'il est installé et à jour (page Mise à jour).
+WORKER_VERSION = "2"
+_worker = {"le": 0.0, "version": ""}
+
+
+def noter_worker(request) -> None:
+    """Requête venue d'Internet (déjà vérifiée : elle vient du relais ou de cloudflared)."""
+    _worker.update(le=time.time(), version=(request.headers.get("x-claunote-worker") or "")[:10])
+
+
+def worker_maintenance() -> dict | None:
+    """None tant qu'aucune requête n'est venue d'Internet depuis le démarrage du site ; sinon l'état du Worker."""
+    if not _worker["le"]:
+        return None
+    v = _worker["version"]
+    return {"etat": "ok" if v == WORKER_VERSION else ("ancien" if v else "absent"), "version": v,
+            "le": dt.datetime.fromtimestamp(_worker["le"], dt.timezone.utc)}
 
 
 def source_cloudflare(request) -> bool:
