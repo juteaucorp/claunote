@@ -357,9 +357,11 @@ def test_forfait_claude_a_trois_niveaux(client, monkeypatch):
     assert comptes.niveau_forfait({"role": "admin", "droits": []}) == "autonomie"
     assert comptes.niveau_forfait({"role": "invite", "droits": ["claude_demande"]}) == "demande"
     assert comptes.niveau_forfait({"role": "invite", "droits": []}) == "aucun"
-    for page in (client.get("/comptes/inviter").text, client.get("/comptes/1").text):
-        assert "En autonomie" in page and "Sur demande" in page and 'name="forfait"' in page
-        assert 'value="claude"' not in page and 'value="claude_demande"' not in page   # plus des cases à cocher
+    page = client.get("/comptes/inviter").text
+    assert "En autonomie" in page and "Sur demande" in page and 'name="forfait"' in page
+    assert 'value="claude"' not in page and 'value="claude_demande"' not in page   # plus des cases à cocher
+    page = client.get("/comptes/1").text   # un admin : une phrase au lieu de cases grisées
+    assert "tous les droits" in page and 'name="forfait"' not in page and 'name="droits"' not in page
     client.post("/comptes/inviter", data={"role": "invite", "droits": ["bibliotheque", "reviser"], "forfait": "aucun"})
     invite, _ = _creer(_inviter(client, ["bibliotheque", "reviser"]), "dominique")
     k = db.compte_par_identifiant("dominique")
@@ -430,7 +432,7 @@ def test_admin_voit_la_derniere_connexion_et_activite(client, faux_comptes):
     assert k["connecte_le"] and k["vu_le"] and k["connexion_appareil"] == "iPhone · Safari · VPN"
     assert "Actif maintenant" in client.get("/comptes").text
     page = client.get("/comptes/2").text
-    assert "Actif maintenant</dt>" in page and "Dernière connexion" in page and "Dernière activité" in page
+    assert "Actif maintenant</dt>" in page and "Dernière connexion" in page and "Dernière activité" not in page
     assert "iPhone · Safari · VPN" in page and "● en ligne" in page
     # l'activité est notée au plus une fois par minute, sans repasser par le mot de passe
     avant = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)

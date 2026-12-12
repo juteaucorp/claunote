@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icones.html" import icone %}
 {% block titre %}{% if etape %}Installation · {{ noms[etape] }}{% else %}Configuration du site{% endif %}{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
@@ -236,10 +237,10 @@
 <section class="carte accent" id="fin">
   <h2>C'est prêt</h2>
   <ul class="bilan">
-    <li>{{ '✅' if not compte_admin.mdp_defaut else '⚠️' }} Compte admin {{ '' if not compte_admin.mdp_defaut else ': mot de passe par défaut, à changer' }}</li>
-    <li>{{ '✅' if kdrive_ok else '⚠️' }} Fichiers : {{ stockages[stockage] }}{{ '' if kdrive_ok else ' (pas encore réglé : le worker attend)' }}</li>
-    <li>{{ '✅' if r.CLAUDE_CODE_OAUTH_TOKEN.present else '➖' }} Claude {{ '' if r.CLAUDE_CODE_OAUTH_TOKEN.present else ': sans (modèles locaux seulement)' }}</li>
-    <li>{{ '✅' if tunnel_actif else '➖' }} Accès par Internet {{ '' if tunnel_actif else ': non (réseau local ou VPN)' }}</li>
+    <li>{{ icone('check' if not compte_admin.mdp_defaut else 'attention', 18) }} Compte admin {{ '' if not compte_admin.mdp_defaut else ': mot de passe par défaut, à changer' }}</li>
+    <li>{{ icone('check' if kdrive_ok else 'attention', 18) }} Fichiers : {{ stockages[stockage] }}{{ '' if kdrive_ok else ' (pas encore réglé : le worker attend)' }}</li>
+    <li>{{ icone('check' if r.CLAUDE_CODE_OAUTH_TOKEN.present else 'moins', 18) }} Claude {{ '' if r.CLAUDE_CODE_OAUTH_TOKEN.present else ': sans (modèles locaux seulement)' }}</li>
+    <li>{{ icone('check' if tunnel_actif else 'moins', 18) }} Accès par Internet {{ '' if tunnel_actif else ': non (réseau local ou VPN)' }}</li>
   </ul>
   <p class="doux">Tout se modifie ensuite dans <strong>Réglages → Configuration du site</strong>. Pour inviter quelqu'un :
     <a href="/comptes">Comptes</a> (jeton de 15 min).</p>
@@ -276,6 +277,7 @@
   #stockage form:has(input[value=les_deux]:checked) .seul-kdrive,
   #stockage form:not(:has(input[value=les_deux]:checked)) .seul-les-deux { display: none; }
   .bilan { list-style: none; padding: 0; display: grid; gap: 6px; }
+  .bilan svg { vertical-align: -3px; margin-right: 4px; }
   .actions.bas form { margin: 0; }
   .sommaire { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
   .sommaire a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--bord); background: var(--carte); color: var(--texte);

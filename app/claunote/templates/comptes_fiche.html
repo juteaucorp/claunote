@@ -44,8 +44,6 @@
     {% if k.connecte_le or k.vu_le %}
     <dt>Dernière connexion</dt>
     <dd>{% if k.connecte_le %}{{ k.connecte_le|paris }} <span class="doux">({{ k.connecte_le|depuis }}){% if k.connexion_appareil %} · {{ k.connexion_appareil }}{% endif %}</span>{% else %}<span class="doux">pas encore enregistrée</span>{% endif %}</dd>
-    <dt>Dernière activité</dt>
-    <dd>{% if k.vu_le %}{{ k.vu_le|paris }} <span class="doux">({{ k.vu_le|depuis }}){% if k.vu_appareil %} · {{ k.vu_appareil }}{% endif %}</span>{% else %}<span class="doux">pas encore enregistrée</span>{% endif %}</dd>
     {% endif %}
     <dt>Données</dt>
     <dd>{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s)</dd>
@@ -72,17 +70,21 @@
       <p><label>Rôle<br><select name="role" {{ 'disabled' if k.id == 1 }}>{% for r, nom in roles.items() %}<option value="{{ r }}" {{ 'selected' if r == k.role }}>{{ nom }}</option>{% endfor %}</select></label>
         {% if k.id == 1 %}<input type="hidden" name="role" value="admin"><br><span class="doux">Compte d'origine : toujours admin.</span>{% endif %}</p>
     </div>
-    <fieldset class="droits grille-droits" {{ 'disabled' if k.role == 'admin' }}><legend>Droits{% if k.role == 'admin' %} (un admin les a tous){% endif %}</legend>
+    {% if k.role == 'admin' %}
+    <p class="doux">Un admin a <strong>tous les droits</strong> et le forfait Claude en autonomie.</p>
+    {% else %}
+    <fieldset class="droits grille-droits"><legend>Droits</legend>
       {% for d, (nom, aide) in droits.items() %}
-      <label title="{{ aide }}"><input type="checkbox" name="droits" value="{{ d }}" {{ 'checked' if d in (k.droits or []) or k.role == 'admin' }}> <strong>{{ nom }}</strong></label>
+      <label title="{{ aide }}"><input type="checkbox" name="droits" value="{{ d }}" {{ 'checked' if d in (k.droits or []) }}> <strong>{{ nom }}</strong></label>
       {% endfor %}
     </fieldset>
     {% set niv = niveau_forfait(k) %}
-    <fieldset class="droits forfait" {{ 'disabled' if k.role == 'admin' }}><legend>Forfait Claude</legend>
+    <fieldset class="droits forfait"><legend>Forfait Claude</legend>
       {% for f, (nom, aide) in forfaits.items() %}
       <label title="{{ aide }}"><input type="radio" name="forfait" value="{{ f }}" {{ 'checked' if f == niv }}> <strong>{{ nom }}</strong></label>
       {% endfor %}
     </fieldset>
+    {% endif %}
     <button class="principal">Enregistrer</button>
   </form>
 </section>

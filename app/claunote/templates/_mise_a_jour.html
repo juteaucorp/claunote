@@ -49,6 +49,7 @@
   </div>
 {% endif %}
 
+{% if present or e.en_cours or e.version %}
 <div class="carte">
   {% if e.version %}
     <p><strong>Version installée</strong> : <code>{{ e.version.id }}</code> — {{ e.version.titre }}
@@ -72,10 +73,13 @@
   {% elif present %}
     <p class="doux">Version pas encore vérifiée.</p>
   {% endif %}
+  {% if present %}
   <form hx-post="/mise-a-jour/verifier" hx-target="#bloc-maj" hx-swap="outerHTML" style="margin: 0">
-    <button {{ 'disabled' if e.en_cours or not present }}>Vérifier maintenant</button>
+    <button {{ 'disabled' if e.en_cours }}>Vérifier maintenant</button>
   </form>
+  {% endif %}
 </div>
+{% endif %}
 
 {% if worker_cf %}
 <div class="carte">
@@ -93,11 +97,12 @@
 </div>
 {% endif %}
 
+{% if present %}
 <form class="carte admin-maj" hx-post="/mise-a-jour/mettre_a_jour" hx-target="#bloc-maj" hx-swap="outerHTML">
   <strong>Actions admin</strong>
   <div class="actions">
-    <button class="principal" {{ 'disabled' if e.en_cours or not present }}>Tout mettre à jour</button>
-    <button hx-post="/mise-a-jour/redemarrer" {{ 'disabled' if e.en_cours or not present }}
+    <button class="principal" {{ 'disabled' if e.en_cours }}>Tout mettre à jour</button>
+    <button hx-post="/mise-a-jour/redemarrer" {{ 'disabled' if e.en_cours }}
             title="Redémarre le site et le worker, sans changer de version">Redémarrer</button>
   </div>
   <p class="doux"><strong>Tout mettre à jour</strong> = <code>git pull</code>, puis reconstruction et redémarrage
@@ -105,6 +110,7 @@
     version ne démarre pas</strong> (site muet, service qui redémarre en boucle), Claunote revient tout seul à la
     version d'avant en une minute.</p>
 </form>
+{% endif %}
 
 {% if journal %}
 <details class="carte" {{ 'open' if e.en_cours or e.statut == 'erreur' }}>
