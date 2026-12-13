@@ -12,7 +12,7 @@
   à jour tout seul, avec les <strong>alertes urgentes activées</strong>. Change une source ou un sujet et ton fil devient le tien.</span></p>
 {% else %}
 <form method="post" action="/actualites/suivre-defaut" class="carte etat-fil"
-  onsubmit="return confirm('Remplacer tes sources et tes sujets par le fil par défaut ?')">
+  data-confirmer="Remplacer tes sources et tes sujets par le fil par défaut ?">
   <span><strong>Ton fil est personnalisé.</strong> <span class="doux">Le fil par défaut de l'admin ne le change plus.</span></span>
   <button>Revenir au fil par défaut</button></form>
 {% endif %}
@@ -48,8 +48,7 @@
     <label class="interrupteur"><span><strong>Chercher aussi sur Google Actualités</strong><br><span class="doux">Des articles de tous les sites, avec tes mots-clés.</span></span>
       <input type="checkbox" name="recherche" value="true" {{ 'checked' if s.recherche_id }}></label>
     <div class="actions"><button class="principal">Enregistrer</button>
-      <button formaction="/actualites/sujets/{{ s.id }}/supprimer" formnovalidate class="danger"
-        data-q="Retirer le sujet « {{ s.nom }} » ?" onclick="return confirm(this.dataset.q)">{{ icone('corbeille', 18) }}Retirer</button></div>
+      <button formaction="/actualites/sujets/{{ s.id }}/supprimer" formnovalidate class="danger" data-confirmer="Retirer le sujet « {{ s.nom }} » ?">{{ icone('corbeille', 18) }}Retirer</button></div>
   </form>
 </details>
 {% endfor %}
@@ -107,7 +106,7 @@
         <form method="post" action="/actualites/flux/{{ f.id }}/notifier" class="reglages" title="Me notifier de chaque nouveauté de cette source">
           <input type="checkbox" name="notifier" value="true" {{ 'checked' if f.notifier }} onchange="this.form.submit()" aria-label="Notifier chaque nouveauté de {{ f.titre or f.url }}">
           <noscript><button class="petit">OK</button></noscript></form>
-        <form method="post" action="/actualites/flux/{{ f.id }}/supprimer" onsubmit="return confirm('Retirer cette source et tous ses articles ?')">
+        <form method="post" action="/actualites/flux/{{ f.id }}/supprimer" data-confirmer="Retirer cette source et tous ses articles ?">
           <button class="bouton-icone" title="Retirer cette source" aria-label="Retirer {{ f.titre or f.url }}">{{ icone('corbeille', 18) }}</button></form>
       </div>
       {% endif %}
@@ -173,7 +172,7 @@
     <noscript><button class="petit">OK</button></noscript>
   </form>
   <form method="post" action="/actualites/defaut" class="actions"
-    onsubmit="return confirm('Changer le fil par défaut de tous les comptes qui n’ont rien changé ?')">
+    data-confirmer="Changer le fil par défaut de tous les comptes qui n’ont rien changé ?">
     <button class="principal" name="depuis" value="mon-fil">Mettre mon fil par défaut pour tout le monde</button>
     {% if not defaut.depart %}<button name="depuis" value="depart">Revenir à la sélection de départ</button>{% endif %}
   </form>

@@ -38,7 +38,7 @@
 {% if modifiable and not identique %}
 <div class="actions actions-version">
   <form method="post" action="/notes/{{ n.id }}/historique/{{ v.id }}/retour"
-        onsubmit="return confirm('Remettre la note comme dans cette version ? La version actuelle reste dans l\'historique.')">
+        data-confirmer="Remettre la note comme dans cette version ? La version actuelle reste dans l'historique.">
     <button class="principal">{{ icone('historique', 18) }} Revenir à cette version</button></form>
   <form method="post" action="/notes/{{ n.id }}/historique/{{ v.id }}/copie">
     <button title="Une nouvelle note avec ce texte, sans toucher à la note actuelle">{{ icone('nouveau', 18) }} En faire une nouvelle note</button></form>

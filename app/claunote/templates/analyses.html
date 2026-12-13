@@ -28,7 +28,7 @@
     {% else %}
       <button name="action" value="pause">Mettre en pause</button>
       <button name="action" value="arreter" class="danger" {{ 'disabled' if not s.en_cours }}
-              onclick="return confirm('Couper les analyses en cours ? Les fichiers restent dans la file et seront refaits à la reprise.')">Arrêter maintenant</button>
+              data-confirmer="Couper les analyses en cours ? Les fichiers restent dans la file et seront refaits à la reprise.">Arrêter maintenant</button>
     {% endif %}
   </form>
   <p class="boutons"><button hx-post="/scan" hx-target="#retour-scan-page" hx-swap="innerHTML">{{ icone('relancer', 18) }} Vérifier l'inbox maintenant</button>
@@ -50,7 +50,7 @@
     (Docling, formules, tri des passages) et lecture des scans sur la VM.</p>
   <form method="post" action="/analyses/locaux" class="boutons">
     <button name="action" value="eteindre" class="danger"
-            onclick="return confirm('Éteindre complètement les modèles locaux ? Leurs conteneurs sont arrêtés et tout passe par Claude (forfait).')">Éteindre les modèles locaux</button>
+            data-confirmer="Éteindre complètement les modèles locaux ? Leurs conteneurs sont arrêtés et tout passe par Claude (forfait).">Éteindre les modèles locaux</button>
   </form>
   {% endif %}
   {% if not maj_present %}<p class="doux petit">Le service maj ne tourne pas : les conteneurs ne s'arrêtent pas seuls
@@ -163,7 +163,7 @@
     tout.addEventListener("change", () => { cases().forEach((c) => c.checked = tout.checked); maj(); });
     form.addEventListener("change", (e) => { if (e.target.name === "ids") maj(); });
     form.addEventListener("submit", (e) => {
-      if (form.action.value === "supprimer" && !confirm("Mettre ces fichiers à la corbeille kDrive ?")) e.preventDefault();
+      if (form.action.value === "supprimer") confirmerEnvoi(e, "Mettre ces fichiers à la corbeille kDrive ? Récupérables 30 jours depuis kDrive.", { bouton: "Mettre à la corbeille", danger: true });
     });
   })();
 </script>

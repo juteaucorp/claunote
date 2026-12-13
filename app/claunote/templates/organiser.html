@@ -136,7 +136,7 @@
   action.addEventListener("change", maj);
   if (choisirTous) choisirTous.addEventListener("click", () => { tous.value = "1"; maj(); });
   document.getElementById("masse").addEventListener("submit", (e) => {
-    if (action.value === "supprimer" && !confirm(`Supprimer ${nb.textContent} document(s) ? Les fichiers partent dans la corbeille kDrive.`)) e.preventDefault();
+    if (action.value === "supprimer") confirmerEnvoi(e, `Supprimer ${nb.textContent} document(s) ? Les fichiers partent dans la corbeille kDrive (récupérables 30 jours).`);
   });
   maj();
 </script>

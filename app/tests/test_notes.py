@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from claunote import auth, comptes, db, main, notes
+from claunote import auth, comptes, db, main, notes, supprimes
 from tests.test_site import DOC, anonyme, client  # noqa: F401  (fixtures du site)
 
 MAINTENANT = dt.datetime(2026, 11, 26, 10, 0, tzinfo=dt.timezone.utc)
@@ -29,6 +29,8 @@ class FaussesNotes:
         m(db, "maj_note", self.maj)
         m(db, "changer_note", self.changer)
         m(db, "supprimer_note", lambda i: bool(self._a_moi(i) and self.notes.pop(i)))
+        # Supprimer depuis le site : mise de côté 30 jours (supprimes.py, testé sur vraie base) ; ici, retirée
+        m(supprimes, "mettre_de_cote", lambda genre, titre, ids: [self.notes.pop(i) for _, i in ids] and 41)
         m(db, "notes", self.liste)
         m(db, "matieres_notes", lambda: [])
         m(db, "nb_notes", lambda: {"actives": sum(1 for n in self.notes.values() if not n["archive_le"]),
@@ -190,6 +192,8 @@ def test_epingler_archiver_restaurer_supprimer_telecharger(client, carnet):
     assert client.post("/notes/1/inconnue").status_code == 404
     r = client.post("/notes/1/supprimer", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/notes" and not carnet.notes
+    # Le message de la page suivante propose d'annuler
+    assert "Note%20supprim" in r.headers["set-cookie"] and "%2Fsupprimes%2F41%2Frestaurer" in r.headers["set-cookie"]
 
 
 def test_recherche_pendant_la_frappe(client, carnet):

@@ -23,6 +23,7 @@
   {{ ligne('/reglages/apparence', 'etoile', 'Apparence', 'Style Vigie · sombre' if apparence().style == 'vigie' else {'auto': 'Auto', 'clair': 'Clair', 'sombre': 'Sombre'}[apparence().mode]) }}
   {{ ligne('/notifications', 'cloche', 'Notifications', (abonnes ~ ' appareil' ~ ('s' if abonnes > 1 else '') ~ ' abonné' ~ ('s' if abonnes > 1 else '')) if abonnes else 'Aucun appareil abonné') }}
   {{ ligne('/tes-donnees', 'document', 'Mes données', 'Tout télécharger en zip, ce qui est gardé') }}
+  {{ ligne('/supprimes', 'corbeille', 'Récemment supprimés', (nb_supprimes ~ ' élément' ~ ('s' if nb_supprimes > 1 else '') ~ ' à remettre pendant 30 jours') if nb_supprimes else 'Rien de supprimé ces 30 derniers jours') }}
   {{ ligne('/installer', 'telephone', "Installer sur le téléphone", "L'appli sur l'écran d'accueil") }}
   <a href="#" class="ligne-reglage" data-visite>
     <span class="pastille-icone">{{ icone('etoile', 20) }}</span>

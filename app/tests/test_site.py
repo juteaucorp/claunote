@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from claunote import appareils, db, main, securite
+from claunote import appareils, db, main, securite, supprimes
 
 DOC = {"id": 1, "kdrive_id": 77, "nom": "2025-03-12_vlan.pdf", "statut": "classe", "titre": "Les VLAN",
        "niveau": "BTS1", "matiere": "Réseaux", "type": "TP", "chapitre": "Commutation",
@@ -1076,11 +1076,12 @@ def test_quiz_pdf_et_score(client, monkeypatch):
 def test_supprimer_et_relancer_revision(client, monkeypatch):
     vu = []
     monkeypatch.setattr(db, "revision", lambda i: {**REV, "campagne_id": 3})
-    monkeypatch.setattr(db, "supprimer_revision", lambda i: vu.append(("suppr", i)))
+    monkeypatch.setattr(supprimes, "mettre_de_cote", lambda genre, titre, ids: vu.append(("suppr", *ids[0])) or 8)
     monkeypatch.setattr(db, "relancer_revision", lambda i: vu.append(("relance", i)))
-    assert client.post("/revision/5/supprimer", follow_redirects=False).headers["location"] == "/campagne/3"
+    r = client.post("/revision/5/supprimer", follow_redirects=False)
+    assert r.headers["location"] == "/campagne/3" and "%2Fsupprimes%2F8%2Frestaurer" in r.headers["set-cookie"]
     assert client.post("/revision/5/relancer", follow_redirects=False).headers["location"] == "/revision/5"
-    assert vu == [("suppr", 5), ("relance", 5)] and "scan" in client.appels
+    assert vu == [("suppr", "revisions", 5), ("relance", 5)] and "scan" in client.appels
 
 
 def test_historique_filtre(client, monkeypatch):
@@ -1180,9 +1181,11 @@ def test_page_campagne(client, monkeypatch):
     monkeypatch.setattr(db, "revision", lambda i: {**REV, "id": i, "matiere": "Réseaux"} if i == 5 else None)
     pdf = client.get("/campagne/9/pdf")
     assert pdf.content.startswith(b"%PDF-") and "BTS-blanc.pdf" in pdf.headers["content-disposition"]
-    monkeypatch.setattr(db, "supprimer_campagne", lambda i, avec_revisions=True: vu.append(("suppr", avec_revisions)))
+    monkeypatch.setattr(supprimes, "mettre_de_cote", lambda genre, titre, ids: vu.append(("suppr", ids)) or 1)
     client.post("/campagne/9/supprimer", data={"garder": "true"})
-    assert vu[-1] == ("suppr", False)
+    assert vu[-1] == ("suppr", [("campagnes", 9)])    # programme seul : les supports restent
+    client.post("/campagne/9/supprimer")
+    assert vu[-1] == ("suppr", [("campagnes", 9), ("revisions", 5), ("revisions", 6)])
     assert client.get("/campagne/1").status_code == 404
 
 
