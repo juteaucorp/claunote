@@ -128,7 +128,7 @@
     <span class="pastille-genre">{{ icone('bulle', 20) }}</span>
     <div class="corps"><a href="/demander/{{ k.id }}">{{ k.titre }}</a>
       <div class="doux">{{ k.matiere ~ ' · ' if k.matiere }}{{ k.nb }} message{{ 's' if k.nb > 1 }} · {{ k.maj_le|paris }}</div></div>
-    <form method="post" action="/demander/{{ k.id }}/supprimer" class="fin" onsubmit="return confirm('Supprimer cette conversation ?')">
+    <form method="post" action="/demander/{{ k.id }}/supprimer" class="fin" data-confirmer="Supprimer cette conversation ? Tu pourras la remettre pendant 30 jours (Réglages › Récemment supprimés).">
       <button class="icone-seule" title="Supprimer" aria-label="Supprimer">{{ icone('corbeille', 18) }}</button></form>
   </li>
   {% endfor %}

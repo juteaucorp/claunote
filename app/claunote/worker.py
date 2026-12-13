@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 import httpx
 
 from claunote import memoire as memoire_ia   # mémoire perso de l'IA (« memoire » ci-dessous = dossier de travail)
-from claunote import (actualites, agent, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
+from claunote import (actualites, agent, supprimes, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
@@ -1774,6 +1774,12 @@ def surveiller_disque():
             log(f"historique des notes : {versions} vieille(s) version(s) éclaircie(s)")
     except Exception as e:   # noqa: BLE001 — jamais bloquant pour la surveillance du disque
         log(f"historique des notes non éclairci : {e}")
+    try:
+        partis = supprimes.purger()   # « Récemment supprimés » : gardés 30 jours, puis partis pour de bon
+        if partis:
+            log(f"récemment supprimés : {partis} élément(s) de plus de 30 jours effacé(s)")
+    except Exception as e:   # noqa: BLE001 — jamais bloquant pour la surveillance du disque
+        log(f"récemment supprimés non purgés : {e}")
     e = disque.etat()
     if e and not disque.a_signaler(e):
         # Place refaite (disque agrandi, ménage) : l'alerte encore en file ne part plus pour rien

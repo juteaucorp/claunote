@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block titre %}Récemment supprimés{% endblock %}
+{% block largeur %}etroite{% endblock %}
+{% block vivant %}remplacer{% endblock %}
+{% from "_icones.html" import icone %}
+{% from "_onglets.html" import onglets %}
+{% set ICONES = {'note': 'notes', 'revision': 'fiche', 'campagne': 'campagne', 'conversation': 'bulle'} %}
+{% block contenu %}
+{{ onglets('reglages', 'supprimes') }}
+<h1>Récemment supprimés</h1>
+<p class="doux">Ce que tu supprimes reste ici <strong>{{ garde }} jours</strong> : tu peux le remettre tel quel, avec tout ce qui allait avec (flashcards, versions, messages…).</p>
+{% if erreur %}<p class="alerte">{{ erreur }}</p>{% endif %}
+
+{% if elements %}
+<div class="carte liste-supprimes">
+  {% for e in elements %}
+  <div class="ligne-supprime">
+    <span class="pastille-icone">{{ icone(ICONES.get(e.genre, 'document'), 20) }}</span>
+    <span class="texte"><strong>{{ e.titre or e.genre_affiche }}</strong>
+      <small>{{ e.genre_affiche }} · supprimée {{ e.le|depuis }} ·
+        {% if e.jours_restants <= 1 %}<span class="alerte">part demain</span>{% else %}encore {{ e.jours_restants }} j{% endif %}</small></span>
+    <span class="actions">
+      <form method="post" action="/supprimes/{{ e.id }}/restaurer"><button class="principal petit">{{ icone('relancer', 16) }} Remettre</button></form>
+      <form method="post" action="/supprimes/{{ e.id }}/effacer" data-confirmer="Supprimer « {{ e.titre or e.genre_affiche }} » pour de bon ? Impossible de revenir en arrière." data-bouton="Supprimer pour de bon">
+        <button class="petit danger" aria-label="Supprimer pour de bon">{{ icone('corbeille', 16) }}</button></form>
+    </span>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="carte vide"><span class="vide-icone">{{ icone('corbeille', 24) }}</span>
+  <p><strong>Rien de supprimé ces {{ garde }} derniers jours</strong></p>
+  <p class="doux">Une note, une fiche, une campagne ou une conversation supprimée apparaîtra ici.</p></div>
+{% endif %}
+
+<style>
+  .liste-supprimes { padding: 2px 0; }
+  .ligne-supprime { display: flex; align-items: center; gap: 12px; padding: 11px 14px; }
+  .ligne-supprime + .ligne-supprime { border-top: 1px solid var(--bord); }
+  .ligne-supprime .pastille-icone { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+    border-radius: 10px; background: var(--fond-doux); color: var(--doux); }
+  .ligne-supprime .texte { flex: 1; min-width: 0; }
+  .ligne-supprime .texte strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ligne-supprime .texte small { display: block; color: var(--doux); font-size: .84rem; line-height: 1.3; }
+  .ligne-supprime .actions { display: flex; gap: 6px; flex: none; }
+  {# Téléphone : le titre garde toute la largeur, les boutons passent dessous #}
+  @media (max-width: 560px) {
+    .ligne-supprime { flex-wrap: wrap; row-gap: 8px; }
+    .ligne-supprime .texte { flex-basis: calc(100% - 46px); }
+    .ligne-supprime .actions { width: 100%; padding-left: 46px; }
+    .ligne-supprime .actions form:first-child { flex: 1; }
+    .ligne-supprime .actions form:first-child button { width: 100%; justify-content: center; }
+  }
+  .ligne-supprime .actions form { margin: 0; }
+  .ligne-supprime .actions button { display: inline-flex; align-items: center; gap: 4px; }
+</style>
+{% endblock %}

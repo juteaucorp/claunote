@@ -54,7 +54,7 @@
 {% if a_moi_rev %}
 <div class="actions">
   <form method="post" action="/revision/{{ rev.id }}/oral/recommencer"><button class="principal">{{ icone('oral', 18) }} Repasser l'oral</button></form>
-  <form method="post" action="/revision/{{ rev.id }}/relancer" onsubmit="return confirm('De nouvelles questions du jury ? Tes réponses seront effacées (tes notes restent).')"><button>{{ icone('relancer', 18) }} Nouvelles questions</button></form>
+  <form method="post" action="/revision/{{ rev.id }}/relancer" data-confirmer="De nouvelles questions du jury ? Tes réponses seront effacées (tes notes restent)." data-bouton="Nouvelles questions"><button>{{ icone('relancer', 18) }} Nouvelles questions</button></form>
 </div>
 {% endif %}
 
@@ -235,7 +235,7 @@
       arreterEcoute(); compterTemps(); debut = 0;
       const vides = pas.filter((p, k) => !champ(k, "texte").value.trim()).length;
       if (vides === pas.length) { e.preventDefault(); etat.textContent = "Réponds au moins à une question avant de rendre ton oral."; return; }
-      if (vides && !confirm(`${vides} question${vides > 1 ? "s" : ""} sans réponse : rendre quand même au jury ?`)) e.preventDefault();
+      if (vides) confirmerEnvoi(e, `${vides} question${vides > 1 ? "s" : ""} sans réponse : rendre quand même au jury ?`, { bouton: "Rendre quand même", garder: "Continuer l'oral", danger: false });
     });
   })();
 </script>

@@ -63,6 +63,7 @@
 <script src="{{ statique('finitions.js') }}" defer></script>
 <link rel="stylesheet" href="{{ statique('code.css') }}">
 <script src="{{ statique('haptique.js') }}" defer></script>
+<script src="{{ statique('controle.js') }}" defer></script>
 {% if moi() %}<script src="{{ statique('visite.js') }}" data-compte="{{ moi().id }}" data-auto="{{ '1' if not est_admin() and not voir_en_tant_que() else '0' }}" data-lib="{{ statique('vendor/driver.min.js') }}" data-css="{{ statique('vendor/driver.css') }}" defer></script>{% endif %}
 <script src="{{ statique('zoom.js') }}" data-lib="{{ statique('vendor/photoswipe/photoswipe.esm.min.js') }}" data-css="{{ statique('vendor/photoswipe/photoswipe.css') }}" defer></script>
 {# Geste des onglets (static/geste.js) : voir apparence.py. Rien d'explicite ici, c'est un easter egg. #}

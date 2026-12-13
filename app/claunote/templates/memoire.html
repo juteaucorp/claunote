@@ -55,7 +55,7 @@
 </details>
 
 <form method="post" action="/reglages/memoire/effacer" class="memoire-effacer"
-      onsubmit="return confirm('Tout effacer ? Rien de ce que tu as fait avant ne sera réappris.')">
+      data-confirmer="Tout effacer ? Rien de ce que tu as fait avant ne sera réappris.">
   <input type="hidden" name="confirmer" value="oui">
   <button type="submit" class="danger">Tout effacer</button>
 </form>

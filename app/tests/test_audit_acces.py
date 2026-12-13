@@ -34,7 +34,8 @@ def test_nom_d_appareil_piege_reste_du_texte(client, faux_comptes):  # noqa: F81
     code = re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", client.post("/appareils/code").text).group(0)
     appareils.utiliser_code(code, piege)
     page = client.get("/compte").text
-    assert "confirm(this.dataset.confirmer)" in page and "confirm('Retirer" not in page
+    # Le nom n'est que dans un attribut lu comme du texte (feuille de confirmation, static/controle.js), jamais du code
+    assert 'data-confirmer="Retirer \'+import(\'/x\')+\' ?' in page.replace("&#39;", "'") and "confirm(" not in page
 
 
 def test_limiteur_une_reussite_n_efface_que_sa_cible():

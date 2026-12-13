@@ -19,7 +19,8 @@
    regroupées (Comptes, Serveur) ont en plus leurs onglets #}
 {# Même fil d'Ariane gris que le reste de l'appli (.fil, base.html) : « Réglages › Mon compte » #}
 {% set NOMS_REGLAGES = {'compte': 'Mon compte', 'donnees': 'Mes données', 'notifications': 'Notifications', 'securite': 'Sécurité',
-                        'installation': 'Configuration du site', 'conditions': "Conditions d'utilisation"} %}
+                        'installation': 'Configuration du site', 'conditions': "Conditions d'utilisation",
+                        'supprimes': 'Récemment supprimés'} %}
 {% if groupe == 'reglages' %}
 <p class="fil"><a href="/reglages">Réglages</a> › {{ NOMS_REGLAGES.get(actif, '') }}</p>
 {% elif groupe == 'comptes' %}

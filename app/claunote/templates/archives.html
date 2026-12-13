@@ -77,7 +77,7 @@
   <div class="actions">
     <button formaction="/archives/restaurer">{{ icone('relancer', 18) }} Restaurer</button>
     <button class="danger" formaction="/archives/supprimer"
-            onclick="return confirm('Supprimer pour de bon la sélection ? Une campagne part avec ses supports. Impossible à annuler.')">{{ icone('corbeille', 18) }} Supprimer pour de bon</button>
+            data-confirmer="Supprimer pour de bon la sélection ? Une campagne part avec ses supports. Impossible à annuler.">{{ icone('corbeille', 18) }} Supprimer pour de bon</button>
   </div>
 </form>
 {% else %}

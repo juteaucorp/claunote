@@ -244,15 +244,15 @@
     form.addEventListener('submit', e => {
       const n = cases.filter(c => c.checked).length;
       if (!n) { e.preventDefault(); signaler('Coche au moins un fichier.'); return; }
-      if (e.submitter && e.submitter.hasAttribute('data-confirmer') &&
-          !confirm(`Supprimer ${n} fichier(s) ? Ils partent dans la corbeille kDrive (récupérables 30 jours).`)) e.preventDefault();
+      if (e.submitter && e.submitter.hasAttribute('data-confirmer'))
+        confirmerEnvoi(e, `Supprimer ${n} fichier${n > 1 ? "s" : ""} ? Ils partent dans la corbeille kDrive (récupérables 30 jours).`);
     });
   });
   document.querySelectorAll('[data-personnels]').forEach(form => form.addEventListener('submit', e => {
     const n = form.querySelectorAll('input[name="ids"]:checked').length;
     if (!n) { e.preventDefault(); signaler('Coche au moins un document.'); return; }
-    if (e.submitter && e.submitter.value === 'supprimer' &&
-        !confirm(`Supprimer ${n} document(s) ? Ils partent dans la corbeille kDrive (récupérables 30 jours).`)) e.preventDefault();
+    if (e.submitter && e.submitter.value === 'supprimer')
+      confirmerEnvoi(e, `Supprimer ${n} document${n > 1 ? "s" : ""} ? Ils partent dans la corbeille kDrive (récupérables 30 jours).`);
   }));
   document.querySelectorAll('[data-scans]').forEach(form => {
     const nb = form.querySelector('[data-nb]');

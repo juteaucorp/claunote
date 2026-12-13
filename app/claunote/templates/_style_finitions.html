@@ -143,3 +143,56 @@
     nav.onglets svg { transition: none; }
     a.carte:active, .grille > a:active, .lignes > li > a:active { transform: none; }
   }
+
+  {# Feuille de confirmation (static/controle.js) : en bas comme sur iPhone, au centre sur ordinateur #}
+  dialog.confirmation { border: 0; padding: 0; margin: auto auto calc(12px + env(safe-area-inset-bottom)); width: min(420px, calc(100vw - 24px));
+    max-width: none; background: transparent; color: var(--texte); overflow: visible; }
+  dialog.confirmation::backdrop { background: rgba(20, 16, 12, .38); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+  dialog.confirmation[open] { animation: confirmation-entre .28s var(--courbe); }
+  dialog.confirmation[open]::backdrop { animation: confirmation-fond .2s ease-out; }
+  dialog.confirmation.sortie { opacity: 0; transform: translateY(14px); transition: opacity .18s, transform .18s; }
+  .confirmation-corps { background: var(--carte); border-radius: 18px 18px 0 0; padding: 18px 20px 14px; text-align: center; box-shadow: var(--elev-3); }
+  .confirmation-titre { margin: 0; font-weight: 650; font-size: 1.02rem; line-height: 1.35; }
+  .confirmation-detail { margin: 6px 0 0; color: var(--doux); font-size: .9rem; line-height: 1.45; }
+  .confirmation-actions { display: flex; flex-direction: column; background: var(--carte); border-radius: 0 0 18px 18px; border-top: 1px solid var(--bord); }
+  .confirmation-actions button { margin: 0; min-height: 50px; border: 0; border-radius: 0; background: transparent; font-size: 1.02rem; font-weight: 600; color: var(--accent-fonce); }
+  .confirmation-actions button.danger-plein { color: var(--alerte); }
+  .confirmation-actions button.principal { background: transparent; color: var(--accent-fonce); }
+  .confirmation-actions button:last-child { border-radius: 0 0 18px 18px; }
+  .confirmation-actions button + button { border-top: 1px solid var(--bord); }
+  .confirmation-actions button.confirmation-garder { font-weight: 500; color: var(--texte); }
+  .confirmation-actions button:hover { background: var(--fond-doux); }
+  .confirmation-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+  @media (min-width: 700px) and (pointer: fine) {
+    dialog.confirmation { margin: auto; }
+    .confirmation-corps { border-radius: 16px 16px 0 0; text-align: left; padding: 20px 22px 12px; box-shadow: none; }
+    dialog.confirmation { box-shadow: var(--elev-3); border-radius: 16px; }
+    .confirmation-actions { flex-direction: row-reverse; gap: 8px; padding: 12px 16px 16px; border-top: 0; border-radius: 0 0 16px 16px; }
+    .confirmation-actions button, .confirmation-actions button:last-child { min-height: 38px; padding: 0 16px; border: 1px solid var(--bord); border-radius: 10px; font-size: .95rem; }
+    .confirmation-actions button + button { border-top: 1px solid var(--bord); }
+    .confirmation-actions button.danger-plein { background: var(--alerte); border-color: var(--alerte); color: var(--fond); }
+    .confirmation-actions button.principal { background: var(--accent-plein); border-color: var(--accent-plein); color: #fff; }
+    .confirmation-actions button.danger-plein:hover, .confirmation-actions button.principal:hover { filter: brightness(.94); }
+  }
+  @keyframes confirmation-entre { from { opacity: 0; transform: translateY(24px); } }
+  @keyframes confirmation-fond { from { opacity: 0; } }
+
+  {# Message après une action (« Note supprimée · Annuler ») : static/controle.js #}
+  .retour-action { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 95; display: flex; align-items: center; gap: 10px;
+    width: max-content; max-width: min(460px, calc(100vw - 24px)); padding: 6px 6px 6px 14px; border-radius: 16px; background: var(--texte); color: var(--fond);
+    font-size: .94rem; line-height: 1.35; box-shadow: var(--elev-3); transform: translate(-50%, 16px); opacity: 0;
+    transition: opacity .2s, transform .3s var(--courbe); }
+  .retour-action.visible { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 1000px) { .retour-action { bottom: calc(92px + env(safe-area-inset-bottom)); } }
+  .retour-action-coche { flex: none; position: relative; width: 18px; height: 18px; border-radius: 50%; background: var(--ok); }
+  .retour-action-coche::after { content: ""; position: absolute; left: 6.5px; top: 3.5px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .retour-action-texte { flex: 1; min-width: 0; padding: 4px 0; }
+  .retour-action button { margin: 0; min-height: 36px; border: 0; background: transparent; color: inherit; font: inherit; box-shadow: none; }
+  .retour-action .retour-action-annuler { padding: 0 12px; border-radius: 10px; font-weight: 700; color: inherit; background: rgba(127, 127, 127, .28); }
+  .retour-action .retour-action-annuler:hover { background: rgba(127, 127, 127, .4); }
+  .retour-action .retour-action-fermer { width: 32px; padding: 0; font-size: 1.25rem; line-height: 1; opacity: .6; }
+  @media (pointer: coarse) { .retour-action button { min-height: 44px; } .retour-action .retour-action-fermer { width: 40px; } }
+  @media (prefers-reduced-motion: reduce) {
+    .retour-action { transition: opacity .2s; transform: translate(-50%, 0); }
+    dialog.confirmation[open], dialog.confirmation[open]::backdrop { animation: none; }
+  }

@@ -548,3 +548,43 @@ def test_note_mise_en_forme_sans_remonter(site, navigateur, ecran):
         assert page.locator("#texte-note").input_value() != contenu, f"{action} : rien n'a changé"
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+@pytest.mark.parametrize("ecran", ["pc", "iphone"])
+def test_confirmation_maison_et_annuler(site, navigateur, ecran):
+    """static/controle.js : data-confirmer ouvre la feuille de l'appli (pas la fenêtre du navigateur), « Annuler » ne
+    fait rien, l'action ne part qu'après « oui » ; le message posé par le serveur s'affiche avec son bouton Annuler."""
+    contexte = navigateur.new_context(**(IPHONE if ecran == "iphone" else {"viewport": {"width": 1280, "height": 800}}))
+    page, erreurs = _connecter(contexte, site)
+    page.on("dialog", lambda d: (_ for _ in ()).throw(AssertionError(f"fenêtre du navigateur : {d.message}")))
+    page.goto(site + "/reglages")
+    page.wait_for_load_state("networkidle")
+    page.evaluate("""() => {
+      const f = document.createElement('form');
+      f.method = 'post'; f.action = '/nulle-part'; f.dataset.confirmer = 'Supprimer ce test ? Il reste 30 jours.';
+      f.innerHTML = '<button id="b-test">Supprimer</button>';
+      f.addEventListener('submit', (e) => { if (!e.defaultPrevented) { window.parti = (window.parti || 0) + 1; e.preventDefault(); } });
+      document.querySelector('main').append(f); }""")
+    page.click("#b-test")
+    feuille = page.locator("dialog.confirmation[open]")
+    assert feuille.is_visible() and "Supprimer ce test ?" in feuille.inner_text() and "30 jours" in feuille.inner_text()
+    assert page.evaluate("document.activeElement.textContent") == "Annuler"   # jamais l'action qui détruit par défaut
+    page.click("dialog.confirmation .confirmation-garder")
+    page.wait_for_timeout(250)
+    assert page.evaluate("window.parti || 0") == 0 and page.locator("dialog.confirmation").count() == 0
+    page.click("#b-test")
+    page.click("dialog.confirmation .danger-plein")
+    page.wait_for_timeout(250)
+    assert page.evaluate("window.parti || 0") == 1
+    # Message après une action, avec Annuler (le cookie est lu une seule fois)
+    page.evaluate("""() => { document.cookie = 'claunote_fait=' + encodeURIComponent(JSON.stringify(
+      {t: 'Note supprimée', a: '/supprimes/3/restaurer'})) + '; path=/'; }""")
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    toast = page.locator(".retour-action.visible")
+    toast.wait_for(timeout=3000)
+    assert "Note supprimée" in toast.inner_text() and toast.locator(".retour-action-annuler").is_visible()
+    assert "claunote_fait" not in page.evaluate("document.cookie")
+    assert page.evaluate("document.documentElement.scrollWidth") <= (390 if ecran == "iphone" else 1280)
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()

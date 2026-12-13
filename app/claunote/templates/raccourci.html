@@ -53,9 +53,9 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
   <p>Le raccourci n'a ni mot de passe ni appareil approuvé : un jeton secret, propre à ton compte, en tient lieu.</p>
   {% endif %}
   <form method="post" action="/raccourci/jeton" class="boutons">
-    <button class="{{ '' if racc else 'principal' }}" {% if racc %}onclick="return confirm('Le raccourci actuel ne marchera plus tant que tu n\'y colles pas le nouveau jeton. Continuer ?')"{% endif %}>
+    <button class="{{ '' if racc else 'principal' }}" {% if racc %}data-confirmer="Le raccourci actuel ne marchera plus tant que tu n'y colles pas le nouveau jeton. Continuer ?"{% endif %}>
       {{ 'Nouveau jeton' if racc else 'Créer mon jeton' }}</button>
-    {% if racc %}<button formaction="/raccourci/retirer" onclick="return confirm('Couper le raccourci ?')">Retirer</button>{% endif %}
+    {% if racc %}<button formaction="/raccourci/retirer" data-confirmer="Couper le raccourci ?">Retirer</button>{% endif %}
   </form>
 </div>
 

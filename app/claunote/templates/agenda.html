@@ -140,7 +140,7 @@
     <p class="doux">Dernière synchronisation : {{ synchro|quand if synchro else 'jamais' }}
       {% if erreurs_synchro %} · <span class="alerte">{{ erreurs_synchro }}</span>{% endif %}</p>
     <div class="actions">
-      <form method="post" action="/agenda/deconnexion" onsubmit="return confirm('Déconnecter Pronote ?')"><button>Déconnecter</button></form>
+      <form method="post" action="/agenda/deconnexion" data-confirmer="Déconnecter Pronote ?"><button>Déconnecter</button></form>
     </div>
     <details id="reconnexion" {{ 'open' if erreurs_synchro }}>
       <summary>Se reconnecter à Pronote</summary>
@@ -169,7 +169,7 @@
     <button class="principal">{{ 'Remplacer' if ical.actif else 'Enregistrer' }}</button>
   </form>
   {% if ical.actif %}
-  <form method="post" action="/agenda/ical" onsubmit="return confirm('Retirer le lien iCal ?')" style="margin-top:8px">
+  <form method="post" action="/agenda/ical" data-confirmer="Retirer le lien iCal ?" style="margin-top:8px">
     <input type="hidden" name="retirer" value="1"><button>Retirer le lien</button></form>
   {% endif %}
 </details>

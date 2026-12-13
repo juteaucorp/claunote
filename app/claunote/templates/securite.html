@@ -83,7 +83,7 @@
 </div>
 
 <form method="post" action="/securite/deconnecter-partout" class="carte"
-      onsubmit="return confirm('Déconnecter tous les autres appareils ? Ils devront retaper le mot de passe (ou utiliser l\'empreinte ou le visage).')">
+      data-confirmer="Déconnecter tous les autres appareils ? Ils devront retaper le mot de passe (ou utiliser l'empreinte ou le visage).">
   <strong>Quelque chose de louche ?</strong>
   <p class="doux">Coupe toutes les sessions ouvertes, sauf celle-ci. Change ensuite le mot de passe sur la page <a href="/compte">Compte</a>.</p>
   <label class="interrupteur"><span>Retirer aussi les appareils approuvés pour Internet{% if par_tunnel %} (sauf celui-ci){% endif %} et les jetons des raccourcis iOS</span>

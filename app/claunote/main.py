@@ -34,7 +34,7 @@ from starlette.datastructures import FormData, UploadFile as FichierRecu
 from claunote import recherche as recherche_globale
 from claunote import (balises, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
-                      ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible,
+                      ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
                       stockage_local, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
 from claunote.kdrive import KDrive, KDriveIndisponible
@@ -499,6 +499,43 @@ async def en_tetes_securite(request: Request, call_next):
     if appareils.par_tunnel(request.headers):   # nom de domaine Cloudflare : HTTPS obligatoire pendant 1 an
         r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return r
+
+
+# Retour visible après chaque action : un formulaire envoyé ramène sur une page, et un petit message dit ce qui
+# vient de se passer (« Note supprimée · Annuler », « Archivé »…). Passé par un cookie lisible par la page suivante
+# (static/controle.js le lit, l'affiche puis l'efface) : rien à changer aux pages, ni à leurs adresses.
+COOKIE_FAIT = "claunote_fait"
+# Action (dernier morceau de l'adresse) → message par défaut. Les routes qui disent mieux posent le leur (_fait).
+MESSAGES_FAIT = {
+    "archiver": "Archivé", "restaurer": "Restauré", "epingler": "Épinglé", "detacher": "Détaché",
+    "dupliquer": "Copie créée", "renommer": "Renommé", "visibilite": "Visibilité changée", "deplacer": "Déplacé",
+    "fusionner": "Fusionné", "reglages": "Enregistré", "options": "Enregistré", "profil": "Enregistré",
+    "apparence": "Enregistré", "alertes": "Enregistré", "navigation": "Enregistré", "retirer": "Retiré",
+    "supprimer": "Supprimé", "tout-lu": "Tout est marqué comme lu", "fait": "Marqué comme fait",
+    "garder": "Gardé", "classer": "Classé", "lier": "Lié", "relancer": "Relancé : ça arrive",
+    "reessayer": "Relancé", "ajouter": "Ajouté", "modifier": "Demande envoyée : ça arrive",
+}
+
+
+def _fait(reponse: Response, texte: str, annuler: str | None = None) -> Response:
+    """Le message à montrer sur la page suivante ; `annuler` : adresse (POST) qui défait l'action."""
+    reponse.set_cookie(COOKIE_FAIT, quote(json.dumps({"t": texte, "a": annuler}, ensure_ascii=False), safe=""),
+                       max_age=60, path="/", samesite="strict")
+    return reponse
+
+
+@app.middleware("http")
+async def message_apres_action(request: Request, call_next):
+    reponse = await call_next(request)
+    if (request.method == "POST" and reponse.status_code == 303 and "hx-request" not in request.headers
+            and request.headers.get("sec-fetch-mode", "navigate") == "navigate"):
+        lieu = reponse.headers.get("location", "")
+        deja = any(v.startswith(COOKIE_FAIT.encode() + b"=") for k, v in reponse.raw_headers if k == b"set-cookie")
+        texte = MESSAGES_FAIT.get(request.url.path.rstrip("/").rsplit("/", 1)[-1])
+        # Une page qui affiche déjà son propre message (?message=…, ?erreur=…) n'en reçoit pas un deuxième
+        if texte and not deja and "?" not in lieu and not lieu.startswith(("/connexion", "/appareil")):
+            _fait(reponse, texte)
+    return reponse
 
 
 # Temps de chaque page côté serveur (État → Santé, alerte « Actualités lente ») : déclaré juste avant la compression,
@@ -2557,7 +2594,8 @@ def page_reglages(request: Request):
     ctx = {"abonnes": len(_sans_erreur(db.abonnements, []) or []), "admin": admin,
            "profil_rempli": _sans_erreur(lambda: profil.rempli(profil.lire(moi_.get("id") or 1)), 0),
            "nb_souvenirs": len(_sans_erreur(lambda: memoire.liste(moi_.get("id") or 1), []) or []),
-           "memoire_active": _sans_erreur(lambda: memoire.active(moi_.get("id") or 1), True)}
+           "memoire_active": _sans_erreur(lambda: memoire.active(moi_.get("id") or 1), True),
+           "nb_supprimes": _sans_erreur(supprimes.nombre, 0) or 0}
     if admin:
         ctx.update({
             "nb_comptes": len(_sans_erreur(db.comptes, []) or []),
@@ -3772,9 +3810,12 @@ def supprimer_revision(rev_id: int):
     rev = db.revision(rev_id)
     if rev is None:
         raise HTTPException(404)
-    db.supprimer_revision(rev_id)
     suite = f"/campagne/{rev['campagne_id']}" if rev["campagne_id"] else "/reviser"
-    return RedirectResponse(suite, status_code=303)
+    if rev["statut"] in ("en_attente", "en_cours"):   # « Annuler cette demande » : rien à garder
+        db.supprimer_revision(rev_id)
+        return _fait(RedirectResponse(suite, status_code=303), "Demande annulée")
+    sid = supprimes.mettre_de_cote("revision", rev.get("titre") or rev.get("sujet") or "", [("revisions", rev_id)])
+    return _fait(RedirectResponse(suite, status_code=303), "Support supprimé", f"/supprimes/{sid}/restaurer")
 
 
 @app.post("/revision/{rev_id}/archiver")
@@ -3960,10 +4001,15 @@ def archiver_campagne(campagne_id: int):
 
 @app.post("/campagne/{campagne_id}/supprimer")
 def supprimer_campagne(campagne_id: int, garder: bool = Form(False)):
-    if db.campagne(campagne_id) is None:
+    campagne = db.campagne(campagne_id)
+    if campagne is None:
         raise HTTPException(404)
-    db.supprimer_campagne(campagne_id, avec_revisions=not garder)
-    return RedirectResponse("/reviser", status_code=303)
+    lignes = [("campagnes", campagne_id)]
+    if not garder:
+        lignes += [("revisions", r["id"]) for r in db.revisions_campagne(campagne_id)]
+    sid = supprimes.mettre_de_cote("campagne", campagne.get("titre") or "", lignes)
+    return _fait(RedirectResponse("/reviser", status_code=303),
+                 "Programme supprimé" if garder else "Campagne supprimée", f"/supprimes/{sid}/restaurer")
 
 
 @app.get("/campagne/{campagne_id}/pdf")
@@ -4232,8 +4278,12 @@ def demander_a_l_ia(request: Request, msg_id: int):
 
 @app.post("/demander/{conv_id}/supprimer")
 def supprimer_conversation(conv_id: int):
-    db.supprimer_conversation(conv_id)
-    return RedirectResponse("/demander", status_code=303)
+    conv = db.conversation(conv_id)
+    if conv is None:
+        raise HTTPException(404)
+    sid = supprimes.mettre_de_cote("conversation", conv.get("titre") or "", [("conversations", conv_id)])
+    return _fait(RedirectResponse("/demander", status_code=303), "Conversation supprimée",
+                 f"/supprimes/{sid}/restaurer")
 
 
 # --- Analyses : file, pause, arrêt, analyse sans Claude (local.py) --------------------
@@ -6032,8 +6082,9 @@ def action_note(note_id: int, action: str, suite: str = Form("")):
         copie = db.creer_note(titre, n["contenu"], n["niveau"], n["matiere"], n["document_id"])
         return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
     if action == "supprimer":
-        db.supprimer_note(note_id)
-        return RedirectResponse(_suite_sure(suite) if suite else "/notes", status_code=303)
+        sid = supprimes.mettre_de_cote("note", notes.titre_affiche(n), [("notes", note_id)])
+        return _fait(RedirectResponse(_suite_sure(suite) if suite else "/notes", status_code=303),
+                     "Note supprimée", f"/supprimes/{sid}/restaurer")
     actions = {"epingler": {"epinglee": True}, "detacher": {"epinglee": False},
                "archiver": {"archive_le": dt.datetime.now(dt.timezone.utc), "epinglee": False},
                "restaurer": {"archive_le": None}}
@@ -6041,6 +6092,33 @@ def action_note(note_id: int, action: str, suite: str = Form("")):
         raise HTTPException(404)
     db.changer_note(note_id, **actions[action])
     return RedirectResponse(_suite_sure(suite) if suite else f"/notes/{note_id}", status_code=303)
+
+
+# --- Récemment supprimés (supprimes.py) : 30 jours pour changer d'avis -------------------
+
+@app.get("/supprimes", response_class=HTMLResponse)
+def page_supprimes(request: Request, erreur: str = ""):
+    return templates.TemplateResponse(request, "supprimes.html", {
+        "elements": supprimes.liste(), "garde": supprimes.GARDE_JOURS, "erreur": erreur[:200]})
+
+
+@app.post("/supprimes/{sid}/restaurer")
+def restaurer_supprime(sid: int):
+    try:
+        lien = supprimes.restaurer(sid)
+    except LookupError:
+        return RedirectResponse("/supprimes?" + urlencode({"erreur": "Déjà restauré, ou plus gardé."}), status_code=303)
+    except supprimes.RestaurationImpossible as e:
+        return RedirectResponse("/supprimes?" + urlencode({"erreur": f"Impossible de le remettre : {e}."}),
+                                status_code=303)
+    return _fait(RedirectResponse(lien, status_code=303), "Restauré : tout est revenu")
+
+
+@app.post("/supprimes/{sid}/effacer")
+def effacer_supprime(sid: int):
+    if not supprimes.effacer(sid):
+        raise HTTPException(404)
+    return _fait(RedirectResponse("/supprimes", status_code=303), "Supprimé pour de bon")
 
 
 @app.get("/notes/{note_id}/telecharger")

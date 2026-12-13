@@ -1088,6 +1088,30 @@ DROP POLICY IF EXISTS par_compte ON souvenirs;
 CREATE POLICY par_compte ON souvenirs USING (compte_id = claunote_compte()) WITH CHECK (compte_id = claunote_compte());
 """
 
+# « Récemment supprimés » (supprimes.py) : une note, une fiche, une campagne ou une conversation supprimée est gardée
+# 30 jours (comme sur iPhone) avec tout ce qui partait avec elle, pour « Annuler » juste après ou la restaurer plus tard.
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS supprimes (
+    id         BIGSERIAL PRIMARY KEY,
+    compte_id  INT NOT NULL DEFAULT claunote_compte() REFERENCES comptes(id) ON DELETE CASCADE,
+    genre      TEXT NOT NULL,                  -- note, revision, campagne, conversation
+    titre      TEXT NOT NULL DEFAULT '',
+    lignes     JSONB NOT NULL,                 -- [{"table": …, "ligne": {…}}] : l'élément et ce qui partait avec lui
+    liens      JSONB NOT NULL DEFAULT '[]',    -- références remises à vide par la suppression, à reposer
+    kdrive     BIGINT[] NOT NULL DEFAULT '{}', -- fichiers kDrive retenus hors de la corbeille kDrive pendant 30 jours
+    le         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS supprimes_compte ON supprimes (compte_id, le DESC);
+-- Pas de UPDATE : ce qui est gardé ne se modifie pas (la restauration le remet tel que la base l'a donné)
+REVOKE UPDATE ON supprimes FROM claunote_compte;
+GRANT SELECT, INSERT, DELETE ON supprimes TO claunote_compte;
+GRANT USAGE, SELECT, UPDATE ON SEQUENCE supprimes_id_seq TO claunote_compte;
+ALTER TABLE supprimes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS par_compte ON supprimes;
+CREATE POLICY par_compte ON supprimes USING (compte_id = claunote_compte() OR claunote_tout())
+    WITH CHECK (compte_id = claunote_compte() OR claunote_tout());
+"""
+
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
           "mots_cles", "resume", "transcription", "confiance", "erreur", "kdrive_md_id", "origine", "note",
           "variante_kdrive_id", "variante_nom", "essais", "modele", "avis", "relire", "a_ranger"}
@@ -1423,7 +1447,9 @@ def mettre_a_la_corbeille(kdrive_ids: list[int]):
 
 def corbeille(limite: int = 50) -> list[int]:
     with connect() as c:
-        return [r["kdrive_id"] for r in c.execute("SELECT kdrive_id FROM kdrive_corbeille ORDER BY le LIMIT %s",
+        # le > now() : retenu par « Récemment supprimés » (supprimes.py) tant qu'on peut encore le restaurer
+        return [r["kdrive_id"] for r in c.execute("SELECT kdrive_id FROM kdrive_corbeille WHERE le <= now() "
+                                                  "ORDER BY le LIMIT %s",
                                                   (limite,)).fetchall()]
 
 
