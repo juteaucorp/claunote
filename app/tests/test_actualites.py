@@ -1282,3 +1282,55 @@ def test_alerte_exige_un_score_de_0_8():
                         ' {"id": 2, "sujets": ["S1"], "score": 0.85, "alerte": true, "evenement": "y"}]',
                         {1, 2}, {"S1": 7})
     assert r[1]["alerte"] is False and r[2]["alerte"] is True
+
+
+# --- Une seule suite par histoire, même éclatée en plusieurs alertes (Anto, 2026-12-14 : 4 « Suite » Bercy) ------
+
+def test_histoire_eclatee_en_deux_alertes_ne_donne_qu_une_suite(monkeypatch):
+    """Deux alertes déjà parties pour la même affaire sous des mots sans rapport (« ministère de l'Économie »,
+    « Bercy, Trésor ») : chacune avait droit à sa suite, et chaque nouveau site en relançait une. Une seule."""
+    b = Base(SUJETS, [_alerte(1, "Cyberattaque contre le ministère de l'Économie", "cyberattaque-ministere-economie"),
+                      _alerte(2, "Bercy : le Trésor public visé", "bercy-tresor", source="Numerama")])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 2
+    b.articles_ = [
+        _alerte(3, "Bercy annonce une nouvelle cyberattaque visant le Trésor et deux ministères",
+                "bercy-cyberattaque-tresor", source="Google Actualités : Cybersécurité",
+                pourquoi="Bercy confirme une nouvelle cyberattaque visant le Trésor : 3 millions de dossiers"),
+        _alerte(4, "Ministère de l'Économie : 3 millions de comptes exposés", "ministere-economie-fuite", source="01net"),
+        _alerte(5, "Trésor public et ministère de l'Économie : l'attaque exploitée par un groupe russe",
+                "tresor-economie-attaque", source="Clubic"),
+    ]
+    b.horloge = MAINTENANT + dt.timedelta(hours=3)
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=3)) == 1
+    b.articles_ = [_alerte(6, "Bercy : le ministère de l'Économie corrige après l'attaque, 4 millions touchés",
+                           "bercy-economie-correctif", source="Le Monde")]
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=6)) == 0
+    assert sum(t.startswith("🚨 Suite") for _, t, _, _ in b.notifs) == 1
+
+
+def test_confirmation_sans_doute_avant_n_est_pas_du_neuf(monkeypatch):
+    """« Bercy confirme une cyberattaque » alors que la cyberattaque était déjà annoncée comme un fait : rien de neuf."""
+    b = Base(SUJETS, [_alerte(1, "Cyberattaque contre Bercy", "cyberattaque-bercy")])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 1
+    b.articles_.append(_alerte(2, "Bercy confirme une cyberattaque", "bercy-cyberattaque", source="Le Monde"))
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=2)) == 0
+    # Mais une fuite d'abord « présumée » puis confirmée : c'est une vraie suite
+    b = Base(SUJETS, [_alerte(1, "Fuite présumée chez Free", "fuite-free")])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 1
+    b.articles_.append(_alerte(2, "Free confirme la fuite", "free-fuite", source="Le Monde"))
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=2)) == 1
+
+
+def test_au_plus_une_suite_qui_sonne_par_jour(monkeypatch):
+    """Filet de sécurité : deux histoires différentes ne relancent pas chacune une « Suite » le même jour."""
+    b = Base(SUJETS, [_alerte(1, "Fuite présumée chez Free", "fuite-free"),
+                      _alerte(2, "Faille Exchange CVE-2026-7777", "exchange")])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 2
+    b.articles_ += [_alerte(3, "Free confirme la fuite", "free-fuite", source="Le Monde"),
+                    _alerte(4, "Faille Exchange exploitée", "exchange-exploit", source="01net")]
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=2)) == 1
+    assert len(b.silencieuses) >= 1

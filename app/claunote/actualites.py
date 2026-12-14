@@ -1685,6 +1685,11 @@ FAITS_NEUFS = {
 }
 
 
+DOUTE = re.compile(r"pr[ée]sum|suppos|possibl|probabl|revendiqu|rumeur|soup[çc]on|\b(?:non|pas|sans) confirm|"
+                   r"\b(?:aurai|serai|pourrai)(?:en)?t\b|unconfirmed|alleged|claim", re.I)
+SUITES_JOUR = 1           # « Suite » qui sonnent par 24 h, toutes histoires confondues ; les autres restent sur la page
+
+
 def _mots(texte) -> set[str]:
     mots = re.findall(r"[a-z0-9]+", _sans_accents(str(texte or "")).lower())
     return {m for m in mots if len(m) >= 3 and m not in MOTS_GENERIQUES and not m.isdigit()}
@@ -1706,34 +1711,44 @@ def _etiquette_de(cle: str) -> str:
     return e.rsplit("@", 1)[0]
 
 
-def _meme_histoire_que(a: dict, cves: list[str], deja: list[dict]) -> dict | None:
-    """La première alerte des derniers jours (`deja` : notifications actu-alerte, les plus anciennes d'abord) qui
-    raconte la même histoire que l'article `a`, ou None."""
+def _histoires_de(a: dict, cves: list[str], deja: list[dict]) -> list[dict]:
+    """Les alertes des derniers jours (`deja` : notifications actu-alerte, les plus anciennes d'abord) qui racontent
+    la même histoire que l'article `a`, celles qui ont sonné d'abord : la suite se rattache à l'alerte annoncée
+    plutôt qu'à un article noté en silence."""
     ev = _mots((a.get("evenement") or "").replace("-", " "))
     titre = _mots(a.get("titre_ia") or a.get("titre"))
-    # Celles qui ont sonné d'abord : la suite se rattache à l'alerte annoncée plutôt qu'à un article noté en silence
+    trouvees = []
     for n in sorted(deja, key=lambda x: x["statut"] == "ignore"):
         texte = f"{n['titre']} {n.get('corps') or ''}"
         etiquette = _etiquette_de(n["cle"])
         siennes = {c.upper() for c in CVE.findall(texte)} | ({etiquette.upper()} if etiquette.startswith("cve-") else set())
         if cves and siennes & set(cves):
-            return n
-        if cves and siennes:
+            trouvees.append(n)
+        elif cves and siennes:
             continue   # deux failles aux CVE différentes : deux histoires, même chez le même éditeur
-        if a.get("evenement") and a["evenement"] == etiquette:
-            return n
-        if not etiquette.startswith("cve-") and _proches(ev, _mots(etiquette.replace("-", " ")), inclus=True):
-            return n
-        if _proches(titre, _mots(n["titre"])):
-            return n
-    return None
+        elif ((a.get("evenement") and a["evenement"] == etiquette)
+              or (not etiquette.startswith("cve-") and _proches(ev, _mots(etiquette.replace("-", " ")), inclus=True))
+              or _proches(titre, _mots(n["titre"]))):
+            trouvees.append(n)
+    return trouvees
+
+
+def _meme_histoire_que(a: dict, cves: list[str], deja: list[dict]) -> dict | None:
+    """La première alerte des derniers jours qui raconte la même histoire que l'article `a`, ou None."""
+    trouvees = _histoires_de(a, cves, deja)
+    return trouvees[0] if trouvees else None
 
 
 def _du_neuf(a: dict, deja_dit: str) -> str | None:
-    """Le fait vraiment nouveau qu'apporte cet article à ce qui a déjà sonné, ou None."""
+    """Le fait vraiment nouveau qu'apporte cet article à ce qui a déjà sonné, ou None.
+    « Confirmée » ne compte que si ce qui a sonné en doutait (« présumée », « revendiquée »…) : « Bercy confirme
+    une cyberattaque » n'apprend rien quand la cyberattaque était déjà annoncée comme un fait."""
     texte = " ".join(str(a.get(k) or "") for k in ("titre_ia", "titre", "pourquoi"))
     for nom, motif in FAITS_NEUFS.items():
-        if motif.search(texte) and not motif.search(deja_dit):
+        if nom == "confirmée":
+            if motif.search(texte) and not DOUTE.search(texte) and DOUTE.search(deja_dit):
+                return nom
+        elif motif.search(texte) and not motif.search(deja_dit):
             return nom
     return None
 
@@ -1783,7 +1798,7 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
             note = {"cle": _cle_notif(cles[0]), "base": cles[0], "titre": titre, "corps": corps, "statut": "ignore", "cree_le": maintenant}
             histoire = _meme_histoire_que(a, cves, deja)
             if histoire:
-                n += _suite(a, histoire, deja, note, url, maintenant)
+                n += _suite(a, histoire, deja, note, url, maintenant, cves)
                 continue
             if db.alerte_deja_envoyee([_cle_notif(k) for k in cles], cves, compte_id=destinataire()):
                 continue   # annoncée il y a plus de HISTOIRE_HEURES
@@ -1806,16 +1821,23 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
     return n
 
 
-def _suite(a: dict, histoire: dict, deja: list[dict], note: dict, url: str, maintenant: dt.datetime) -> int:
+def _suite(a: dict, histoire: dict, deja: list[dict], note: dict, url: str, maintenant: dt.datetime,
+           cves: list[str] | None = None) -> int:
     """`a` raconte une histoire déjà annoncée : noté sans sonner, sauf une seule « Suite » si l'information change
-    vraiment (et pas dans l'heure qui suit la première alerte). Renvoie 1 si la suite sonne."""
+    vraiment (et pas dans l'heure qui suit la première alerte). Une histoire éclatée en plusieurs alertes (sites
+    étiquetés autrement) n'a toujours droit qu'à une suite, et au plus SUITES_JOUR suites sonnent par 24 h
+    (Anto, 2026-12-14 : quatre « Suite » pour la même cyberattaque de Bercy). Renvoie 1 si la suite sonne."""
     racine = _etiquette_de(histoire["cle"])
-    meme = [x for x in deja if x is histoire or _etiquette_de(x["cle"]) == racine or x.get("racine") == racine]
+    racines = {racine} | {_etiquette_de(x["cle"]) for x in _histoires_de(a, cves or [], deja)}
+    meme = [x for x in deja if x is histoire or _etiquette_de(x["cle"]) in racines or x.get("racine") in racines]
     dit = " ".join(f"{x['titre']} {x.get('corps') or ''}" for x in meme if x["statut"] != "ignore")
     fait = _du_neuf(a, dit)
     suite = f"actu-alerte:suite:{racine}"[:400]
     suite_faite = any(x["cle"].startswith("actu-alerte:suite:") for x in meme)
-    if fait and histoire["statut"] != "ignore" and not suite_faite and maintenant - (histoire.get("cree_le") or maintenant) >= SUITE_APRES:
+    suites_jour = [x for x in deja if x["cle"].startswith("actu-alerte:suite:") and x["statut"] != "ignore"
+                   and x.get("cree_le") and x["cree_le"] > maintenant - dt.timedelta(hours=24)]
+    if (fait and histoire["statut"] != "ignore" and not suite_faite and len(suites_jour) < SUITES_JOUR
+            and maintenant - (histoire.get("cree_le") or maintenant) >= SUITE_APRES):
         titre = f"🚨 Suite : {a.get('titre_ia') or a['titre']}"[:120]
         if notifier(suite, titre, note["corps"], url):
             deja.append({**note, "cle": _cle_notif(suite), "titre": titre, "statut": "attente", "racine": racine})
@@ -1824,7 +1846,9 @@ def _suite(a: dict, histoire: dict, deja: list[dict], note: dict, url: str, main
     if not any(x["cle"] == note["cle"] for x in deja):   # déjà noté à un tour précédent : rien à refaire
         notifier(note["base"], note["titre"], note["corps"], url, statut="ignore")
         deja.append({**note, "racine": racine})
-        log(f"alerte regroupée avec « {racine} » (sans notification) : {a['titre'][:80]}")
+        pourquoi = ("une suite a déjà sonné" if suite_faite else f"{len(suites_jour)} suite(s) déjà en 24 h"
+                    if fait and len(suites_jour) >= SUITES_JOUR else "rien de neuf" if not fait else "trop tôt")
+        log(f"alerte regroupée avec « {racine} » (sans notification, {pourquoi}) : {a['titre'][:80]}")
     return 0
 
 
