@@ -5064,7 +5064,8 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         depuis = {**db.actualites_depuis(precedente), "le": precedente,
                   "le_txt": _quand_actu(precedente), "absent": time.time() - precedente.timestamp() > 20 * 3600}
     tendances = db.tendances() if accueil else []
-    cours = actualites.cours_lies([a.get("notion") for a in liste])
+    avec_cours = actualites.cours_permis()   # sans le droit « Cours » : ni « Pour tes cours », ni notions de cours
+    cours = actualites.cours_lies([a.get("notion") for a in liste]) if avec_cours else {}
     aujourdhui = dt.datetime.now(pronote.PARIS).date()
     # « L'essentiel » : en haut de « Pour toi », première page seulement
     essentiel = None
@@ -5082,8 +5083,8 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                                     "nouveau": bool(precedente and any(a["cree_le"] > precedente for a in x["articles"]))}
                                    for x in essentiel["points"] if x["articles"]]
             essentiel["nouveau"] = bool(precedente and float(p["le"]) > precedente.timestamp())
-            r = p.get("a_retenir")
-            if isinstance(r, dict) and r.get("notion") and r.get("texte"):
+            r = essentiel.pop("a_retenir", None)
+            if avec_cours and isinstance(r, dict) and r.get("notion") and r.get("texte"):
                 essentiel["a_retenir"] = {**r, "cours": actualites.cours_lies([r["notion"]]).get(r["notion"])}
     if depuis and essentiel:   # « Pendant ton absence » : seulement ce que « L'essentiel » ne dit pas déjà
         vus = {a["id"] for x in essentiel["points"] for a in x["articles"]}
@@ -5116,7 +5117,7 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         "sujet_nom": next((s["nom"] for s in sujets if s["id"] == sujet), None),
         "flux_nom": next((f["titre"] or f["url"] for f in flux_l if f["id"] == flux), None),
         "en_attente": sum(1 for f in flux_l if f["releve_le"] is None),
-        "reglages": actualites.reglages(), "essentiel": essentiel, "cours": cours, "tri": tri,
+        "reglages": actualites.reglages(), "essentiel": essentiel, "cours": cours, "avec_cours": avec_cours, "tri": tri,
         "depuis": depuis, "tendances": tendances, "accueil": accueil})
 
 
