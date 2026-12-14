@@ -237,8 +237,9 @@ href="/actualites/{{ x.id }}/lire"
       {% if autres %}<p class="aussi doux">Aussi chez {% for x in autres[:4] %}{% if x.lien %}<a {{ href_article(x) }} data-lu="{{ x.id }}" title="{{ x.titre }}">{{ x.source }}</a>{% else %}{{ x.source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if autres|length > 4 %} et {{ autres|length - 4 }} autre{{ 's' if autres|length > 5 }}{% endif %}</p>
       {% elif a.aussi %}{% set x = a.aussi[0] %}<p class="aussi doux">{% if x.lien %}<a {{ href_article(x) }} data-lu="{{ x.id }}" title="{{ x.titre }}">{% endif %}{{ a.aussi|length }} autre{{ 's' if a.aussi|length > 1 }} article{{ 's' if a.aussi|length > 1 }} de {{ a.source }}{% if x.lien %}</a>{% endif %}</p>{% endif %}
       {% set c = cours.get(a.notion) if a.notion else none %}
-      {% if a.noms_sujets or a.notion %}<div class="sujets">
-        {% if a.notion %}{% if c %}<a class="notion" href="/doc/{{ c.id }}" title="Revoir ton cours : {{ c.titre or c.nom }}">{{ icone('cours', 14) }}{{ a.notion }} · ton cours</a>{% else %}<span class="notion" title="Notion de cours">{{ icone('cours', 14) }}{{ a.notion }}</span>{% endif %}{% endif %}
+      {% set notion = a.notion if avec_cours is not defined or avec_cours else none %}
+      {% if a.noms_sujets or notion %}<div class="sujets">
+        {% if notion %}{% if c %}<a class="notion" href="/doc/{{ c.id }}" title="Revoir ton cours : {{ c.titre or c.nom }}">{{ icone('cours', 14) }}{{ a.notion }} · ton cours</a>{% else %}<span class="notion" title="Notion de cours">{{ icone('cours', 14) }}{{ a.notion }}</span>{% endif %}{% endif %}
         {% for n in a.noms_sujets %}<span>{{ n }}</span>{% endfor %}</div>{% endif %}
     </div>
     {% if a.image %}<img class="vignette" src="/actualites/{{ a.image_id }}/image" alt="" loading="lazy" decoding="async" width="88" height="88">{% endif %}

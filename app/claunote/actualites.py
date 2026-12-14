@@ -1187,6 +1187,15 @@ def essentiel_permis() -> bool:
     return comptes.peut(comptes.trouver(db.compte_actuel()), "essentiel")
 
 
+def cours_permis() -> bool:
+    """Le compte en cours a-t-il ses cours (droit « Cours ») ? Sans lui, « Pour tes cours » et les notions
+    reliées aux cours n'ont pas de sens : ni montrés, ni demandés à l'IA."""
+    if _origine():
+        return True
+    from claunote import comptes
+    return comptes.peut(comptes.trouver(db.compte_actuel()), "bibliotheque")
+
+
 def _signature_fil():
     return _cle_fil(profil_du_fil())
 
@@ -1212,7 +1221,7 @@ def copier_point_admin(maintenant: float | None = None) -> bool | None:
         return None
     db.etat_ecrire(cle("actualites_point"), json.dumps(
         {"points": points, "le": p["le"], "ids": sorted({i for x in points for i in x["ids"]}),
-         "en_bref": p.get("en_bref") or "", "a_retenir": p.get("a_retenir"),
+         "en_bref": p.get("en_bref") or "", "a_retenir": p.get("a_retenir") if cours_permis() else None,
          "modele": p.get("modele"), "source_le": p["le"], "copie": True}, ensure_ascii=False))
     log(f"« L'essentiel » de l'admin repris ({len(points)} points)")
     return True
@@ -1263,6 +1272,9 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
     precedent = ("L'essentiel précédent disait : " + " ; ".join(avant) + ".\n") if avant else ""
     try:
         consigne = PROMPT_POINT.format(formation=formation_texte(), precedent=precedent)
+        sans_cours = not cours_permis()
+        if sans_cours:   # pas de cours sur ce compte : pas de « Pour tes cours » à écrire
+            consigne += '\nCe compte n\'a pas accès aux cours : "a_retenir" vaut toujours null.'
         lu, modele = agent.demander("actualites_point", consigne, Path(tempfile.gettempdir()), entree=entree,
                                     timeout=300, lire=lambda t: lire_point(t, set(groupes), groupes, alertes, nb_sources))
     except agent.ErreurAgent as e:
@@ -1270,6 +1282,8 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
         # pas de nouvel essai à chaque tour : on attend la prochaine fenêtre de 3 h
         db.etat_ecrire(cle("actualites_point"), json.dumps({**ancien, "le": maintenant}, ensure_ascii=False))
         return False
+    if sans_cours:
+        lu["a_retenir"] = None
     escalade = lu.pop("escalade", [])
     if escalade:   # avant d'écrire le point : le « ! » et la notification arrivent ensemble
         db.articles_alerter(escalade)

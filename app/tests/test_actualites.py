@@ -399,6 +399,25 @@ def test_point_du_jour(monkeypatch):
     assert len(p.appels) == 3
 
 
+def test_point_du_jour_sans_droit_cours(monkeypatch):
+    """Un compte sans le droit « Cours » : l'IA ne doit pas écrire « Pour tes cours », et rien n'en est gardé."""
+    p = Point(monkeypatch, [carte(1, alerte=True), carte(3)])
+    consignes = []
+
+    def demander(tache, prompt, cwd, entree=None, timeout=0, lire=None, **k):
+        consignes.append(prompt)
+        return lire('{"points": [{"texte": "Fuite chez X.", "ids": [1]}],'
+                    ' "a_retenir": {"notion": "RGPD", "texte": "Déclarer à la CNIL."}}'), "opus"
+    monkeypatch.setattr(agent, "demander", demander)
+    monkeypatch.setattr(ac, "cours_permis", lambda: False)
+    assert ac.faire_point(lambda: True, 10_000)
+    assert '"a_retenir" vaut toujours null' in consignes[0] and ac.point()["a_retenir"] is None
+    monkeypatch.setattr(ac, "cours_permis", lambda: True)
+    p.etat.clear()
+    assert ac.faire_point(lambda: True, 20_000)
+    assert "vaut toujours null" not in consignes[-1] and ac.point()["a_retenir"]["notion"] == "RGPD"
+
+
 def test_essentiel_selectif():
     """Rumeur retirée, même histoire = un point, « ! » seulement pour une alerte urgente (2 au plus),
     « À faire » creux vidés, une histoire citée = tous ses articles."""
@@ -975,6 +994,10 @@ def test_page_coup_d_oeil(client, monkeypatch):
     assert appels["tri"] == "recents"
     client.get("/actualites?vue=tout")
     assert appels["tri"] == "recents"
+    # Sans le droit « Cours » : pas de « Pour tes cours » ni de lien vers un cours
+    monkeypatch.setattr(ac, "cours_permis", lambda: False)
+    t = client.get("/actualites").text
+    assert "Grosse fuite chez X." in t and "Pour tes cours" not in t and 'href="/doc/55"' not in t
 
 
 def test_histoire_lue(client, monkeypatch):
