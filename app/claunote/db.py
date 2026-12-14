@@ -746,6 +746,13 @@ END $$;
 -- Privé par défaut. Un élément public ne se lit par les autres comptes que sur les pages « Partagés »
 -- (claunote.partages = '1'), en lecture seule : les autres pages, et « Tout voir » de l'admin, ne changent pas.
 ALTER TABLE documents ADD COLUMN IF NOT EXISTS public BOOLEAN;                     -- NULL : comme sa matière
+-- Tags des cours (tags.py) : thèmes courts pour distinguer les cours d'une matière. tags_le : déjà passés par
+-- l'IA (ou posés à la main) ; NULL = à étiqueter. tags_manuels : choisis à la main, l'IA n'y touche plus
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS tags TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS tags_le TIMESTAMPTZ;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS tags_manuels BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS documents_tags ON documents USING GIN (tags);
+CREATE INDEX IF NOT EXISTS documents_sans_tags ON documents (compte_id, niveau, matiere) WHERE tags_le IS NULL AND statut = 'classe';
 ALTER TABLE revisions ADD COLUMN IF NOT EXISTS public BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE campagnes ADD COLUMN IF NOT EXISTS public BOOLEAN NOT NULL DEFAULT false;  -- avec ses révisions
 CREATE OR REPLACE FUNCTION claunote_partages() RETURNS BOOLEAN LANGUAGE sql STABLE AS
@@ -1114,7 +1121,8 @@ CREATE POLICY par_compte ON supprimes USING (compte_id = claunote_compte() OR cl
 
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
           "mots_cles", "resume", "transcription", "confiance", "erreur", "kdrive_md_id", "origine", "note",
-          "variante_kdrive_id", "variante_nom", "essais", "modele", "avis", "relire", "a_ranger"}
+          "variante_kdrive_id", "variante_nom", "essais", "modele", "avis", "relire", "a_ranger",
+          "tags", "tags_le", "tags_manuels"}
 
 
 _pool: ConnectionPool | None = None
@@ -1266,12 +1274,124 @@ def bibliotheque():
             "GROUP BY niveau, matiere, type ORDER BY matiere, type").fetchall()
 
 
-def liste(niveau: str, matiere: str, type_: str):
+def liste(niveau: str, matiere: str, type_: str = "", tag: str = ""):
+    """Cours classés d'une matière : d'un type (vide : tous), et d'un tag s'il est donné."""
     with connect() as c:
         return c.execute(
-            "SELECT id, titre, nom, chapitre, date_doc FROM documents "
-            "WHERE statut = 'classe' AND niveau = %s AND matiere = %s AND type = %s "
-            "ORDER BY date_doc DESC NULLS LAST, cree_le DESC", (niveau, matiere, type_)).fetchall()
+            "SELECT id, titre, nom, chapitre, date_doc, type, tags FROM documents "
+            "WHERE statut = 'classe' AND niveau = %(niveau)s AND matiere = %(matiere)s "
+            "AND (%(type)s = '' OR type = %(type)s) AND (%(tag)s = '' OR tags @> ARRAY[%(tag)s]) "
+            "ORDER BY date_doc DESC NULLS LAST, cree_le DESC",
+            {"niveau": niveau, "matiere": matiere, "type": type_ or "", "tag": tag or ""}).fetchall()
+
+
+# --- Tags des cours (tags.py) --------------------------------------------------
+
+def tags_matiere(niveau: str | None, matiere: str, type_: str = "") -> list[dict]:
+    """Tags d'une matière (cours classés du compte, ou visibles avec partages()), les plus utilisés d'abord."""
+    with connect() as c:
+        return c.execute(
+            """SELECT t AS tag, count(*) AS n FROM documents, unnest(tags) AS t
+               WHERE statut = 'classe' AND niveau IS NOT DISTINCT FROM %(niveau)s AND matiere = %(matiere)s
+                 AND (%(type)s = '' OR type = %(type)s)
+               GROUP BY t ORDER BY n DESC, lower(t)""",
+            {"niveau": niveau, "matiere": matiere, "type": type_ or ""}).fetchall()
+
+
+def matieres_avec_tags() -> dict[tuple, int]:
+    """(année, matière) → nombre de tags différents, pour le lien « Tags » de la page Cours."""
+    with connect() as c:
+        return {(r["niveau"], r["matiere"]): r["n"] for r in c.execute(
+            """SELECT niveau, matiere, count(DISTINCT t) AS n FROM documents, unnest(tags) AS t
+               WHERE statut = 'classe' GROUP BY niveau, matiere""").fetchall()}
+
+
+def tags_du_compte() -> list[str]:
+    """Tous les tags du compte, pour les reconnaître dans une question posée sans matière."""
+    with connect() as c:
+        return [r["t"] for r in c.execute(
+            "SELECT DISTINCT t FROM documents, unnest(tags) AS t WHERE statut = 'classe' AND {}".format(_du_compte("documents"))
+        ).fetchall()]
+
+
+def poser_tags(doc_id: int, tags: list[str], manuel: bool = True) -> bool:
+    """Tags d'un cours. À la main : l'IA ne les remplacera plus. Faux si le cours n'est pas à ce compte."""
+    with connect() as c:
+        r = c.execute("UPDATE documents SET tags = %s, tags_le = now(), tags_manuels = %s, maj_le = now() "
+                      "WHERE id = %s AND (claunote_compte() IS NULL OR compte_id = claunote_compte()) RETURNING id",
+                      (tags, manuel, doc_id)).fetchone()
+        return r is not None
+
+
+def renommer_tag(niveau: str | None, matiere: str, ancien: str, nouveau: str | None) -> int:
+    """Renomme (ou fusionne avec un tag existant, ou retire si `nouveau` est vide) un tag dans toute une matière,
+    ses cours à lui seulement. Renvoie le nombre de cours touchés."""
+    with connect() as c:
+        rows = c.execute(
+            """SELECT id, tags FROM documents
+               WHERE statut = 'classe' AND niveau IS NOT DISTINCT FROM %s AND matiere = %s AND tags @> ARRAY[%s]
+                 AND (claunote_compte() IS NULL OR compte_id = claunote_compte())""",
+            (niveau, matiere, ancien)).fetchall()
+        for r in rows:
+            garde, vus = [], set()
+            for t in r["tags"]:
+                t = (nouveau or None) if t == ancien else t
+                if t and t.lower() not in vus:
+                    vus.add(t.lower())
+                    garde.append(t)
+            c.execute("UPDATE documents SET tags = %s, maj_le = now() WHERE id = %s", (garde, r["id"]))
+        return len(rows)
+
+
+def reproposer_tags(niveau: str | None, matiere: str) -> int:
+    """« Reproposer par l'IA » : les cours de la matière dont les tags n'ont pas été choisis à la main repassent
+    dans la file du worker (leurs tags actuels restent affichés d'ici là)."""
+    with connect() as c:
+        return c.execute(
+            """UPDATE documents SET tags_le = NULL WHERE statut = 'classe' AND NOT tags_manuels
+                 AND niveau IS NOT DISTINCT FROM %s AND matiere = %s
+                 AND (claunote_compte() IS NULL OR compte_id = claunote_compte())""",
+            (niveau, matiere)).rowcount
+
+
+def nb_sans_tags(niveau: str | None, matiere: str) -> int:
+    with connect() as c:
+        return c.execute(
+            """SELECT count(*) AS n FROM documents WHERE statut = 'classe' AND tags_le IS NULL
+                 AND niveau IS NOT DISTINCT FROM %s AND matiere = %s
+                 AND (claunote_compte() IS NULL OR compte_id = claunote_compte())""",
+            (niveau, matiere)).fetchone()["n"]
+
+
+def matieres_a_etiqueter(limite: int = 20) -> list[dict]:
+    """Travail interne (worker) : (compte, année, matière) qui ont des cours classés jamais passés par l'IA."""
+    with sans_compte(), connect() as c:
+        return c.execute(
+            """SELECT compte_id, niveau, matiere, count(*) AS n FROM documents
+               WHERE statut = 'classe' AND tags_le IS NULL AND matiere IS NOT NULL
+               GROUP BY compte_id, niveau, matiere ORDER BY min(maj_le) LIMIT %s""", (limite,)).fetchall()
+
+
+def cours_a_etiqueter(niveau: str | None, matiere: str, limite: int) -> list[dict]:
+    """Cours du compte en cours encore sans passage de l'IA, sans leur transcription (l'IA lit titre et résumé)."""
+    with connect() as c:
+        return c.execute(
+            """SELECT id, nom, titre, chapitre, type, mots_cles, resume FROM documents
+               WHERE statut = 'classe' AND tags_le IS NULL AND niveau IS NOT DISTINCT FROM %s AND matiere = %s
+                 AND (claunote_compte() IS NULL OR compte_id = claunote_compte())
+               ORDER BY id LIMIT %s""", (niveau, matiere, limite)).fetchall()
+
+
+def tags_proposes(tags: dict[int, list[str]], ids: list[int]):
+    """Réponse de l'IA : chaque cours du lot est marqué passé (même sans tag trouvé : pas redemandé en boucle) ;
+    un cours dont les tags ont été choisis à la main entre-temps les garde."""
+    with connect() as c:
+        for i in ids:
+            if i in tags:
+                c.execute("UPDATE documents SET tags = %s, tags_le = now() WHERE id = %s AND NOT tags_manuels",
+                          (tags[i], i))
+            else:
+                c.execute("UPDATE documents SET tags_le = now() WHERE id = %s", (i,))
 
 
 def _documents_trouves(c, q: str) -> list[int] | None:
@@ -1294,7 +1414,7 @@ def recherche(q: str, limite: int = 30, decalage: int = 0):
     with connect() as c:
         ids = _documents_trouves(c, q)
         return c.execute(
-            f"""SELECT id, titre, nom, niveau, matiere, type, statut, compte_id,
+            f"""SELECT id, titre, nom, niveau, matiere, type, statut, compte_id, tags,
                       ts_headline('french', coalesce(transcription, ''), requete,
                                   'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait
                FROM documents, websearch_to_tsquery('french', %s) AS requete
@@ -1698,14 +1818,25 @@ def choisir_documents(niveau: str, matiere: str, q: str = "", limite: int | None
     """Cours classés d'une matière, tous par défaut ; si `q` est donné, ceux qui en parlent, les plus pertinents d'abord.
 
     Pas de limite : au-delà de ce que l'IA lit d'un coup, les cours sont condensés par groupes (revision.generer).
+    Un sujet qui nomme un tag de la matière (« VPN », « Droit ») prend d'abord tous les cours de ce tag, puis ceux
+    dont le texte en parle.
     """
+    from claunote import tags as tags_mod
+    vises = tags_mod.dans_texte(q, [t["tag"] for t in tags_matiere(niveau, matiere)]) if q.strip() else []
     with connect() as c:
         if q.strip():
+            du_tag = [r["id"] for r in c.execute(
+                """SELECT id FROM documents WHERE statut = 'classe' AND niveau = %s AND matiere = %s AND tags && %s
+                   ORDER BY cardinality(ARRAY(SELECT unnest(tags) INTERSECT SELECT unnest(%s::text[]))) DESC,
+                            date_doc DESC NULLS LAST LIMIT %s""",
+                (niveau, matiere, vises, vises, limite)).fetchall()] if vises else []
             rows = c.execute(
                 """SELECT id FROM documents, websearch_to_tsquery('french', %s) AS requete
                    WHERE statut = 'classe' AND niveau = %s AND matiere = %s AND recherche @@ requete
                    ORDER BY ts_rank(recherche, requete) DESC LIMIT %s""",
                 (q, niveau, matiere, limite)).fetchall()
+            ids = du_tag + [r["id"] for r in rows if r["id"] not in du_tag]
+            return ids[:limite] if limite else ids
         else:
             rows = c.execute(
                 """SELECT id FROM documents WHERE statut = 'classe' AND niveau = %s AND matiere = %s
@@ -1946,7 +2077,7 @@ class Condenses:
 def documents_matiere(niveau: str, matiere: str):
     """Cours classés d'une matière, pour les choisir un par un."""
     with connect() as c:
-        return c.execute("SELECT id, nom, titre, type, chapitre, date_doc FROM documents "
+        return c.execute("SELECT id, nom, titre, type, chapitre, date_doc, tags FROM documents "
                          "WHERE statut = 'classe' AND niveau = %s AND matiere = %s "
                          "ORDER BY date_doc DESC NULLS LAST, id DESC", (niveau, matiere)).fetchall()
 
@@ -3500,37 +3631,46 @@ def _filtres_passages(niveau, matiere, statuts, sauf_matieres=None) -> tuple[str
 
 def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | None = None,
                       matiere: str | None = None, limite: int = 8, statuts=STATUTS_UTILES,
-                      sauf_matieres: list[str] | None = None) -> list[dict]:
+                      sauf_matieres: list[str] | None = None, tags: list[str] | None = None) -> list[dict]:
     """Passages les plus utiles pour une question : par les mots et par le sens, fusionnés (rangs réciproques).
 
     Chaque passage vient avec son document et un extrait où les mots de la question sont en **gras**.
     `sauf_matieres` : chercher ailleurs que dans ces matières (autres_matieres.py). La visibilité est celle
     du compte en cours (row-level security sur documents et passages).
+    `tags` : la question nomme ces tags (tags.dans_texte) ; les passages des cours qui les portent remontent.
     """
     where, p = _filtres_passages(niveau, matiere, statuts, sauf_matieres)
+    p["tags"] = list(tags or [])
     rangs: dict[int, float] = {}
+    du_tag: set[int] = set()
     with connect() as c:
         if requete.strip():
             mots = c.execute(
-                f"""SELECT p.id FROM passages p JOIN documents d ON d.id = p.document_id,
+                f"""SELECT p.id, d.tags && %(tags)s::text[] AS du_tag FROM passages p JOIN documents d ON d.id = p.document_id,
                            to_tsquery('french', %(q)s) AS requete
                     WHERE {where} AND p.recherche @@ requete
                     ORDER BY ts_rank(p.recherche, requete) DESC LIMIT 25""", {**p, "q": requete}).fetchall()
             for rang, r in enumerate(mots):
                 rangs[r["id"]] = rangs.get(r["id"], 0) + 1 / (60 + rang)
+                if r["du_tag"]:
+                    du_tag.add(r["id"])
         if vecteur is not None and vecteurs_possibles():
             sens = c.execute(
-                f"""SELECT p.id FROM passages p JOIN documents d ON d.id = p.document_id
+                f"""SELECT p.id, d.tags && %(tags)s::text[] AS du_tag FROM passages p JOIN documents d ON d.id = p.document_id
                     WHERE {where} AND p.vecteur IS NOT NULL AND p.vecteur <=> %(v)s::vector < %(dmax)s
                     ORDER BY p.vecteur <=> %(v)s::vector LIMIT 25""",
                 {**p, "v": str(vecteur), "dmax": DISTANCE_MAX}).fetchall()
             for rang, r in enumerate(sens):
                 rangs[r["id"]] = rangs.get(r["id"], 0) + 1 / (60 + rang)
+                if r["du_tag"]:
+                    du_tag.add(r["id"])
+        for i in du_tag:   # le cours porte le tag nommé : autant qu'être premier d'une des deux listes
+            rangs[i] += 1 / 60
         meilleurs = sorted(rangs, key=rangs.get, reverse=True)[:limite]
         if not meilleurs:
             return []
         lignes = c.execute(
-            """SELECT p.id, p.document_id, p.rang, p.texte, d.nom, d.titre, d.niveau, d.matiere, d.type, d.statut, d.compte_id,
+            """SELECT p.id, p.document_id, p.rang, p.texte, d.nom, d.titre, d.niveau, d.matiere, d.type, d.statut, d.compte_id, d.tags,
                       ts_headline('french', p.texte, to_tsquery('french', %(q)s),
                                   'StartSel=**, StopSel=**, MaxFragments=2, MaxWords=40, MinWords=15, '
                                   'FragmentDelimiter=" … "') AS extrait
@@ -4731,7 +4871,7 @@ def bibliotheque_partagee():
 def liste_partagee(niveau: str, matiere: str, type_: str):
     with partages(), connect() as c:
         return c.execute(
-            f"""SELECT d.id, d.titre, d.nom, d.chapitre, d.date_doc, d.resume, {_AUTEUR}
+            f"""SELECT d.id, d.titre, d.nom, d.chapitre, d.date_doc, d.resume, d.tags, {_AUTEUR}
                 FROM documents d JOIN comptes a ON a.id = d.compte_id
                 WHERE {_DOC_PUBLIC} AND d.niveau = %s AND d.matiere = %s AND d.type = %s
                 ORDER BY d.date_doc DESC NULLS LAST, d.id DESC""", (niveau, matiere, type_)).fetchall()

@@ -79,6 +79,11 @@ class FauxComptes:
         m(db, "plusieurs_comptes", lambda: sum(1 for k in self.comptes.values() if k["actif"]) > 1)
         m(db, "matieres_publiques", lambda: set(self.matieres_publiques))
         m(db, "bibliotheque_partagee", lambda: [])
+        # Tags des cours (tags.py) : aucun par défaut, testés sur une vraie base dans test_base_tags.py
+        m(db, "matieres_avec_tags", lambda: {})
+        m(db, "tags_matiere", lambda niveau, matiere, type_="": [])
+        m(db, "tags_du_compte", lambda: [])
+        m(db, "nb_sans_tags", lambda niveau, matiere: 0)
         m(db, "partages_revisions", lambda: [])   # Réviser : fiches publiques des autres (à plusieurs comptes)
         m(db, "partages_campagnes", lambda: [])
         m(db, "rendre_matiere", lambda n, mat, pub: (self.matieres_publiques.add if pub

@@ -1311,7 +1311,7 @@ def chat(client, monkeypatch):
     monkeypatch.setattr(db, "maj_message", maj)
     passage = {"id": 50, "document_id": 1, "rang": 0, "texte": "Les VLAN segmentent un switch.",
                "extrait": "les **VLAN**", **{k: DOC[k] for k in ("nom", "titre", "niveau", "matiere", "type", "statut")}}
-    monkeypatch.setattr(db, "chercher_passages", lambda q, v, niveau=None, matiere=None, limite=8:
+    monkeypatch.setattr(db, "chercher_passages", lambda q, v, niveau=None, matiere=None, limite=8, tags=None:
                         cherches.append((q, niveau, matiere)) or ([passage] if "vlan" in q else []))
     monkeypatch.setattr(db, "cours_pour_question", lambda *a, **k: [])
     monkeypatch.setattr(main.index, "vecteur_question", lambda q: None)

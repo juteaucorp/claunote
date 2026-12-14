@@ -8,7 +8,7 @@
 {% macro carte_cours(r) %}
 <div class="carte resultat">
   <a href="/doc/{{ r.id }}"><strong>{{ r.titre or r.nom }}</strong></a>{{ sens(r) }}{{ partage(r) }}
-  <div class="doux">{{ r.niveau or '?' }} · {{ r.matiere or '?' }} · {{ r.type or '?' }}{% if r.statut == 'hors_cours' %} · hors cours{% endif %}</div>
+  <div class="doux">{{ r.niveau or '?' }} · {{ r.matiere or '?' }} · {{ r.type or '?' }}{% if r.statut == 'hors_cours' %} · hors cours{% endif %}{% if r.tags %} · {{ r.tags|join(', ') }}{% endif %}</div>
   {% if r.extrait %}<p>{{ r.extrait|surligner_md if r.par_sens else r.extrait|surligner }}</p>{% endif %}
 </div>
 {% endmacro %}

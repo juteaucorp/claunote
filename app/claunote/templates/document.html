@@ -17,6 +17,44 @@
 {% if doc.modele == 'local' %}{% set _ = meta.append('lu sans Claude' ~ (' (relecture par Claude prévue)' if doc.relire else '')) %}
 {% elif doc.modele %}{% set _ = meta.append('lu par ' ~ (doc.modele|capitalize|e)) %}{% endif %}
 {% if meta %}<p class="doux meta-doc">{{ meta|join(' · ') }}</p>{% endif %}
+{% if doc.statut == 'classe' %}
+{# Tags (tags.py) : thèmes qui distinguent ce cours des autres de la matière ; un appui ouvre les cours du même tag #}
+<div class="tags-doc">
+  {% if doc.tags %}<div class="pastilles">{% for t in doc.tags %}<a href="/liste?{{ {'niveau': doc.niveau, 'matiere': doc.matiere, 'tag': t}|urlencode }}">{{ t }}</a>{% endfor %}</div>
+  {% elif doc.tags_le is none %}<p class="doux petit">Tags en cours de choix par l'IA…</p>{% endif %}
+  {% if a_moi(doc) %}
+  <details class="modifier-tags">
+    <summary>{{ 'Modifier les tags' if doc.tags else 'Ajouter des tags' }}</summary>
+    <datalist id="tags-matiere">{% for t in tags_matiere %}<option value="{{ t.tag }}">{% endfor %}</datalist>
+    <form method="post" action="/doc/{{ doc.id }}/tags" class="actions">
+      <input name="tags" value="{{ doc.tags|join(', ') }}" list="tags-matiere" placeholder="ex. Réseau, VPN" aria-label="Tags, séparés par des virgules" maxlength="300">
+      <button class="principal">Enregistrer</button>
+    </form>
+    {% if tags_matiere %}<p class="doux petit">Déjà utilisés en {{ doc.matiere }} :
+      {% for t in tags_matiere[:15] %}<button type="button" class="lien ajout-tag" data-tag="{{ t.tag }}">{{ t.tag }}</button>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+    <p class="doux petit">Séparés par des virgules. Choisis à la main, ils ne sont plus changés par l'IA.</p>
+  </details>
+  {% endif %}
+</div>
+<style>
+  .tags-doc { margin: 4px 0 12px; }
+  .tags-doc .pastilles { margin-top: -4px; }
+  .tags-doc .petit { font-size: .85rem; margin: 6px 0; }
+  .modifier-tags summary { cursor: pointer; color: var(--accent-fonce); font-size: .9rem; margin-top: 6px; }
+  .modifier-tags form { margin-top: 8px; }
+  .modifier-tags input { flex: 1 1 220px; min-width: 0; }
+  .ajout-tag { border: 0; background: none; padding: 2px 0; color: var(--accent-fonce); cursor: pointer; font: inherit; }
+</style>
+<script>
+  document.querySelectorAll(".ajout-tag").forEach((b) => b.addEventListener("click", () => {
+    const champ = b.closest("details").querySelector("input[name=tags]");
+    const liste = champ.value.split(",").map((t) => t.trim()).filter(Boolean);
+    if (!liste.some((t) => t.toLowerCase() === b.dataset.tag.toLowerCase())) liste.push(b.dataset.tag);
+    champ.value = liste.join(", ");
+    champ.focus();
+  }));
+</script>
+{% endif %}
 {% if doc.statut == 'classe' and partage_possible() and a_moi(doc) %}{% from "_visibilite.html" import visibilite with context %}
 {{ visibilite('/doc/' ~ doc.id ~ '/visibilite', doc.public, matiere_publique, 'ce cours') }}{% endif %}
 {% if doc.avis %}<p class="doux">{{ doc.avis }}</p>{% endif %}

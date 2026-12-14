@@ -283,6 +283,8 @@ def blocs_cours(docs: list[dict]) -> tuple[list[str], dict[str, int]]:
         repere = f"D{i}"
         reperes[repere] = d["id"]
         entete = f"[{repere}] {d.get('titre') or d['nom']} ({d.get('niveau')}, {d.get('matiere')}, {d.get('type')})"
+        if d.get("tags"):   # thèmes du cours (tags.py) : l'IA voit d'un coup d'œil de quoi parle chaque cours
+            entete += f" · tags : {', '.join(d['tags'])}"
         texte = (d.get("transcription") or "").strip() or SANS_TEXTE
         blocs.append(f"{entete}\n{texte}")
     return blocs, reperes
