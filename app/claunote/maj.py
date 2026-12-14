@@ -190,9 +190,10 @@ def conso() -> tuple[list[dict], dt.datetime | None]:
 
 
 def disponibles() -> int:
-    """Nouveautés sur GitHub pas encore récupérées, + 1 si le code de la VM n'est pas celui qui tourne (0 si inconnu)."""
+    """Nouveautés sur GitHub pas encore récupérées, + 1 si le code de la VM n'est pas celui qui tourne ou si des images
+    attendent leurs correctifs de sécurité (0 si inconnu)."""
     try:
         e = json.loads((DOSSIER / "etat.json").read_text())
-        return int(e.get("retard") or 0) + (1 if e.get("a_installer") else 0)
+        return int(e.get("retard") or 0) + (1 if e.get("a_installer") or e.get("images_perimees") else 0)
     except (OSError, ValueError, TypeError):
         return 0

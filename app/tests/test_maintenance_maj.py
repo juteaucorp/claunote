@@ -78,7 +78,7 @@ def test_action_publie_le_temps_restant():
     assert 'PUBLIC="$DEPOT/infra/maintenance/etat-maj.json"' in action
     assert "infra/maintenance/etat-maj.json" in (RACINE / ".gitignore").read_text()
     bloc = action.split("  mettre_a_jour)")[1].split("  redemarrer)")[0]
-    assert bloc.index('prevoir "$reste"') < bloc.index('docker compose build "$svc"')
+    assert bloc.index('prevoir "$reste"') < bloc.index('docker compose build --pull "$svc"')
     assert bloc.index("retenir sante") > bloc.index("sante_ok ||")   # durées retenues seulement si tout a marché
     assert 'relancer="caddy relais"' in bloc
 
