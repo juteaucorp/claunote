@@ -138,6 +138,8 @@ def cours_md(doc: dict) -> str:
     if infos:
         lignes += ["_" + " · ".join(str(x) for x in infos) + "_", ""]
     lignes += [f"Fichier d'origine : `{doc.get('nom') or ''}`" + (" (public)" if doc.get("public") else ""), ""]
+    if doc.get("tags"):
+        lignes += ["Tags : " + ", ".join(doc["tags"]), ""]
     if doc.get("mots_cles"):
         lignes += ["Mots-clés : " + ", ".join(doc["mots_cles"]), ""]
     if doc.get("resume"):

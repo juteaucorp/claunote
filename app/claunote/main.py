@@ -35,7 +35,7 @@ from claunote import recherche as recherche_globale
 from claunote import (balises, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
-                      stockage_local, turnstile, verrou, version)
+                      stockage_local, tags, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
 from claunote.kdrive import KDrive, KDriveIndisponible
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
@@ -2648,7 +2648,8 @@ def bibliotheque(request: Request):
     return templates.TemplateResponse(request, "bibliotheque.html", {
         "arbre": arbre, "niveaux": niveaux, "nb_hors_cours": db.nb_hors_cours(),
         "partage": partage, "publiques": db.matieres_publiques() if partage else set(),
-        "autres": autres, "niveaux_autres": niveaux_autres, "notes_matiere": notes_matiere})
+        "autres": autres, "niveaux_autres": niveaux_autres, "notes_matiere": notes_matiere,
+        "tags_par_matiere": db.matieres_avec_tags()})
 
 
 @app.get("/bibliotheque/notes", response_class=HTMLResponse)
@@ -2669,11 +2670,15 @@ def notes_de_la_matiere(request: Request, niveau: str = "", matiere: str = ""):
 
 
 @app.get("/liste", response_class=HTMLResponse)
-def liste(request: Request, niveau: str = "", matiere: str = "", type: str = ""):
-    if not (niveau and matiere and type):   # adresse incomplète (lien tronqué, ancien favori) : retour à Cours, pas une erreur brute
+def liste(request: Request, niveau: str = "", matiere: str = "", type: str = "", tag: str = ""):
+    """Cours d'une matière : d'un type (« Cours », « TP »…) ou tous, filtrés par tag (tags.py)."""
+    if not (niveau and matiere):   # adresse incomplète (lien tronqué, ancien favori) : retour à Cours, pas une erreur brute
         return RedirectResponse("/bibliotheque", status_code=303)
+    tag = tag.strip()[:tags.LONGUEUR_MAX]
     return templates.TemplateResponse(request, "liste.html", {
-        "niveau": niveau, "matiere": matiere, "type": type, "docs": db.liste(niveau, matiere, type)})
+        "niveau": niveau, "matiere": matiere, "type": type, "tag": tag, "docs": db.liste(niveau, matiere, type, tag),
+        "tags_matiere": db.tags_matiere(niveau, matiere, type), "sans_tags": db.nb_sans_tags(niveau, matiere),
+        "tags_ia": agent.forfait_autorise()})
 
 
 @app.get("/doc/{doc_id}", response_class=HTMLResponse)
@@ -2692,6 +2697,7 @@ def document(request: Request, doc_id: int):
         "doc": doc, "transcription": rendu_markdown(doc["transcription"]), "apercu": apercu, "variante": variante,
         "format": PurePosixPath(doc["nom"]).suffix.lstrip(".").upper(),
         "niveaux": NIVEAUX, "types": TYPES, "matieres": db.matieres(),
+        "tags_matiere": db.tags_matiere(doc["niveau"], doc["matiere"]) if doc["matiere"] else [],
         "matiere_publique": (doc["niveau"], doc["matiere"]) in db.matieres_publiques()
         if doc["statut"] == "classe" and db.plusieurs_comptes() else False,
         **_notes_du_cours(doc)})
@@ -3055,7 +3061,8 @@ def _recherche_cours(q: str, page: int, vecteur, ouverte: bool, contexte: dict) 
         if page == 1:
             try:
                 vus = {r["id"] for r in resultats}
-                for p in question.reordonner(q, db.chercher_passages(question.requete(q), vecteur, limite=20), 20):
+                vises = tags.dans_texte(q, db.tags_du_compte())   # « vpn » : les cours du tag VPN remontent
+                for p in question.reordonner(q, db.chercher_passages(question.requete(q), vecteur, limite=20, tags=vises), 20):
                     if p["document_id"] not in vus:
                         vus.add(p["document_id"])
                         proches.append({**p, "id": p["document_id"], "par_sens": True})
@@ -3112,6 +3119,53 @@ def classer(doc_id: int, niveau: str = Form(...), matiere: str = Form(...), type
            erreur=None, relire=False, a_ranger=True)
     db.demander_scan()  # réveille le worker : il déplace les fichiers dans kDrive
     return RedirectResponse(_suite_sure(retour), status_code=303)
+
+
+@app.post("/doc/{doc_id}/tags")
+def changer_tags(doc_id: int, tags_saisis: str = Form("", alias="tags")):
+    """Tags du cours choisis à la main (« Réseau, VPN ») : l'IA ne les remplacera plus (tags.py)."""
+    doc = db.document(doc_id)
+    if doc is None:
+        raise HTTPException(404)
+    choisis = tags.depuis_saisie(tags_saisis)
+    # Même orthographe que les tags déjà utilisés dans la matière (« reseau » → « Réseau »)
+    choisis = tags.nettoyer(choisis, [t["tag"] for t in db.tags_matiere(doc["niveau"], doc["matiere"])] if doc["matiere"] else [],
+                            maximum=8)
+    if not db.poser_tags(doc_id, choisis):
+        raise HTTPException(403, "ce cours n'est pas à toi")
+    return _fait(RedirectResponse(f"/doc/{doc_id}", status_code=303), "Tags enregistrés" if choisis else "Tags retirés")
+
+
+def _adresse_liste(niveau: str, matiere: str, type_: str = "", tag: str = "") -> str:
+    return "/liste?" + urlencode({k: v for k, v in (("niveau", niveau), ("matiere", matiere), ("type", type_), ("tag", tag)) if v})
+
+
+@app.post("/liste/tags/renommer")
+def renommer_un_tag(niveau: str = Form(...), matiere: str = Form(...), ancien: str = Form(...), nouveau: str = Form(""),
+                    type: str = Form(""), retirer: str = Form("")):
+    """Renommer un tag dans toute la matière, le fusionner avec un autre (même nom), ou le retirer (nom vide)."""
+    if retirer:
+        nouveau = ""
+    propre = tags.propre(nouveau) if nouveau.strip() else None
+    if nouveau.strip() and propre is None:
+        raise HTTPException(400, "tag invalide (30 caractères au plus)")
+    connus = {tags.cle(t["tag"]): t["tag"] for t in db.tags_matiere(niveau, matiere)}
+    if propre:
+        propre = connus.get(tags.cle(propre), propre) if tags.cle(propre) != tags.cle(ancien) else propre
+    n = db.renommer_tag(niveau, matiere, ancien, propre)
+    texte = (f"« {ancien} » retiré de {n} cours" if not propre else f"« {ancien} » → « {propre} » sur {n} cours")
+    return _fait(RedirectResponse(_adresse_liste(niveau, matiere, type, propre or ""), status_code=303), texte)
+
+
+@app.post("/liste/tags/reproposer")
+def reproposer_les_tags(niveau: str = Form(...), matiere: str = Form(...), type: str = Form("")):
+    """L'IA repasse sur les cours de la matière (sauf les tags choisis à la main), en gardant le vocabulaire."""
+    if not agent.forfait_autorise():
+        raise HTTPException(403, "les tags par l'IA demandent le forfait Claude : pose-les à la main sur chaque cours")
+    n = db.reproposer_tags(niveau, matiere)
+    db.demander_scan()
+    return _fait(RedirectResponse(_adresse_liste(niveau, matiere, type), status_code=303),
+                 f"{n} cours repassent par l'IA : les tags arrivent dans quelques minutes")
 
 
 @app.post("/doc/{doc_id}/hors-cours")
@@ -4048,7 +4102,8 @@ def _passages(q: str, conv: dict, limite: int = 10) -> list[dict]:
     n'est pas encore fait."""
     vecteur = index.vecteur_question(q) if not ressources.sature() else None
     # Deux fois plus de candidats, puis les meilleurs gardés après relecture (FlashRank, si le service tourne)
-    passages = db.chercher_passages(question.requete(q), vecteur, conv["niveau"], conv["matiere"], limite * 2)
+    passages = db.chercher_passages(question.requete(q), vecteur, conv["niveau"], conv["matiere"], limite * 2,
+                                    tags=_tags_de_la_question(q, conv))
     if passages:
         passages = question.reordonner(q, passages, limite)
     else:
@@ -4056,6 +4111,18 @@ def _passages(q: str, conv: dict, limite: int = 10) -> list[dict]:
                     for d in db.cours_pour_question(question.requete(q), conv["niveau"], conv["matiere"], 5,
                                                     avec_texte=True, statuts=db.STATUTS_UTILES)]
     return _notes_pour_question(q, conv, passages) + passages + _passages_ailleurs(q, conv, vecteur)
+
+
+def _tags_de_la_question(q: str, conv: dict) -> list[str]:
+    """Tags de ses cours nommés dans la question (« c'est quoi un VPN site à site ? » → VPN) : les passages des
+    cours qui les portent remontent (tags.py)."""
+    try:
+        vocab = ([t["tag"] for t in db.tags_matiere(conv["niveau"], conv["matiere"])] if conv.get("matiere")
+                 else db.tags_du_compte())
+        return tags.dans_texte(q, vocab)
+    except Exception as e:   # sans tags, la recherche marche comme avant
+        print(f"tags de la question impossibles : {e}", flush=True)
+        return []
 
 
 def _passages_ailleurs(q: str, conv: dict, vecteur) -> list[dict]:
