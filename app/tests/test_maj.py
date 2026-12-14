@@ -191,5 +191,28 @@ def test_action_sh_garde_de_quoi_revenir():
     from pathlib import Path
     s = (Path(__file__).parents[2] / "infra/maj/action.sh").read_text()
     bloc = s[s.index("  mettre_a_jour)"):s.index("  redemarrer)")]
-    assert bloc.index("garder_images") < bloc.index('docker compose build "$svc"')
+    assert bloc.index("garder_images") < bloc.index('docker compose build --pull "$svc"')
     assert bloc.index("sante_ok || revenir") < bloc.index("noter_installe") < bloc.index("elaguer")
+
+
+def test_action_sh_prend_les_correctifs_des_images():
+    """Les images de base (node:26-slim, python:3.15-slim…) et les images prises telles quelles (Caddy, PostgreSQL…)
+    sont retéléchargées : sinon la VM garde pour toujours la version du premier téléchargement et ses failles.
+    Une image construite il y a plus d'une semaine est refaite même sans code neuf."""
+    from pathlib import Path
+    s = (Path(__file__).parents[2] / "infra/maj/action.sh").read_text()
+    bloc = s[s.index("  mettre_a_jour)"):s.index("  redemarrer)")]
+    assert "docker compose build --pull" in bloc and 'docker compose build "$svc"' not in s
+    assert "docker compose build --pull lecture" in s
+    assert 'image_perimee "$svc"' in bloc
+    # images tirées : gardées pour le retour arrière AVANT le pull, et le pull avant le redémarrage
+    assert bloc.index("garder_images $tirees") < bloc.index("docker compose pull") < bloc.index("docker compose up -d")
+    # date de construction notée seulement une fois la santé vérifiée
+    assert bloc.index("sante_ok || revenir") < bloc.index('$MARQUES/$svc.image')
+
+
+def test_correctifs_en_attente_comptent(tmp_path, monkeypatch):
+    from claunote import maj
+    (tmp_path / "etat.json").write_text('{"retard": 0, "a_installer": [], "images_perimees": ["web"]}')
+    monkeypatch.setattr(maj, "DOSSIER", tmp_path)
+    assert maj.disponibles() == 1

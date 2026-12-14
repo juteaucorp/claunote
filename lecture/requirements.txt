@@ -2,8 +2,8 @@
 docling-slim[format-pdf,convert-core,models-local,cli]==2.157.0
 # Lecture des formules (CodeFormulaV2, le modèle formules de Docling) : remplace pix2tex depuis décembre 2026,
 # plus rien ne fige numpy, transformers ni PyTorch sur de vieilles versions
-transformers==5.27.0
+transformers==5.27.1
 flashrank==0.2.10
-fastapi==0.166.0
-uvicorn[standard]==0.56.0
+fastapi==0.168.0
+uvicorn[standard]==0.57.0
 python-multipart==0.0.34

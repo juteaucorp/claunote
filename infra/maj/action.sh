@@ -157,6 +157,13 @@ a_jour() {  # a_jour <service> : vrai si ce qui tourne correspond au code actuel
   echo "$changes" | grep -qx "docker-compose.yml" && return 1
   ! echo "$changes" | grep -q "^$(dossier_de "$1")"
 }
+image_perimee() {  # image_perimee <service> : construite il y a plus de RAFRAICHIR_JOURS (ou date inconnue)
+  # À refaire même sans code neuf, pour prendre les correctifs de sécurité de son image de base (Node, Python, Debian,
+  # OpenSSL…). Le tag (node:26-slim…) ne bouge pas, mais son contenu si : sans ça, la VM gardait pour toujours la
+  # version téléchargée la première fois (ex. Node 26 sans les 17 failles corrigées en 26.15.0, décembre 2026).
+  [ -z "$(find "$MARQUES/$1.image" -mtime -"${RAFRAICHIR_JOURS:-7}" 2>/dev/null)" ]
+}
+images_perimees() { for svc in $CONSTRUITS; do image_perimee "$svc" && printf '%s ' "$svc"; done; }
 a_installer() {  # services dont la version en service est en retard sur le code de la VM
   for svc in $CONSTRUITS caddy; do a_jour "$svc" || printf '%s ' "$svc"; done
 }
@@ -171,8 +178,8 @@ appliquer_locaux() {  # l'interrupteur du site : arrête les modèles locaux, ou
   elif [ -f /maj/locaux_allumer ]; then
     rm -f /maj/locaux_allumer
     echo "== modèles locaux rallumés depuis le site"
-    if ! a_jour lecture; then   # le code a pu changer pendant qu'il était éteint
-      docker compose build lecture && git_ rev-parse HEAD | sur "$MARQUES/lecture"
+    if ! a_jour lecture || image_perimee lecture; then   # le code a pu changer pendant qu'il était éteint
+      docker compose build --pull lecture && git_ rev-parse HEAD | sur "$MARQUES/lecture" && date -Iseconds | sur "$MARQUES/lecture.image"
     fi
     docker compose up -d $LOCAUX
   fi
@@ -198,8 +205,9 @@ decrire() {  # version installée et nouveautés disponibles sur GitHub
   nouveautes=$(git_ log --format='%h%x09%cI%x09%s' "HEAD..$amont" | head -50 \
     | jq -R 'split("\t") | {id: .[0], le: .[1], titre: .[2]}' | jq -s .)
   ecrire '.version={id: $id, le: $le, titre: $titre, branche: $b} | .nouveautes=$n | .retard=($n|length)
-          | .modifs_locales=$ml | .verifie=$t | .a_installer=($ai | split(" ") | map(select(. != "")))' \
-    --arg ai "$(a_installer)" \
+          | .modifs_locales=$ml | .verifie=$t | .a_installer=($ai | split(" ") | map(select(. != "")))
+          | .images_perimees=($ip | split(" ") | map(select(. != "")))' \
+    --arg ai "$(a_installer)" --arg ip "$(images_perimees)" \
     --arg id "$(git_ rev-parse --short HEAD)" --arg le "$(git_ log -1 --format=%cI)" \
     --arg titre "$(git_ log -1 --format=%s)" --arg b "$(git_ rev-parse --abbrev-ref HEAD)" \
     --argjson n "$nouveautes" --argjson ml "$(git_ status --porcelain --untracked-files=no | wc -l | tr -d ' ')" \
@@ -306,8 +314,10 @@ case "$action" in
     git_ pull --ff-only; ok=$?; rendre
     [ $ok = 0 ] || fin erreur "git pull refusé, rien n'a été changé (fichier modifié à la main sur la VM ? voir le journal)."
     apres=$(git_ rev-parse HEAD)
-    construire="" ; relancer=""
-    for svc in $CONSTRUITS; do a_jour "$svc" || construire="$construire $svc"; done
+    construire="" ; relancer="" ; CONSTRUITES=""
+    for svc in $CONSTRUITS; do
+      if ! a_jour "$svc" || image_perimee "$svc"; then construire="$construire $svc"; fi
+    done
     # Caddyfile changé : « up -d » ne le voit pas, il faut redémarrer (le relais du tunnel aussi, s'il tourne)
     if ! a_jour caddy; then
       relancer="caddy"
@@ -334,13 +344,26 @@ case "$action" in
         etape "Construction de $svc…"
         prevoir "$reste"
         ts=$(date +%s)
-        docker compose build "$svc" || { oublier_images; fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."; }
+        # --pull : image de base retéléchargée si elle a reçu des correctifs (sinon celle en cache, pour toujours)
+        docker compose build --pull "$svc" || { oublier_images; fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."; }
+        CONSTRUITES="$CONSTRUITES $svc"   # date notée une fois la santé vérifiée (RAFRAICHIR_JOURS)
         MESURES="$MESURES $svc=$(( $(date +%s) - ts ))"
         reste=$(( reste - $(estime_build "$svc") ))
       done
       echo "== construit en $(duree $t)"
     else
       echo "== rien à reconstruire : ce qui tourne correspond déjà au code"
+    fi
+    # Images prises telles quelles (Caddy, PostgreSQL, cloudflared, Ollama) : correctifs de sécurité de leur tag
+    # (caddy:2.11-alpine reçoit les 2.11.x, pgvector:pg16 les 16.x). Gardées d'abord pour le retour arrière.
+    # Docker Hub injoignable : on continue avec celles déjà là.
+    etape "Correctifs de sécurité des images…"
+    tirees=$(docker compose config --format json 2>/dev/null \
+      | jq -r '.services | to_entries[] | select(.value.build == null) | .key' | grep -vx maj)
+    tirees=$(for svc in $tirees; do services | grep -qx "$svc" && printf '%s ' "$svc"; done)
+    if [ -n "$tirees" ]; then
+      garder_images $tirees
+      docker compose pull --quiet $tirees || echo "== images non retéléchargées (Docker Hub injoignable ?) : on garde celles-ci"
     fi
     etape "Redémarrage des services modifiés…"
     prevoir $(( $(estime redemarrage 40) + $(estime sante 60) ))
@@ -364,6 +387,7 @@ case "$action" in
     echo "== santé OK : le site répond, $CRITIQUES tournent sans redémarrer"
     oublier_images
     ecrire '.retour=null'
+    for svc in $CONSTRUITES; do date -Iseconds | sur "$MARQUES/$svc.image"; done
     noter_installe   # seulement ici : une étape ratée plus haut sera refaite à la prochaine mise à jour
     # Anciennes images (toutes celles qu'aucun conteneur n'utilise) et cache de construction : rendus à chaque
     # mise à jour, sans attendre « Libérer de la place ». Chaque construction du service lecture laisse ~2 Go
