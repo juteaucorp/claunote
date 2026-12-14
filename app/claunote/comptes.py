@@ -72,7 +72,7 @@ PAGES = [
     ("/formule", "reviser"), ("/cartes", "reviser"), ("/archives", "reviser"), ("/progression", "reviser"),
     # Chacun relie SON Pronote (un jeton par compte dans le service) : le droit « agenda » suffit
     ("/agenda", "agenda"), ("/actualites", "actualites"),
-    ("/bibliotheque", "bibliotheque"), ("/liste", "bibliotheque"), ("/recherche", "bibliotheque"),
+    ("/bibliotheque", "bibliotheque"), ("/liste/tags", "organiser"), ("/liste", "bibliotheque"), ("/recherche", "bibliotheque"),
     ("/piece/", "reviser"), ("/notes", "notes"), ("/partages/note", "notes"),
     ("/partages/revision", "reviser"), ("/partages/campagne", "reviser"), ("/partages", "bibliotheque"),
 ]
@@ -90,7 +90,7 @@ def tout_voir(compte: dict | None, chemin: str) -> bool:
     return not any(chemin == p or chemin.startswith(p + "/") for p in SES_DEPOTS)
 
 
-ACTIONS_DOC = {"classer", "hors-cours", "supprimer", "reessayer"}
+ACTIONS_DOC = {"classer", "hors-cours", "supprimer", "reessayer", "tags"}
 
 
 def droit_requis(chemin: str, methode: str = "GET") -> str | None:

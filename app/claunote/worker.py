@@ -36,7 +36,7 @@ import httpx
 from claunote import memoire as memoire_ia   # mémoire perso de l'IA (« memoire » ci-dessous = dossier de travail)
 from claunote import (actualites, agent, supprimes, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
-                      stockage_local, version)
+                      stockage_local, tags, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
                             SansForfait, analyser)
 from claunote.kdrive import KDrive, KDriveIndisponible
@@ -1706,6 +1706,37 @@ def referentiels_en_attente():
         log(f"référentiel prêt : {niveau} ({len(ref['matieres'])} matières)")
 
 
+MATIERES_TAGS_PAR_TOUR = 3   # appels « tags » par tour du worker : les vieux cours s'étiquettent peu à peu
+
+
+def etiqueter_en_attente():
+    """Tags des cours classés jamais passés par l'IA (tags.py), une matière à la fois, pour les comptes qui ont
+    le forfait Claude (les autres posent les leurs à la main sur la page du cours). Petit appel (Haiku) sur les
+    titres et résumés, quelques matières par tour pour laisser passer les analyses."""
+    faits = 0
+    for g in db.matieres_a_etiqueter(200):
+        if faits >= MATIERES_TAGS_PAR_TOUR or ARRET.is_set() or not CLAUDE.disponible():
+            return
+        with comptes.pour(g["compte_id"]):
+            if not agent.forfait_autorise():
+                continue
+            docs = db.cours_a_etiqueter(g["niveau"], g["matiere"], tags.LOT)
+            if not docs:
+                continue
+            vocab = [(t["tag"], t["n"]) for t in db.tags_matiere(g["niveau"], g["matiere"])]
+            try:
+                trouves = tags.proposer(g["niveau"], g["matiere"], docs, vocab)
+            except agent.PlafondAtteint as e:   # ce compte attend demain, les autres continuent
+                log(f"tags {g['matiere']} : {e}")
+                continue
+            except ErreurAgent as e:   # réponse illisible même par le modèle au-dessus : marqués passés, pas en boucle
+                log(f"tags {g['matiere']} ({g['niveau']}) impossibles : {e}")
+                trouves = {}
+            db.tags_proposes(trouves, [d["id"] for d in docs])
+            faits += 1
+            log(f"tags : {g['matiere']} ({g['niveau']}), {len(docs)} cours")
+
+
 SANS_FORFAIT = ("Ce compte n'a pas accès au forfait Claude de l'admin (« Aucun ») : les fiches, quiz et programmes "
                 "demandent Claude. Demande à l'admin l'accès « Sur demande » ou « En autonomie ».")
 
@@ -1870,6 +1901,7 @@ def tour(kd: KDrive, dernier_nettoyage: float) -> float:
         etape("oraux blancs", corriger_oraux)   # l'élève attend sa note devant l'écran : court, passe d'abord
         etape("révisions", revisions_en_attente, kd)
         etape("référentiels", referentiels_en_attente)
+        etape("tags des cours", etiqueter_en_attente)
     if (CLAUDE.disponible() or not local.disponible()) and not ARRET.is_set() and not PAUSE.is_set():
         etape("reclassements", reclasser_en_attente)
     if not KDRIVE.disponible() or ARRET.is_set():

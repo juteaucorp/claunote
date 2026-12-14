@@ -3,16 +3,61 @@
 {% block titre %}{{ matiere }} · {{ niveau }}{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
+{% set base_liste = '/' ~ ('partages/' if lecture_seule else '') ~ 'liste?' %}
 <p class="fil"><a href="/bibliotheque">Cours</a> › {% if lecture_seule %}Partagés › {% endif %}{{ niveau }}</p>
 <h1>{{ matiere }} · {{ niveau }}</h1>
-<p class="doux sous-titre-liste">{{ type|capitalize }}{% if docs %} · {{ docs|length }} document{{ 's' if docs|length > 1 }}{% endif %}</p>
+<p class="doux sous-titre-liste">{{ type|capitalize if type else 'Tous les documents' }}{% if tag %} · tag <strong>{{ tag }}</strong>{% endif %}{% if docs %} · {{ docs|length }} document{{ 's' if docs|length > 1 }}{% endif %}</p>
 {% if lecture_seule %}<p class="doux ligne-icone">{{ icone('partage', 16) }} Cours partagés par d'autres comptes : <strong>lecture seule</strong>.</p>{% endif %}
+{% if tags_matiere %}
+{# Tags de la matière (tags.py) : un appui filtre, un second appui retire le filtre #}
+<div class="pastilles filtre-tags" role="group" aria-label="Filtrer par tag">
+  {% for t in tags_matiere %}
+  <a href="{{ base_liste }}{{ {'niveau': niveau, 'matiere': matiere, 'type': type or '', 'tag': '' if t.tag == tag else t.tag}|urlencode }}"
+     class="{{ 'actif' if t.tag == tag }}" {% if t.tag == tag %}aria-current="true"{% endif %}>{{ t.tag }} · {{ t.n }}</a>
+  {% endfor %}
+</div>
+{% endif %}
 {% for d in docs %}
 <div class="carte">
   <a href="/{{ 'partages/doc' if lecture_seule else 'doc' }}/{{ d.id }}"><strong>{{ d.titre or d.nom }}</strong></a>
-  <div class="doux">{% if lecture_seule %}{{ d.auteur }} · {% endif %}{{ d.chapitre if d.chapitre and d.chapitre != d.titre else '' }}{% if d.date_doc %}{{ ' · ' if d.chapitre and d.chapitre != d.titre }}{{ d.date_doc.strftime('%d/%m/%Y') }}{% endif %}</div>
+  <div class="doux">{% if lecture_seule %}{{ d.auteur }} · {% endif %}{% if not type and d.type %}{{ d.type }}{{ ' · ' if (d.chapitre and d.chapitre != d.titre) or d.date_doc }}{% endif %}{{ d.chapitre if d.chapitre and d.chapitre != d.titre else '' }}{% if d.date_doc %}{{ ' · ' if d.chapitre and d.chapitre != d.titre }}{{ d.date_doc.strftime('%d/%m/%Y') }}{% endif %}</div>
+  {% if d.tags %}<div class="tags-cours">{% for t in d.tags %}<span class="{{ 'actif' if t == tag }}">{{ t }}</span>{% endfor %}</div>{% endif %}
 </div>
 {% else %}
 <div class="carte vide"><span class="vide-icone">{{ icone('document', 24) }}</span><p class="doux">Aucun document ici.</p></div>
 {% endfor %}
+{% if not lecture_seule and (tags_matiere or sans_tags) %}
+<details class="carte gerer-tags">
+  <summary><strong>Tags de {{ matiere }}</strong>{% if sans_tags %} <span class="doux">· {{ sans_tags }} cours sans tags pour l'instant</span>{% endif %}</summary>
+  {% if sans_tags %}<p class="doux">{{ "L'IA choisit leurs tags dans les prochaines minutes (titres et résumés, quelques matières à la fois)." if tags_ia else "Ajoute-les à la main sur la page de chaque cours." }}</p>{% endif %}
+  {% for t in tags_matiere %}
+  <form method="post" action="/liste/tags/renommer" class="actions ligne-tag">
+    <input type="hidden" name="niveau" value="{{ niveau }}"><input type="hidden" name="matiere" value="{{ matiere }}">
+    <input type="hidden" name="type" value="{{ type }}"><input type="hidden" name="ancien" value="{{ t.tag }}">
+    <input name="nouveau" value="{{ t.tag }}" maxlength="30" aria-label="Nouveau nom du tag {{ t.tag }}">
+    <span class="doux">{{ t.n }} cours</span>
+    <button>Renommer</button>
+    <button name="retirer" value="1" class="danger" title="Retirer ce tag de tous les cours de la matière">Retirer</button>
+  </form>
+  {% endfor %}
+  {% if tags_matiere %}<p class="doux petit">Renommer avec le nom d'un autre tag les fusionne (« Réseaux » → « Réseau »).</p>{% endif %}
+  {% if tags_ia %}
+  <form method="post" action="/liste/tags/reproposer" class="actions">
+    <input type="hidden" name="niveau" value="{{ niveau }}"><input type="hidden" name="matiere" value="{{ matiere }}"><input type="hidden" name="type" value="{{ type }}">
+    <button>Reproposer les tags par l'IA</button> <span class="doux petit">sauf ceux choisis à la main</span>
+  </form>
+  {% endif %}
+</details>
+{% endif %}
+<style>
+  .filtre-tags { margin: -4px 0 14px; }
+  .filtre-tags a.actif { background: var(--accent-plein, var(--accent)); border-color: var(--accent-plein, var(--accent)); color: #fff; }
+  .tags-cours { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+  .tags-cours span { font-size: .78rem; padding: 1px 8px; border-radius: 999px; background: var(--fond-doux); border: 1px solid var(--bord); color: var(--texte-doux, inherit); }
+  .tags-cours span.actif { border-color: var(--accent); color: var(--accent-fonce); }
+  .gerer-tags summary { cursor: pointer; }
+  .ligne-tag { margin-top: 8px; align-items: center; }
+  .ligne-tag input[name=nouveau] { flex: 1 1 160px; min-width: 0; }
+  .gerer-tags .petit { font-size: .85rem; }
+</style>
 {% endblock %}
