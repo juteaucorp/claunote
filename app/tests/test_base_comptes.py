@@ -385,6 +385,7 @@ def test_tri_des_imports_d_avant_rendu_a_son_deposant(base):
         c.execute("INSERT INTO import_fichiers (kdrive_id, lot, chemin, nom, categorie, decision) VALUES "
                   "(700, 'V', 'V/a.py', 'a.py', 'code', 'inutile'), (701, 'V', 'V/b.py', 'b.py', 'code', 'inutile')")
         c.execute("INSERT INTO import_lots (lot, resume) VALUES ('V', 'Ancien')")
+        c.execute("DROP TABLE schema_migrations")   # base d'avant les migrations : le socle repasse
     db.init()
     with db.connect() as c:
         assert {(r["kdrive_id"], r["compte_id"]) for r in c.execute("SELECT kdrive_id, compte_id FROM import_fichiers")} \

@@ -2264,6 +2264,9 @@ def page_tes_donnees(request: Request, erreur_export: str = ""):
 def _contexte_maj(request: Request, **plus) -> dict:
     return {"present": maj.present(), "e": maj.etat(), "journal": maj.journal(),
             "worker_cf": appareils.worker_maintenance(),
+            # Migrations de la base (A1) : version de la base, du code, et base en avance après un retour arrière
+            "schema": {"base": _sans_erreur(db.version_base), "code": db.version_code(),
+                       "en_avance": _sans_erreur(lambda: db.etat_valeur("schema_en_avance"))},
             "heure": lambda d: _heure_fr(d.astimezone(pronote.PARIS)), **plus}
 
 

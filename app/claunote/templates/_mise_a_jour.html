@@ -37,6 +37,12 @@
       au moment de la panne ; réessaie plus tard, une fois la nouvelle version corrigée sur GitHub.</p>
   </div>
 {% endif %}
+{% if schema and not e.en_cours %}
+  <p class="doux schema-base">Base de données : version {{ schema.base }}{% if schema.base != schema.code %} (code : {{ schema.code }}){% endif %}.
+    {% if schema.en_avance %}<br><span class="alerte">La base est plus récente que le code (retour arrière) : rien n'est
+      défait, l'ancienne version s'en sert sans risque. Elle reprendra à la prochaine mise à jour.</span>{% endif %}
+    {% if e.copie_base %}<br>Copie de la base d'avant la dernière migration : <code>{{ e.copie_base }}</code>.{% endif %}</p>
+{% endif %}
 {% if not e.en_cours and 'GITHUB_TOKEN' in (e.message or '') %}
   <div class="carte accent">
     <strong>Dépôt privé : donne un jeton GitHub au service maj</strong>

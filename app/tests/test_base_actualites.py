@@ -191,6 +191,7 @@ def test_installation_d_avant_les_fils_par_compte(base):
         c.execute("INSERT INTO sujets (nom) VALUES ('Cybersécurité')")
         f = c.execute("INSERT INTO flux (url) VALUES ('https://ex.fr/feed') RETURNING id").fetchone()["id"]
         c.execute("INSERT INTO articles (flux_id, cle, titre) VALUES (%s, 'ex.fr/1', 'Vieux')", (f,))
+        c.execute("DROP TABLE schema_migrations")   # base d'avant les migrations : le socle repasse
     db.init()
     invite = db.creer_compte("camille", "h", "invite", ["actualites"])
     with db.pour_compte(1):
