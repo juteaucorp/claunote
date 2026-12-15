@@ -24,6 +24,7 @@ import subprocess
 import time
 
 import httpx
+from psycopg import sql
 
 from claunote import db, disque, kdrive_seul, reglages
 from claunote.kdrive import KDriveIndisponible
@@ -73,10 +74,10 @@ def _env(base: str) -> dict:
     return {**kdrive_seul._env_pg(os.environ["DATABASE_URL"]), "PGDATABASE": base}
 
 
-def _sql_base_test(sql: str):
+def _sql_base_test(requete: sql.Composable):
     """CREATE / DROP DATABASE (hors transaction : connexions du pool en autocommit), en propriétaire."""
     with db.sans_compte(), db.connect() as c:
-        c.execute(sql)
+        c.execute(requete)
 
 
 def _compter(base: str | None) -> dict:
@@ -96,7 +97,7 @@ def _compter(base: str | None) -> dict:
         lignes = {}
         for t in TABLES_CLES:
             if t in tables:   # noms fixes de TABLES_CLES : jamais de texte venu de l'extérieur
-                lignes[t] = c.execute(f"SELECT count(*) AS n FROM {t}").fetchone()["n"]
+                lignes[t] = c.execute(sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier(t))).fetchone()["n"]
     return {"tables": tables, "lignes": lignes}
 
 
@@ -167,8 +168,8 @@ def tester(kd, etudes_id: int, maintenant: dt.datetime | None = None, executer=s
             chiffre.rename(dump)
         # Table des matières lisible : un fichier abîmé est refusé avant de créer quoi que ce soit
         executer(["pg_restore", "--list", str(dump)], check=True, capture_output=True, timeout=600)
-        _sql_base_test(f"DROP DATABASE IF EXISTS {BASE_TEST} WITH (FORCE)")
-        _sql_base_test(f"CREATE DATABASE {BASE_TEST}")
+        _sql_base_test(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(BASE_TEST)))
+        _sql_base_test(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(BASE_TEST)))
         base_creee = True
         # Sans --exit-on-error : un pg_restore plus récent que la base (client 17+ de l'image, PostgreSQL 16) envoie
         # « SET transaction_timeout » qu'elle ne connaît pas. Cette erreur-là est sans effet ; toute autre fait rater.
@@ -200,7 +201,7 @@ def tester(kd, etudes_id: int, maintenant: dt.datetime | None = None, executer=s
     finally:
         if base_creee:
             try:
-                _sql_base_test(f"DROP DATABASE IF EXISTS {BASE_TEST} WITH (FORCE)")
+                _sql_base_test(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(BASE_TEST)))
             except Exception as x:
                 e["erreur"] = e["erreur"] or f"base jetable non effacée : {x}"[:300]
         shutil.rmtree(dossier_test, ignore_errors=True)   # la VM ne garde jamais la sauvegarde en clair
