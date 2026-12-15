@@ -135,7 +135,7 @@ def test_scripts_sortis_de_la_page(client):
     html = client.get("/bibliotheque").text
     assert re.search(r'<script src="/static/site\.js\?v=\w+"></script>', html)
     assert re.search(r'<script src="/static/formules\.js\?v=\w+"></script>', html)
-    en_ligne = [s for s in re.findall(r"<script>(.*?)</script>", html, re.S)]
+    en_ligne = [morceau.split("</script>")[0] for morceau in html.split("<script>")[1:]]   # scripts sans src
     assert sum(len(s.splitlines()) for s in en_ligne) < 25, en_ligne   # thème retenu + animation d'arrivée
     donnees = re.search(r'<script type="application/json" id="donnees-page">(.*?)</script>', html, re.S).group(1)
     assert '"nav": true' in donnees and '"verrou"' in donnees
