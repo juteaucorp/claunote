@@ -16,11 +16,12 @@ from urllib.parse import urlencode
 from fastapi import File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData
+from claunote import points_faibles
 from claunote import anki, archivage, autres_matieres, comptes, db, demande, duel, formules, hors_ligne, index, lecture, local, matieres, memoire, modeles, notes, notifications, pdf, points, profil, progression, pronote, question, rangement, ressources, revision, supprimes, tags
 from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVEAUX
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
-from claunote.main import (MAX_PIECE, MAX_PIECES, _claude_en_pause, _fait, _heure_fr, _instant, _notes_citees, _page_carte_mentale, _pdf, _rang_niveau, _suite_sure, _visibilite, apercu_en_cours, app, avec_sources, etat_service, lien_source, matiere_lisible, moi, rendu_markdown, templates)
+from claunote.main import (MAX_PIECE, MAX_PIECES, _claude_en_pause, _sans_erreur, _fait, _heure_fr, _instant, _notes_citees, _page_carte_mentale, _pdf, _rang_niveau, _suite_sure, _visibilite, apercu_en_cours, app, avec_sources, etat_service, lien_source, matiere_lisible, moi, rendu_markdown, templates)
 
 
 HISTORIQUE_PAR_PAGE = 20
@@ -79,8 +80,9 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
     # Ce que les autres comptes ont rendu public (fiches, quiz, campagnes) : lisible ici, en lecture seule
     revisions_publiques = db.partages_revisions() if db.plusieurs_comptes() else []
     campagnes_publiques = db.partages_campagnes() if db.plusieurs_comptes() else []
+    faibles = _sans_erreur(lambda: points_faibles.liste(moi()["id"], 5)) or []
     return templates.TemplateResponse(request, "reviser.html", {
-        **contexte, "campagnes": campagnes, "du_jour": du_jour, "jour": jour, "compte": db.compte_revisions(),
+        **contexte, "points_faibles": faibles, "campagnes": campagnes, "du_jour": du_jour, "jour": jour, "compte": db.compte_revisions(),
         "revisions_publiques": revisions_publiques, "campagnes_publiques": campagnes_publiques,
         "evaluations": evaluations, "paris": pronote.PARIS,
         "a_choisir": bool(db.niveaux_matieres()) or _partages_utilisables(), "a_archiver": archivage.nb_propositions()})
@@ -370,8 +372,20 @@ async def revision_faite(request: Request, rev_id: int):
         rev = db.revision(rev_id)
         if rev and rev["genre"] == "quiz":
             memoire.essayer(memoire.apres_quiz, rev, ratees, (moi() or {}).get("id"))
+            if not apercu_en_cours():   # points faibles par notion (points_faibles.py) : réponses question par question
+                points_faibles.noter_quiz((moi() or {}).get("id"), rev, ratees, score["total"])
     if request.headers.get("HX-Request"):
         return HTMLResponse("", headers={"HX-Refresh": "true"})
+    return RedirectResponse(f"/revision/{rev_id}", status_code=303)
+
+
+@app.post("/reviser/points-faibles")
+def quiz_points_faibles():
+    """« Un quiz sur mes points faibles » : les notions les plus ratées, avec leurs cours (points_faibles.py)."""
+    rev_id = points_faibles.creer_quiz(moi()["id"])
+    if rev_id is None:
+        return RedirectResponse("/reviser", status_code=303)
+    db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
 
 
