@@ -49,7 +49,7 @@ def monde(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "etat_valeur", lambda cle: etats.get(cle))
     monkeypatch.setattr(securite, "noter", lambda type, request=None, detail="", **k: journal.append((type, detail)))
     monkeypatch.setattr(db, "notifier_compte", lambda compte, cle, titre, corps="", url="/": notifs.append((titre, corps)))
-    monkeypatch.setattr(restauration, "_sql_base_test", sql.append)
+    monkeypatch.setattr(restauration, "_sql_base_test", lambda requete: sql.append(requete.as_string()))
     compte = {"tables": {"comptes", "documents"}, "lignes": {"comptes": 1, "documents": 12}}
     monkeypatch.setattr(restauration, "_compter", lambda base: compte)
 
@@ -68,9 +68,9 @@ def test_restauration_reussie_dans_une_base_jetable(monde):
     assert e["ok"] and e["erreur"] is None and e["sauvegarde"] == "claunote-2026-12-07.dump.chiffre"
     assert e["dernier_ok"] == e["le"] and e["lignes"] == {"comptes": 1, "documents": 12}
     # Jamais la vraie base : créée puis effacée, pg_restore pointé dessus
-    assert monde["sql"] == [f"DROP DATABASE IF EXISTS {restauration.BASE_TEST} WITH (FORCE)",
-                            f"CREATE DATABASE {restauration.BASE_TEST}",
-                            f"DROP DATABASE IF EXISTS {restauration.BASE_TEST} WITH (FORCE)"]
+    assert monde["sql"] == [f'DROP DATABASE IF EXISTS "{restauration.BASE_TEST}" WITH (FORCE)',
+                            f'CREATE DATABASE "{restauration.BASE_TEST}"',
+                            f'DROP DATABASE IF EXISTS "{restauration.BASE_TEST}" WITH (FORCE)']
     restore = next(c for c in monde["commandes"] if c[0][0] == "pg_restore" and "--dbname" in c[0])
     assert restore[1] == restauration.BASE_TEST
     assert not any(monde["cache"].rglob("*.dump*"))                     # rien ne reste sur la VM

@@ -116,8 +116,9 @@ class _FausseConnexion:
         self.sql, self.reponses, self.transactions = [], reponses or {}, 0
 
     def execute(self, sql, params=None):
-        self.sql.append(str(sql))
-        lignes = next((v for k, v in self.reponses.items() if k in str(sql)), [])
+        sql = sql.as_string() if hasattr(sql, "as_string") else str(sql)   # requête composée (psycopg.sql) : son texte
+        self.sql.append(sql)
+        lignes = next((v for k, v in self.reponses.items() if k in sql), [])
 
         class R:
             rowcount = len(lignes)
