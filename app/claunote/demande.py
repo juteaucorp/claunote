@@ -15,7 +15,7 @@ import re
 from rapidfuzz import fuzz, process
 
 from claunote import matieres as noms_matieres
-from claunote import pronote, revision
+from claunote import cursus, pronote, revision
 from claunote.agent import NIVEAUX
 
 # Mots (sans accents) qui désignent un support
@@ -162,7 +162,13 @@ def _jour(jour: int, mois: int, annee: str | None, aujourdhui: dt.date) -> dt.da
 def trouver_niveaux(lu: _Lecture) -> tuple[list[str], bool]:
     """(années dites dans la phrase, « toutes les années » ?)."""
     toutes = bool(lu.trouver(TOUTES_ANNEES))
-    return [n for n in NIVEAUX if n in NIVEAUX_MOTS and lu.trouver(NIVEAUX_MOTS[n])], toutes
+    # Codes, libellés et autres noms du cursus (« L2 », « M1 », « 2nde pro »), puis les écritures courantes ci-dessus
+    motifs = {}
+    for motif, code in cursus.motifs():
+        motifs.setdefault(code, []).append(motif.replace(r"(?<![a-z0-9])", "").replace(r"(?![a-z0-9])", ""))
+    for code, motif in NIVEAUX_MOTS.items():
+        motifs.setdefault(code, []).append(motif)
+    return [n for n in NIVEAUX if n in motifs and lu.trouver("|".join(motifs[n]))], toutes
 
 
 def trouver_matieres(lu: _Lecture, noms: list[str]) -> list[str]:

@@ -38,7 +38,8 @@ def nouveau_nom(a: Analyse, nom_actuel: str) -> str:
     return f"{a.date.isoformat()}_{base}{ext}" if a.date else f"{base}{ext}"
 
 
-# Noms de dossiers reconnus comme année d'étude (comparés sans accents ni majuscules)
+# Écritures courantes des années du découpage d'origine (comparées sans accents ni majuscules), en plus de
+# celles tirées du cursus ; seulement pour les années que le cursus contient
 _NIVEAUX_DOSSIER = [
     (r"bts\D{0,8}1(?!\d)|\b1\s*(ere|re)?\s*annee\s*(de\s*)?bts|sio\s*1(?!\d)", "BTS1"),
     (r"bts\D{0,8}2(?!\d)|\b2\s*(eme|e)?\s*annee\s*(de\s*)?bts|sio\s*2(?!\d)", "BTS2"),
@@ -53,11 +54,17 @@ _NIVEAUX_DOSSIER = [
 
 
 def niveau_depuis_dossier(dossiers: list[str]) -> str | None:
-    """Année d'étude lue dans les noms de dossiers (le plus profond d'abord)."""
+    """Année d'étude lue dans les noms de dossiers (le plus profond d'abord) : codes, libellés et autres noms des
+    années du cursus (cursus.py), puis les écritures courantes ci-dessus pour les années qui y sont."""
+    from claunote import cursus
+    codes = set(cursus.codes())
+    motifs = cursus.motifs() + [(m, n) for m, n in _NIVEAUX_DOSSIER if n in codes]
     for nom in reversed(dossiers):
         texte = unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode().lower()
         texte = re.sub(r"[_\-.]+", " ", texte)
-        for motif, niveau in _NIVEAUX_DOSSIER:
-            if re.search(motif, texte):
-                return niveau
+        # L'écriture la plus longue gagne : « 1ère année BTS » est BTS1, pas Première (« 1ère »)
+        trouves = [(len(m.group(0)), -i, niveau) for i, (motif, niveau) in enumerate(motifs)
+                   if (m := re.search(motif, texte))]
+        if trouves:
+            return max(trouves)[2]
     return None

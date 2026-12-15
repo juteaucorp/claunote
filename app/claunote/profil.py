@@ -2,8 +2,8 @@
 
     Réglages › Moi › Mon profil ──► etat « profil:<id> » (JSON)
                                          │
-    formation (sinon celle de Matières) ─┼──► parcours() : « (aujourd'hui en BTS SIO option SISR, en alternance) »
-    alternance, objectif, explications,  │       remplace « (du collège au BTS SIO) » dans toutes les consignes
+    formation (sinon celle de Matières) ─┼──► parcours() : « (aujourd'hui en Licence Informatique, en alternance) »
+    alternance, objectif, explications,  │       remplace « (du collège aux études supérieures) » dans les consignes
     détail, exemples, difficultés, libre ┴──► bloc() : « Ce que l'élève a écrit dans son profil » en tête des créations
                                                      (fiches, quiz, flashcards, épreuves, plans, chat)
 
@@ -15,9 +15,9 @@ import re
 
 from claunote import db
 
-# Les consignes d'origine (écrites pour l'admin d'origine) : remplacées par le parcours du compte
-ANCIENS = ("(du collège au BTS SIO, il est aujourd'hui en BTS SIO)", "(du collège au BTS SIO)")
+# Les consignes portent toutes cette marque neutre (et, pour d'anciennes copies, celle d'avant cursus.py)
 PAR_DEFAUT = "(du collège aux études supérieures)"
+ANCIENS = (PAR_DEFAUT, "(du collège au BTS SIO, il est aujourd'hui en BTS SIO)", "(du collège au BTS SIO)")
 
 EXPLICATIONS = {
     "pas_a_pas": ("Pas à pas", "Je débute : définis chaque mot nouveau et avance par petites étapes."),
@@ -117,7 +117,7 @@ def formation(compte_id: int | None = None, p: dict | None = None) -> str:
 
 
 def parcours(compte_id: int | None = None) -> str:
-    """« (du collège au BTS SIO) » des consignes, version du compte."""
+    """« (du collège aux études supérieures) » des consignes, version du compte."""
     p = lire(compte_id)
     morceaux = []
     if f := formation(compte_id, p):

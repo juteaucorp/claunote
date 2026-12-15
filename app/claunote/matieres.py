@@ -178,9 +178,9 @@ def harmoniser(matiere: str | None, existantes: list[str], distinctes: set[froze
 
 # --- Second avis de l'IA ------------------------------------------------------------
 
-PROMPT_IA = """Voici, sur l'entrée, les matières des cours d'un élève (du collège au BTS SIO), année par année,
+PROMPT_IA = """Voici, sur l'entrée, les matières des cours d'un élève (du collège aux études supérieures), année par année,
 avec le nombre de documents et quelques titres de cours. L'IA qui a classé ces cours a parfois donné
-plusieurs noms à la même matière (« Maths » et « Mathématiques », « SLAM » et « Développement »…).
+plusieurs noms à la même matière (« Maths » et « Mathématiques », « SVT » et « Sciences de la vie et de la Terre »…).
 
 Trouve, dans une même année, les noms qui désignent la même matière et doivent être fusionnés.
 Ne fusionne pas deux vraies matières différentes (Physique-Chimie et SVT, Réseaux et Cybersécurité…) :

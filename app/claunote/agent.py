@@ -28,18 +28,18 @@ import datetime as dt
 from pathlib import Path
 from xml.etree import ElementTree
 
-from claunote import formations, lecture, modeles, profil
+from claunote import cursus, formations, lecture, modeles, profil
 
 SEUIL_CONFIANCE = 0.7
 SOURCES = {".py", ".sql", ".ipynb", ".html", ".htm", ".js", ".php", ".java", ".c", ".cpp", ".cs", ".sh", ".ps1",
            ".bat", ".vb", ".kt", ".r", ".css", ".ts"}  # même liste que importation.SOURCES
-NIVEAUX = ["6e", "5e", "4e", "3e", "Seconde", "Première", "Terminale", "BTS1", "BTS2"]
+NIVEAUX = cursus.NIVEAUX   # années définies par l'admin (cursus.py), dans l'ordre
 TYPES = ["Cours", "TP", "Exercices", "Évaluation", "Notes perso"]
 
 REGLES = """- titre : court et parlant (ex. « Suites géométriques »).
-- niveau : exactement un parmi {niveaux}.
+- niveau : le code exact de l'une de ces années (le code seul, sans ce qui est entre parenthèses) : {niveaux}.
 - matiere : nom court en français (Mathématiques, Français, Anglais, Histoire-Géographie, SVT,
-  Physique-Chimie, Réseaux, Systèmes, Développement, Cybersécurité, CEJM, …).
+  Physique-Chimie, Économie, Droit, Informatique, …, ou une matière propre à la formation).
 - type : exactement un parmi {types}.
 - date : la date écrite sur le document, sinon null.
 - resume : 2 ou 3 phrases sur ce que le document enseigne.
@@ -57,7 +57,7 @@ MARQUE = "===CLASSEMENT==="
 
 # La transcription est écrite en clair avant le JSON, pas dedans : pas d'échappement à produire
 # (le LaTeX plein de \\ cassait souvent le JSON, et tout était relu par un modèle plus fort).
-PROMPT = """Tu analyses un document scanné d'un élève (du collège au BTS SIO) : le fichier `{nom}`.
+PROMPT = """Tu analyses un document scanné d'un élève (du collège aux études supérieures) : le fichier `{nom}`.
 {lire}
 
 Réponds UNIQUEMENT dans ce format, sans aucun texte autour :
@@ -71,14 +71,14 @@ Règles du JSON :
 """ + REGLES
 
 PROMPT_TEXTE = """Voici, sur l'entrée, le texte extrait du fichier `{nom}` ({origine}, mise en page perdue),
-un document d'un élève (du collège au BTS SIO). Ce texte est gardé tel quel : ne le recopie pas.
+un document d'un élève (du collège aux études supérieures). Ce texte est gardé tel quel : ne le recopie pas.
 Classe-le. Réponds UNIQUEMENT avec un objet JSON valide, sans aucun texte autour :
 """ + CLASSEMENT_JSON + """
 
 Règles :
 """ + REGLES
 
-PROMPT_MORCEAU = """Tu transcris une partie d'un long document scanné d'un élève (du collège au BTS SIO) :
+PROMPT_MORCEAU = """Tu transcris une partie d'un long document scanné d'un élève (du collège aux études supérieures) :
 le fichier `{nom}` contient les pages {debut} à {fin} (sur {total}) de « {document} ».
 {lire}
 
@@ -269,8 +269,10 @@ class Analyse:
 def _choix(valeur, options):
     if not isinstance(valeur, str):
         return None
+    # « L2 (Licence, 2e année) » : l'IA recopie parfois le sens donné entre parenthèses avec le code
+    valeurs = {valeur.strip().lower(), re.sub(r"\s*\(.*\)\s*$", "", valeur).strip().lower()}
     for o in options:
-        if valeur.strip().lower() == o.lower():
+        if o.lower() in valeurs:
             return o
     return None
 
@@ -838,7 +840,7 @@ def extrait(texte: str) -> str:
 
 def classer_texte(texte: str, nom: str, origine: str, contexte: str = "") -> tuple[Analyse, str]:
     """Classement d'un texte déjà lisible : modèle léger, une seule passe, sans relire de fichier."""
-    prompt = PROMPT_TEXTE.format(nom=nom, origine=origine, niveaux=", ".join(NIVEAUX), types=", ".join(TYPES))
+    prompt = PROMPT_TEXTE.format(nom=nom, origine=origine, niveaux=cursus.pour_prompt(), types=", ".join(TYPES))
     with tempfile.TemporaryDirectory() as vide:
         return demander("texte", prompt + contexte, Path(vide), lire=parse_reponse, entree=extrait(texte),
                         timeout=600)
@@ -904,7 +906,7 @@ def analyser(chemin: Path, dossiers: list[str] | None = None, indice: str = "",
         a.transcription, lecteur = transcription, lecteur or classeur
     else:
         lire, entree = consigne_lecture(chemin)
-        prompt = PROMPT.format(nom=nom, lire=lire, niveaux=", ".join(NIVEAUX), types=", ".join(TYPES)) + pour_classer
+        prompt = PROMPT.format(nom=nom, lire=lire, niveaux=cursus.pour_prompt(), types=", ".join(TYPES)) + pour_classer
         tache = "scan"
         a, classeur = demander(tache, prompt, chemin.parent, lire=_analyse_lue, outils=["Read"], entree=entree)
         lecteur = classeur
@@ -935,14 +937,14 @@ def analyser(chemin: Path, dossiers: list[str] | None = None, indice: str = "",
     return a
 
 
-PROMPT_RECLASSER = """Voici la transcription d'un document d'un élève (du collège au BTS SIO), sur l'entrée.
+PROMPT_RECLASSER = """Voici la transcription d'un document d'un élève (du collège aux études supérieures), sur l'entrée.
 Titre actuel : « {titre} ». {annee}
 {indices}Classe-le. Réponds UNIQUEMENT avec un objet JSON valide, sans aucun texte autour :
 {{"niveau": "...", "matiere": "...", "type": "...", "chapitre": "...", "titre": "...",
   "hors_cours": false, "confiance": 0.0}}
 
 Règles :
-- niveau : exactement un parmi {niveaux}.
+- niveau : le code exact de l'une de ces années (le code seul, sans les parenthèses) : {niveaux}.
 - matiere : nom court en français. Reprends de préférence une matière déjà utilisée : {matieres}.
 - type : exactement un parmi {types}.
 - hors_cours : true si le document ne sert pas à réviser (administratif : bulletin, convocation,
@@ -954,7 +956,7 @@ Règles :
 def classer(transcription: str, titre: str, matieres: list[str], annee: str = "", indices: str = "",
             modele: str | None = None) -> Analyse:
     """Classement d'un texte déjà transcrit (pas de relecture du scan). Analyse sans transcription."""
-    prompt = PROMPT_RECLASSER.format(titre=titre, annee=annee, indices=indices, niveaux=", ".join(NIVEAUX),
+    prompt = PROMPT_RECLASSER.format(titre=titre, annee=annee, indices=indices, niveaux=cursus.pour_prompt(),
                                      types=", ".join(TYPES), matieres=", ".join(matieres) or "aucune")
     prompt += formations.CONTEXTE.get()
     with tempfile.TemporaryDirectory() as vide:
@@ -988,7 +990,7 @@ def reclasser(doc: dict, matieres: list[str]) -> Analyse:
 
 
 PROMPT_ARBORESCENCE = """Voici, sur l'entrée, l'arborescence d'un dossier de cours importé par un élève
-(du collège au BTS SIO, il est aujourd'hui en BTS SIO). Une ligne par dossier, avec le nombre de documents.
+(du collège aux études supérieures). Une ligne par dossier, avec le nombre de documents.
 Son organisation est ancienne et imparfaite : noms abrégés, années scolaires (« 2021-2022 ») au lieu
 de l'année d'étude, matières mélangées, dossiers « divers »…
 
@@ -1015,7 +1017,7 @@ def interpreter_arborescence(dossiers: dict[str, int], matieres: list[str],
     Renvoie (résumé, {chemin: {niveau, matiere, type}}).
     """
     lignes = "\n".join(f"{chemin or '(racine)'} ({n})" for chemin, n in sorted(dossiers.items()))
-    prompt = PROMPT_ARBORESCENCE.format(niveaux=", ".join(NIVEAUX), types=", ".join(TYPES),
+    prompt = PROMPT_ARBORESCENCE.format(niveaux=cursus.pour_prompt(), types=", ".join(TYPES),
                                         matieres=", ".join(matieres) or "aucune")
     def lire(texte: str) -> dict:
         debut, fin = texte.find("{"), texte.rfind("}")

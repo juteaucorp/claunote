@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}Cursus{% endblock %}
+{% block largeur %}etroite{% endblock %}
+{% block contenu %}
+<p class="fil"><a href="/reglages">Réglages</a> › Cursus</p>
+<h1>Cursus</h1>
+<p class="doux">Les <strong>formations, années et options</strong> suivies sur ce Claunote : collège, lycée, BTS, BUT,
+  licence, master, école… Chaque cours est rangé dans l'une de ces années, chaque compte y choisit sa formation
+  (Ranger › Matières) et l'IA s'en sert pour classer et réviser.</p>
+{% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
+{% if erreur %}<p class="carte erreur">{{ erreur }}</p>{% endif %}
+{% if not personnalise %}<p class="carte accent">C'est le découpage de départ (collège, lycée, BTS). <strong>Adapte-le</strong>
+  à ceux qui utilisent Claunote : ajoute leurs formations, retire celles qui ne servent pas.</p>{% endif %}
+
+{% for f in formations %}
+{% set i = loop.index0 %}
+<section class="carte formation" id="formation-{{ i }}">
+  <div class="entete">
+    <h2>{{ f.nom }}</h2>
+    <span class="ordre">
+      <form method="post" action="/cursus/{{ i }}/deplacer"><input type="hidden" name="sens" value="-1"><button class="petit" {{ 'disabled' if loop.first }} aria-label="Monter">↑</button></form>
+      <form method="post" action="/cursus/{{ i }}/deplacer"><input type="hidden" name="sens" value="1"><button class="petit" {{ 'disabled' if loop.last }} aria-label="Descendre">↓</button></form>
+    </span>
+  </div>
+  <p class="annees">{% for a in f.annees %}<span class="code-annee" title="{{ a.libelle }}">{{ a.code }}</span>{% endfor %}</p>
+  {% if f.options %}<p class="doux">Options : {{ f.options|join(' · ') }}</p>{% endif %}
+  <details {{ 'open' if ouverte == i }}>
+    <summary>Modifier</summary>
+    <form method="post" action="/cursus/{{ i }}/modifier" class="edition">
+      <label>Nom de la formation
+        <input name="nom" value="{{ f.nom }}" maxlength="80" required placeholder="ex. BTS SIO, Licence, Master MEEF"></label>
+      <label>Options, spécialités ou parcours <span class="doux">(une par ligne ou séparées par des virgules, facultatif)</span>
+        <textarea name="options" rows="3" placeholder="ex. SISR, SLAM">{{ f.options|join('\n') }}</textarea></label>
+      <label>Années, de la première à la dernière <span class="doux">(une par ligne : <code>code = libellé ; autres noms</code>)</span>
+        <textarea name="annees" rows="{{ [f.annees|length + 1, 3]|max }}" class="mono" placeholder="L1 = 1re année ; licence 1">{{ textes[i] }}</textarea></label>
+      <p class="doux aide">Le <strong>code</strong> (« L1 », « BTS2 », « Terminale ») est rangé sur chaque cours et nomme le dossier de
+        l'année. Les <strong>autres noms</strong> aident à reconnaître l'année dans un nom de dossier ou une demande.
+        {% set servies = f.annees|selectattr('code', 'in', utilises)|map(attribute='code')|list %}
+        {% if servies %}<br>Déjà utilisées, à garder : <strong>{{ servies|join(', ') }}</strong> (le libellé peut changer).{% endif %}</p>
+      <button class="principal">Enregistrer</button>
+    </form>
+    <form method="post" action="/cursus/{{ i }}/supprimer" class="retirer" data-confirmer="Retirer « {{ f.nom }} » du cursus ?" data-bouton="Retirer">
+      <button class="petit" {{ 'disabled' if formations|length == 1 }}>Retirer cette formation</button>
+    </form>
+  </details>
+</section>
+{% endfor %}
+
+<section class="carte">
+  <h2>Ajouter une formation</h2>
+  <p class="doux">Pars d'un modèle, puis ajuste son nom (« BTS SIO », « Licence Informatique »), ses options et ses années.</p>
+  <form method="post" action="/cursus/ajouter" class="modeles">
+    {% for cle, nom in modeles.items() %}
+    <button name="modele" value="{{ cle }}" class="petit">{{ nom }}</button>
+    {% endfor %}
+  </form>
+</section>
+
+<style>
+  .formation .entete { display: flex; align-items: center; gap: 10px; }
+  .formation h2 { font-size: 1.05rem; margin: 0; flex: 1; min-width: 0; }
+  .formation .annees { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 4px; }
+  .formation .code-annee { padding: 2px 10px; border-radius: 999px; background: var(--accent-pale); color: var(--accent-fonce); font-size: .88rem; font-weight: 600; }
+  .formation .ordre { display: flex; gap: 6px; }
+  .formation .ordre form { margin: 0; }
+  .formation .ordre button { min-width: 44px; min-height: 44px; }
+  .formation details { margin-top: 8px; }
+  .formation summary { cursor: pointer; color: var(--accent-plein, var(--accent)); min-height: 44px; display: flex; align-items: center; }
+  .edition label { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-weight: 600; }
+  .edition label .doux { font-weight: 400; font-size: .88rem; }
+  .edition input, .edition textarea { width: 100%; font: inherit; font-weight: 400; }
+  .edition textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92rem; }
+  .edition .aide { font-size: .88rem; }
+  .retirer { margin-top: 10px; }
+  .retirer button { color: var(--alerte); }
+  .modeles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .modeles button { min-height: 44px; }
+</style>
+{% endblock %}

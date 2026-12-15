@@ -22,7 +22,7 @@
 <form method="post" action="/comptes/inviter" class="carte" id="inviter">
   <p><label>Nom de son appareil<br><input name="appareil" maxlength="60" required placeholder="ex. téléphone de Camille"></label>
     <br><span class="doux">Le lien l'autorise à ouvrir le site <strong>par Internet, sans VPN</strong>.</span></p>
-  <p><label>Pour qui <span class="doux">(note pour toi, facultatif)</span><br><input name="note" maxlength="120" placeholder="ex. Camille, BTS SIO"></label></p>
+  <p><label>Pour qui <span class="doux">(note pour toi, facultatif)</span><br><input name="note" maxlength="120" placeholder="ex. Camille, Terminale"></label></p>
   <p><label>Rôle<br><select name="role">{% for r, nom in roles.items() %}<option value="{{ r }}" {{ 'selected' if r == 'invite' }}>{{ nom }}</option>{% endfor %}</select></label>
     <br><span class="doux">Un admin a tous les droits, y compris « Tout voir » et le forfait en autonomie.</span></p>
 

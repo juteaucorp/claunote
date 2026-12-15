@@ -34,7 +34,7 @@ from pathlib import Path
 
 import httpx
 
-from claunote import agent, db, formations, lecture, ocr, ressources
+from claunote import agent, cursus, db, formations, lecture, ocr, ressources
 from claunote.agent import (NIVEAUX, SEUIL_CONFIANCE, TYPES, Analyse, ClaudeIndisponible, ErreurAgent, Interrompu,
                             LimiteAtteinte)
 
@@ -281,7 +281,7 @@ def classer_par_voisins(texte: str, nom: str) -> Analyse:
 
 
 def classer_par_ollama(texte: str, nom: str, origine: str, contexte: str) -> Analyse:
-    prompt = agent.PROMPT_TEXTE.format(nom=nom, origine=origine, niveaux=", ".join(NIVEAUX),
+    prompt = agent.PROMPT_TEXTE.format(nom=nom, origine=origine, niveaux=cursus.pour_prompt(),
                                        types=", ".join(TYPES)) + contexte
     a = agent.parse_reponse(ollama(prompt, texte[:TEXTE_MAX]))
     a.transcription = texte
@@ -305,7 +305,7 @@ def qualite_ocr(texte: str) -> float:
 OCR_PAUVRE = 0.55  # en dessous : écriture manuscrite ou scan flou, mieux vaut que Claude lise le fichier
 
 
-PROMPT_CONTROLE = """Un modèle local, plus petit que toi, a lu et classé un document d'élève (du collège au BTS SIO).
+PROMPT_CONTROLE = """Un modèle local, plus petit que toi, a lu et classé un document d'élève (du collège aux études supérieures).
 Sur l'entrée : son classement, puis le texte du document ({origine}). Vérifie ce classement avec le texte :
 garde ce qui est juste, corrige le reste. {raison}
 Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour :
@@ -324,7 +324,7 @@ def verifier_par_claude(a: Analyse, texte: str, nom: str, origine: str, matieres
               + (f"Matières déjà utilisées : {', '.join(matieres)}.\n\n" if matieres else "")
               + formations.CONTEXTE.get()
               + f"Texte du document « {nom} » :\n{agent.extrait(texte)}")
-    prompt = PROMPT_CONTROLE.format(origine=origine, raison=raison, niveaux=", ".join(NIVEAUX), types=", ".join(TYPES))
+    prompt = PROMPT_CONTROLE.format(origine=origine, raison=raison, niveaux=cursus.pour_prompt(), types=", ".join(TYPES))
 
     def lire(reponse: str):
         b = agent.parse_reponse(reponse)

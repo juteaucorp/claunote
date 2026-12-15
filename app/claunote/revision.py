@@ -55,10 +55,10 @@ JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"
 SOURCES_WEB = "## Sources web"  # fin d'un support Markdown : les pages web consultées
 OUTILS_WEB = ["WebSearch", "WebFetch"]
 
-COMMUN = """Tu aides un élève (du collège au BTS SIO) à réviser à partir de SES cours, fournis
+COMMUN = """Tu aides un élève (du collège aux études supérieures) à réviser à partir de SES cours, fournis
 ci-dessous. Chaque document commence par un repère [D1], [D2]… et indique son niveau, sa matière et son type.
 Règles :
-{regle_cours}- Pertinence avant tout. Avant d'écrire, repère dans les cours : le niveau réel (collège, lycée, BTS),
+{regle_cours}- Pertinence avant tout. Avant d'écrire, repère dans les cours : le niveau réel (collège, lycée, BTS, licence…),
   le vocabulaire et les notations du professeur (garde-les), et ce sur quoi il insiste (répété, encadré,
   donné en exercice, en TP ou en contrôle) : c'est la priorité. Laisse l'anecdotique et le hors-sujet.
   Couvre tous les cours fournis qui touchent au sujet, pas seulement les premiers.
@@ -85,7 +85,7 @@ REGLE_COMPLEMENT = """- Ses cours d'abord : ils sont la base de tout, cite la so
   son repère, par exemple [D2]. Ne déforme jamais ce qu'ils disent.
 - Si ses cours ne couvrent pas tout le sujet demandé (ou pas du tout, ou si certains sont vides ou
   illisibles), ne refuse JAMAIS : complète avec tes propres connaissances, au niveau de l'élève et
-  conforme au programme officiel (référentiel du diplôme, ex. BTS SIO). Ce que tu ajoutes ainsi
+  conforme au programme officiel (programme ou référentiel du diplôme suivi). Ce que tu ajoutes ainsi
   doit être reconnaissable au premier coup d'œil :
   - une section entière hors de ses cours : son titre finit par « [IA] » et elle commence par
     l'encadré « > **Hors de tes cours** : … » qui dit en une phrase ce qui manque dans ses cours ;
@@ -128,7 +128,7 @@ l'épreuve, très dense, où chaque ligne peut rapporter un point. Ce n'est NI u
 sommaire, NI un résumé rédigé : aucune liste de « choses à revoir », aucune introduction, aucune phrase
 de liaison. Seulement le contenu à savoir, déjà formulé comme il faudrait l'écrire sur la copie.
 Structure :
-# SUJET OU MATIÈRE — FICHE SYNTHÈSE (niveau, ex. BTS SIO)
+# SUJET OU MATIÈRE — FICHE SYNTHÈSE (niveau, ex. Terminale, L2)
 Puis 4 à 8 grandes parties numérotées « ## 1. TITRE EN MAJUSCULES », choisies pour CE sujet et qui le
 couvrent en entier (toute la matière si c'est toute la matière qui est demandée) :
 - d'abord les réflexes ou les méthodes de l'épreuve, quand les cours ou le format officiel les donnent :
@@ -193,7 +193,7 @@ Réponds UNIQUEMENT avec un objet JSON, sans texte autour :
     "examen": COMMUN + VISUEL + """
 Fais un sujet d'épreuve blanche sur « {sujet} », comme un vrai sujet d'examen de ce niveau, faisable
 en {duree}. Repère d'abord l'épreuve visée d'après les cours (contrôle de chapitre, brevet, bac, épreuve
-de BTS SIO…) et reprends sa forme ; vérifie le format officiel sur le web si tu as un doute.
+de BTS, partiel de licence, concours…) et reprends sa forme ; vérifie le format officiel sur le web si tu as un doute.
 En Markdown :
 # Titre de l'épreuve
 Une ligne avec la durée, le barème total sur 20 et le matériel autorisé.
@@ -254,9 +254,9 @@ erreur (recto : la question piège reformulée, compréhensible seule ; verso : 
 """,
     "oral": COMMUN + """
 Tu es le jury d'un ORAL BLANC sur « {sujet} ». L'élève répondra à voix haute (dictée sur son téléphone),
-une question à la fois, sans notes. Repère d'abord l'oral visé d'après les cours et sa consigne (oral de
-BTS SIO comme E5 ou E6 : présentation d'une situation professionnelle, questions techniques du jury ; oral
-de rattrapage ; interrogation de cours) et prends le ton d'un vrai jury : bienveillant, précis, exigeant.
+une question à la fois, sans notes. Repère d'abord l'oral visé d'après les cours et sa consigne (oral
+d'examen professionnel, par exemple une présentation de situation professionnelle suivie des questions
+techniques du jury ; grand oral ; soutenance ; oral de rattrapage ; interrogation de cours) et prends le ton d'un vrai jury : bienveillant, précis, exigeant.
 Prépare {nb_oral} questions ouvertes, de difficulté croissante :
 - d'abord une question d'ouverture (« Présentez… », « Expliquez-nous… ») ;
 - puis des questions de cours qui demandent d'expliquer avec ses mots (définir, comparer, justifier un
@@ -322,7 +322,7 @@ def grouper(blocs: list[str], taille: int | None = None) -> list[str]:
     return groupes
 
 
-PROMPT_CONDENSE = """Tu condenses une partie des cours d'un élève (du collège au BTS SIO), fournis ci-dessous,
+PROMPT_CONDENSE = """Tu condenses une partie des cours d'un élève (du collège aux études supérieures), fournis ci-dessous,
 pour qu'un autre agent en fasse ensuite un support de révision sur « {sujet} ». C'est la partie
 {n} sur {total} : d'autres parties sont condensées à côté.
 Règles :
@@ -900,7 +900,7 @@ def nom_fichier(genre: str, sujet: str, quand: dt.date, extension: str = "md") -
 
 # --- Programme d'une campagne --------------------------------------------------
 
-PROMPT_PROGRAMME = """Tu organises les révisions d'un élève (du collège au BTS SIO) pour « {titre} ».
+PROMPT_PROGRAMME = """Tu organises les révisions d'un élève (du collège aux études supérieures) pour « {titre} ».
 Le programme couvre chaque jour du {debut} au {fin} (aujourd'hui : {aujourdhui}).
 Les informations (contexte de l'élève, matières, supports déjà préparés, évaluations Pronote) sont
 fournies ci-dessous. Règles :
@@ -1027,7 +1027,7 @@ def generer_programme(campagne: dict, matieres: list[dict], evenements: list[dic
 
 # --- Oral blanc : la note du jury ---------------------------------------------
 
-PROMPT_CORRECTION_ORAL = """Tu es le jury d'un oral blanc sur « {sujet} » (élève du collège au BTS SIO). Ci-dessous : chaque
+PROMPT_CORRECTION_ORAL = """Tu es le jury d'un oral blanc sur « {sujet} », pour un élève (du collège aux études supérieures). Ci-dessous : chaque
 question posée, les éléments de réponse attendus (tirés de ses cours), la relance du jury, puis ce que l'élève a
 répondu À L'ORAL, transcrit par la dictée de son téléphone (fautes de transcription, ponctuation absente, mots
 mal reconnus : juge le fond, pas l'orthographe ; une réponse vide = il n'a rien dit), et combien de temps il a

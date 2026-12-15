@@ -43,6 +43,7 @@
   {{ ligne('/securite', 'verifier', 'Sécurité',
            (alertes ~ ' alerte' ~ ('s' if alertes > 1 else '') ~ ' à lire') if alertes else 'Rien de nouveau', alertes, alerte=alertes) }}
   {{ ligne('/etat', 'etat', 'Serveur', serveur.phrase, serveur.badge, alerte=serveur.alerte) }}
+  {{ ligne('/cursus', 'cours', 'Cursus', cursus_resume) }}
   {{ ligne('/reglages/fonctionnalites', 'organiser', 'Fonctionnalités',
            ('Coupées : ' ~ fonctions_coupees|join(', ')) if fonctions_coupees else 'Tout est activé') }}
   {{ ligne('/reglages/installation', 'nouveau', 'Configuration du site',

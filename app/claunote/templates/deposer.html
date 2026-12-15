@@ -71,7 +71,7 @@
 
 <details class="aide-repliee">
   <summary>Comment ça marche</summary>
-  <p class="doux"><strong>Dépose un dossier entier, même mal rangé.</strong> Je lis les noms des dossiers (« BTS1 », « 2022-2023 », « Maths », « TP »…) pour comprendre ton ancienne
+  <p class="doux"><strong>Dépose un dossier entier, même mal rangé.</strong> Je lis les noms des dossiers (« {{ niveaux[-1] if niveaux else 'Terminale' }} », « 2022-2023 », « Maths », « TP »…) pour comprendre ton ancienne
   organisation. Un PDF et son Word ne sont analysés qu'une fois, les scans d'une page par fichier sont regroupés en un PDF.
   Ce qui semble inutile ou incertain t'attend sur la page <a href="/import">Import</a> : rien n'est supprimé sans ton accord.</p>
 </details>

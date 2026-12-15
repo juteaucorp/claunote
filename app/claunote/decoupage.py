@@ -72,8 +72,8 @@ def lire_local(chemin: Path, miniatures: Path, progression=None) -> list[dict]:
     return pages
 
 
-PROMPT = """Ces images sont les pages {premiere} à {derniere} d'un très gros scan d'un élève (du collège au
-BTS SIO) : une année de cours mélangés, toutes matières, mis bout à bout. Il faut le recouper en documents.
+PROMPT = """Ces images sont les pages {premiere} à {derniere} d'un très gros scan d'un élève
+(du collège aux études supérieures) : une année de cours mélangés, toutes matières, mis bout à bout. Il faut le recouper en documents.
 Lis chaque image du dossier courant avec l'outil Read, dans l'ordre : {fichiers}.
 {contexte}
 Indices trouvés sans IA (OCR, parfois faux) :

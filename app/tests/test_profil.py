@@ -23,9 +23,10 @@ def test_profil_vide_garde_les_consignes(etat):
     assert profil.parcours(1) == "(aujourd'hui en BTS SIO option SISR)"   # tiré de ses formations
     assert profil.parcours(2) == profil.PAR_DEFAUT
     consigne = revision.prompt("fiche", "VLAN")
-    assert "(du collège au BTS SIO)" in consigne   # la consigne d'origine, adaptée seulement à l'appel
+    assert profil.PAR_DEFAUT in consigne and "BTS SIO" not in consigne   # marque neutre, adaptée seulement à l'appel
+    assert "(aujourd'hui en BTS SIO option SISR)" in profil.adapter(consigne, "fiche", 1)
     adaptee = profil.adapter(consigne, "fiche", 2)
-    assert "BTS SIO)" not in adaptee.split("\n")[0] and profil.PAR_DEFAUT in adaptee
+    assert profil.PAR_DEFAUT in adaptee.split("\n")[0]
     assert adaptee.startswith("Tu aides un élève")   # profil vide : rien en tête
 
 
