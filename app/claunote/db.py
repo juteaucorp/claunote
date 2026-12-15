@@ -720,7 +720,8 @@ def formations() -> list[dict]:
 def formations_actuelles() -> list[str]:
     """Pour les actualités : la formation de l'année la plus avancée de chaque compte visible (le sien, pour le
     fil d'un compte ; tous pour le travail interne), l'intitulé officiel s'il est connu ; les admins d'abord."""
-    ordre = ["6e", "5e", "4e", "3e", "Seconde", "Première", "Terminale", "BTS1", "BTS2"]
+    from claunote import cursus
+    ordre = cursus.codes()   # années du cursus défini par l'admin, dans l'ordre
     with connect() as c:
         lignes = c.execute("""SELECT f.compte_id, f.niveau, f.nom, f.referentiel->>'formation' AS officiel,
                                      coalesce(k.role = 'admin', false) AS admin
@@ -734,9 +735,25 @@ def formations_actuelles() -> list[str]:
     return list(dict.fromkeys((f["officiel"] or f["nom"]).strip() for _, f in tri if (f["officiel"] or f["nom"]).strip()))
 
 
+def niveaux_utilises() -> dict[str, int]:
+    """Années (niveau) déjà portées par des données, tous comptes confondus : {code: nombre de lignes}.
+    Page Cursus : une année utilisée ne peut être ni retirée ni recodée (ses cours la perdraient)."""
+    with connect() as c, _proprietaire(c):
+        lignes = c.execute("""SELECT niveau, sum(n)::int AS n FROM (
+                                  SELECT niveau, count(*) AS n FROM documents GROUP BY niveau
+                                  UNION ALL SELECT niveau, count(*) FROM formations GROUP BY niveau
+                                  UNION ALL SELECT niveau, count(*) FROM notes GROUP BY niveau
+                                  UNION ALL SELECT niveau, count(*) FROM revisions GROUP BY niveau
+                                  UNION ALL SELECT niveau, count(*) FROM matieres_regles GROUP BY niveau
+                                  UNION ALL SELECT niveau, count(*) FROM matieres_publiques GROUP BY niveau
+                              ) t WHERE niveau IS NOT NULL AND niveau <> '' GROUP BY niveau""").fetchall()
+    return {r["niveau"]: r["n"] for r in lignes}
+
+
 def formation_du_compte(compte_id: int) -> dict | None:
     """Formation de l'année la plus avancée d'un compte (profil.py) : {niveau, nom} ou None."""
-    ordre = ["6e", "5e", "4e", "3e", "Seconde", "Première", "Terminale", "BTS1", "BTS2"]
+    from claunote import cursus
+    ordre = cursus.codes()   # années du cursus défini par l'admin, dans l'ordre
     with connect() as c:
         lignes = c.execute("SELECT niveau, nom, referentiel->>'formation' AS officiel FROM formations "
                            "WHERE compte_id = %s", (compte_id,)).fetchall()

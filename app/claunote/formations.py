@@ -1,4 +1,4 @@
-"""Formation suivie chaque année (« BTS SIO option SISR », « Terminale générale »…) et son référentiel officiel.
+"""Formation suivie chaque année (« Terminale générale », « Licence Informatique », « BTS SIO option SISR »…) et son référentiel officiel.
 
 Tu donnes le nom de ta formation pour une année ; Claude cherche son référentiel (programme officiel,
 Bulletin officiel, Éduscol) en s'aidant des matières déjà rangées, et en tire la liste des matières
@@ -20,23 +20,20 @@ import json
 import tempfile
 from pathlib import Path
 
+from claunote import cursus
 from claunote import matieres as mat
 
-# Suggestions pour le champ « formation » (on peut écrire autre chose)
-SUGGESTIONS = {
-    "6e": ["6e (cycle 3)"], "5e": ["5e (cycle 4)"], "4e": ["4e (cycle 4)"], "3e": ["3e (cycle 4)"],
-    "Seconde": ["Seconde générale et technologique", "Seconde professionnelle"],
-    "Première": ["Première générale", "Première STMG", "Première STI2D", "Première professionnelle"],
-    "Terminale": ["Terminale générale", "Terminale STMG", "Terminale STI2D", "Terminale professionnelle"],
-    "BTS1": ["BTS SIO option SISR", "BTS SIO option SLAM"],
-    "BTS2": ["BTS SIO option SISR", "BTS SIO option SLAM"],
-}
-ANNEE_LISIBLE = {"BTS1": "1re année de BTS", "BTS2": "2e année de BTS"}
+# Suggestions pour le champ « formation » : tirées du cursus défini par l'admin (cursus.py) ; on peut écrire autre chose
+def suggestions(niveau: str | None = None):
+    return cursus.suggestions(niveau)
+
 
 PROMPT = """Un élève a rangé ses cours de l'année « {niveau} » ({annee}). Il suit cette formation : « {formation} ».
 
-Trouve le référentiel ou le programme officiel complet de cette formation pour CETTE année : référentiel du BTS
-(arrêté, annexes, blocs de compétences, épreuves), programme du lycée ou du collège (Bulletin officiel, Éduscol).
+Trouve le référentiel ou le programme officiel complet de cette formation pour CETTE année : programme du collège
+ou du lycée (Bulletin officiel, Éduscol), référentiel d'un diplôme professionnel (CAP, bac pro, BTS : arrêté,
+annexes, blocs de compétences, épreuves), maquette d'un diplôme du supérieur (BUT : programme national ;
+licence, master, école : maquette ou syllabus publié par l'établissement, fiche RNCP).
 Cherche sur le web (WebSearch, WebFetch) si tu le peux ; sinon, appuie-toi sur ce que tu sais du texte officiel.
 Si le nom donné est ambigu, prends la formation la plus probable d'après ses matières déjà rangées (sur l'entrée).
 
@@ -44,8 +41,9 @@ Sur l'entrée : ses matières déjà rangées pour cette année (nombre de docum
 et les noms utilisés les autres années.
 
 Donne la liste des matières telles qu'elles apparaissent dans un emploi du temps ou sur Pronote pour cette
-formation et cette année. Pour une formation découpée en blocs (BTS), garde les enseignements réels : par exemple
-en BTS SIO SISR, les cours de réseaux, de systèmes et de cybersécurité sont souvent des matières distinctes.
+formation et cette année. Pour une formation découpée en blocs, compétences ou unités d'enseignement (BTS, BUT,
+licence…), garde les enseignements réels tels qu'ils apparaissent à l'emploi du temps (un bloc « réseaux et
+systèmes » donne souvent plusieurs matières distinctes).
 Nom (`nom`) : court, en français, comme un élève l'écrirait. Si l'une de ses matières déjà rangées correspond,
 reprends EXACTEMENT son nom (c'est elle qui est gardée). `officiel` : l'intitulé exact du référentiel.
 
@@ -57,7 +55,7 @@ Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour :
   "resume": "2 phrases : ce que vise la formation cette année",
   "matieres": [{{"nom": "Mathématiques", "officiel": "Mathématiques pour l'informatique",
     "description": "1 phrase", "contenus": ["grands thèmes ou compétences du programme, 10 au plus"],
-    "epreuve": "E2 ou null"}}],
+    "epreuve": "épreuve ou UE (E2, UE 3…) ou null"}}],
   "correspondances": [{{"actuelle": "Maths", "cible": "Mathématiques", "raison": "même matière"}}]}}
 """
 
@@ -75,7 +73,7 @@ def contexte_pour(texte: str):
 
 
 def annee_lisible(niveau: str) -> str:
-    return ANNEE_LISIBLE.get(niveau, niveau)
+    return cursus.lisible(niveau) or niveau
 
 
 def entree(niveau: str, comptes: list[dict], titres: dict[tuple, list[str]]) -> str:

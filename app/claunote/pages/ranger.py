@@ -300,7 +300,7 @@ def _annees_matieres(comptes: list[dict]) -> list[dict]:
             "noms_officiels": [m["nom"] for m in officielles],
             "suggestions": formations.suggestions_reorganisation(niveau, noms, ref, regles),
             "regles": sorted(((src, cible) for (n, src), cible in regles.items() if n == niveau), key=lambda x: x[1]),
-            "propositions": formations.SUGGESTIONS.get(niveau, [])})
+            "propositions": formations.suggestions(niveau)})
     return annees
 
 
@@ -316,7 +316,7 @@ def page_matieres(request: Request, message: str = ""):
     return templates.TemplateResponse(request, "matieres.html", {
         "groupes": groupes, "annees": annees, "message": message, "pause": _claude_en_pause(),
         "GARDER": GARDER, "AUTRE": AUTRE, "autres_niveaux": [n for n in reversed(NIVEAUX) if n not in montrees],
-        "suggestions_formation": formations.SUGGESTIONS,
+        "suggestions_formation": formations.suggestions(),
         "en_attente": any(a["formation"] and a["formation"]["statut"] in ("a_chercher", "en_cours") for a in annees),
         "nb_distinctes": sum(map(len, db.matieres_distinctes().values()))})
 

@@ -9,7 +9,7 @@
   et un <strong>programme jour par jour</strong>, à partir de tes cours.</p>
 
 <div class="modeles" aria-label="Exemples">
-  <button type="button" data-modele="blanc">{{ icone('examen', 18) }} Semaine de BTS blanc</button>
+  <button type="button" data-modele="blanc">{{ icone('examen', 18) }} Semaine d’examens blancs</button>
   <button type="button" data-modele="vacances">{{ icone('plan', 18) }} Révisions de vacances</button>
   <button type="button" data-modele="controles">{{ icone('fiche', 18) }} Contrôles de la semaine</button>
 </div>
@@ -21,7 +21,7 @@
   <section>
     <h2><span class="num" aria-hidden="true"></span> Nom et période</h2>
     <div class="carte">
-      <p><label>Nom<br><input name="titre" required maxlength="80" style="width: 100%" placeholder="ex. Semaine de BTS blanc"></label></p>
+      <p><label>Nom<br><input name="titre" required maxlength="80" style="width: 100%" placeholder="ex. Semaine d’examens blancs"></label></p>
       <div class="dates">
         <label>Du<br><input type="date" name="debut" value="{{ debut.isoformat() }}" required></label>
         <label>Au<br><input type="date" name="fin" value="{{ fin.isoformat() }}" required></label>
@@ -149,7 +149,7 @@
     const form = document.getElementById("campagne");
     if (!form) return;
     const MODELES = {
-      blanc: { titre: "Semaine de BTS blanc", genres: ["examen", "fiche"],
+      blanc: { titre: "Semaine d’examens blancs", genres: ["examen", "fiche"],
         consigne: "Je veux m'entraîner en conditions réelles et relire les corrigés le soir." },
       vacances: { titre: "Révisions de vacances", genres: ["fiche", "quiz", "cartes"],
         consigne: "Vacances : 1 h à 1 h 30 par jour maximum, repos le dimanche. Revoir les chapitres du trimestre." },

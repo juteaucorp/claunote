@@ -64,7 +64,7 @@ PAGES = [
     ("/health", "admin"),   # état de kDrive avec le texte d'erreur : rien à montrer aux invités
     # Serveur (État, Ressources, Sauvegardes…) et le bouton « Réessayer » de Claude : admin seulement (avant : la page État
     # était ouverte à tous et le bandeau de panne y menait chaque compte)
-    ("/claude/reessayer", "admin"), ("/etat", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
+    ("/claude/reessayer", "admin"), ("/etat", "admin"), ("/cursus", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
     ("/deposer", "deposer"), ("/raccourci", "deposer"),
     ("/import", "organiser"),   # chacun trie ses propres dépôts (fichiers inutiles, scans, documents personnels)
     ("/a-verifier", "organiser"), ("/organiser", "organiser"), ("/hors-cours", "bibliotheque"),

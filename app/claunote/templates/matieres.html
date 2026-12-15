@@ -31,7 +31,7 @@
   <form method="post" action="/organiser/formation" class="ligne-formation">
     <input type="hidden" name="niveau" value="{{ a.niveau }}">
     <label>Formation<input name="nom" value="{{ f.nom if f }}" list="formations-{{ a.niveau }}"
-           placeholder="ex. {{ (a.propositions or ['BTS SIO option SISR'])[0] }}"></label>
+           placeholder="ex. {{ (a.propositions or ['Licence Informatique'])[0] }}"></label>
     {{ options_formation(a.niveau) }}
     <button {{ 'disabled' if pause and not f }}>{{ 'Chercher à nouveau' if f else 'Chercher le référentiel' }}</button>
   </form>
@@ -39,7 +39,7 @@
   <p class="doux">Claude lit le référentiel officiel de « {{ f.nom }} » et le compare à tes matières (quelques minutes).
     {% if pause %}L'IA est en pause ({{ pause }}) : la recherche reprendra à son retour.{% endif %}</p>
   {% elif f and f.statut == 'erreur' %}
-  <p class="erreur">{{ f.erreur }} Vérifie le nom (ex. « BTS SIO option SISR ») puis relance.</p>
+  <p class="erreur">{{ f.erreur }} Vérifie le nom (ex. « {{ (a.propositions or ['Terminale générale'])[0] }} ») puis relance.</p>
   {% endif %}
 
   {% if a.ref %}

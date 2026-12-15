@@ -37,7 +37,7 @@ REGLES = """- Ses documents d'abord : cite le repère [Dn] des points qui en vie
 - Une question sans rapport avec ses cours (méthode, organisation, culture générale) : réponds quand même.
 - Français, Markdown simple, sans HTML."""
 
-PROMPT = """Tu es l'assistant de révision d'un élève (du collège au BTS SIO). Il te pose une question
+PROMPT = """Tu es l'assistant de révision d'un élève (du collège aux études supérieures). Il te pose une question
 dans un chat. Sur l'entrée : la discussion jusqu'ici, son agenda, puis des passages de ses documents
 (cours, TP, documents administratifs…) qui parlent du sujet, chacun avec un repère [D1], [D2]…{portee}
 Règles :

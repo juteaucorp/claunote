@@ -10,8 +10,9 @@
 <form method="post" action="/reglages/profil" class="carte profil">
   <h2>Tes études</h2>
   <label>Ta formation actuelle
-    <input name="formation" value="{{ p.formation }}" maxlength="{{ longueurs.formation }}"
-           placeholder="{{ formation_matieres or 'ex. BTS SIO option SISR, Terminale générale, Licence info' }}">
+    <input name="formation" value="{{ p.formation }}" maxlength="{{ longueurs.formation }}" list="formations-cursus"
+           placeholder="{{ formation_matieres or ('ex. ' ~ (formations_cursus[-1] if formations_cursus else 'Terminale générale')) }}">
+    <datalist id="formations-cursus">{% for s in formations_cursus %}<option value="{{ s }}">{% endfor %}</datalist>
     <span class="doux">{% if formation_matieres %}Vide : celle de tes matières (<strong>{{ formation_matieres }}</strong>).{% else %}Sinon, choisis-la dans Ranger › Matières.{% endif %}</span>
   </label>
 
@@ -28,7 +29,7 @@
   </label>
 
   <label>Ton objectif
-    <input name="objectif" value="{{ p.objectif }}" maxlength="{{ longueurs.objectif }}" placeholder="ex. avoir mon BTS avec mention, puis une licence pro">
+    <input name="objectif" value="{{ p.objectif }}" maxlength="{{ longueurs.objectif }}" placeholder="ex. avoir mon diplôme avec mention, puis une poursuite d'études">
   </label>
 
   <h2>Ta façon d'apprendre</h2>

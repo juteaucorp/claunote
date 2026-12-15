@@ -913,12 +913,12 @@ def test_page_reglages_mene_a_tout(client):
     r = client.get("/reglages")
     assert r.status_code == 200
     for url in ("/compte", "/notifications", "/tes-donnees", "/installer", "/comptes", "/securite", "/etat",
-                "/reglages/installation", "/comptes/tout-voir", "/deconnexion"):
+                "/reglages/installation", "/comptes/tout-voir", "/deconnexion", "/cursus"):
         assert f'"{url}"' in r.text, url
-    # Administration : 4 entrées claires (plus de doublons Activité / État / Mise à jour / Demandes IA)
+    # Administration : 5 entrées claires (plus de doublons Activité / État / Mise à jour / Demandes IA)
     admin = r.text.split("Administration</h2>")[1].split("</div>")[0]
-    assert admin.count('class="ligne-reglage"') == 4
-    for titre in ("Comptes", "Sécurité", "Serveur", "Configuration du site"):
+    assert admin.count('class="ligne-reglage"') == 5
+    for titre in ("Comptes", "Sécurité", "Serveur", "Cursus", "Configuration du site"):
         assert f"<strong>{titre}</strong>" in admin, titre
     assert "Activité" not in r.text and "Installation du site" not in r.text
     # Serveur = onglets État · Analyses · Mise à jour ; Comptes = onglets Comptes · Demandes IA
@@ -940,7 +940,32 @@ def test_reglages_sans_administration_pour_un_invite(client, faux_comptes):
     assert r.status_code == 200 and "/notifications" in r.text and "Administration" not in r.text and "/comptes" not in r.text
     assert client.get("/", follow_redirects=False).headers["location"] == "/bibliotheque"
     assert client.get("/reglages/installation").status_code == 403
+    assert client.get("/cursus").status_code == 403
+    assert client.post("/cursus/ajouter", data={"modele": "master"}).status_code == 403
     assert i
+
+
+def test_page_cursus_admin(client, monkeypatch):
+    """Administration › Cursus : l'admin définit formations, années et options ; garde-fous affichés."""
+    from claunote import cursus
+    monkeypatch.setattr(cursus, "_cache", {"brut": object(), "cursus": None, "erreur_le": 0.0})
+    monkeypatch.setattr(db, "niveaux_utilises", lambda: {"BTS1": 12})
+    r = client.get("/cursus")
+    assert r.status_code == 200 and "Adapte-le" in r.text and "BTS1 = 1re année" in r.text
+    r = client.post("/cursus/ajouter", data={"modele": "master"})
+    assert r.status_code == 200 and "Cursus enregistré." in r.text and "M2 = 2e année" in r.text
+    assert cursus.codes()[-2:] == ["M1", "M2"] and "Adapte-le" not in r.text
+    r = client.post("/cursus/3/modifier", data={"nom": "Master MEEF", "options": "1er degré, 2nd degré",
+                                                "annees": "M1 = Master 1\nM2 = Master 2 ; master deux"})
+    assert "Master MEEF option" not in r.text and cursus.suggestions("M1") == ["Master MEEF 1er degré", "Master MEEF 2nd degré"]
+    r = client.post("/cursus/2/modifier", data={"nom": "BTS", "annees": "BTS-A\nBTS2"})
+    assert "Impossible de retirer ou de recoder BTS1 (12 éléments)" in r.text and "BTS1" in cursus.codes()
+    r = client.post("/cursus/3/deplacer", data={"sens": "-1"})
+    assert [f["nom"] for f in cursus.lire()["formations"]][2] == "Master MEEF"
+    client.post("/cursus/0/supprimer")
+    assert cursus.codes()[0] == "Seconde"
+    r = client.get("/reglages")
+    assert "Lycée général et technologique, Master MEEF, BTS · 7 années" in r.text
 
 
 def test_documents_en_erreur(client, monkeypatch):

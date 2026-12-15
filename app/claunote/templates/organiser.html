@@ -23,7 +23,7 @@
       {% for t in types %}<option {{ 'selected' if t == f.type }}>{{ t }}</option>{% endfor %}</select></label>
     <label>État<select name="statut"><option value="">Tous</option>
       {% for k, v in statuts.items() %}<option value="{{ k }}" {{ 'selected' if k == f.statut }}>{{ v }}</option>{% endfor %}</select></label>
-    <label class="large">Nom ou dossier<input name="texte" value="{{ f.texte }}" placeholder="ex. BTS2, maths…"></label>
+    <label class="large">Nom ou dossier<input name="texte" value="{{ f.texte }}" placeholder="ex. Terminale, maths…"></label>
     <div class="actions boutons-filtres"><button class="principal">Filtrer</button>{% if nb_filtres %}<a class="bouton" href="/organiser">Effacer</a>{% endif %}</div>
   </form>
 </details>

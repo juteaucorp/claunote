@@ -8,7 +8,7 @@ import threading
 from urllib.parse import quote, urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-from claunote import appareils, apparence, auth, comptes, db, demandes_ia, disque, emploi_du_temps, erreurs, export, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
+from claunote import appareils, apparence, auth, comptes, cursus, db, demandes_ia, disque, emploi_du_temps, erreurs, export, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
 from claunote.kdrive import KDrive
 
 from claunote.main import (_contexte_compte, _cookie_session, _duree_min, _echec_code, _fait, _noter_reglage, _page_installation, _refus_apercu, _sans_erreur, adresse_https, apercu_en_cours, app, bandeau_service, etat_service, moi, templates)
@@ -229,7 +229,8 @@ def page_profil(request: Request, message: str = ""):
         "alternance": profil.ALTERNANCE, "fiche_forme": profil.FICHE_FORME, "quiz_nb": profil.QUIZ_NB,
         "cartes_nb": profil.CARTES_NB, "nouvelles_jour": profil.NOUVELLES_JOUR, "longueurs": {k: v[0] for k, v in profil.TEXTES.items()},
         "formation_matieres": profil.formation(compte_id, {**p, "formation": ""}),
-        "parcours": profil.parcours(compte_id), "bloc": profil.bloc(compte_id)})
+        "parcours": profil.parcours(compte_id), "bloc": profil.bloc(compte_id),
+        "formations_cursus": cursus.toutes_les_formations()})
 
 
 @app.post("/reglages/profil")
@@ -322,6 +323,14 @@ def _resume_serveur() -> dict:
     return {"phrase": f"Tout tourne{libre}", "badge": 0, "alerte": False}
 
 
+def _resume_cursus() -> str:
+    """« Collège, Lycée général et technologique, BTS · 9 années » (Réglages › Administration)."""
+    fs = cursus.lire()["formations"]
+    noms = ", ".join(f["nom"] for f in fs[:3]) + ("…" if len(fs) > 3 else "")
+    n = sum(len(f["annees"]) for f in fs)
+    return f"{noms} · {n} année{'s' if n > 1 else ''}"
+
+
 @app.get("/reglages", response_class=HTMLResponse)
 def page_reglages(request: Request):
     """Point d'entrée unique : « Moi » pour tout le monde, « Administration » pour l'admin, avec l'état de chaque page."""
@@ -339,6 +348,7 @@ def page_reglages(request: Request):
             "serveur": _resume_serveur(),
             "inst_a_faire": _sans_erreur(installation.a_faire, False),
             "nb_demandes": demandes_ia.nb_en_attente(),
+            "cursus_resume": _resume_cursus(),
         })
     return templates.TemplateResponse(request, "reglages.html", ctx)
 

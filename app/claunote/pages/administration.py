@@ -11,7 +11,7 @@ from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
-from claunote import apercu, appareils, auth, cloudflare, comptes, db, demandes_ia, disque, erreurs, installation, kdrive_seul, local, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, resultats, sante, securite, stockage_local, turnstile, verrou
+from claunote import apercu, appareils, auth, cloudflare, comptes, cursus, db, demandes_ia, disque, erreurs, installation, kdrive_seul, local, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, resultats, sante, securite, stockage_local, turnstile, verrou
 from claunote.kdrive import KDrive
 
 from claunote.main import (INBOX_ID, _appliquer_reglages, _cle_sessions, _cookie_session, _heure_fr, _https, _instant, _navigation_interne, _noter_reglage, _origine, _page_installation, _premiere_page, _refus_apercu, _retour_comptes, _sans_erreur, _suite_sure, apercu_en_cours, app, etat_service, moi, templates)
@@ -960,3 +960,55 @@ def decider_demande(quoi: str, item_id: int, reponse: str = Form(...), raison: s
     if reponse == "oui":
         db.demander_scan(prioritaire=True)   # le worker la prend tout de suite
     return RedirectResponse("/demandes", status_code=303)
+
+
+# --- Cursus : formations, années et options de l'installation (cursus.py) ----------------------------------------
+
+def _vers_cursus(message: str = "", erreur: str = "", ouverte: int | None = None) -> RedirectResponse:
+    q = {k: v for k, v in {"message": message, "erreur": erreur}.items() if v}
+    if ouverte is not None:
+        q["ouverte"] = str(ouverte)
+    ancre = f"#formation-{ouverte}" if ouverte is not None else ""
+    return RedirectResponse("/cursus" + ("?" + urlencode(q) if q else "") + ancre, status_code=303)
+
+
+@app.get("/cursus", response_class=HTMLResponse)
+def page_cursus(request: Request, message: str = "", erreur: str = "", ouverte: int | None = None):
+    fs = cursus.lire()["formations"]
+    return templates.TemplateResponse(request, "cursus.html", {
+        "formations": fs, "textes": [cursus.texte_annees(f) for f in fs], "modeles": cursus.NOMS_MODELES,
+        "utilises": _sans_erreur(db.niveaux_utilises) or {}, "personnalise": cursus.personnalise(),
+        "message": message[:300], "erreur": erreur[:400], "ouverte": ouverte})
+
+
+def _changer_cursus(request: Request, action, quoi: str, ouverte: int | None = None) -> RedirectResponse:
+    try:
+        action(db.niveaux_utilises())
+    except cursus.Refus as e:
+        return _vers_cursus(erreur=str(e), ouverte=ouverte)
+    _noter_reglage(request, f"cursus : {quoi}")
+    return _vers_cursus(message="Cursus enregistré.", ouverte=ouverte)
+
+
+@app.post("/cursus/ajouter")
+def ajouter_formation_cursus(request: Request, modele: str = Form(...)):
+    n = len(cursus.lire()["formations"])
+    return _changer_cursus(request, lambda u: cursus.ajouter(modele, u),
+                           f"formation ajoutée ({cursus.NOMS_MODELES.get(modele, '?')})", ouverte=n)
+
+
+@app.post("/cursus/{i}/modifier")
+def modifier_formation_cursus(request: Request, i: int, nom: str = Form(""), options: str = Form(""),
+                              annees: str = Form("")):
+    return _changer_cursus(request, lambda u: cursus.modifier(i, nom, options[:4000], annees[:4000], u),
+                           f"« {nom[:80]} » modifiée", ouverte=i)
+
+
+@app.post("/cursus/{i}/deplacer")
+def deplacer_formation_cursus(request: Request, i: int, sens: int = Form(1)):
+    return _changer_cursus(request, lambda u: cursus.deplacer(i, sens, u), "ordre des formations")
+
+
+@app.post("/cursus/{i}/supprimer")
+def supprimer_formation_cursus(request: Request, i: int):
+    return _changer_cursus(request, lambda u: cursus.supprimer(i, u), "formation retirée")
