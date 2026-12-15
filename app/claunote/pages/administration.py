@@ -958,5 +958,5 @@ def decider_demande(quoi: str, item_id: int, reponse: str = Form(...), raison: s
         raise HTTPException(400)
     demandes_ia.decider(quoi, item_id, reponse == "oui", raison)
     if reponse == "oui":
-        db.demander_scan()   # le worker la prend tout de suite
+        db.demander_scan(prioritaire=True)   # le worker la prend tout de suite
     return RedirectResponse("/demandes", status_code=303)

@@ -335,7 +335,7 @@ def definir_formation(niveau: str = Form(...), nom: str = Form("")):
     db.definir_formation(niveau, nom)
     if not nom:
         return _vers_matieres(f"{niveau} : formation oubliée. Les règles de rangement restent.", niveau)
-    db.demander_scan()   # réveille le worker
+    db.demander_scan(prioritaire=True)   # réveille le fil prioritaire du worker
     return _vers_matieres(f"{niveau} : « {nom} » enregistrée. Claude cherche le référentiel officiel "
                           "(quelques minutes) ; la page se met à jour toute seule.", niveau)
 

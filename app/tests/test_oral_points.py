@@ -127,7 +127,7 @@ def site(client, monkeypatch):
         return True
     monkeypatch.setattr(db, "oral_reponse", oral_reponse)
     monkeypatch.setattr(db, "maj_oral", lambda rev_id, o: etat.update(rev={**etat["rev"], "oral": o}))
-    monkeypatch.setattr(db, "demander_scan", lambda: None)
+    monkeypatch.setattr(db, "demander_scan", lambda **_: None)
     monkeypatch.setattr(db, "synchroniser_points", lambda rev_id, p: etat.update(points=(rev_id, p)) or len(p))
     client.etat = etat
     return client
