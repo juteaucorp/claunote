@@ -2,7 +2,8 @@
 {# Cours rattaché, FACULTATIF : la matière suffit. Replié par défaut ; ne propose que les cours de la matière
    choisie, sans doublons (même titre = un seul), les plus récents d'abord. #}
 {% set liste = cours_matiere | default([]) %}
-{% if liste or cours %}
+{% if not peut('bibliotheque') %}{# Cours coupés : rien à lier, et surtout pas de champ vide qui délierait la note #}
+{% elif liste or cours %}
 {% if cours %}<label class="puce" title="Cours rattaché">{{ icone('trombone', 14) }} {% else %}<details class="lier-cours">
   <summary>{{ icone('trombone', 14) }} Lier un cours <span class="facultatif">(facultatif)</span></summary>{% endif %}
   <select name="document_id" aria-label="Cours rattaché (facultatif)">

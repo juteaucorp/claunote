@@ -689,16 +689,17 @@
       {# Sur Actualités, la recherche de l'en-tête cherche dans les articles (filtres sur la page, lien « Chercher partout ») :
          une seule loupe par page #}
       {% set actu_ici = chemin == '/actualites' and peut('actualites') %}
-      {% if actu_ici %}<form action="/actualites" class="recherche-entete"><input name="q" type="search" placeholder="Rechercher dans Actualités…" aria-label="Rechercher dans tes actualités"></form>
+      {% set chercher = peut_chercher() %}
+      {% if not chercher and not actu_ici %}{% elif actu_ici %}<form action="/actualites" class="recherche-entete"><input name="q" type="search" placeholder="Rechercher dans Actualités…" aria-label="Rechercher dans tes actualités"></form>
       {% else %}<form action="/recherche" class="recherche-entete"><input name="q" type="search" placeholder="Rechercher partout…" value="{{ q|default('') }}" aria-label="Rechercher"></form>{% endif %}
-      <a href="/recherche" class="bouton-icone loupe" title="Rechercher" aria-label="Rechercher"{% if actu_ici %} data-ouvrir-recherche{% endif %}>{{ icone('recherche', 20) }}</a>
+      {% if chercher %}<a href="/recherche" class="bouton-icone loupe" title="Rechercher" aria-label="Rechercher"{% if actu_ici %} data-ouvrir-recherche{% endif %}>{{ icone('recherche', 20) }}</a>{% endif %}
       {{ cadenas('bouton-icone') }}
       <details class="menu-plus" data-menu>
         <summary id="maj-h-plus" class="maj bouton-icone {{ 'actif' if rubrique == 'plus' }}" title="Plus : ajouter, ranger, réglages" aria-label="Plus">{{ icone('plus', 20) }}{% if plus_n %}{{ pastille(plus_n) }}{% endif %}</summary>
         <div class="feuille-haut">{{ liens_plus() }}</div>
       </details>
     </div>
-    <a href="/recherche" class="icone-entete" aria-label="Rechercher"{% if actu_ici %} data-ouvrir-recherche{% endif %}>{{ icone('recherche') }}</a>
+    {% if chercher %}<a href="/recherche" class="icone-entete" aria-label="Rechercher"{% if actu_ici %} data-ouvrir-recherche{% endif %}>{{ icone('recherche') }}</a>{% endif %}
     <span class="icone-entete-bloc">{{ cadenas('icone-entete') }}</span>
   </div>
 </header>

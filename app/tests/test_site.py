@@ -915,9 +915,9 @@ def test_page_reglages_mene_a_tout(client):
     for url in ("/compte", "/notifications", "/tes-donnees", "/installer", "/comptes", "/securite", "/etat",
                 "/reglages/installation", "/comptes/tout-voir", "/deconnexion", "/cursus"):
         assert f'"{url}"' in r.text, url
-    # Administration : 5 entrées claires (plus de doublons Activité / État / Mise à jour / Demandes IA)
+    # Administration : 6 entrées claires (+ Cursus, Fonctionnalités) (plus de doublons Activité / État / Mise à jour / Demandes IA)
     admin = r.text.split("Administration</h2>")[1].split("</div>")[0]
-    assert admin.count('class="ligne-reglage"') == 5
+    assert admin.count('class="ligne-reglage"') == 6
     for titre in ("Comptes", "Sécurité", "Serveur", "Cursus", "Configuration du site"):
         assert f"<strong>{titre}</strong>" in admin, titre
     assert "Activité" not in r.text and "Installation du site" not in r.text

@@ -21,8 +21,10 @@
   ];
 
   const lancer = async () => {
+    // « Ajouter » montre le menu Plus sur téléphone : seulement si le menu propose bien d'ajouter (Cours coupés : non)
+    const ajout = !!document.querySelector("a[href='/deposer']");
     const etapes = ETAPES.map(([sel, titre, texte]) => ({ el: visible(...sel), titre, texte }))
-      .filter((e) => e.el)
+      .filter((e) => e.el && (e.titre !== "Ajouter" || ajout))
       .map((e) => ({ element: e.el, popover: { title: e.titre, description: e.texte } }));
     if (!etapes.length) return;
     etapes.unshift({ popover: { title: "Bienvenue sur Claunote 👋", description: "Petit tour en 30 secondes des rubriques. Tu peux passer à tout moment." } });

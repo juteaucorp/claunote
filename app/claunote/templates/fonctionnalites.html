@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block titre %}Fonctionnalités{% endblock %}
+{% from "_icones.html" import icone %}
+{% block largeur %}etroite{% endblock %}
+{% block contenu %}
+<p class="fil"><a href="/reglages">Réglages</a> › Fonctionnalités</p>
+<h1>Fonctionnalités</h1>
+<p class="doux">Ce que ce site propose, <strong>à tous les comptes, toi compris</strong>. Une fonctionnalité décochée <strong>n'apparaît plus nulle part</strong> : onglets, menus, recherche, notifications, Siri, travaux de fond. <strong>Rien n'est effacé</strong> : recoche-la et tout revient tel quel.</p>
+{% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
+
+<form method="post" action="/reglages/fonctionnalites" class="carte reglages fonctions">
+  {% for cle, (nom, aide, _) in fonctions.items() %}
+  {% set dep = depend_de.get(cle) %}
+  <label class="interrupteur">
+    <span><strong>{{ nom }}</strong><br><span class="doux">{{ aide }}</span>
+      {% if dep and dep in choisies %}<br><span class="alerte-douce">Coupée avec {{ fonctions[dep][0] }} : elle s'appuie dessus.</span>{% endif %}</span>
+    <input type="checkbox" name="actives" value="{{ cle }}" {{ 'checked' if cle not in choisies }} data-fonction="{{ cle }}"{% if dep %} data-depend="{{ dep }}"{% endif %}>
+  </label>
+  {% endfor %}
+  <div class="actions"><button class="principal">Enregistrer</button></div>
+</form>
+
+<details class="aide-repliee">
+  <summary>Ce qui se passe quand tu coupes</summary>
+  <ul>
+    <li><strong>Actualités</strong> : plus de relevé des flux, plus d'alertes ni de point du jour.</li>
+    <li><strong>Scolarité</strong> : Pronote et le lien iCal ne sont plus relus, plus d'alerte de cours modifié ni de note.</li>
+    <li><strong>Cours</strong> : plus de dépôt ni d'analyse des scans ; les fichiers déposés sur kDrive attendent. <strong>Les Révisions se coupent avec</strong> (elles partent toujours de tes cours).</li>
+    <li><strong>Notes</strong> : l'onglet disparaît et l'IA ne les lit plus ; les cours ne montrent plus leurs notes.</li>
+    <li><strong>Révisions</strong> : fiches, quiz, campagnes, flashcards, oral et duels disparaissent ; les rappels s'arrêtent.</li>
+  </ul>
+  <p class="doux">Les droits de chaque compte (Réglages › Comptes) restent enregistrés : une fonctionnalité rallumée revient avec les mêmes droits.</p>
+</details>
+
+<style>
+  .fonctions .interrupteur { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--bord); cursor: pointer; }
+  .fonctions .interrupteur input { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+  .fonctions .alerte-douce { color: var(--alerte); font-size: .88rem; }
+  .fonctions .actions { margin-top: 14px; }
+  .aide-repliee ul { padding-left: 20px; }
+  .aide-repliee li { margin: 4px 0; }
+</style>
+<script>
+  // Révisions dépend de Cours : Cours décoché ⇒ Révisions décochée et grisée ; Cours recoché ⇒ son choix d'avant
+  (() => {
+    const cases = document.querySelectorAll(".fonctions input[data-fonction]");
+    const suivre = () => cases.forEach(c => {
+      const dep = c.dataset.depend && document.querySelector(`.fonctions input[data-fonction="${c.dataset.depend}"]`);
+      if (!dep) return;
+      if (!dep.checked && !c.disabled) { c.dataset.avant = c.checked ? "1" : ""; c.checked = false; }
+      else if (dep.checked && c.disabled) c.checked = c.dataset.avant !== "";
+      c.disabled = !dep.checked;
+    });
+    cases.forEach(c => c.addEventListener("change", suivre));
+    suivre();
+  })();
+</script>
+{% endblock %}

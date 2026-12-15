@@ -35,8 +35,13 @@ def gardable(chemin: str) -> bool:
 
 
 def empreinte_compte(secret: str, compte_id: int) -> str:
-    """Identifie le compte auprès de sw.js sans donner son numéro (ni rien qui serve à se connecter)."""
-    return hmac.new(f"{secret}|hors-ligne".encode(), str(compte_id).encode(), hashlib.sha256).hexdigest()[:20]
+    """Identifie le compte auprès de sw.js sans donner son numéro (ni rien qui serve à se connecter).
+    Les fonctionnalités coupées par l'admin en font partie : en couper une change l'empreinte, et sw.js vide ce
+    qu'il gardait (une fiche hors ligne ne reste pas sur le téléphone quand les Révisions sont coupées)."""
+    from claunote import fonctions
+    coupees = ",".join(sorted(fonctions.coupees()))
+    return hmac.new(f"{secret}|hors-ligne".encode(), f"{compte_id}|{coupees}".encode() if coupees else str(compte_id).encode(),
+                    hashlib.sha256).hexdigest()[:20]
 
 
 def paquet(compte: dict) -> dict:

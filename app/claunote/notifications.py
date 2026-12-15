@@ -127,8 +127,10 @@ def _compte(compte) -> dict | None:
 
 
 def _a_un_droit(compte: dict | None, droits: tuple[str, ...]) -> bool:
-    from claunote import comptes
-    return compte is None or any(comptes.peut(compte, d) for d in droits)
+    from claunote import comptes, fonctions
+    if compte is None:   # l'admin d'origine ou le worker : tous les droits, sauf ceux d'une fonctionnalité coupée
+        return any(not fonctions.droit_coupe(d) for d in droits)
+    return any(comptes.peut(compte, d) for d in droits)
 
 
 def reglages_permis(compte=None) -> dict[str, bool]:
@@ -215,9 +217,15 @@ def envoyer_a_tous(titre: str, corps: str, url: str, tag: str = "", compte_id=IC
     return envoyes, erreurs
 
 
+def _avec_edt(p: dict) -> bool:
+    """Notifications calées sur l'emploi du temps : réglage du compte, et Scolarité pas coupée par l'admin."""
+    from claunote import fonctions
+    return bool(p.get("edt", True)) and fonctions.active("scolarite")
+
+
 def _occupe(maintenant: dt.datetime, compte_id, p: dict) -> bool:
     """En cours ou au travail d'après SON emploi du temps Pronote (s'il a relié Pronote et gardé le réglage)."""
-    if not p.get("edt", True):
+    if not _avec_edt(p):
         return False
     occupe, _ = emploi_du_temps.occupation(maintenant, emploi_du_temps._charger(compte_id))
     return bool(occupe)
@@ -330,7 +338,7 @@ def avant_les_cours(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
     """Parfois, la veille d'un cours : revoir les flashcards ou la fiche de cette matière.
 
     Une matière à la fois, au plus une fois par semaine chacune ; seulement si l'emploi du temps est connu."""
-    if not preferences().get("edt", True):
+    if not _avec_edt(preferences()):
         return None
     try:
         a = emploi_du_temps.avant_les_cours(aujourd_hui)
@@ -486,7 +494,7 @@ DIMANCHE = 6
 def moment_rappel(jour: dt.date, p: dict | None = None) -> dt.datetime:
     """L'heure choisie ; calée sur l'emploi du temps, plus tôt si les cours finissent avant."""
     p = p or preferences()
-    if p.get("edt", True):
+    if _avec_edt(p):
         return emploi_du_temps.heure_rappel(jour, _heure(p["heure"]))[0]
     return dt.datetime.combine(jour, _heure(p["heure"]), PARIS)
 

@@ -16,7 +16,7 @@
 {# Lecture seule : note d'un autre compte vue avec « Tout voir », ou « Voir en tant que » #}
 <h1>{{ n|titre_note }}</h1>
 <p class="doux">{% if not a_moi_note %}📝 Note de <strong>{{ n.auteur }}</strong> · {% endif %}modifiée le {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m/%Y à %H:%M') }}
-  {% if cours %} · {{ icone('trombone', 14) }} <a href="/{{ 'doc' if cours.compte_id == moi_id or est_admin() else 'partages/doc' }}/{{ cours.id }}">{{ cours.titre or cours.nom }}</a>{% endif %} · lecture seule</p>
+  {% if cours and peut('bibliotheque') %} · {{ icone('trombone', 14) }} <a href="/{{ 'doc' if cours.compte_id == moi_id or est_admin() else 'partages/doc' }}/{{ cours.id }}">{{ cours.titre or cours.nom }}</a>{% endif %} · lecture seule</p>
 <div class="carte transcription rendu-note">{{ rendu if n.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
 {% else %}
 
@@ -36,8 +36,9 @@
       <select name="niveau_autre" aria-label="Année">{% for x in niveaux|reverse %}<option>{{ x }}</option>{% endfor %}</select>
       <input name="matiere_autre" placeholder="Nom de la matière" aria-label="Nom de la nouvelle matière" maxlength="120">
     </span>
+    {# Sans Cours (droit ou fonctionnalité coupée) : pas de champ document_id, le cours lié reste tel quel #}
     <span id="choix-cours" class="choix-cours">{% include "_notes_cours.html" %}</span>
-    {% if cours %}<a class="ouvrir-cours" href="/{{ 'doc' if cours.compte_id == moi_id else 'partages/doc' }}/{{ cours.id }}">Ouvrir le cours ›</a>{% endif %}
+    {% if cours and peut('bibliotheque') %}<a class="ouvrir-cours" href="/{{ 'doc' if cours.compte_id == moi_id else 'partages/doc' }}/{{ cours.id }}">Ouvrir le cours ›</a>{% endif %}
   </div>
 
   <div class="zone-ecriture">{# la barre reste collée en haut seulement le long du texte #}

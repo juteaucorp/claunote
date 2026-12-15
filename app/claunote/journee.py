@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-from claunote import db, emploi_du_temps, profil
+from claunote import db, emploi_du_temps, fonctions, profil
 
 PARIS = ZoneInfo("Europe/Paris")
 BASCULE = dt.time(18, 0)          # à partir de 18 h, « ma journée » = demain
@@ -44,18 +44,24 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
     libelle = "Aujourd'hui" if delta == 0 else "Demain" if delta == 1 else f"{JOURS[jour.weekday()].capitalize()}"
     date_longue = f"{JOURS[jour.weekday()]} {jour.day} {MOIS[jour.month - 1]}"
 
-    edt = next((j for j in emploi_du_temps.jours(jour, 1) if j["date"] == jour), None)
+    # Scolarité ou Révisions coupées par l'admin (fonctions.py) : Siri et le widget n'en parlent plus
+    scolarite = fonctions.active("scolarite")
+    edt = next((j for j in emploi_du_temps.jours(jour, 1) if j["date"] == jour), None) if scolarite else None
     creneaux = edt["creneaux"] if edt else []
     cours = [c for c in creneaux if not c.get("dispense") and (c.get("statut") or "").lower() not in ("annulé", "cours annulé")]
     annules = [c for c in creneaux if (c.get("statut") or "").lower() in ("annulé", "cours annulé")]
     entreprise = bool(creneaux) and all(c.get("dispense") for c in creneaux)
 
     def du_jour(genre: str) -> list[dict]:
+        if not scolarite:
+            return []
         return [e for e in db.evenements_a_venir(genre, delta + 2, meme_passes=True) if e["le"].astimezone(PARIS).date() == jour]
 
     evals, devoirs = du_jour("evaluation"), du_jour("devoir")
-    detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max(compte_id))
-    a_revoir = (detail.get("cartes") or 0) + (detail.get("points") or 0)
+    a_revoir = 0
+    if fonctions.active("revisions"):
+        detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max(compte_id))
+        a_revoir = (detail.get("cartes") or 0) + (detail.get("points") or 0)
 
     bouts: list[str] = []
     if entreprise:
@@ -65,7 +71,7 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
         salle = f" en salle {premier['salle']}" if premier.get("salle") else ""
         bouts.append(f"{_pluriel(len(cours), 'cours')} de {_h(premier['debut'])} à {_h(dernier['fin'])}, "
                      f"en commençant par {matiere(premier.get('matiere'))}{salle}")
-    elif emploi_du_temps.connu(jour):
+    elif scolarite and emploi_du_temps.connu(jour):
         bouts.append("pas de cours")
     if annules:
         bouts.append(f"{matiere(annules[0].get('matiere'))} est annulé" if len(annules) == 1
