@@ -1,6 +1,7 @@
 import base64
 from datetime import date
 
+from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
@@ -735,7 +736,8 @@ def test_pwa(anonyme):
     m = anonyme.get("/manifest.webmanifest")
     assert m.headers["content-type"].startswith("application/manifest+json")
     assert m.json()["start_url"] == "/" and len(m.json()["icons"]) == 3
-    assert "serviceWorker" in anonyme.get("/connexion").text and 'rel="manifest"' in anonyme.get("/connexion").text
+    assert "/static/site.js?v=" in anonyme.get("/connexion").text and 'rel="manifest"' in anonyme.get("/connexion").text
+    assert "serviceWorker" in (Path(main.__file__).parent / "static" / "site.js").read_text()
     assert anonyme.get("/static/icone-512.png").status_code == 200
 
 
@@ -1264,7 +1266,8 @@ def test_powerpoint_jamais_dans_la_page(client, monkeypatch, tmp_path):
 
 def test_rafraichissement_invisible(client, monkeypatch):
     page = client.get("/bibliotheque").text
-    assert 'id="contenu" data-vivant="remplacer" data-empreinte="' in page and "X-Rafraichir" in page
+    assert 'id="contenu" data-vivant="remplacer" data-empreinte="' in page and "/static/site.js?v=" in page
+    assert "X-Rafraichir" in (Path(main.__file__).parent / "static" / "site.js").read_text()
     assert 'id="maj-o-plus"' in page and 'id="maj-bandeau"' in page
     empreinte = page.split('data-empreinte="')[1][:16]
     assert client.get("/bibliotheque").text.split('data-empreinte="')[1][:16] == empreinte  # même contenu, même empreinte

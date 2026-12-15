@@ -7,7 +7,7 @@ from pathlib import Path
 from claunote import actualites, db
 
 APP = Path(__file__).resolve().parent.parent / "claunote"
-BASE = (APP / "templates" / "base.html").read_text()
+BASE = (APP / "templates" / "base.html").read_text() + (APP / "static" / "site.js").read_text()   # scripts sortis (A6)
 GESTES = (APP / "static" / "gestes.js").read_text()
 ANIMATIONS = (APP / "static" / "animations.js").read_text()
 SW = (APP / "static" / "sw.js").read_text()

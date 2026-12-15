@@ -32,6 +32,8 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | Fichier | Rôle |
 | --- | --- |
 | `app/claunote/main.py` | Site FastAPI : application, middlewares, connexion, aides communes aux pages (modèles, droits, bandeaux) |
+| `app/claunote/temps_reel.py` | Temps réel : `NOTIFY claunote_maj` (déclencheurs de `migrations/0002_temps_reel.sql`) poussé aux pages ouvertes par `GET /evenements` (SSE) |
+| `app/claunote/static/site.js` | Scripts communs à toutes les pages (rafraîchissement, temps réel, logo animé…), sortis de `base.html` ; la page lui passe ses valeurs par `#donnees-page` (JSON) |
 | `app/claunote/pages/*.py` | Les routes, une page par domaine : `acces` (connexion, appareils), `actualites`, `administration` (comptes, serveur, état), `agenda`, `cours`, `notes`, `ranger`, `reglages`, `reviser`. Une page importe ses aides depuis `main` ; dans un test, remplacer une aide partagée avec `patcher_site(monkeypatch, "nom", valeur)` (conftest) |
 | `app/claunote/worker.py` | Worker : un **fil prioritaire** (oraux, fiches, quiz, campagnes, référentiels ; réveillé par le site via `NOTIFY claunote_travaux`, `db.demander_scan(prioritaire=True)`) et le **tour de fond** (inbox, tri, analyses, rangement, Pronote, pause et arrêt) |
 | `app/claunote/agent.py` | Appels à Claude Code (`claude -p`), modèle par tâche, escalade, limites, arrêt d'un appel en cours |

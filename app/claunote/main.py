@@ -32,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
-from claunote import (balises, erreurs, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
+from claunote import (balises, erreurs, temps_reel, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
                       stockage_local, tags, turnstile, verrou, version)
@@ -1305,6 +1305,18 @@ def generations_en_cours(suivies: str = ""):
         return JSONResponse({"actives": [], "finies": [], "quoi": {}})
     cles = [c for c in suivies.split(",") if c][:50]
     return JSONResponse(db.generations(compte["id"], cles), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/evenements")
+async def evenements(request: Request):
+    """Flux SSE des pages ouvertes (temps_reel.py) : « maj » quand une création ou une analyse du compte change
+    d'état. Toujours le compte de la requête (« Voir en tant que » : celui qu'on regarde)."""
+    compte = moi()
+    if not compte:
+        return Response(status_code=204)   # 204 : le navigateur arrête de se reconnecter
+    return StreamingResponse(temps_reel.flux(compte["id"], request.is_disconnected), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store, no-transform",   # no-transform : ni Cloudflare ni Caddy ne le
+                                      "X-Accel-Buffering": "no"})                    # compressent (ce qui le retiendrait)
 
 
 # --- Notes : prise de notes par matière, par cours, ou libres (notes.py) ------------------------------

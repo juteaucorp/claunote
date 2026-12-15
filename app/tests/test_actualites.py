@@ -1,4 +1,5 @@
 import datetime as dt
+from pathlib import Path
 import json
 
 import httpx
@@ -704,7 +705,8 @@ def test_apparence_suit_le_compte_sur_tous_les_appareils(client, anonyme):
     autre.post("/connexion", data={"utilisateur": "admin", "mot_de_passe": "claunote"})
     r = autre.get("/reglages")
     assert 'data-theme="sombre"' in r.text   # enregistré sur le compte, pas dans le navigateur
-    assert "h.dataset.theme !== ici.dataset.theme" in r.text   # reprise sans recharger à la main
+    assert "/static/site.js?v=" in r.text   # reprise sans recharger à la main (static/site.js, sorti de base.html) :
+    assert "h.dataset.theme !== ici.dataset.theme" in (Path(main.__file__).parent / "static" / "site.js").read_text()
 
 
 def test_admin_met_son_fil_par_defaut(client, monkeypatch):
