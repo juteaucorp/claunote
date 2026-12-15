@@ -2111,3 +2111,28 @@ def test_revue_reviser_pastilles_et_campagne():
     barre = revision.split('<div class="barre-actions">')[1].split('<details class="menu-actions">')[0]
     assert "carte-mentale" not in barre and "#modifier" not in barre
     assert "data-renommer" in revision
+
+
+def test_notifications_selon_les_droits(client, faux_comptes, monkeypatch):
+    """Sans le droit « Scolarité », rien sur Pronote ; sans Actualités ni Réviser, pas leurs réglages non plus."""
+    from claunote import auth, comptes
+    monkeypatch.setattr(db, "abonnements", lambda: [])
+    monkeypatch.setattr(db, "notifications_recentes", lambda limite=10: [])
+    monkeypatch.setattr(db, "etat_initialiser", lambda k, v: client.etat.setdefault(k, v))
+    admin = client.get("/notifications").text
+    assert "<strong>Pronote</strong>" in admin and "Caler sur l'emploi du temps" in admin and "/securite" in admin
+    i = faux_comptes.creer_compte("camille", auth.hacher("motdepasse-camille"), "invite", ["bibliotheque", "reviser"])
+    faux_comptes.comptes[i]["conditions_version"] = comptes.CONDITIONS_VERSION
+    client.post("/deconnexion")
+    client.post("/connexion", data={"utilisateur": "camille", "mot_de_passe": "motdepasse-camille"})
+    r = client.get("/notifications").text
+    assert "Rappel du jour" in r and "Révision prête" in r
+    for absent in ("<strong>Pronote</strong>", "Caler sur l'emploi du temps", "<strong>Actualités</strong>",
+                   "Alertes graves même la nuit", "/securite", "contrôle"):
+        assert absent not in r, absent
+    # Les réglages cachés gardent leur valeur (ils reviennent si l'admin rend le droit)
+    client.post("/notifications/reglages", data={"heure": "19:00", "silence_debut": "22:00", "silence_fin": "07:30",
+                                                 "rappel": "true"})
+    with db.pour_compte(i):
+        p = main.notifications.preferences()
+    assert p["rappel"] is True and p["revisions"] is False and p["pronote"] is True and p["actualites"] is True
