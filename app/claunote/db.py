@@ -791,9 +791,19 @@ def etat_initialiser(cle: str, valeur: str) -> str:
         return c.execute("SELECT valeur FROM etat WHERE cle = %s", (cle,)).fetchone()["valeur"]
 
 
-def demander_scan():
+# Canal LISTEN/NOTIFY du fil prioritaire du worker (worker.fil_prioritaire) : une demande faite sur le site le réveille
+# dans la seconde, au lieu d'attendre la fin du tour en cours (analyses de l'inbox, parfois longues).
+CANAL_TRAVAUX = "claunote_travaux"
+
+
+def demander_scan(prioritaire: bool = False):
+    """Réveille le worker. prioritaire : quelqu'un attend le résultat devant l'écran (fiche, quiz, oral, programme,
+    référentiel, demande accordée) : le fil prioritaire la prend tout de suite, même pendant un long tour d'analyses."""
     with connect() as c, _proprietaire(c):
-        c.execute("INSERT INTO etat VALUES ('scan', 'oui') ON CONFLICT (cle) DO UPDATE SET valeur = 'oui'")
+        if prioritaire:
+            c.execute("SELECT pg_notify(%s, 'prioritaire')", (CANAL_TRAVAUX,))
+        else:
+            c.execute("INSERT INTO etat VALUES ('scan', 'oui') ON CONFLICT (cle) DO UPDATE SET valeur = 'oui'")
 
 
 def scan_demande() -> bool:
@@ -2304,7 +2314,8 @@ def bilan_ia_comptes(heures: int = 24):
 
 
 def file_attente() -> dict:
-    """Ce qui attend le worker (page État et bandeau)."""
+    """Ce qui attend le worker (page État et bandeau). Oraux, révisions, campagnes, référentiels : fil prioritaire ;
+    reclassements puis scans : tour de fond."""
     with connect() as c:
         return c.execute(
             """SELECT (SELECT count(*) FROM import_fichiers f LEFT JOIN documents d ON d.kdrive_id = f.kdrive_id
@@ -2312,7 +2323,11 @@ def file_attente() -> dict:
                           AND coalesce(d.statut, 'nouveau') = 'nouveau') AS scans,
                       (SELECT count(*) FROM documents WHERE statut = 'reclasser') AS reclassements,
                       (SELECT count(*) FROM revisions WHERE statut = 'en_attente') AS revisions,
-                      (SELECT count(*) FROM campagnes WHERE statut = 'en_attente') AS campagnes""").fetchone()
+                      (SELECT count(*) FROM campagnes WHERE statut = 'en_attente') AS campagnes,
+                      (SELECT count(*) FROM revisions WHERE genre = 'oral' AND statut = 'pret'
+                                                        AND oral->>'statut' = 'a_corriger') AS oraux,
+                      (SELECT count(*) FROM formations WHERE statut IN ('a_chercher', 'en_cours')) AS referentiels"""
+        ).fetchone()
 
 
 # --- Documents personnels (sensible.py) --------------------------------------------------

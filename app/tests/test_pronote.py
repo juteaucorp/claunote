@@ -133,7 +133,7 @@ def fausse_base(monkeypatch):
     monkeypatch.setattr(db, "creer_revision",
                         lambda *a: base["revisions"].append(a) or len(base["revisions"]))
     monkeypatch.setattr(db, "lier_revision", lambda ev, rev: base["liens"].append((ev, rev)))
-    monkeypatch.setattr(db, "demander_scan", lambda: None)
+    monkeypatch.setattr(db, "demander_scan", lambda **_: None)
     return base
 
 
@@ -214,7 +214,7 @@ def test_importer_documents(monkeypatch):
     monkeypatch.setattr(db, "cles_documents_pronote", lambda: ["deja"])
     monkeypatch.setattr(db, "enregistrer_document_pronote",
                         lambda d, statut, kdrive_id=None, erreur=None: enregistres.append((d["cle"], statut, kdrive_id, erreur)))
-    monkeypatch.setattr(db, "demander_scan", lambda: appels.append("scan"))
+    monkeypatch.setattr(db, "demander_scan", lambda **_: appels.append("scan"))
     b64 = lambda t: base64.b64encode(t).decode()
     lots = [
         {"documents": [

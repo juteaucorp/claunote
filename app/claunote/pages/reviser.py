@@ -152,7 +152,7 @@ async def demander_revision(request: Request):
                                note_ids=note_ids, notes_exclues=exclues)
     if pieces:
         db.ajouter_pieces(pieces, revision_id=rev_id)
-    db.demander_scan()
+    db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
 
 
@@ -254,7 +254,7 @@ async def lancer_demande(request: Request):
     libelle = f"{matiere} : {sujet}" if sujet else f"{matiere} ({', '.join(niveaux)})"
     crees = [db.creer_revision(g, libelle, ids, eval_le, consigne=consigne.strip(), strict=bool(f.get("strict")))
              for g in genres]
-    db.demander_scan()
+    db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{crees[0]}" if len(crees) == 1 else "/reviser#deja", status_code=303)
 
 
@@ -380,7 +380,7 @@ def relancer_revision(rev_id: int):
     if db.revision(rev_id) is None:
         raise HTTPException(404)
     db.relancer_revision(rev_id)
-    db.demander_scan()
+    db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
 
 
@@ -406,7 +406,7 @@ async def modifier_revision(request: Request, rev_id: int):
     demande = str((await request.form()).get("demande") or "").strip()[:2000]
     if demande:
         db.demander_retouche(rev_id, demande)
-        db.demander_scan()
+        db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
 
 
@@ -557,7 +557,7 @@ def _creer_campagne(f, pieces: list[dict]) -> int:
         for genre in genres:
             db.creer_revision(genre, f"{g['matiere']} : {sujet}" if sujet else g["matiere"], g["ids"],
                               date_epreuve if genre == "examen" else None, consigne=consigne_rev, campagne_id=campagne_id)
-    db.demander_scan()
+    db.demander_scan(prioritaire=True)
     return campagne_id
 
 
@@ -596,7 +596,7 @@ def relancer_campagne(campagne_id: int):
     if db.campagne(campagne_id) is None:
         raise HTTPException(404)
     db.relancer_campagne(campagne_id)
-    db.demander_scan()
+    db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/campagne/{campagne_id}", status_code=303)
 
 
@@ -981,7 +981,7 @@ async def oral_rendre(request: Request, rev_id: int):
         raise HTTPException(400, "réponds au moins à une question avant de rendre ton oral")
     db.maj_oral(rev_id, {**oral, "reponses": reponses, "statut": "a_corriger", "erreur": None,
                          "rendu_le": dt.datetime.now(dt.timezone.utc).isoformat()})
-    db.demander_scan()
+    db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{rev_id}#jury", status_code=303)
 
 

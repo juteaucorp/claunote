@@ -17,6 +17,7 @@
         <code>docker compose up -d</code>, puis <code>docker compose logs -f worker</code>.</p>
     {% elif s.arret %}<p>Redémarre : il termine le travail en cours.</p>
     {% else %}<p><span class="point ok"></span>{{ s.activite or 'En veille, vérifie l\'inbox chaque minute' }}</p>
+      {% if s.prioritaire %}<p><span class="point actif"></span>{{ s.prioritaire }}</p>{% endif %}
       {% if s.demarre %}<p class="doux">Démarré {{ heure(s.demarre) }}.</p>{% endif %}{% endif %}
   </div>
   <div class="carte {{ 'ko' if c.etat != 'ok' }}">
@@ -57,15 +58,21 @@
 
 <h2>En attente</h2>
 <div class="carte">
-  {% if file.scans or file.revisions or file.campagnes or file.reclassements %}
+  {% set demandes = (file.oraux or 0) + (file.revisions or 0) + (file.campagnes or 0) + (file.referentiels or 0) %}
+  {% if demandes or file.scans or file.reclassements %}
+  {% if demandes %}<p><strong>Demandes faites sur le site</strong> <span class="doux">· prises tout de suite, même pendant les analyses</span></p>
   <ul class="file">
+    {% if file.oraux %}<li><strong>{{ file.oraux }}</strong> {{ 'oraux blancs' if file.oraux > 1 else 'oral blanc' }} à noter</li>{% endif %}
     {% if file.campagnes %}<li><strong>{{ file.campagnes }}</strong> programme{{ 's' if file.campagnes > 1 }} de campagne</li>{% endif %}
     {% if file.revisions %}<li><strong>{{ file.revisions }}</strong> révision{{ 's' if file.revisions > 1 }} à générer</li>{% endif %}
+    {% if file.referentiels %}<li><strong>{{ file.referentiels }}</strong> référentiel{{ 's' if file.referentiels > 1 }} à chercher</li>{% endif %}
+  </ul>{% endif %}
+  {% if file.scans or file.reclassements %}<p><strong>En fond</strong> <span class="doux">· dans cet ordre</span></p>
+  <ul class="file">
     {% if file.reclassements %}<li><strong>{{ file.reclassements }}</strong> document{{ 's' if file.reclassements > 1 }} à reclasser</li>{% endif %}
     {% if file.scans %}<li><strong>{{ file.scans }}</strong> fichier{{ 's' if file.scans > 1 }} à analyser</li>{% endif %}
-  </ul>
-  <p class="doux">Dans cet ordre : ce que tu attends sur le site passe avant les scans.
-    <a href="/analyses">Voir la file, mettre en pause, analyser sans Claude</a>.</p>
+  </ul>{% endif %}
+  <p class="doux"><a href="/analyses">Voir la file, mettre en pause, analyser sans Claude</a>.</p>
   {% else %}<p>Rien en attente.</p>{% endif %}
 </div>
 

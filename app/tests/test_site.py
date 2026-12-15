@@ -50,7 +50,7 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "liste", lambda *a: [DOC])
     monkeypatch.setattr(db, "matieres", lambda: ["Réseaux"])
     monkeypatch.setattr(db, "recherche", lambda q, *a, **k: [{**DOC, "extrait": "les <b>VLAN</b> <i>x</i>"}])
-    monkeypatch.setattr(db, "demander_scan", lambda: appels.append("scan"))
+    monkeypatch.setattr(db, "demander_scan", lambda **_: appels.append("scan"))
     monkeypatch.setattr(db, "maj", lambda i, **k: appels.append(("maj", i, k)))
     monkeypatch.setattr(db, "niveaux_matieres", lambda: [{"niveau": "BTS1", "matiere": "Réseaux"}])
     monkeypatch.setattr(db, "revisions", lambda limite=30: [])

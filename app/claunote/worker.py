@@ -32,6 +32,8 @@ from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
 
 import httpx
+import psycopg
+from psycopg import sql
 
 from claunote import memoire as memoire_ia   # mémoire perso de l'IA (« memoire » ci-dessous = dossier de travail)
 from claunote import (actualites, agent, erreurs, supprimes, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
@@ -124,7 +126,8 @@ class Garde:
 
 CLAUDE = Garde("Claude", pause_max=30 * 60)
 KDRIVE = Garde("kDrive", pause_max=15 * 60)
-ETAT = {"demarre": None, "activite": None, "reste": False, "en_cours": [], "local": {}}  # publié toutes les 30 s
+# publié toutes les 30 s ; « prioritaire » : ce que fait le fil prioritaire (fil_prioritaire), à côté du tour de fond
+ETAT = {"demarre": None, "activite": None, "prioritaire": None, "reste": False, "en_cours": [], "local": {}}
 SONDE = {"le": None, "resultat": None, "message": ""}  # dernier test de Claude demandé depuis le site
 SONDE_ECART = 60  # boutons répétés : au plus un test par minute
 
@@ -160,13 +163,13 @@ def publier():
     """État du worker pour le site (bandeau, page État)."""
     db.etat_ecrire("service", json.dumps({
         "vu": _iso(time.time()), "demarre": ETAT["demarre"], "arret": ARRET.is_set(), "activite": ETAT["activite"],
-        "en_cours": ETAT["en_cours"], "pause": PAUSE.is_set(), "local": ETAT["local"],
+        "prioritaire": ETAT["prioritaire"], "en_cours": ETAT["en_cours"], "pause": PAUSE.is_set(), "local": ETAT["local"],
         "claude": CLAUDE.publier(), "kdrive": KDRIVE.publier(), "modeles": modeles.indisponibles(), "sonde": SONDE,
         "processeur": ressources.publier(), "code": version.code()}))
 
 
 def activite(texte: str | None):
-    ETAT["activite"] = texte
+    ETAT["prioritaire" if _FIL.get() == FIL_PRIORITAIRE else "activite"] = texte
     try:
         publier()
     except Exception:
@@ -1895,14 +1898,12 @@ def entretien_local(kd):
 def tour(kd: KDrive, dernier_nettoyage: float) -> float:
     """Un passage du worker. Renvoie l'heure du dernier nettoyage de l'inbox."""
     etape("disque", surveiller_disque)
-    # Ce que tu attends sur le site passe d'abord : révisions, puis reclassements, puis les scans.
-    # Comptes supprimés, désactivés ou expirés : leurs créations en file ne partent plus sur le forfait de l'admin
+    # Ce tour = la file de fond : reclassements, rangements, puis les scans de l'inbox.
+    # Oraux, fiches, quiz, campagnes, référentiels : fil prioritaire (fil_prioritaire), jamais derrière ce tour.
+    # Comptes supprimés, désactivés ou expirés : leurs reclassements en file ne partent plus sur le forfait de l'admin
     etape("comptes inactifs", db.arreter_travaux_comptes_inactifs)
     if CLAUDE.disponible():
-        etape("oraux blancs", corriger_oraux)   # l'élève attend sa note devant l'écran : court, passe d'abord
-        etape("révisions", revisions_en_attente, kd)
-        etape("référentiels", referentiels_en_attente)
-        etape("tags des cours", etiqueter_en_attente)
+        etape("tags des cours", etiqueter_en_attente)   # fond : quelques matières par tour
     if (CLAUDE.disponible() or not local.disponible()) and not ARRET.is_set() and not PAUSE.is_set():
         etape("reclassements", reclasser_en_attente)
     if not KDRIVE.disponible() or ARRET.is_set():
@@ -1934,6 +1935,72 @@ def tour(kd: KDrive, dernier_nettoyage: float) -> float:
         etape("nettoyage", nettoyer_inbox, kd)
         return time.monotonic()
     return dernier_nettoyage
+
+
+# --- Fil prioritaire : ce que quelqu'un attend devant l'écran ----------------------------------------------------
+#
+#   site ──NOTIFY claunote_travaux──▶ fil prioritaire : oraux → fiches/quiz/campagnes → référentiels   (tout de suite)
+#                                     tour de fond     : reclassements → rangements → scans de l'inbox (dans l'ordre)
+#
+# Avant, tout passait dans le même tour : une fiche demandée pendant l'analyse de 200 scans attendait la fin du lot.
+# Un seul fil prend ces travaux (personne d'autre ne lit leurs files) : pas de double traitement possible.
+# Sans notification (connexion d'écoute perdue, demande d'une autre source), la file est relue chaque minute.
+
+FIL_PRIORITAIRE = "prioritaire"
+_FIL: contextvars.ContextVar[str] = contextvars.ContextVar("fil", default="")   # suivi par en_parallele (copie)
+RELECTURE_PRIORITAIRE = 60
+
+
+def tour_prioritaire(kd: KDrive):
+    etape("comptes inactifs", db.arreter_travaux_comptes_inactifs)
+    if not CLAUDE.disponible() or ARRET.is_set():
+        return   # repris au retour de Claude (relecture de la file chaque minute)
+    etape("oraux blancs", corriger_oraux)   # l'élève attend sa note devant l'écran : court, passe d'abord
+    etape("révisions", revisions_en_attente, kd)
+    etape("référentiels", referentiels_en_attente)
+
+
+def ecouter_demandes():
+    """Connexion à part, hors pool, à l'écoute du canal du site ; None si la base ne répond pas (relecture seule)."""
+    try:
+        ecoute = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, connect_timeout=10)
+        ecoute.execute(sql.SQL("LISTEN {}").format(sql.Identifier(db.CANAL_TRAVAUX)))
+        return ecoute
+    except Exception as e:   # noqa: BLE001 — la relecture chaque minute prend le relais
+        log(f"fil prioritaire : écoute du site impossible ({e.__class__.__name__}), relecture chaque minute")
+        return None
+
+
+def attendre_demande(ecoute, secondes: float = RELECTURE_PRIORITAIRE):
+    """Dort jusqu'à une demande du site ou la fin du délai, en restant réveillable par l'arrêt (pas de 5 s près).
+    Rend la connexion d'écoute, ou None si elle est perdue (rouverte au tour suivant)."""
+    fin = time.monotonic() + secondes
+    while not ARRET.is_set() and time.monotonic() < fin:
+        if ecoute is None:
+            ARRET.wait(min(5, max(0.0, fin - time.monotonic())))
+            continue
+        try:
+            if any(True for _ in ecoute.notifies(timeout=min(5, max(0.0, fin - time.monotonic())), stop_after=1)):
+                return ecoute
+        except Exception:   # noqa: BLE001 — base redémarrée : on rouvrira l'écoute
+            try:
+                ecoute.close()
+            except Exception:   # noqa: BLE001
+                pass
+            return None
+    return ecoute
+
+
+def fil_prioritaire(kd: KDrive):
+    _FIL.set(FIL_PRIORITAIRE)   # son activité s'affiche à part (ETAT["prioritaire"])
+    ecoute = None
+    while not ARRET.is_set():
+        if ecoute is None:
+            ecoute = ecouter_demandes()
+        tour_prioritaire(kd)
+        ecoute = attendre_demande(ecoute)
+    if ecoute is not None:
+        ecoute.close()
 
 
 def actualites_boucle():
@@ -2181,6 +2248,9 @@ def main():
     threading.Thread(target=sante.boucle, args=(ARRET, log), daemon=True, name="sante").start()
     threading.Thread(target=battement, daemon=True, name="battement").start()
     threading.Thread(target=surveiller, daemon=True, name="surveillance").start()
+    # Pas « daemon » : à l'arrêt, la fiche en cours se termine proprement (comme avant, dans le tour)
+    prioritaire = threading.Thread(target=fil_prioritaire, args=(kd,), name=FIL_PRIORITAIRE)
+    prioritaire.start()
     prochaine_synchro, dernier_nettoyage = 0.0, float("-inf")
     dernier_changement, inbox_vue = time.monotonic(), None
     while not ARRET.is_set():
@@ -2192,6 +2262,7 @@ def main():
         if ETAT["reste"] or ETAT.get("index_en_retard") or ETAT.get("inbox") != inbox_vue:
             dernier_changement, inbox_vue = time.monotonic(), ETAT.get("inbox")
         attendre(delai(ETAT["reste"] and CLAUDE.disponible(), time.monotonic() - dernier_changement))
+    prioritaire.join()
     publier()
     log("worker arrêté proprement")
 

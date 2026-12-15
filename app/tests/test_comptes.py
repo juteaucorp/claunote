@@ -133,7 +133,7 @@ def test_sans_forfait_claude_la_fiche_attend_l_admin(client, monkeypatch):
     crees = []
     monkeypatch.setattr(db, "choisir_documents", lambda *a: [7])
     monkeypatch.setattr(db, "creer_revision", lambda *a, **k: crees.append(a) or 42)
-    monkeypatch.setattr(db, "demander_scan", lambda: None)
+    monkeypatch.setattr(db, "demander_scan", lambda **_: None)
     r = invite.post("/reviser", data={"genre": "fiche", "niveau_matiere": "BTS1|Réseaux"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/revision/42" and crees   # en file, pas refusée
     assert invite.post("/organiser/matieres/ia", data={}).status_code == 403            # réponse immédiate : refus
@@ -151,7 +151,7 @@ def test_admin_dit_oui_ou_non(client, monkeypatch):
                         lambda quoi, i, oui, erreur: decisions.append((quoi, i, oui, erreur)) or {"compte_id": 2, "sujet": "VLAN"})
     notifs = []
     monkeypatch.setattr(db, "notifier_compte", lambda *a: notifs.append(a) or True)
-    monkeypatch.setattr(db, "demander_scan", lambda: None)
+    monkeypatch.setattr(db, "demander_scan", lambda **_: None)
     page = client.get("/demandes").text
     assert "camille" in page and "VLAN" in page and "Fais court" in page and "Cours VLAN" in page
     client.post("/demandes/revision/5", data={"reponse": "oui"})
