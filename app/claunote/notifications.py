@@ -608,4 +608,6 @@ def boucle():
             tour()
         except Exception as e:
             log(f"erreur : {e}")
+            from claunote import erreurs
+            erreurs.noter(e, "worker", "notifications")
         time.sleep(INTERVALLE)

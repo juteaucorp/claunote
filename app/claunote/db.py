@@ -1119,6 +1119,37 @@ CREATE POLICY par_compte ON supprimes USING (compte_id = claunote_compte() OR cl
     WITH CHECK (compte_id = claunote_compte() OR claunote_tout());
 """
 
+# Erreurs du site et du worker regroupées par sorte (erreurs.py, page Serveur › Erreurs) : admin seul, jamais au rôle
+# des comptes. Une ligne par empreinte ; erreurs_fois garde chaque occurrence 7 jours (« 3 fois en 1 h », courbe 24 h).
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS erreurs (
+    empreinte  TEXT PRIMARY KEY,
+    source     TEXT NOT NULL,                   -- site, worker
+    genre      TEXT NOT NULL DEFAULT 'bug',     -- bug, panne (service extérieur : réseau, kDrive, Claude)
+    type       TEXT NOT NULL,
+    message    TEXT NOT NULL DEFAULT '',
+    lieu       TEXT NOT NULL DEFAULT '',        -- dernière fonction de Claunote traversée
+    contexte   TEXT NOT NULL DEFAULT '',        -- page ou étape du worker
+    pile       TEXT NOT NULL DEFAULT '',
+    nb         INT NOT NULL DEFAULT 0,
+    premiere   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    derniere   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    compte_id  INT,
+    resolue_le TIMESTAMPTZ,
+    revenue    BOOLEAN NOT NULL DEFAULT false,  -- marquée résolue, puis revenue
+    alerte_le  TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS erreurs_fois (
+    empreinte  TEXT NOT NULL REFERENCES erreurs(empreinte) ON DELETE CASCADE,
+    le         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS erreurs_fois_empreinte ON erreurs_fois (empreinte, le DESC);
+CREATE INDEX IF NOT EXISTS erreurs_derniere ON erreurs (derniere DESC);
+REVOKE ALL ON erreurs, erreurs_fois FROM claunote_compte;
+DELETE FROM erreurs_fois WHERE le < now() - interval '7 days';
+DELETE FROM erreurs WHERE derniere < now() - interval '90 days';
+"""
+
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
           "mots_cles", "resume", "transcription", "confiance", "erreur", "kdrive_md_id", "origine", "note",
           "variante_kdrive_id", "variante_nom", "essais", "modele", "avis", "relire", "a_ranger",
@@ -5655,3 +5686,78 @@ def scores_quiz_matiere(compte_id: int, matiere: str, depuis: dt.datetime) -> di
                ORDER BY coalesce(fait_le, cree_le) DESC LIMIT 5""", (compte_id, matiere, depuis)).fetchall()
     total = sum(r["total"] for r in lignes)
     return {"n": len(lignes), "taux": (sum(r["bonnes"] for r in lignes) / total) if total else 0.0}
+
+
+# --- Erreurs regroupées (erreurs.py, page Serveur › Erreurs) -------------------------------------------------
+
+def erreur_noter(empreinte: str, source: str, genre: str, type_: str, message: str, lieu: str, contexte: str,
+                 pile: str, compte_id: int | None) -> dict:
+    """Une occurrence de plus. Rend nb, lieu, source, fois_heure, revenue_maintenant (elle était marquée résolue)
+    et alerte_possible (pas de notification pour elle depuis 24 h)."""
+    with sans_compte(), connect() as c, c.transaction():
+        avant = c.execute("SELECT resolue_le FROM erreurs WHERE empreinte = %s FOR UPDATE", (empreinte,)).fetchone()
+        r = c.execute(
+            """INSERT INTO erreurs AS e (empreinte, source, genre, type, message, lieu, contexte, pile, nb, compte_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1, %s)
+               ON CONFLICT (empreinte) DO UPDATE SET
+                   nb = e.nb + 1, derniere = now(), message = EXCLUDED.message, contexte = EXCLUDED.contexte,
+                   pile = EXCLUDED.pile, compte_id = EXCLUDED.compte_id, genre = EXCLUDED.genre,
+                   revenue = e.revenue OR e.resolue_le IS NOT NULL, resolue_le = NULL
+               RETURNING nb, lieu, source,
+                   alerte_le IS NULL OR alerte_le < now() - interval '24 hours' AS alerte_possible""",
+            (empreinte, source, genre, type_, message, lieu, contexte, pile, compte_id)).fetchone()
+        c.execute("INSERT INTO erreurs_fois (empreinte) VALUES (%s)", (empreinte,))
+        fois = c.execute("SELECT count(*) AS n FROM erreurs_fois WHERE empreinte = %s AND le > now() - interval '1 hour'",
+                         (empreinte,)).fetchone()["n"]
+    return {**r, "fois_heure": fois, "revenue_maintenant": bool(avant and avant["resolue_le"])}
+
+
+def erreur_alerte_envoyee(empreinte: str, revenue: bool = False) -> bool:
+    """Réserve la notification : une par empreinte et par 24 h (même si site et worker notent en même temps),
+    sauf `revenue` (elle était marquée résolue : on prévient de toute façon)."""
+    with sans_compte(), connect() as c:
+        return c.execute("UPDATE erreurs SET alerte_le = now() WHERE empreinte = %s "
+                         "AND (%s OR alerte_le IS NULL OR alerte_le < now() - interval '24 hours') RETURNING 1",
+                         (empreinte, revenue)).fetchone() is not None
+
+
+def erreurs_liste(vue: str = "bugs", limite: int = 200) -> list[dict]:
+    """vue : bugs (non résolus), pannes (services extérieurs, non résolues), resolues."""
+    with sans_compte(), connect() as c:
+        return c.execute(
+            """SELECT e.*, (SELECT count(*) FROM erreurs_fois f WHERE f.empreinte = e.empreinte
+                              AND f.le > now() - interval '24 hours') AS fois_24h, k.identifiant AS compte
+               FROM erreurs e LEFT JOIN comptes k ON k.id = e.compte_id
+               WHERE CASE %(vue)s WHEN 'resolues' THEN e.resolue_le IS NOT NULL
+                                  WHEN 'pannes' THEN e.genre = 'panne' AND e.resolue_le IS NULL
+                                  ELSE e.genre = 'bug' AND e.resolue_le IS NULL END
+               ORDER BY e.derniere DESC LIMIT %(limite)s""", {"vue": vue, "limite": limite}).fetchall()
+
+
+def erreurs_compter() -> dict:
+    """{"bugs", "pannes", "resolues", "nouveaux"} ; nouveaux : bugs non résolus vus depuis la dernière visite."""
+    with sans_compte(), connect() as c:
+        vu = c.execute("SELECT valeur FROM etat WHERE cle = 'erreurs_vu'").fetchone()
+        return c.execute(
+            """SELECT count(*) FILTER (WHERE genre = 'bug' AND resolue_le IS NULL) AS bugs,
+                      count(*) FILTER (WHERE genre = 'panne' AND resolue_le IS NULL) AS pannes,
+                      count(*) FILTER (WHERE resolue_le IS NOT NULL) AS resolues,
+                      count(*) FILTER (WHERE genre = 'bug' AND resolue_le IS NULL
+                                       AND derniere > coalesce(%s::timestamptz, '-infinity')) AS nouveaux
+               FROM erreurs""", (vu["valeur"] if vu else None,)).fetchone()
+
+
+def erreur_resoudre(empreinte: str | None = None, genre: str = "bug") -> int:
+    """« Résolue » : sort de la liste ; si elle revient, elle y retourne marquée « revenue ».
+    Sans empreinte : toutes celles du genre (bug ou panne) pas encore résolues."""
+    with sans_compte(), connect() as c:
+        if empreinte is None:
+            return c.execute("UPDATE erreurs SET resolue_le = now(), revenue = false "
+                             "WHERE resolue_le IS NULL AND genre = %s", (genre,)).rowcount
+        return c.execute("UPDATE erreurs SET resolue_le = now(), revenue = false WHERE empreinte = %s",
+                         (empreinte,)).rowcount
+
+
+def erreurs_effacer_resolues() -> int:
+    with sans_compte(), connect() as c:
+        return c.execute("DELETE FROM erreurs WHERE resolue_le IS NOT NULL").rowcount

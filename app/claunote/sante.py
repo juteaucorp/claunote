@@ -240,6 +240,8 @@ def boucle(arret: threading.Event, log=print):
                 db.sante_purger()
         except Exception as e:
             log(f"santé : mesure impossible ({e})")
+            from claunote import erreurs
+            erreurs.noter(e, "worker", "santé de la VM")
 
 
 def vue() -> dict:

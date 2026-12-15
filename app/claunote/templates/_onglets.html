@@ -11,6 +11,7 @@
 {% elif groupe == 'serveur' %}
   {% set liste = [('etat', '/etat', 'État', 0), ('ressources', '/etat/ressources', 'Ressources', '!' if disque_alerte() else 0),
                   ('sauvegardes', '/etat/sauvegardes', 'Sauvegardes', 0), ('analyses', '/analyses', 'Analyses', 'pause' if analyses_en_pause() else 0),
+                  ('erreurs', '/etat/erreurs', 'Erreurs', nb_erreurs_nouvelles()),
                   ('mise_a_jour', '/mise-a-jour', 'Mise à jour', nb_mises_a_jour())] %}
 {% else %}
   {% set liste = [] %}

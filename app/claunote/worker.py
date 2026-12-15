@@ -34,7 +34,7 @@ from pathlib import Path, PurePosixPath
 import httpx
 
 from claunote import memoire as memoire_ia   # mémoire perso de l'IA (« memoire » ci-dessous = dossier de travail)
-from claunote import (actualites, agent, supprimes, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
+from claunote import (actualites, agent, erreurs, supprimes, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, tags, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
@@ -1338,6 +1338,7 @@ def etape(nom: str, faire, *args):
         log(f"{nom} : arrêté depuis le site, les fichiers restent dans la file")
     except Exception as e:
         log(f"erreur ({nom}) : {e.__class__.__name__} : {e}")
+        erreurs.noter(e, "worker", nom)
     finally:
         activite(None)
     return None
@@ -2043,6 +2044,8 @@ def verification_boucle():
                 if not isinstance(e, pronote.PronoteEnPause):
                     noter_connexion_pronote()   # une connexion ratée a quand même frappé à la porte de Pronote
                 log(f"pronote{qui} : vérification rapide impossible : {e}")
+                if not isinstance(e, pronote.PronoteEnPause):
+                    erreurs.noter(e, "worker", "vérification Pronote", compte_id)
         ARRET.wait(60)
 
 
@@ -2106,6 +2109,7 @@ def cloudflare_boucle():
                 cloudflare.tour()
             except Exception as e:
                 log(f"cloudflare : relève impossible : {e}")
+                erreurs.noter(e, "worker", "relève Cloudflare")
         ARRET.wait(60)
 
 
@@ -2146,6 +2150,7 @@ def attendre_stockage() -> bool:
 def main():
     signal.signal(signal.SIGTERM, arreter)
     signal.signal(signal.SIGINT, arreter)
+    erreurs.installer_crochets("worker")   # fil qui plante sans que rien ne le rattrape : noté aussi
     while True:  # au démarrage de la VM, la base peut mettre quelques secondes à accepter les connexions
         try:
             db.init()

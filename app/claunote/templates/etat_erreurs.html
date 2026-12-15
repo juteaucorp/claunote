@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}Erreurs{% endblock %}
+{% block vivant %}remplacer{% endblock %}
+{% block contenu %}
+{% from "_onglets.html" import onglets %}
+{{ onglets('serveur', 'erreurs') }}
+<h1>Erreurs</h1>
+<p class="doux">Les plantages du site et du worker, <strong>regroupés par sorte</strong>. Une notification part quand un bug
+  revient {{ seuil }} fois en 1 h, ou quand une erreur marquée résolue revient.</p>
+{% if message %}<p class="carte">{{ message }}</p>{% endif %}
+
+<nav class="onglets-page" aria-label="Sortes d'erreurs">
+  <a href="?vue=bugs" class="{{ 'actif' if vue == 'bugs' }}">Bugs{% if nb.bugs %}{{ pastille(nb.bugs) }}{% endif %}</a>
+  <a href="?vue=pannes" class="{{ 'actif' if vue == 'pannes' }}">Pannes extérieures{% if nb.pannes %}{{ pastille(nb.pannes) }}{% endif %}</a>
+  <a href="?vue=resolues" class="{{ 'actif' if vue == 'resolues' }}">Résolues{% if nb.resolues %}{{ pastille(nb.resolues) }}{% endif %}</a>
+</nav>
+{% if vue == 'pannes' %}<p class="doux">Réseau, kDrive, Claude ou la base qui redémarre : pas un bug de Claunote, rien n'est notifié.</p>{% endif %}
+
+{% if liste %}
+<div class="liste-erreurs">
+  {% for e in liste %}
+  <details class="carte erreur {{ 'revenue' if e.revenue }}" id="e-{{ e.empreinte }}">
+    <summary>
+      <span class="ligne-haut"><strong>{{ e.type }}</strong>
+        {% if e.revenue %}<span class="etiquette alerte">revenue</span>{% endif %}
+        <span class="etiquette">{{ 'site' if e.source == 'site' else 'worker' }}</span></span>
+      <span class="message">{{ e.message or '(sans message)' }}</span>
+      <small class="doux">{{ e.nb }} fois{% if e.fois_24h %} · {{ e.fois_24h }} en 24 h{% endif %} · dernière {{ e.derniere|depuis }}
+        {% if e.lieu %} · <code>{{ e.lieu }}</code>{% endif %}</small>
+    </summary>
+    <dl class="infos">
+      {% if e.contexte %}<dt>Où</dt><dd>{{ e.contexte }}</dd>{% endif %}
+      <dt>Première fois</dt><dd>{{ heure(e.premiere) }}</dd>
+      <dt>Dernière fois</dt><dd>{{ heure(e.derniere) }}</dd>
+      {% if e.compte %}<dt>Compte</dt><dd>{{ e.compte }}</dd>{% endif %}
+      {% if e.resolue_le %}<dt>Résolue</dt><dd>{{ heure(e.resolue_le) }}</dd>{% endif %}
+    </dl>
+    {% if e.pile %}<pre class="pile">{{ e.pile }}</pre>{% endif %}
+    {% if not e.resolue_le %}
+    <form method="post" action="/etat/erreurs/resoudre" class="actions">
+      <input type="hidden" name="empreinte" value="{{ e.empreinte }}"><input type="hidden" name="vue" value="{{ vue }}">
+      <button class="petit">{{ icone('devoir', 16) }} Résolue</button>
+    </form>
+    {% endif %}
+  </details>
+  {% endfor %}
+</div>
+<p class="actions">
+  {% if vue == 'resolues' %}
+  <form method="post" action="/etat/erreurs/resoudre" data-confirmer="Effacer toutes les erreurs résolues ? Elles reviendront si elles se reproduisent." data-bouton="Effacer">
+    <input type="hidden" name="empreinte" value="effacer"><input type="hidden" name="vue" value="resolues">
+    <button class="petit danger">{{ icone('corbeille', 16) }} Effacer les résolues</button></form>
+  {% else %}
+  <form method="post" action="/etat/erreurs/resoudre" data-confirmer="Marquer toutes ces erreurs comme résolues ?" data-bouton="Tout marquer résolu">
+    <input type="hidden" name="empreinte" value=""><input type="hidden" name="vue" value="{{ vue }}">
+    <button class="petit">Tout marquer résolu</button></form>
+  {% endif %}
+</p>
+{% else %}
+<div class="carte vide"><span class="vide-icone">{{ icone('devoir', 24) }}</span>
+  <p class="doux">{% if vue == 'bugs' %}Aucun bug en cours.{% elif vue == 'pannes' %}Aucune panne extérieure en cours.{% else %}Aucune erreur résolue.{% endif %}</p></div>
+{% endif %}
+
+<style>
+  .liste-erreurs { display: flex; flex-direction: column; gap: 10px; }
+  details.erreur summary { cursor: pointer; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  details.erreur summary::-webkit-details-marker { display: none; }
+  details.erreur.revenue { border-color: var(--alerte); }
+  .ligne-haut { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .erreur .message { overflow-wrap: anywhere; color: var(--texte); font-weight: 400; }
+  .etiquette { font-size: .78rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--bord); color: var(--texte-doux, inherit); }
+  .etiquette.alerte { border-color: var(--alerte); color: var(--alerte); }
+  .erreur .infos { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 12px 0; }
+  .erreur .infos dt { color: var(--texte-doux, inherit); }
+  .erreur .infos dd { margin: 0; overflow-wrap: anywhere; }
+  .pile { max-height: 320px; overflow: auto; font-size: .8rem; padding: 10px; border-radius: 10px; background: var(--fond-doux); white-space: pre; }
+</style>
+{% endblock %}

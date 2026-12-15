@@ -32,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
-from claunote import (balises, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
+from claunote import (balises, erreurs, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
                       stockage_local, tags, turnstile, verrou, version)
@@ -482,6 +482,7 @@ async def en_tetes_securite(request: Request, call_next):
         r = await call_next(request)
     except Exception as e:
         securite.erreur_serveur(request, f"{type(e).__name__}: {e}"[:300])
+        erreurs.noter(e, "site", f"{request.method} {request.url.path}"[:300])   # page Serveur › Erreurs
         r = Response("Erreur du serveur : réessaie dans un instant.", status_code=500)
     else:
         if r.status_code == 500:
@@ -754,6 +755,8 @@ templates.env.globals["contact"] = (os.environ.get("CLAUNOTE_CONTACT") or "").st
 templates.env.globals["disque_admin"] = lambda: disque.etat() if comptes.est_admin(moi()) else None
 templates.env.globals["disque_alerte"] = lambda: (disque.etat() or {}).get("niveau") in ("attention", "critique")
 templates.env.globals["nb_mises_a_jour"] = maj.disponibles
+templates.env.globals["nb_erreurs_nouvelles"] = lambda: (_sans_erreur(db.erreurs_compter) or {}).get("nouveaux", 0) \
+    if comptes.est_admin(moi()) else 0
 templates.env.globals["nb_actualites"] = lambda: db.nb_actualites_nouvelles()
 
 
@@ -5714,6 +5717,34 @@ def _sante_et_sauvegardes() -> dict:
             "restauration_demandee": db.etat_valeur(restauration.DEMANDE) is not None,
             "sauvegarde_kdrive": kdrive_seul.etat_sauvegarde(), "sauvegarde_active": kdrive_seul.actif(),
             "restauration_intervalle": restauration.INTERVALLE.days}
+
+
+@app.get("/etat/erreurs", response_class=HTMLResponse)
+def page_erreurs(request: Request, vue: str = "bugs", message: str = ""):
+    """Serveur › Erreurs : plantages du site et du worker regroupés par sorte (erreurs.py)."""
+    vue = vue if vue in ("bugs", "pannes", "resolues") else "bugs"
+    nb = _sans_erreur(db.erreurs_compter) or {}
+    liste = _sans_erreur(lambda: db.erreurs_liste(vue)) or []
+    if not apercu_en_cours():
+        db.etat_ecrire("erreurs_vu", dt.datetime.now(dt.timezone.utc).isoformat())
+    r = templates.TemplateResponse(request, "etat_erreurs.html", {
+        "vue": vue, "nb": nb, "liste": liste, "heure": _heure_fr, "seuil": erreurs.SEUIL, "message": message[:200]})
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.post("/etat/erreurs/resoudre")
+def resoudre_erreur(request: Request, empreinte: str = Form(""), vue: str = Form("bugs")):
+    """« Résolue » (une, ou toutes celles de la vue si pas d'empreinte) ; « Effacer les résolues »."""
+    if empreinte == "effacer":
+        n = db.erreurs_effacer_resolues()
+        texte = f"{n} erreur{'s' if n > 1 else ''} effacée{'s' if n > 1 else ''}."
+    else:
+        n = db.erreur_resoudre(empreinte[:16] or None, "panne" if vue == "pannes" else "bug")
+        texte = "Marquée résolue : si elle revient, elle repasse ici." if empreinte else f"{n} marquée(s) résolue(s)."
+    securite.noter("erreurs_resolues", request, f"{empreinte or 'toutes'} ({n})")
+    vue = vue if vue in ("bugs", "pannes", "resolues") else "bugs"
+    return RedirectResponse("/etat/erreurs?" + urlencode({"vue": vue, "message": texte}), status_code=303)
 
 
 @app.post("/etat/restauration", response_class=HTMLResponse)
