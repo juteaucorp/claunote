@@ -9,7 +9,7 @@ plus a news feed sorted for you. Self-hosted on your own server.**
 
 [![Tests](https://github.com/juteaucorp/claunote/actions/workflows/tests.yml/badge.svg)](https://github.com/juteaucorp/claunote/actions/workflows/tests.yml)
 [![CodeQL](https://github.com/juteaucorp/claunote/actions/workflows/codeql.yml/badge.svg)](https://github.com/juteaucorp/claunote/actions/workflows/codeql.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-f97316)](LICENSE)
+[![License: personal use only](https://img.shields.io/badge/license-personal%20use%20only-f97316)](LICENSE)
 <br>
 [![Python 3.15](https://img.shields.io/badge/python-3.15-3776ab?logo=python&logoColor=white)](app/Dockerfile)
 [![Node 26 LTS](https://img.shields.io/badge/node-26_LTS-5fa04e?logo=nodedotjs&logoColor=white)](pronote/Dockerfile)
@@ -233,4 +233,9 @@ use **[private reporting](SECURITY.md)** rather than a public issue.
 
 ## License
 
-[MIT](LICENSE) · Made in France 🇫🇷 for students.
+Copyright © 2026 Antonin Juteau. **Free for individuals, for personal and non-commercial use only** (your own
+studies, at home). **Companies and organizations** (schools included) need a commercial license: contact the
+author through [GitHub](https://github.com/ctrljuteau). Full terms: [LICENSE](LICENSE). Versions published before
+15 December 2026 remain under the MIT License.
+
+Made in France 🇫🇷 for students.

@@ -38,4 +38,6 @@ cd ../pronote && npm ci && npm test    # service Pronote
 
 ## Licence
 
-En contribuant, tu acceptes que ton code soit publié sous la [licence MIT](LICENSE).
+Claunote est sous une [licence d'usage personnel et non commercial](LICENSE) (les entreprises ont besoin d'une
+licence commerciale). En contribuant, tu garantis avoir le droit de proposer ton code et tu acceptes que
+l'auteur puisse le publier sous cette licence comme sous une licence commerciale (article 5 de la licence).
