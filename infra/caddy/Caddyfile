@@ -27,6 +27,8 @@ https://{$CLAUNOTE_HOTE} {
 	# Le site redémarre (mise à jour) : jusqu'à 5 s d'attente pour qu'il revienne avant de répondre
 	reverse_proxy web:8000 {
 		lb_try_duration 5s
+		# Envoi immédiat : temps réel des pages (GET /evenements, flux SSE), réponses de l'IA au fil de l'eau
+		flush_interval -1
 		# Par le VPN, une requête n'arrive jamais de Cloudflare : ses en-têtes cf-* sont retirés (sinon un client
 		# du VPN se faisait passer pour Internet et pouvait fermer les connexions par Internet ou bannir Caddy).
 		header_up -Cf-Connecting-Ip

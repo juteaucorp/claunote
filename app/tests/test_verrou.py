@@ -163,7 +163,7 @@ def test_cadenas_ferme_par_defaut_puis_ouvert_2_min(verrouille, monkeypatch):
         r = verrouille.get(chemin, headers=NAV)
         assert 'id="verrou"' not in r.text, chemin
     assert 'class="bouton-icone cadenas cadenas-ouvert"' in r.text and re.search(r'cadenas-temps[^>]*>[12]:\d\d<', r.text)
-    assert "location.reload" in r.text   # page d'admin rechargée quand il se referme
+    assert '"verrou": "page"' in r.text   # page d'admin rechargée quand il se referme (static/site.js)
     # 2 min plus tard (durée fixe) : refermé
     monkeypatch.setattr(time, "time", lambda vrai=time.time: vrai() + verrou.OUVERT + 1)
     assert 'id="verrou"' in verrouille.get("/etat/ressources", headers=NAV).text

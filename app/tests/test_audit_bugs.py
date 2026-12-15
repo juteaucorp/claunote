@@ -52,7 +52,7 @@ def test_campagne_garde_les_pannes_de_claude_pour_le_worker(worker, monkeypatch,
 
 
 def test_actualites_jamais_prechargee():
-    tpl = (TEMPLATES / "base.html").read_text()
+    tpl = (TEMPLATES.parent / "static" / "site.js").read_text()   # sorti de base.html (A6)
     bloc = tpl[tpl.index("const precharger"):tpl.index("sw.postMessage({ precharger")]
     assert re.search(r'a\.pathname === "/actualites"\) return', bloc)
 
