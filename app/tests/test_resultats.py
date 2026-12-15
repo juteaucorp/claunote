@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 from claunote import db, resultats
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+from tests.conftest import patcher_site
 
 P = ZoneInfo("Europe/Paris")
 MAINTENANT = dt.datetime(2027, 3, 10, 12, tzinfo=P)
@@ -163,7 +164,7 @@ def test_page_resultats_reservee_au_droit_agenda(anonyme):
 
 def test_reglage_rythme_pronote(client, monkeypatch):
     from claunote import main, pronote
-    monkeypatch.setattr(main, "_noter_reglage", lambda *a: None)
+    patcher_site(monkeypatch, "_noter_reglage", lambda *a: None)
     r = client.post("/reglages/installation/pronote-rythme", data={"minutes": "60"}, follow_redirects=False)
     assert r.status_code == 303 and pronote.intervalle_verification() == 60
     assert client.post("/reglages/installation/pronote-rythme", data={"minutes": "10"}).status_code == 400

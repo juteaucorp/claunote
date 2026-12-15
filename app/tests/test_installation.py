@@ -7,6 +7,7 @@ import pytest
 from claunote import agent, db, installation, main, maj, reglages
 from tests.test_comptes import _creer, _inviter
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+from tests.conftest import patcher_site
 
 JETON_CLAUDE = "sk-ant-oat01-" + "x" * 40
 
@@ -23,7 +24,7 @@ def base_reglages(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "reglage_effacer", lambda cle: lignes.pop(cle, None))
     for r in reglages.CATALOGUE:
         monkeypatch.delenv(r.cle, raising=False)
-    monkeypatch.setattr(main, "INBOX_ID", main.INBOX_ID)
+    patcher_site(monkeypatch, "INBOX_ID", main.INBOX_ID)
     monkeypatch.setattr(main, "ETUDES_ID", main.ETUDES_ID)
     monkeypatch.setattr(agent, "ENV_FORFAIT", agent.ENV_FORFAIT)
     monkeypatch.setattr(maj, "DOSSIER", tmp_path)

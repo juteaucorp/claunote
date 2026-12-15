@@ -8,7 +8,7 @@ import random
 import pytest
 
 from claunote import auth, comptes, db, duel
-from claunote import main as site
+from claunote.pages import reviser as site
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
 
 QUESTIONS = [{"question": f"Q{i} ?", "choix": ["a", "b", "c"], "reponse": i % 3, "explication": f"car {i}",

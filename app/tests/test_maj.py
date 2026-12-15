@@ -5,6 +5,7 @@ import pytest
 
 from claunote import maj
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+from tests.conftest import patcher_site
 
 
 @pytest.fixture
@@ -124,7 +125,7 @@ def test_action_coupee_net_par_un_redemarrage(client, dossier):
 
 def test_bandeau_worker_pendant_une_mise_a_jour(client, dossier, monkeypatch):
     from claunote import main
-    monkeypatch.setattr(main, "etat_service", lambda: {"connu": True, "vivant": False, "vu": dt.datetime.now(dt.timezone.utc)})
+    patcher_site(monkeypatch, "etat_service", lambda: {"connu": True, "vivant": False, "vu": dt.datetime.now(dt.timezone.utc)})
     (dossier / "action-vu").write_text(dt.datetime.now(dt.timezone.utc).isoformat())
     texte, detail, _ = main.bandeau_service()
     assert "Mise à jour en cours" in texte and "docker" not in detail

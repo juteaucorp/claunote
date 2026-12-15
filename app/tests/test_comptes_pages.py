@@ -7,6 +7,7 @@
 from claunote import comptes, db, main
 from tests.test_comptes import _creer, _inviter
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+from claunote.pages import administration as pages_administration
 
 
 def test_la_liste_passe_avant_le_formulaire(client, faux_comptes):
@@ -20,7 +21,7 @@ def test_la_liste_passe_avant_le_formulaire(client, faux_comptes):
 def test_page_inviter_modeles_et_jetons(client, faux_comptes):
     page = client.get("/comptes/inviter").text
     assert 'name="modele"' in page and "Personnaliser les droits" in page and "Aucun jeton en cours" in page
-    for m, (nom, aide, droits) in main.MODELES_INVITATION.items():
+    for m, (nom, aide, droits) in pages_administration.MODELES_INVITATION.items():
         assert all(d in comptes.DROITS for d in droits)
         assert f'value="{m}"' in page
     assert 'data-forfait="aucun"' in page and 'data-forfait="demande"' in page   # Lecture seule : sans IA

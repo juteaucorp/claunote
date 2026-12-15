@@ -7,13 +7,14 @@ from claunote import comptes, db, main, verrou
 from tests.test_comptes_pages import _creer, _inviter
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
 from tests.test_verrou import NAV, _bon, chiffrement_factice, verrouille  # noqa: F401
+from tests.conftest import patcher_site
 
 LIMITE = ("Limite de ton forfait Claude atteinte : l'IA reprend vers 16 h 41.", "Rien n'est perdu.", True)
 
 
 @pytest.fixture
 def en_pause(monkeypatch):
-    monkeypatch.setattr(main, "bandeau_service", lambda: LIMITE)
+    patcher_site(monkeypatch, "bandeau_service", lambda: LIMITE)
     monkeypatch.setattr(db, "bilan_ia", lambda *a, **k: [])
 
 

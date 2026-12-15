@@ -6,6 +6,7 @@ import pytest
 
 from claunote import auth, comptes, db, main, notes, supprimes
 from tests.test_site import DOC, anonyme, client  # noqa: F401  (fixtures du site)
+from claunote.pages import reviser as pages_reviser
 
 MAINTENANT = dt.datetime(2026, 11, 26, 10, 0, tzinfo=dt.timezone.utc)
 
@@ -271,7 +272,7 @@ def test_recherche_du_site_et_chat(client, carnet, monkeypatch):
     monkeypatch.setattr(main.index, "vecteur_question", lambda q: None)
     jeton = main._moi.set({"id": 1, "role": "admin"})
     try:
-        passages = main._passages("trunk ?", {"niveau": None, "matiere": None})
+        passages = pages_reviser._passages("trunk ?", {"niveau": None, "matiere": None})
     finally:
         main._moi.reset(jeton)
     assert passages[0]["document_id"] == -1 and passages[0]["titre"] == "Ta note : Trunk"
@@ -437,7 +438,7 @@ def test_page_revision_cite_les_notes(client, carnet, monkeypatch):
     page = client.get("/revision/5").text
     assert '<a href="/notes/1">[D2]</a>' in page                     # le repère de la note mène à la note
     assert "📝 Oral du prof" in page and "et tes notes" in page
-    assert main._sources({"D1": 1, "D2": -1})[-1] == "Note : Oral du prof"
+    assert pages_reviser._sources({"D1": 1, "D2": -1})[-1] == "Note : Oral du prof"
 
 
 def test_sujet_precis():

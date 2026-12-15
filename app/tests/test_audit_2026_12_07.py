@@ -12,6 +12,7 @@ import pytest
 from claunote import agent, cles, main, reseau
 from tests.test_raccourci import _jeton
 from tests.test_site import anonyme, client  # noqa: F401 (fixtures)
+from claunote.pages import acces as pages_acces
 
 
 # --- Claude ne lit que SON dossier de travail ---------------------------------------------------------------------
@@ -120,7 +121,7 @@ def test_raccourci_note_chunked_borne(client, monkeypatch):  # noqa: F811
 
 
 def test_raccourci_envoi_multipart_chunked_borne(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "SCAN_MAX", 1000)
+    monkeypatch.setattr(pages_acces, "SCAN_MAX", 1000)
     jeton = _jeton(client)
     client.cookies.clear()
     corps = (b"--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.pdf\"\r\n"

@@ -7,6 +7,7 @@ import zipfile
 from claunote import collage, lecture, main
 from tests.test_notes import FaussesNotes  # noqa: F401
 from tests.test_site import DOC, anonyme, client  # noqa: F401  (fixtures du site)
+from claunote.pages import notes as pages_notes
 
 # Ce que Word (Windows) met vraiment dans le presse-papiers, en plus court
 WORD = """<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0}</style>
@@ -132,7 +133,7 @@ def test_routes_coller_et_importer(client, monkeypatch):
 
 def test_editeur_a_les_outils(client, monkeypatch):
     FaussesNotes().installer(monkeypatch)
-    monkeypatch.setattr(main, "_matieres_note", lambda: [])
+    monkeypatch.setattr(pages_notes, "_matieres_note", lambda: [])
     r = client.get("/notes/nouvelle")
     assert r.status_code == 200
     for x in ('id="bouton-tableau"', 'id="bouton-word"', 'id="editeur-tableau"', "/notes/coller", "/notes/importer"):
@@ -265,6 +266,6 @@ def test_docx_docling_demande_les_balises(tmp_path, monkeypatch):
 
 def test_editeur_bouton_souligne(client, monkeypatch):
     FaussesNotes().installer(monkeypatch)
-    monkeypatch.setattr(main, "_matieres_note", lambda: [])
+    monkeypatch.setattr(pages_notes, "_matieres_note", lambda: [])
     r = client.get("/notes/nouvelle")
     assert 'data-md="souligne"' in r.text and 'souligne: ["<u>", "</u>"' in r.text and 'u: "souligne"' in r.text

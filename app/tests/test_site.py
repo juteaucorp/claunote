@@ -5,6 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from claunote import appareils, db, main, securite, supprimes
+from claunote.pages import acces as pages_acces
+from claunote.pages import reviser as pages_reviser
+from tests.conftest import patcher_site
 
 DOC = {"id": 1, "kdrive_id": 77, "nom": "2025-03-12_vlan.pdf", "statut": "classe", "titre": "Les VLAN",
        "niveau": "BTS1", "matiere": "Réseaux", "type": "TP", "chapitre": "Commutation",
@@ -216,7 +219,7 @@ def test_revision_avec_fichiers_joints(client, monkeypatch):
     r = client.post("/reviser", data={"genre": "fiche", "niveau_matiere": "BTS1|Réseaux"},
                     files=[("pieces", ("virus.exe", b"MZ", "application/octet-stream"))])
     assert r.status_code == 400 and "virus.exe" in r.text
-    monkeypatch.setattr(main, "MAX_PIECE", 3)
+    patcher_site(monkeypatch, "MAX_PIECE", 3)
     r = client.post("/reviser", data={"genre": "fiche", "niveau_matiere": "BTS1|Réseaux"},
                     files=[("pieces", ("gros.pdf", b"%PDF-1.4", "application/pdf"))])
     assert r.status_code == 400
@@ -298,7 +301,7 @@ def test_deposer_garde_les_dossiers(client, monkeypatch):
             return {"id": 1}
 
     monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: FauxKD()))
-    monkeypatch.setattr(main, "INBOX_ID", 10)
+    patcher_site(monkeypatch, "INBOX_ID", 10)
     fichiers = [("fichiers", ("Terminale/Maths/suites.pdf", b"%PDF-1", "application/pdf")),
                 ("fichiers", ("Terminale/Maths/cours2.pdf", b"%PDF-2", "application/pdf")),
                 ("fichiers", ("config.yml", b"x", "text/plain")),
@@ -329,7 +332,7 @@ def test_deposer_un_tres_gros_fichier_par_morceaux(client, monkeypatch):
             faits.append(("flux", nom, taille, fichier.read(3)))
 
     monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: FauxKD()))
-    monkeypatch.setattr(main, "GROS_FICHIER", 10)
+    patcher_site(monkeypatch, "GROS_FICHIER", 10)
     client.post("/deposer?paquet=1", files=[("fichiers", ("annee-bts1.pdf", b"%PDF-" + b"x" * 50, "application/pdf")),
                                             ("fichiers", ("petit.pdf", b"%PDF", "application/pdf"))])
     assert faits == [("flux", "annee-bts1.pdf", 55, b"%PD"), ("upload", "petit.pdf")]
@@ -972,9 +975,9 @@ def test_explication_erreur():
 
 def test_installer_et_certificat_sans_connexion(anonyme, monkeypatch, tmp_path):
     monkeypatch.setenv("CLAUNOTE_HOTE", "10.8.0.5")
-    monkeypatch.setattr(main, "CA", tmp_path / "root.crt")
-    monkeypatch.setattr(main, "CA_URL", "http://127.0.0.1:9/root.crt")   # Caddy absent
-    monkeypatch.setitem(main._ca_cache, "pem", None)
+    monkeypatch.setattr(pages_acces, "CA", tmp_path / "root.crt")
+    monkeypatch.setattr(pages_acces, "CA_URL", "http://127.0.0.1:9/root.crt")   # Caddy absent
+    monkeypatch.setitem(pages_acces._ca_cache, "pem", None)
     r = anonyme.get("/installer")
     assert r.status_code == 200 and "https://10.8.0.5/" in r.text and "pas encore créé" in r.text
     assert anonyme.get("/certificat.crt").status_code == 404
@@ -991,8 +994,8 @@ def test_installer_par_cloudflare_sans_certificat(anonyme, monkeypatch, tmp_path
     """Par l'adresse Internet (Cloudflare fournit le HTTPS) : pas d'étape certificat, et le certificat n'est pas servi."""
     monkeypatch.setenv("CLAUNOTE_TUNNEL_APPAREILS", "0")
     monkeypatch.setenv("CLAUNOTE_HOTE", "10.8.0.5")
-    monkeypatch.setattr(main, "CA", tmp_path / "root.crt")
-    monkeypatch.setitem(main._ca_cache, "pem", None)
+    monkeypatch.setattr(pages_acces, "CA", tmp_path / "root.crt")
+    monkeypatch.setitem(pages_acces._ca_cache, "pem", None)
     (tmp_path / "root.crt").write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
     cf = {"cf-ray": "abc-CDG", "cf-ipcountry": "FR"}
     r = anonyme.get("/installer", headers=cf)
@@ -1372,7 +1375,7 @@ def test_demander_repli_sans_ia_si_limite(chat, monkeypatch):
 
 
 def test_demander_ia_en_pause_repond_sans_ia(chat, monkeypatch):
-    monkeypatch.setattr(main, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
+    patcher_site(monkeypatch, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
     monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     assert chat.msgs[2]["role"] == "local"
@@ -1510,7 +1513,7 @@ def test_demander_local_doute_claude_verifie(chat, monkeypatch):
 
 
 def test_demander_claude_en_pause_le_local_repond(chat, monkeypatch):
-    monkeypatch.setattr(main, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
+    patcher_site(monkeypatch, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
     _local_pret(monkeypatch, "Je crois que oui.", confiance=0.5, aide=True)
     monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
@@ -1572,17 +1575,17 @@ def test_reponse_locale_gardee_si_claude_ne_peut_pas_verifier(client, monkeypatc
     """Contrôle par Claude impossible (panne, limite) : la réponse du modèle local reste, marquée non vérifiée."""
     from claunote import agent, question
     ecrit = []
-    monkeypatch.setattr(main, "_passages", lambda q, conv, n=10: [])
-    monkeypatch.setattr(main, "_agenda_texte", lambda: "")
-    monkeypatch.setattr(main, "_local_libre", lambda: None)
-    monkeypatch.setattr(main, "_claude_en_pause", lambda: None)
+    monkeypatch.setattr(pages_reviser, "_passages", lambda q, conv, n=10: [])
+    monkeypatch.setattr(pages_reviser, "_agenda_texte", lambda: "")
+    monkeypatch.setattr(pages_reviser, "_local_libre", lambda: None)
+    patcher_site(monkeypatch, "_claude_en_pause", lambda: None)
     monkeypatch.setattr(main.local, "reglages", lambda: {"mode": "local"})
     monkeypatch.setattr(main.local, "CONTROLE", 1.0)                       # contrôle à chaque fois
     monkeypatch.setattr(question, "repondre_local", lambda *a: {"reponse": "Un VLAN segmente.", "reperes": {},
                                                                 "confiance": 0.9, "aide": False})
     monkeypatch.setattr(question, "repondre_ia", lambda *a: (_ for _ in ()).throw(agent.ClaudeIndisponible("panne")))
     monkeypatch.setattr(db, "maj_message", lambda *a, **k: ecrit.append((a, k)))
-    main._repondre_ia(9, "C'est quoi un VLAN ?", {"niveau": None, "matiere": None}, [])
+    pages_reviser._repondre_ia(9, "C'est quoi un VLAN ?", {"niveau": None, "matiere": None}, [])
     (msg_id, statut, contenu, *_), k = ecrit[-1]
     assert statut == "pret" and "non vérifiée par Claude" in contenu and "Un VLAN segmente." in contenu
     assert k["modele"] == "local" and "non vérifié" in k["detail"]
@@ -2027,7 +2030,7 @@ def test_profil_de_page_pour_l_admin_seulement(client, faux_comptes):
     r = client.get("/bibliotheque?profil=1")
     assert r.status_code == 200 and "pyinstrument" in r.text.lower() and r.headers["cache-control"] == "no-store"
     assert "BTS1" not in r.text   # le rapport, pas la page
-    assert "main.py" in r.text and "bibliotheque" in r.text   # la page `def` est mesurée dans son propre fil (threadpool)
+    assert "cours.py" in r.text and "bibliotheque" in r.text   # la page `def` est mesurée dans son propre fil (threadpool)
     from claunote import auth, comptes
     i = faux_comptes.creer_compte("camille", auth.hacher("motdepasse-camille"), "invite", ["bibliotheque"])
     faux_comptes.comptes[i]["conditions_version"] = comptes.CONDITIONS_VERSION
