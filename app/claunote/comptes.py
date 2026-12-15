@@ -16,7 +16,7 @@ import secrets
 import time
 from contextlib import contextmanager
 
-from claunote import agent, auth, db
+from claunote import agent, auth, db, fonctions
 
 DROITS = {
     "bibliotheque": ("Cours", "Voir et chercher dans ses cours"),
@@ -64,7 +64,7 @@ PAGES = [
     ("/health", "admin"),   # état de kDrive avec le texte d'erreur : rien à montrer aux invités
     # Serveur (État, Ressources, Sauvegardes…) et le bouton « Réessayer » de Claude : admin seulement (avant : la page État
     # était ouverte à tous et le bandeau de panne y menait chaque compte)
-    ("/claude/reessayer", "admin"), ("/etat", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
+    ("/claude/reessayer", "admin"), ("/etat", "admin"), ("/installation", "admin"), ("/reglages/installation", "admin"), ("/reglages/fonctionnalites", "admin"), ("/organiser/matieres", "organiser"), ("/actualites/defaut", "admin"), ("/actualites/sources", "actualites"),
     ("/deposer", "deposer"), ("/raccourci", "deposer"),
     ("/import", "organiser"),   # chacun trie ses propres dépôts (fichiers inutiles, scans, documents personnels)
     ("/a-verifier", "organiser"), ("/organiser", "organiser"), ("/hors-cours", "bibliotheque"),
@@ -72,7 +72,8 @@ PAGES = [
     ("/formule", "reviser"), ("/cartes", "reviser"), ("/archives", "reviser"), ("/progression", "reviser"),
     # Chacun relie SON Pronote (un jeton par compte dans le service) : le droit « agenda » suffit
     ("/agenda", "agenda"), ("/actualites", "actualites"),
-    ("/bibliotheque", "bibliotheque"), ("/liste/tags", "organiser"), ("/liste", "bibliotheque"), ("/recherche", "bibliotheque"),
+    ("/bibliotheque", "bibliotheque"), ("/liste/tags", "organiser"), ("/liste", "bibliotheque"),
+    # /recherche : tout compte connecté ; elle ne cherche que dans les rubriques qu'il peut ouvrir (recherche.py)
     ("/piece/", "reviser"), ("/notes", "notes"), ("/partages/note", "notes"),
     ("/partages/revision", "reviser"), ("/partages/campagne", "reviser"), ("/partages", "bibliotheque"),
 ]
@@ -163,6 +164,8 @@ def est_admin(compte: dict | None) -> bool:
 def peut(compte: dict | None, droit: str | None) -> bool:
     if droit is None:
         return bool(compte)
+    if fonctions.droit_coupe(droit):   # fonctionnalité coupée par l'admin (fonctions.py) : pour tout le monde
+        return False
     if est_admin(compte):
         return True
     return bool(compte) and droit != "admin" and droit in (compte.get("droits") or [])

@@ -1,7 +1,12 @@
 {% extends "base.html" %}
-{% block titre %}Accès réservé{% endblock %}
+{% block titre %}{{ 'Page introuvable' if coupee else 'Accès réservé' }}{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
+{% if coupee %}
+{# Fonctionnalité coupée par l'admin (fonctions.py) : rien n'en dit le nom, comme une page qui n'existe pas #}
+<h1>Page introuvable</h1>
+<div class="carte"><p>Cette page n'existe pas sur ce site.</p><p><a href="/">Retour à l'accueil</a></p></div>
+{% else %}
 <h1>Accès réservé</h1>
 <div class="carte">
   {% if droit %}
@@ -12,4 +17,5 @@
   <p class="doux">Demande-le à l'admin qui t'a invité : il règle les droits de chaque compte dans Réglages → Comptes.</p>
   <p><a href="/">Retour à l'accueil</a></p>
 </div>
+{% endif %}
 {% endblock %}

@@ -152,6 +152,8 @@ def recherche(request: Request, q: str = "", page: str = "", dans: str = ""):
     « Tout » : les meilleurs de chaque rubrique ; une rubrique ouverte (`dans`) : tous ses résultats. Cours :
     résultats exacts (tous les mots) par pages de 30, sans limite, puis « aussi en rapport » (passages proches)."""
     rubriques = recherche_globale.rubriques(moi())
+    if not rubriques:   # aucune rubrique ouverte à ce compte (droits, fonctionnalités coupées) : pas de recherche
+        raise HTTPException(404)
     dans = dans if dans in dict(rubriques) else ""
     page = max(_entier_ou_rien(page) or 1, 1) if dans == "cours" else 1
     contexte = {"q": q, "dans": dans, "rubriques_recherche": rubriques, "trouves": {}, "sections": {}, "resultats": [],

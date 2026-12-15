@@ -107,7 +107,9 @@ def cle(nom: str, compte_id: int | None = None) -> str:
 def comptes_relies() -> list[int]:
     """Comptes dont le worker suit le Pronote : l'admin d'origine, et chaque compte actif qui a le droit Agenda
     (un compte qui n'a pas relié le sien est vite passé : le service répond « pas connecté »)."""
-    from claunote import comptes
+    from claunote import comptes, fonctions
+    if not fonctions.active("scolarite"):   # coupée par l'admin : plus aucune connexion à Pronote ni au lien iCal
+        return []
     autres = [k["id"] for k in db.comptes() if k["id"] != 1 and comptes.utilisable(k) and comptes.peut(k, "agenda")]
     return [1, *autres]
 

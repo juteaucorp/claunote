@@ -36,7 +36,7 @@ import psycopg
 from psycopg import sql
 
 from claunote import memoire as memoire_ia   # mémoire perso de l'IA (« memoire » ci-dessous = dossier de travail)
-from claunote import (actualites, agent, erreurs, supprimes, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
+from claunote import (actualites, agent, erreurs, fonctions, supprimes, journal, autres_matieres, cloudflare, coherence, comptes, db, decoupage, demandes_ia, disque, emploi_du_temps, formations, importation, index, kdrive_seul, lecture, plafond, restauration, sante, local, modeles,
                       ical, notes, notifications, ocr, pdf, points, pronote, rangement, reglages, ressources, revision, sensible,
                       stockage_local, tags, version)
 from claunote.agent import (NIVEAUX, ClaudeDeconnecte, ClaudeIndisponible, ErreurAgent, Interrompu, LimiteAtteinte,
@@ -828,8 +828,8 @@ def notes_de_revision(rev: dict, docs: list[dict]) -> list[dict]:
     compte_id = rev.get("compte_id")
     try:
         compte = comptes.trouver(compte_id) if compte_id else None
-        if compte_id and not comptes.peut(compte, "notes"):
-            return []
+        if (compte_id and not comptes.peut(compte, "notes")) or not fonctions.active("notes"):
+            return []   # sans le droit, ou Notes coupées par l'admin : l'IA ne les lit plus
         matieres = list(dict.fromkeys((d.get("niveau"), d["matiere"]) for d in docs if d.get("matiere")))
         sujet = notes.sujet_precis(rev.get("sujet"), [m for _, m in matieres])
         lues = db.notes_pour_revision([d["id"] for d in docs], matieres, sujet, rev.get("note_ids") or [],
@@ -1312,7 +1312,9 @@ def _synchro_compte(compte_id: int) -> tuple[bool, bool]:
         if r["connecte"]:
             log(f"pronote{qui} : {r['evenements']} évaluation(s)/devoir(s), {len(r['preparees'])} révision(s) lancée(s)"
                 + (f", erreurs : {r['erreurs']}" if r["erreurs"] else ""))
-            b = pronote.importer_documents(KDrive.from_env(), INBOX_ID, compte_id=compte_id)
+            # Cours coupés par l'admin : les documents des profs ne sont plus déposés (ils le seront au retour)
+            b = pronote.importer_documents(KDrive.from_env(), INBOX_ID, compte_id=compte_id) \
+                if fonctions.active("cours") else None
             with db.pour_compte(compte_id):
                 notifications.apres_synchro_pronote(b["deposes"] if b else 0, compte_id)
             if b:
@@ -1902,18 +1904,29 @@ def tour(kd: KDrive, dernier_nettoyage: float) -> float:
     # Oraux, fiches, quiz, campagnes, référentiels : fil prioritaire (fil_prioritaire), jamais derrière ce tour.
     # Comptes supprimés, désactivés ou expirés : leurs reclassements en file ne partent plus sur le forfait de l'admin
     etape("comptes inactifs", db.arreter_travaux_comptes_inactifs)
-    if CLAUDE.disponible():
+    # Cours coupés par l'admin (fonctions.py) : plus de dépôt analysé, rangé ni reclassé ; les fichiers attendent
+    # dans l'inbox et la file reste en base (repris quand l'admin rallume). L'entretien du stockage continue.
+    cours = fonctions.active("cours")
+    if CLAUDE.disponible() and cours:
         etape("tags des cours", etiqueter_en_attente)   # fond : quelques matières par tour
-    if (CLAUDE.disponible() or not local.disponible()) and not ARRET.is_set() and not PAUSE.is_set():
+    if cours and (CLAUDE.disponible() or not local.disponible()) and not ARRET.is_set() and not PAUSE.is_set():
         etape("reclassements", reclasser_en_attente)
     if not KDRIVE.disponible() or ARRET.is_set():
         indexer_si_calme()   # l'index ne dépend pas de kDrive : il avance même pendant une panne
         return dernier_nettoyage
-    etape("rangement", ranger_en_attente, kd)
-    etape("PDF des révisions", pdf_manquants, kd)
+    if cours:
+        etape("rangement", ranger_en_attente, kd)
+    if fonctions.active("revisions"):
+        etape("PDF des révisions", pdf_manquants, kd)
     etape("corbeille kDrive", vider_corbeille, kd)
     etape("kDrive seul", kdrive_seul.entretien, kd, ETUDES_ID, racine, log, ARRET)   # pièces, notes, sauvegarde
     etape("test de restauration", restauration.entretien, kd, ETUDES_ID, log, ARRET)   # une fois par mois
+    if not cours:
+        ETAT["reste"] = False
+        indexer_si_calme()
+        if not ARRET.is_set():
+            etape("entretien des fichiers de la VM", entretien_local, kd)
+        return dernier_nettoyage
     inbox = etape("inbox", lire_inbox, kd)
     if inbox is not None:
         ETAT["inbox"] = frozenset(i["id"] for i in inbox)
@@ -1955,9 +1968,12 @@ def tour_prioritaire(kd: KDrive):
     etape("comptes inactifs", db.arreter_travaux_comptes_inactifs)
     if not CLAUDE.disponible() or ARRET.is_set():
         return   # repris au retour de Claude (relecture de la file chaque minute)
-    etape("oraux blancs", corriger_oraux)   # l'élève attend sa note devant l'écran : court, passe d'abord
-    etape("révisions", revisions_en_attente, kd)
-    etape("référentiels", referentiels_en_attente)
+    # Révisions ou Cours coupés par l'admin : la file attend en base, reprise quand il rallume
+    if fonctions.active("revisions"):
+        etape("oraux blancs", corriger_oraux)   # l'élève attend sa note devant l'écran : court, passe d'abord
+        etape("révisions", revisions_en_attente, kd)
+    if fonctions.active("cours"):
+        etape("référentiels", referentiels_en_attente)
 
 
 def ecouter_demandes():
@@ -2010,7 +2026,8 @@ def actualites_boucle():
     except Exception as e:
         log(f"actualités : sélection de départ impossible : {e}")
     while not ARRET.is_set():
-        etape("actualités", actualites.tour, CLAUDE.disponible)
+        if fonctions.active("actualites"):   # coupée par l'admin : plus de relevé ni d'alerte (rien n'est effacé)
+            etape("actualités", actualites.tour, CLAUDE.disponible)
         ARRET.wait(30)
 
 
