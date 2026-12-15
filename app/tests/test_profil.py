@@ -88,9 +88,10 @@ def test_rappel_du_jour_pour_chaque_invite(monkeypatch):
                                                      "fin": "2026-10-26T20:00:00+01:00", "dispense": False}]})}
     monkeypatch.setattr(db, "etat_valeur", lambda k: etat.get(k))
     monkeypatch.setattr(db, "comptes", lambda: [{"id": 1, "role": "admin", "actif": True},
-                                                {"id": 2, "role": "invite", "actif": True},
-                                                {"id": 3, "role": "invite", "actif": True},
-                                                {"id": 4, "role": "invite", "actif": False}])
+                                                {"id": 2, "role": "invite", "actif": True, "droits": ["reviser"]},
+                                                {"id": 3, "role": "invite", "actif": True, "droits": ["reviser"]},
+                                                {"id": 4, "role": "invite", "actif": False, "droits": ["reviser"]},
+                                                {"id": 5, "role": "invite", "actif": True, "droits": []}])   # sans Réviser : pas de rappel
     monkeypatch.setattr(db, "abonnements_de", lambda i: [{"endpoint": "x"}])
     envoyes = {}
     monkeypatch.setattr(db, "notification_connue", lambda cle: cle in envoyes)

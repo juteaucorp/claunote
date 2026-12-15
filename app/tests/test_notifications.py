@@ -333,3 +333,23 @@ def test_alerte_actualite_traverse_le_silence(base, monkeypatch):
     remis.clear()
     nt.vider_file(nuit)
     assert base.file["actu-alerte:cve-2026-2"]["id"] in remis and envoyes == ["🚨 Faille exploitée"]
+
+
+def test_rien_de_pronote_sans_le_droit_scolarite(base, monkeypatch, faux_comptes):
+    """Un compte sans « Scolarité » ne reçoit rien de Pronote, même déjà dans la file ; le reste part."""
+    envoyes = []
+    monkeypatch.setattr(nt, "envoyer_a_tous", lambda titre, *a, **k: envoyes.append(titre) or (1, []))
+    i = faux_comptes.creer_compte("camille", "h", "invite", ["bibliotheque", "reviser"])
+    for cle, titre in (("edt:x@2", "Cours annulé"), ("note:y@2", "Nouvelle note"), ("revision:3", "Fiche prête"),
+                       ("actu-alerte:z", "🚨 Faille")):
+        base.notifier(cle, titre, cle, "/")
+        base.file[cle]["compte_id"] = i
+    base.notifier("edt:admin", "Cours de l'admin", "a", "/")   # l'admin a tous les droits
+    nt.vider_file(LUNDI)
+    assert sorted(envoyes) == ["Cours de l'admin", "Fiche prête"]
+    assert base.file["edt:x@2"]["statut"] == base.file["actu-alerte:z"]["statut"] == "ignore"
+    permis = nt.reglages_permis(i)
+    assert permis == {"rappel": True, "pronote": False, "edt": False, "revisions": True, "actualites": False,
+                      "alertes_nuit": False}
+    assert all(nt.reglages_permis(None).values()) and nt.autorisee("import:a", i) is False
+    assert nt.effectives(nt.DEFAUT, i)["edt"] is False   # pas calé sur un emploi du temps qu'il n'a pas

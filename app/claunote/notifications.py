@@ -57,6 +57,18 @@ SEULES = ("actu-jour:", "rappel:")
 NUIT = ("actu-alerte:", "test-verrouille:")   # le test « écran verrouillé » : demandé exprès, il part   # edt: un cours de la semaine modifié (alertes.py)
 PRETE = {"fiche": "Fiche prête", "quiz": "Quiz prêt", "cartes": "Flashcards prêtes", "plan": "Plan de révision prêt",
          "examen": "Épreuve blanche prête", "oral": "Oral blanc prêt : le jury t'attend"}
+# Chaque réglage ne sert qu'avec le droit qui va avec (au moins un) : sans « Scolarité », rien de Pronote
+#   rappel ──► reviser        pronote, edt ──► agenda (Scolarité)        revisions ──► reviser
+#   actualites, alertes_nuit ──► actualites            (l'admin a tout ; silence et heures : pour tous)
+REGLAGES_DROITS = {"rappel": ("reviser",), "pronote": ("agenda",), "edt": ("agenda",), "revisions": ("reviser",),
+                   "actualites": ("actualites",), "alertes_nuit": ("actualites",)}
+# Les notifications de chaque droit, par début de clé : un compte qui a perdu le droit ne les reçoit plus
+CLES_DROITS = (
+    (("edt:", "note:", "nouvelle:", "documents:", "pronote-expire:", "pronote-bloque:", "jour:"), ("agenda",)),
+    (("rappel:", "revision:", "oral:", "campagne:", "archivage:"), ("reviser",)),
+    (("actu:", "actu-alerte:", "actu-jour:"), ("actualites",)),
+    (("import:", "sensible:", "decoupage:"), ("deposer", "organiser")),
+)
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
 JOURS_LONGS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
@@ -104,6 +116,39 @@ def preferences(compte_id=_COMPTE) -> dict:
 
 def enregistrer_preferences(p: dict, compte_id=_COMPTE):
     db.etat_ecrire(_cle_preferences(compte_id), json.dumps({k: p[k] for k in DEFAUT if k in p}))
+
+
+def _compte(compte) -> dict | None:
+    """Le compte (dict) ; None = l'admin d'origine ou le worker, qui a tout."""
+    from claunote import comptes   # import tardif : comptes importe agent, qui importe beaucoup
+    if compte is None or isinstance(compte, dict):
+        return compte
+    return None if int(compte) == 1 else comptes.trouver(int(compte))
+
+
+def _a_un_droit(compte: dict | None, droits: tuple[str, ...]) -> bool:
+    from claunote import comptes
+    return compte is None or any(comptes.peut(compte, d) for d in droits)
+
+
+def reglages_permis(compte=None) -> dict[str, bool]:
+    """Quels réglages ont un sens pour ce compte (dict, id ou None pour l'admin d'origine)."""
+    k = _compte(compte)
+    return {r: _a_un_droit(k, d) for r, d in REGLAGES_DROITS.items()}
+
+
+def autorisee(cle: str, compte=None) -> bool:
+    """Ce compte a-t-il encore le droit qui va avec cette notification ? (sinon elle ne part pas)"""
+    for prefixes, droits in CLES_DROITS:
+        if cle.startswith(prefixes):
+            return _a_un_droit(_compte(compte), droits)
+    return True
+
+
+def effectives(p: dict, compte=None) -> dict:
+    """Les réglages, éteints là où le compte n'a pas le droit qui va avec."""
+    permis = reglages_permis(compte)
+    return {**p, **{r: bool(p.get(r)) and ok for r, ok in permis.items()}}
 
 
 def _heure(texte: str) -> dt.time:
@@ -186,7 +231,14 @@ def vider_file(maintenant: dt.datetime):
     for n in db.reserver_notifications():   # chaque compte reçoit les siennes (None : les admins)
         par_compte.setdefault(n.get("compte_id"), []).append(n)
     for compte_id, file in par_compte.items():
-        p = preferences(None if compte_id in (None, 1) else compte_id)
+        # Sans le droit qui va avec (Scolarité, Réviser, Actualités…), elle ne part pas : rien de Pronote sans Pronote
+        interdites = [n for n in file if not autorisee(n["cle"], compte_id)]
+        for n in interdites:
+            db.maj_notification(n["id"], "ignore", "pas le droit qui va avec")
+        file = [n for n in file if n not in interdites]
+        if not file:
+            continue
+        p = effectives(preferences(None if compte_id in (None, 1) else compte_id), compte_id)
         if en_silence(maintenant, p):
             # Ses heures de silence à lui : elles attendent, sauf les alertes 🚨 s'il les veut aussi la nuit
             passe = [n for n in file if p.get("alertes_nuit", True) and nuit(n["cle"])]
@@ -383,8 +435,11 @@ def planifier_invites(maintenant: dt.datetime):
         i = compte["id"]
         if i == 1 or compte.get("role") == "admin" or not compte.get("actif"):
             continue
-        p = preferences(i)
-        if not p["rappel"] or not db.abonnements_de(i):
+        brut = preferences(i)
+        p = effectives(brut, compte)
+        # Le matin d'un contrôle : avec le rappel, mais il vient de Pronote (droit Scolarité, même sans Réviser)
+        p["controle"] = bool(brut["rappel"]) and reglages_permis(compte)["pronote"]
+        if not (p["rappel"] or p["controle"]) or not db.abonnements_de(i):
             continue
         try:
             with db.pour_compte(i):   # ses cartes, ses cours et son Pronote à lui
@@ -395,13 +450,13 @@ def planifier_invites(maintenant: dt.datetime):
 
 def _planifier_compte(maintenant: dt.datetime, jour: dt.date, i: int, p: dict):
     cle = f"rappel:{jour}@{i}"
-    if maintenant >= moment_rappel(jour, p) and not db.notification_connue(cle):
+    if p["rappel"] and maintenant >= moment_rappel(jour, p) and not db.notification_connue(cle):
         r = rappel_du_jour(jour)
         if r:
             db.notifier_compte(i, cle, *r)
         else:
             db.notifier_compte(i, cle, "Rien à proposer aujourd'hui", statut="ignore")
-    if maintenant.time() >= _heure(p["silence_fin"]):
+    if p.get("controle", True) and maintenant.time() >= _heure(p["silence_fin"]):
         for e in db.evenements_a_venir("evaluation", 1):
             if e["le"].astimezone(PARIS).date() == jour and e["le"] > maintenant:
                 url = f"/revision/{e['revision_id']}" if e["revision_id"] else "/agenda"
@@ -476,7 +531,7 @@ def apres_synchro_pronote(documents_deposes: int = 0, compte_id: int | None = No
     """Nouveaux contrôles et documents des profs vus pendant la synchro Pronote du compte (sous ses droits)."""
     i = int(compte_id or db.compte_actuel() or 1)
     suffixe = "" if i == 1 else f"@{i}"
-    actif = preferences(None if i == 1 else i)["pronote"] and bool(db.abonnements_de(None if i == 1 else i))
+    actif = effectives(preferences(None if i == 1 else i), i)["pronote"] and bool(db.abonnements_de(None if i == 1 else i))
     # Premier passage (et, pour l'admin d'origine, clés d'avant les ids stables) : les contrôles déjà connus sont
     # notés sans être annoncés d'un coup
     premier = db.cle_du_compte("notifications_cles_stables", i)

@@ -4903,9 +4903,11 @@ def certificat(request: Request):
 
 @app.get("/notifications", response_class=HTMLResponse)
 def page_notifications(request: Request, message: str = ""):
-    pronote_a_moi = comptes.peut(moi(), "agenda")   # son Pronote à lui (Agenda)
+    # Seuls les réglages qui vont avec ses droits : sans « Scolarité », rien sur Pronote
+    permis = notifications.reglages_permis(moi())
     return templates.TemplateResponse(request, "notifications.html", {
-        "p": notifications.preferences(), "appareils": db.abonnements(), "pronote_a_moi": pronote_a_moi,
+        "p": notifications.preferences(), "appareils": db.abonnements(), "permis": permis,
+        "admin": comptes.est_admin(moi()), "pronote_a_moi": permis["pronote"],
         "edt": emploi_du_temps.resume(dt.datetime.now(pronote.PARIS),
                                       notifications._heure(notifications.preferences()["heure"])),
         "recentes": db.notifications_recentes(8), "cle": notifications.cle_publique(),
@@ -4975,11 +4977,14 @@ def regler_notifications(heure: str = Form("18:00"), silence_debut: str = Form("
             dt.time.fromisoformat(h)
         except ValueError:
             raise HTTPException(400, "heure invalide")
-    notifications.enregistrer_preferences({**notifications.preferences(), "heure": heure, "silence_debut": silence_debut,
-                                           "silence_fin": silence_fin, "rappel": rappel,
-                                           "pronote": pronote_, "revisions": revisions,
-                                           "actualites": actualites_, "edt": edt,
-                                           "alertes_nuit": alertes_nuit})
+    avant = notifications.preferences()
+    permis = notifications.reglages_permis(moi())
+    envoye = {"rappel": rappel, "pronote": pronote_, "revisions": revisions, "actualites": actualites_, "edt": edt,
+              "alertes_nuit": alertes_nuit}
+    # Un réglage caché (pas le droit) garde sa valeur : il revient tel quel si l'admin rend le droit
+    notifications.enregistrer_preferences({**avant, "heure": heure, "silence_debut": silence_debut,
+                                           "silence_fin": silence_fin,
+                                           **{k: v if permis[k] else avant[k] for k, v in envoye.items()}})
     return RedirectResponse("/notifications?message=Réglages+enregistrés", status_code=303)
 
 
