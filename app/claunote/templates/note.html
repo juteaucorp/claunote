@@ -3,7 +3,7 @@
 {% block titre %}{{ (n|titre_note) if n else 'Nouvelle note' }}{% endblock %}
 {% block contenu %}
 {% set src = n or pre %}
-<p class="fil"><a href="/notes">Notes</a> ›
+<p class="fil"><a href="/notes">Notes</a> ›{% if src.genre == 'config' %} <a href="/notes?genre=config">Configs</a> ›{% endif %}
   {% if src.matiere %}<a href="/notes?m={{ ((src.niveau or '') ~ '|' ~ src.matiere)|urlencode }}">{{ src.matiere }}{% if src.niveau %} · {{ src.niveau }}{% endif %}</a>{% else %}Sans matière{% endif %}
   {% if n and n.archive_le %} · <strong>archivée</strong>{% endif %}</p>
 
@@ -23,6 +23,7 @@
 <form id="editeur" method="post" action="{{ '/notes/' ~ n.id if n else '/notes' }}" class="editeur-note"
       data-id="{{ n.id if n else '' }}" data-base="{{ n.maj_le.isoformat() if n else '' }}">
   <input type="hidden" name="base" value="{{ n.maj_le.isoformat() if n else '' }}">
+  {% if not n and src.genre == 'config' %}<input type="hidden" name="genre" value="config">{% endif %}
   <div class="boite-titre"><input name="titre" class="titre-note" value="{{ src.titre or '' }}" placeholder="Titre" aria-label="Titre de la note" maxlength="160" autocomplete="off" {{ 'autofocus' if not n and not src.titre }}></div>
   <div class="rattache">
     <label class="puce" title="Matière de la note">{{ icone('cours', 16) }}
@@ -137,7 +138,11 @@
   {% if not lecture %}
   {# En vue : réviser avec la note ; le reste dans le menu ••• (comme sur une fiche) #}
   <div class="actions actions-note">
-    {% if peut('reviser') and n.matiere %}<a class="bouton" href="/reviser/nouvelle?{{ {'note': n.id, 'matiere': n.matiere}|urlencode }}">{{ icone('fiche', 18) }} Fiche ou quiz avec cette note</a>{% endif %}
+    {% if n.genre == 'config' and peut('reviser') %}
+    {# Carnet de configs SISR (configs.py) : l'IA lit la config comme seule source #}
+    <form method="post" action="/notes/{{ n.id }}/expliquer"><button class="principal" title="Une fiche qui explique chaque commande, les erreurs et les risques">{{ icone('fiche', 18) }} Explique cette config</button></form>
+    <form method="post" action="/notes/{{ n.id }}/commandes"><button title="Un paquet de flashcards : ce qu'on veut faire ↔ la commande exacte">{{ icone('cartes', 18) }} Flashcards des commandes</button></form>
+    {% elif peut('reviser') and n.matiere %}<a class="bouton" href="/reviser/nouvelle?{{ {'note': n.id, 'matiere': n.matiere}|urlencode }}">{{ icone('fiche', 18) }} Fiche ou quiz avec cette note</a>{% endif %}
     {% if peut('reviser') %}<a class="bouton" href="/demander?{{ {'niveau': n.niveau or '', 'matiere': n.matiere or ''}|urlencode }}">{{ icone('bulle', 18) }} Poser une question</a>{% endif %}
     <details class="menu-note" data-menu>
       <summary aria-label="Plus d'actions sur la note">{{ icone('plus', 20) }}</summary>

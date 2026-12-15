@@ -2,7 +2,7 @@
 {# Liste des notes : en sections (épinglées, puis par matière) sans recherche ni filtre, sinon à plat #}
 {% macro carte_note(n, avec_matiere=true, partagee=false) %}
 <a class="note-carte carte{{ ' carte-partagee' if partagee }}" href="{{ '/partages/note/' if partagee else '/notes/' }}{{ n.id }}">
-  <strong class="note-titre">{% if n.epinglee %}{{ icone('epingle', 14) }} {% endif %}{{ n|titre_note }}</strong>
+  <strong class="note-titre">{% if n.epinglee %}{{ icone('epingle', 14) }} {% endif %}{% if n.genre == 'config' %}<span class="pastille-config">Config</span> {% endif %}{{ n|titre_note }}</strong>
   {% set texte = n|extrait_carte %}{% if texte %}<span class="note-extrait">{{ texte }}</span>{% endif %}
   <span class="note-meta doux">
     {% if avec_matiere %}{{ n.matiere or 'Sans matière' }}{% if n.niveau %} · {{ n.niveau }}{% endif %} · {% endif %}{{ n.maj_le|date_note }}

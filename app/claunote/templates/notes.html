@@ -4,10 +4,12 @@
 {% block contenu %}
 <div class="tete-notes">
   <h1>Notes</h1>
-  {% if vue != 'archives' %}<a class="bouton principal" href="/notes/nouvelle{{ ('?matiere=' ~ m|urlencode) if m and m != 'libres' }}">{{ icone('nouveau', 18) }} Nouvelle note</a>{% endif %}
+  {% if vue != 'archives' and genre == 'config' %}<a class="bouton principal" href="/notes/nouvelle?genre=config{{ ('&matiere=' ~ m|urlencode) if m and m != 'libres' }}">{{ icone('nouveau', 18) }} Nouvelle config</a>
+  {% elif vue != 'archives' %}<a class="bouton principal" href="/notes/nouvelle{{ ('?matiere=' ~ m|urlencode) if m and m != 'libres' }}">{{ icone('nouveau', 18) }} Nouvelle note</a>{% endif %}
 </div>
 <nav class="vues-notes" aria-label="Notes en cours ou archivées">
-  <a href="/notes" class="{{ 'actif' if vue != 'archives' }}">En cours <span class="doux">{{ nb.actives }}</span></a>
+  <a href="/notes" class="{{ 'actif' if vue != 'archives' and not genre }}">En cours <span class="doux">{{ nb.actives }}</span></a>
+  <a href="/notes?genre=config" class="{{ 'actif' if genre == 'config' }}" title="Le carnet de configs : switchs, routeurs, pare-feu…">Configs</a>
   <a href="/notes?vue=archives" class="{{ 'actif' if vue == 'archives' }}">Archivées <span class="doux">{{ nb.archivees }}</span></a>
 </nav>
 <form class="filtres-notes" action="/notes" role="search" hx-get="/notes" hx-target="#resultats-notes" hx-push-url="true"
@@ -20,6 +22,7 @@
     {% if nb.libres %}<option value="libres" {{ 'selected' if m == 'libres' }}>Sans matière ({{ nb.libres }})</option>{% endif %}
   </select>
   {% else %}<input type="hidden" name="vue" value="archives">{% endif %}
+  {% if genre %}<input type="hidden" name="genre" value="{{ genre }}">{% endif %}
   <select name="tri" aria-label="Trier les notes" class="tri-notes">
     {% for k, libelle in tris.items() %}<option value="{{ k }}" {{ 'selected' if tri == k }}>{{ libelle }}</option>{% endfor %}
   </select>
@@ -30,6 +33,8 @@
   .tete-notes h1 { margin: 4px 0; }
   .vues-notes { display: flex; gap: 6px; margin: 0 0 12px; }
   .vues-notes a { padding: 6px 14px; border-radius: 999px; text-decoration: none; color: var(--texte); border: 1px solid var(--bord); background: var(--carte); font-weight: 500; }
+  .pastille-config { font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 6px; border-radius: 6px;
+                     background: var(--accent-pale); color: var(--accent-fonce); vertical-align: 2px; }
   .vues-notes a.actif { background: var(--accent-pale); border-color: var(--accent-pale); color: var(--accent-fonce); }
   .filtres-notes { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; }
   .filtres-notes input[type=search] { flex: 1 1 240px; min-width: 0; border-radius: 999px; padding-left: 16px; }
