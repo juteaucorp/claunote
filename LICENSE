@@ -1,21 +1,120 @@
-MIT License
+Licence Claunote — usage personnel, non commercial
+Version 1.0 du 15 décembre 2026
 
-Copyright (c) 2026 The Claunote authors
+Copyright (c) 2026 Antonin Juteau. Tous droits réservés, sauf ceux accordés ci-dessous.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+La version française fait foi. Une traduction anglaise suit, pour information.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Définitions
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   « Logiciel » : le code source, la documentation, les images et tous les fichiers du dépôt
+   https://github.com/juteaucorp/claunote, dans leur version d'origine ou modifiée.
+   « Auteur » : Antonin Juteau, titulaire des droits sur le Logiciel.
+   « Particulier » : une personne physique qui utilise le Logiciel pour elle-même, à des fins strictement
+   personnelles et non commerciales (par exemple ses propres études), en dehors de toute activité professionnelle.
+
+2. Ce qu'un Particulier peut faire, gratuitement
+
+   Un Particulier peut, gratuitement et pour le monde entier :
+   a) installer et utiliser le Logiciel pour lui-même ;
+   b) le copier et le modifier ;
+   c) le partager, modifié ou non, avec d'autres Particuliers, gratuitement,
+   à condition de garder intacts cette licence et la mention de copyright ci-dessus, et d'indiquer clairement
+   ce qu'il a modifié.
+
+3. Ce qui demande une licence commerciale
+
+   Sans licence commerciale écrite de l'Auteur, il est interdit :
+   a) à toute entreprise, société, association, administration, école, organisme ou autre personne morale
+      d'utiliser, d'installer, de copier, de modifier ou de distribuer le Logiciel ;
+   b) d'utiliser le Logiciel dans une activité professionnelle, y compris en indépendant, ou pour le compte
+      d'un client ou d'un employeur ;
+   c) de vendre, louer, sous-licencier le Logiciel, de le proposer comme service en ligne payant ou gratuit
+      au public (hébergement, SaaS), ou de l'intégrer à un produit ou un service commercial.
+
+4. Licence commerciale
+
+   Les entreprises et organisations qui souhaitent utiliser le Logiciel doivent contacter l'Auteur, par son
+   profil GitHub https://github.com/ctrljuteau, pour obtenir une licence commerciale. Elle est accordée par
+   écrit, contre une rémunération (commission) fixée d'un commun accord.
+
+5. Contributions
+
+   En proposant une contribution au Logiciel (pull request, correctif, texte, image), le contributeur garantit
+   qu'il en a le droit, et accorde à l'Auteur, gratuitement et sans limite de durée, le droit de l'utiliser, de
+   la modifier et de la distribuer sous cette licence comme sous toute licence commerciale.
+
+6. Composants de tiers
+
+   Les fichiers et dépendances écrits par d'autres (par exemple app/claunote/static/vendor/ et les paquets
+   installés au démarrage) restent sous leur propre licence. Cette licence ne les modifie pas.
+
+7. Versions précédentes
+
+   Les versions du Logiciel publiées avant le 15 décembre 2026 sous la licence MIT restent sous la licence MIT
+   pour qui les a obtenues. Cette licence s'applique à toutes les versions publiées à partir de cette date.
+
+8. Fin des droits
+
+   Toute utilisation contraire à cette licence met fin automatiquement aux droits qu'elle accorde. Ils
+   reviennent si la situation est régularisée dans les 30 jours après un avertissement de l'Auteur, une seule
+   fois.
+
+9. Absence de garantie
+
+   LE LOGICIEL EST FOURNI « TEL QUEL », SANS GARANTIE D'AUCUNE SORTE, EXPRESSE OU IMPLICITE, NOTAMMENT DE BON
+   FONCTIONNEMENT, D'ADÉQUATION À UN USAGE PARTICULIER OU D'ABSENCE DE CONTREFAÇON. DANS LES LIMITES PERMISES PAR
+   LA LOI, L'AUTEUR NE PEUT ÊTRE TENU RESPONSABLE D'AUCUN DOMMAGE LIÉ AU LOGICIEL OU À SON UTILISATION.
+
+10. Droit applicable
+
+   Cette licence est soumise au droit français.
+
+-------------------------------------------------------------------------------------------------------------
+
+Claunote License — personal, non-commercial use (English translation, for information only;
+the French version above prevails)
+Version 1.0, 15 December 2026
+
+Copyright (c) 2026 Antonin Juteau. All rights reserved, except those granted below.
+
+1. Definitions. "Software": the source code, documentation, images and all files of the repository
+   https://github.com/juteaucorp/claunote, original or modified. "Author": Antonin Juteau, who holds the rights
+   to the Software. "Individual": a natural person using the Software for themselves, for strictly personal,
+   non-commercial purposes (for example their own studies), outside any professional activity.
+
+2. What an Individual may do, free of charge: install and use the Software for themselves; copy and modify it;
+   share it, modified or not, with other Individuals free of charge, provided this license and the copyright
+   notice above are kept intact and changes are clearly marked.
+
+3. What requires a commercial license. Without a written commercial license from the Author, it is forbidden:
+   a) for any company, business, association, public administration, school, organization or other legal entity
+      to use, install, copy, modify or distribute the Software;
+   b) to use the Software in any professional activity, including as a freelancer, or on behalf of a client or
+      employer;
+   c) to sell, rent or sublicense the Software, offer it as an online service to the public (hosting, SaaS),
+      paid or free, or include it in a commercial product or service.
+
+4. Commercial license. Companies and organizations wishing to use the Software must contact the Author through
+   his GitHub profile https://github.com/ctrljuteau to obtain a commercial license, granted in writing in return
+   for a fee (commission) agreed by both parties.
+
+5. Contributions. By submitting a contribution (pull request, fix, text, image), the contributor warrants they
+   have the right to do so and grants the Author, free of charge and without time limit, the right to use, modify
+   and distribute it under this license and under any commercial license.
+
+6. Third-party components (for example app/claunote/static/vendor/ and packages installed at build time) remain
+   under their own licenses; this license does not change them.
+
+7. Earlier versions. Versions of the Software published before 15 December 2026 under the MIT License remain
+   under the MIT License for those who obtained them. This license applies to all versions published from that
+   date on.
+
+8. Termination. Any use contrary to this license automatically ends the rights it grants. They are restored if
+   the situation is fixed within 30 days of a notice from the Author, once.
+
+9. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. TO THE EXTENT PERMITTED BY LAW, THE AUTHOR SHALL NOT BE
+   LIABLE FOR ANY DAMAGE ARISING FROM THE SOFTWARE OR ITS USE.
+
+10. Governing law: French law.
