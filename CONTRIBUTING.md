@@ -29,6 +29,8 @@ cd ../pronote && npm ci && npm test    # service Pronote
 - **Pas de plafond** sur le nombre de documents, de supports ou de cours.
 - **Le forfait Claude est fermé par défaut** : tout appel à l'IA passe par `comptes.pour(...)` ou
   `agent.forfait(True)` (voir `app/claunote/agent.py`).
+- **Schéma de la base** : un nouveau fichier `app/claunote/migrations/00NN_quoi.sql`, qui n'enlève rien (voir `app/claunote/migrations/README.md`).
+- **Requêtes SQL** : gabarit écrit dans le code + `psycopg.sql` (`db._q`), jamais de f-string ni de concaténation.
 - **Données par compte** : passe par les fonctions de `db.py`, qui appliquent la sécurité au niveau des lignes
   (RLS). Jamais de donnée dans un attribut `on…=` d'un gabarit (XSS) : utilise `data-…`.
 - **Réseau** : toute adresse donnée par un utilisateur passe par `claunote/reseau.py` (jamais le réseau local).

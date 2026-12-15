@@ -365,6 +365,27 @@ case "$action" in
       garder_images $tirees
       docker compose pull --quiet $tirees || echo "== images non retéléchargées (Docker Hub injoignable ?) : on garde celles-ci"
     fi
+    # Nouvelle migration de la base (app/claunote/migrations) : copie de la base AVANT que le nouveau code ne la
+    # modifie au démarrage. Les migrations n'enlèvent jamais rien (l'ancien code marche sur la nouvelle base, d'où
+    # un retour arrière sans danger) : cette copie est le filet si une migration abîme des données. 3 gardées.
+    if [ "$avant" != "$apres" ] && [ -n "$(git_ diff --name-only "$avant" "$apres" -- app/claunote/migrations)" ]; then
+      etape "Copie de la base avant sa mise à jour…"
+      # Dossier à root seul (700) : le site, qui écrit aussi dans /maj, ne peut ni y lire la copie ni y poser un lien
+      [ -L /maj/sauvegardes ] && rm -f /maj/sauvegardes
+      mkdir -p /maj/sauvegardes && chown 0:0 /maj/sauvegardes && chmod 700 /maj/sauvegardes
+      copie="/maj/sauvegardes/avant-$(echo "$apres" | cut -c1-7).dump"
+      tmp=$(mktemp /maj/sauvegardes/.copie.XXXXXX)
+      if docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$tmp" && [ -s "$tmp" ]; then
+        chmod 600 "$tmp" && mv -f "$tmp" "$copie"
+        echo "== base copiée dans $copie ($(du -h "$copie" | cut -f1))"
+        ecrire '.copie_base=$c' --arg c "$copie"
+        ls -1t /maj/sauvegardes/avant-*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
+      else
+        rm -f "$tmp"
+        oublier_images
+        fin erreur "Copie de la base impossible avant sa mise à jour : rien n'a été redémarré, l'ancienne version tourne toujours."
+      fi
+    fi
     etape "Redémarrage des services modifiés…"
     prevoir $(( $(estime redemarrage 40) + $(estime sante 60) ))
     t=$(date +%s)
