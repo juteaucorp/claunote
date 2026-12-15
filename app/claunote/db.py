@@ -4759,3 +4759,44 @@ def erreur_resoudre(empreinte: str | None = None, genre: str = "bug") -> int:
 def erreurs_effacer_resolues() -> int:
     with sans_compte(), connect() as c:
         return c.execute("DELETE FROM erreurs WHERE resolue_le IS NOT NULL").rowcount
+
+
+# --- Points faibles par notion (points_faibles.py, migrations/0003) ----------------------------------------------
+
+def reponses_quiz_noter(compte_id: int, revision_id: int, lignes: list[dict]):
+    """Un passage de quiz, question par question : {question, juste, doc_id, matiere, notion}."""
+    if not lignes:
+        return
+    with connect() as c, c.cursor() as cur:
+        cur.executemany(
+            """INSERT INTO reponses_quiz (compte_id, revision_id, question, juste, doc_id, matiere, notion)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+            [(compte_id, revision_id, l["question"], l["juste"], l.get("doc_id"), l.get("matiere"), l.get("notion") or "")
+             for l in lignes])
+
+
+def points_faibles(compte_id: int, jours: int = 60, minimum: int = 3, limite: int = 8) -> list[dict]:
+    """Notions où ce compte se trompe le plus (quiz et flashcards des `jours` derniers jours), la pire d'abord.
+    Notion = premier tag du cours cité par la question ou la carte, sinon son titre, sinon le sujet de la révision.
+    Au moins `minimum` réponses et une erreur : une seule question ratée n'est pas un point faible."""
+    with connect() as c:
+        return c.execute(
+            """WITH reponses AS (
+                   SELECT q.matiere, q.doc_id, q.notion AS repli, q.juste
+                     FROM reponses_quiz q
+                    WHERE q.compte_id = %(c)s AND q.le > now() - make_interval(days => %(j)s)
+                   UNION ALL
+                   SELECT r.matiere,
+                          CASE WHEN r.reperes->>k.source ~ '^[0-9]+$' THEN (r.reperes->>k.source)::int END,
+                          r.sujet, v.note >= 3
+                     FROM revues_cartes v JOIN cartes k ON k.id = v.carte_id JOIN revisions r ON r.id = k.revision_id
+                    WHERE r.compte_id = %(c)s AND v.le > now() - make_interval(days => %(j)s))
+               SELECT x.matiere, coalesce(d.tags[1], nullif(d.titre, ''), d.nom, x.repli) AS notion,
+                      coalesce(array_agg(DISTINCT x.doc_id) FILTER (WHERE x.doc_id > 0), '{}') AS doc_ids,
+                      count(*) AS reponses, count(*) FILTER (WHERE NOT x.juste) AS ratees
+                 FROM reponses x LEFT JOIN documents d ON d.id = x.doc_id AND x.doc_id > 0
+                GROUP BY 1, 2
+               HAVING count(*) >= %(m)s AND count(*) FILTER (WHERE NOT x.juste) > 0
+                ORDER BY count(*) FILTER (WHERE NOT x.juste)::float / count(*) DESC,
+                         count(*) FILTER (WHERE NOT x.juste) DESC, 2
+                LIMIT %(l)s""", {"c": compte_id, "j": jours, "m": minimum, "l": limite}).fetchall()

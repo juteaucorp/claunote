@@ -34,7 +34,7 @@ from py_vapid.utils import b64urlencode
 from cryptography.hazmat.primitives import serialization
 from pywebpush import WebPushException, webpush
 
-from claunote import archivage, db, journal, emploi_du_temps, profil, pronote, revision
+from claunote import archivage, db, journal, emploi_du_temps, points_faibles, profil, pronote, revision
 
 PARIS = pronote.PARIS
 CONTACT = os.environ.get("CLAUNOTE_PUSH_CONTACT") or "mailto:claunote@example.com"
@@ -358,6 +358,17 @@ def avant_les_cours(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
     return None
 
 
+def _points_faibles() -> tuple[str, str, str] | None:
+    """La notion la plus ratée du compte du rappel (points_faibles.py), jamais bloquant pour le rappel."""
+    compte_id = db.compte_actuel()
+    if not compte_id:
+        return None
+    try:
+        return points_faibles.pour_rappel(compte_id)
+    except Exception:   # noqa: BLE001 — le rappel part quand même, sans cette ligne
+        return None
+
+
 def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
     """Le rappel quotidien le plus utile : (titre, texte, page à ouvrir), ou None s'il n'y a rien."""
     evals = [(e, (e["le"].astimezone(PARIS).date() - aujourd_hui).days)
@@ -391,6 +402,9 @@ def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
         e, j = proches[0]
         return (f"Contrôle de {e['matiere']} {_quand(j)}", "Relis ta fiche, 5 minutes suffisent.",
                 f"/revision/{e['revision_id']}")
+    faible = _points_faibles()
+    if faible:
+        return faible
     nouveaux = db.nouveaux_cours_sans_revision()
     if nouveaux:
         m, n = nouveaux["matiere"], nouveaux["n"]

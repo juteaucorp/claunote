@@ -110,6 +110,29 @@
 {% endif %}
 {% endif %}
 
+{% if points_faibles %}
+<h2 id="points-faibles">Tes points faibles <span class="doux">· 60 derniers jours</span></h2>
+<div class="carte points-faibles">
+  <ul class="lignes">
+    {% for p in points_faibles %}
+    <li><div class="corps"><strong>{{ p.notion }}</strong>
+        <div class="doux">{% if p.matiere %}{{ p.matiere }} · {% endif %}{{ p.ratees }} ratée{{ 's' if p.ratees > 1 }} sur {{ p.reponses }}</div></div>
+      <span class="jauge" role="img" aria-label="{{ p.taux }} % de réponses ratées"><span style="width: {{ p.taux }}%"></span></span>
+      <span class="taux">{{ p.taux }} %</span></li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/reviser/points-faibles"><button class="principal">{{ icone('quiz', 18) }} Un quiz sur mes points faibles</button></form>
+</div>
+<style>
+  .points-faibles .lignes li { display: flex; align-items: center; gap: 12px; }
+  .points-faibles .corps { flex: 1; min-width: 0; }
+  .points-faibles .jauge { width: 72px; height: 6px; border-radius: 3px; background: var(--bord); overflow: hidden; flex: none; }
+  .points-faibles .jauge span { display: block; height: 100%; background: var(--g-quiz); }
+  .points-faibles .taux { width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+  .points-faibles form { margin-top: 12px; }
+</style>
+{% endif %}
+
 {% if campagnes %}
 <h2>Campagnes</h2>
 <div class="defile">
