@@ -192,3 +192,16 @@ def sans_code_admin(monkeypatch, request):
     verrou.oublier()
     yield
     verrou.oublier()
+
+
+def patcher_site(monkeypatch, nom: str, valeur):
+    """Remplace `nom` dans main.py ET dans chaque page qui l'a importé (claunote/pages/*.py, découpe A2) : une page
+    garde sa propre référence après `from claunote.main import nom`."""
+    import importlib
+    import pkgutil
+    from claunote import main, pages
+    monkeypatch.setattr(main, nom, valeur)
+    for m in pkgutil.iter_modules(pages.__path__):
+        module = importlib.import_module(f"claunote.pages.{m.name}")
+        if nom in vars(module):
+            monkeypatch.setattr(module, nom, valeur)

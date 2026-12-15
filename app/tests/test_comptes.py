@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from claunote import comptes, connexions, db, disque, main
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+from claunote.pages import administration as pages_administration
 
 MDP = "un-mot-de-passe-solide"
 
@@ -196,7 +197,7 @@ def test_admin_envoie_une_notification_de_test_aux_comptes_choisis(client, faux_
     assert "camille : reçue sur 2 appareils" in r.text and "lea : aucun appareil abonné" in r.text
     envois.clear()
     client.post("/comptes/notification-test", data={"comptes": ["3", "99"]})
-    assert envois == [(3, main.TEXTE_TEST, 3)]                       # compte inconnu ignoré, texte par défaut
+    assert envois == [(3, pages_administration.TEXTE_TEST, 3)]                       # compte inconnu ignoré, texte par défaut
     assert client.post("/comptes/notification-test", data={}).status_code == 400
     assert invite.post("/comptes/notification-test", data={"comptes": ["1"]}).status_code == 403   # admin seul
 

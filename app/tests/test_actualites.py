@@ -6,6 +6,7 @@ import pytest
 
 from claunote import actualites as ac, agent, db, main, notifications
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+from claunote.pages import actualites as pages_actualites
 
 # Relative à aujourd'hui : le code n'envoie à l'IA que les articles de moins de FRAIS jours (date figée = tests cassés 14 j plus tard)
 MAINTENANT = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
@@ -1120,9 +1121,9 @@ def test_pop_up_alerte_sans_alerte_ni_base(client, monkeypatch):
 
 def test_essentiel_un_lien_par_site_et_total_plafonne():
     a = [{"id": 1, "source": "Google"}, {"id": 2, "source": "Le Monde"}, {"id": 3, "source": "Google"}]
-    assert [x["id"] for x in main._un_par_source(a)] == [1, 2]
-    assert main._total_actu(42, 1) == "42"
-    assert main._total_actu(main.PAR_PAGE_ACTU + db.PLAFOND_TOTAL, 1) == "plus de 1 000"
+    assert [x["id"] for x in pages_actualites._un_par_source(a)] == [1, 2]
+    assert pages_actualites._total_actu(42, 1) == "42"
+    assert pages_actualites._total_actu(pages_actualites.PAR_PAGE_ACTU + db.PLAFOND_TOTAL, 1) == "plus de 1 000"
 
 
 def test_fuite_tres_reprise_devient_urgente():

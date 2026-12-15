@@ -31,7 +31,8 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 
 | Fichier | Rôle |
 | --- | --- |
-| `app/claunote/main.py` | Site FastAPI : pages, formulaires, HTMX |
+| `app/claunote/main.py` | Site FastAPI : application, middlewares, connexion, aides communes aux pages (modèles, droits, bandeaux) |
+| `app/claunote/pages/*.py` | Les routes, une page par domaine : `acces` (connexion, appareils), `actualites`, `administration` (comptes, serveur, état), `agenda`, `cours`, `notes`, `ranger`, `reglages`, `reviser`. Une page importe ses aides depuis `main` ; dans un test, remplacer une aide partagée avec `patcher_site(monkeypatch, "nom", valeur)` (conftest) |
 | `app/claunote/worker.py` | Boucle du worker : inbox, tri, analyses, rangement, révisions, Pronote, pause et arrêt |
 | `app/claunote/agent.py` | Appels à Claude Code (`claude -p`), modèle par tâche, escalade, limites, arrêt d'un appel en cours |
 | `app/claunote/local.py` | Modèle local : texte, OCR Tesseract, Ollama, appels à l'aide et vérification par Claude |

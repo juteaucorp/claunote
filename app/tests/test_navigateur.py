@@ -16,6 +16,7 @@ pytest.importorskip("playwright.sync_api")
 from playwright.sync_api import Error as ErreurPlaywright, sync_playwright  # noqa: E402
 
 from tests.test_site import anonyme  # noqa: E402,F401  (mêmes fausses données que les tests HTTP)
+from tests.conftest import patcher_site
 
 PAGES = ["/bibliotheque", "/reviser", "/actualites", "/notes", "/agenda", "/agenda/resultats", "/reglages", "/deposer", "/progression", "/cartes", "/etat", "/organiser", "/archives", "/comptes", "/comptes/inviter", "/comptes/1", "/etat/ressources", "/etat/sauvegardes"]
 IPHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 1, "is_mobile": True, "has_touch": True,
@@ -288,7 +289,7 @@ def test_scan_zoom_et_pdf_dans_l_appli(site, navigateur, monkeypatch, tmp_path):
     original = db.document
     nom = {"v": "cours.pdf"}
     monkeypatch.setattr(db, "document", lambda i: {**original(i), "nom": nom["v"]} if original(i) else None)
-    monkeypatch.setattr(main, "_servir", lambda kd, n: FileResponse(pdf if n.endswith(".pdf") else png))
+    patcher_site(monkeypatch, "_servir", lambda kd, n: FileResponse(pdf if n.endswith(".pdf") else png))
     contexte = navigateur.new_context(**IPHONE)
     page, erreurs = _connecter(contexte, site)
     page.goto(site + "/doc/1")
