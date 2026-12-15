@@ -67,12 +67,12 @@ class FaussesNotes:
     def _a_moi(self, i):
         return i in self.notes and self.notes[i]["compte_id"] == self.compte
 
-    def creer(self, titre="", contenu="", niveau=None, matiere=None, document_id=None):
+    def creer(self, titre="", contenu="", niveau=None, matiere=None, document_id=None, genre="note"):
         i = max(self.notes, default=0) + 1
         self.notes[i] = {"id": i, "compte_id": self.compte, "titre": titre, "contenu": contenu, "niveau": niveau,
                          "matiere": matiere, "document_id": document_id, "epinglee": False, "public": False,
                          "archive_le": None, "cree_le": MAINTENANT, "maj_le": MAINTENANT, "auteur": "admin",
-                         "debut": contenu[:600]}
+                         "debut": contenu[:600], "genre": genre}
         return {"id": i, "maj_le": MAINTENANT}
 
     def maj(self, i, base=None, **champs):
@@ -110,14 +110,14 @@ class FaussesNotes:
         return True
 
     def liste(self, q="", niveau=None, matiere=None, libres=False, archivees=False, publiques_des_autres=False,
-              tri="modifiee"):
+              tri="modifiee", genre=None):
         self.tri = tri
         if publiques_des_autres:
             return [dict(n) for n in self.notes.values() if n["public"] and not n["archive_le"]
                     and n["compte_id"] != self.compte and (not q or q in n["titre"] + n["contenu"])]
         r = [dict(n) for n in self.notes.values() if self._lisible(n) and bool(n["archive_le"]) == archivees
              and (not q or q in n["titre"] + n["contenu"]) and (not matiere or n["matiere"] == matiere)
-             and (not libres or n["matiere"] is None)]
+             and (not libres or n["matiere"] is None) and (not genre or n.get("genre") == genre)]
         return sorted(r, key=lambda n: (not n["epinglee"], -n["maj_le"].timestamp()))
 
 

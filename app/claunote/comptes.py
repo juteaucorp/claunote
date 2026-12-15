@@ -128,7 +128,8 @@ def besoin_claude(chemin: str, methode: str) -> bool:
 
 
 # Créations par l'IA (fiches, quiz, campagnes, modifications) : refusées tout de suite à un compte « Aucun »
-CREATION_IA = re.compile(r"^/(reviser|reviser/lancer|campagne|revision/\d+/(relancer|modifier|oral/rendre)|campagne/\d+/relancer)$")
+CREATION_IA = re.compile(r"^/(reviser|reviser/lancer|reviser/points-faibles|campagne|revision/\d+/(relancer|modifier|oral/rendre)"
+                         r"|campagne/\d+/relancer|notes/\d+/(expliquer|commandes))$")
 
 
 def creation_ia(chemin: str, methode: str) -> bool:

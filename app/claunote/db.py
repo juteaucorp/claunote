@@ -861,7 +861,7 @@ def niveaux_matieres():
 
 def creer_revision(genre: str, sujet: str, doc_ids: list[int], date_eval=None, consigne: str = "",
                    campagne_id: int | None = None, strict: bool = False, note_ids: list[int] | None = None,
-                   notes_exclues: list[int] | None = None) -> int:
+                   notes_exclues: list[int] | None = None, niveau: str | None = None, matiere: str | None = None) -> int:
     """La matière de la révision est celle de son premier cours (filtre de l'historique).
     Un sujet trop long (une demande collée en entier) donne un titre court ; le texte entier va à l'IA."""
     from claunote.revision import titre_court  # import ici : revision charge l'agent
@@ -873,9 +873,9 @@ def creer_revision(genre: str, sujet: str, doc_ids: list[int], date_eval=None, c
         return c.execute(
             """INSERT INTO revisions (genre, sujet, doc_ids, date_eval, consigne, campagne_id, strict, niveau, matiere,
                                     note_ids, notes_exclues)
-               SELECT %s, %s, %s, %s, %s, %s, %s, d.niveau, d.matiere, %s, %s
+               SELECT %s, %s, %s, %s, %s, %s, %s, coalesce(d.niveau, %s), coalesce(d.matiere, %s), %s, %s
                FROM (SELECT 1) AS x LEFT JOIN documents d ON d.id = %s RETURNING id""",
-            (genre, sujet, doc_ids, date_eval, consigne, campagne_id, strict, list(note_ids or []),
+            (genre, sujet, doc_ids, date_eval, consigne, campagne_id, strict, niveau, matiere, list(note_ids or []),
              list(notes_exclues or []), doc_ids[0] if doc_ids else None)
         ).fetchone()["id"]
 
@@ -3912,7 +3912,7 @@ def titres_documents_tous(ids: list[int]) -> dict[int, str]:
 # --- Notes (notes.py) : à chaque compte les siennes ; « Tout voir » de l'admin les montre toutes ---------------
 # Seul l'auteur les modifie (compte_id = claunote_compte()), même l'admin avec « Tout voir ».
 
-_NOTE_COLS = ("n.id, n.titre, n.niveau, n.matiere, n.document_id, n.epinglee, n.public, n.archive_le, n.cree_le, "
+_NOTE_COLS = ("n.id, n.genre, n.titre, n.niveau, n.matiere, n.document_id, n.epinglee, n.public, n.archive_le, n.cree_le, "
               "n.maj_le, n.compte_id, left(n.contenu, 600) AS debut, length(n.contenu) AS taille, "
               "coalesce(nullif(a.nom, ''), a.identifiant) AS auteur, "
               "(SELECT coalesce(nullif(d.titre, ''), d.nom) FROM documents d WHERE d.id = n.document_id) AS cours_titre")
@@ -3921,10 +3921,12 @@ _A_L_AUTEUR = "compte_id = claunote_compte()"
 
 
 def creer_note(titre: str = "", contenu: str = "", niveau: str | None = None, matiere: str | None = None,
-               document_id: int | None = None) -> dict:
+               document_id: int | None = None, genre: str = "note") -> dict:
+    """genre : 'note', ou 'config' (carnet de configs SISR, configs.py)."""
     with connect() as c:
-        return c.execute("INSERT INTO notes (titre, contenu, niveau, matiere, document_id) VALUES (%s, %s, %s, %s, %s) "
-                         "RETURNING id, maj_le", (titre, contenu, niveau, matiere, document_id)).fetchone()
+        return c.execute("INSERT INTO notes (titre, contenu, niveau, matiere, document_id, genre) "
+                         "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, maj_le",
+                         (titre, contenu, niveau, matiere, document_id, genre if genre == "config" else "note")).fetchone()
 
 
 def note(note_id: int):
@@ -4027,7 +4029,7 @@ TRIS_NOTES = {"modifiee": "n.maj_le DESC, n.id DESC", "creee": "n.cree_le DESC, 
 
 
 def notes(q: str = "", niveau: str | None = None, matiere: str | None = None, libres: bool = False,
-          archivees: bool = False, publiques_des_autres: bool = False, tri: str = "modifiee"):
+          archivees: bool = False, publiques_des_autres: bool = False, tri: str = "modifiee", genre: str | None = None):
     """Les notes (sans leur texte entier), épinglées puis les plus récentes. `q` : recherche pendant la frappe
     (début des mots, titre, matière et texte) ; `libres` : celles sans matière. `publiques_des_autres` : les notes
     que les autres comptes ont rendues publiques (lecture seule), avec les mêmes filtres."""
@@ -4036,6 +4038,9 @@ def notes(q: str = "", niveau: str | None = None, matiere: str | None = None, li
     if publiques_des_autres:
         conditions += [sql.SQL("n.public"), sql.SQL("n.compte_id <> claunote_compte()")]
     params: list = []
+    if genre:   # « Configs » : seulement le carnet de configs
+        conditions.append(sql.SQL("n.genre = %s"))
+        params.append(genre)
     if libres:
         conditions.append(sql.SQL("n.matiere IS NULL"))
     elif matiere:

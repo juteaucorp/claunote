@@ -11,7 +11,7 @@ from fastapi import File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from starlette.concurrency import run_in_threadpool
-from claunote import cles, collage, comptes, db, lecture, notes, pdf, pronote, supprimes
+from claunote import cles, collage, comptes, configs, db, lecture, notes, pdf, pronote, supprimes
 from claunote.agent import NIVEAUX
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
@@ -80,19 +80,21 @@ TRIS_NOTES = {"modifiee": "Tri : modifiées", "creee": "Tri : créées", "titre"
 
 
 @app.get("/notes", response_class=HTMLResponse)
-def page_notes(request: Request, q: str = "", m: str = "", vue: str = "", tri: str = ""):
+def page_notes(request: Request, q: str = "", m: str = "", vue: str = "", tri: str = "", genre: str = ""):
     archivees = vue == "archives"
+    genre = "config" if genre == "config" else ""   # « Configs » : le carnet de configs SISR (configs.py)
     libres = m == "libres"
     niveau, matiere = (None, None) if libres else notes.matiere_choisie(m)
     # Le tri choisi est gardé sur l'appareil (cookie) : l'onglet Notes le reprend
     tri_choisi = tri if tri in TRIS_NOTES else request.cookies.get("notes_tri", "")
     tri_choisi = tri_choisi if tri_choisi in TRIS_NOTES else "modifiee"
-    liste = db.notes(q[:200], niveau, matiere, libres, archivees, tri=tri_choisi)
+    liste = db.notes(q[:200], niveau, matiere, libres, archivees, tri=tri_choisi, genre=genre or None)
     # Les notes publiques des autres comptes, ici aussi (lecture seule) ; « Tout voir » les a déjà dans la liste
     publiques = ([] if archivees or (moi() or {}).get("tout_voir")
-                 else db.notes(q[:200], niveau, matiere, libres, publiques_des_autres=True, tri=tri_choisi))
+                 else db.notes(q[:200], niveau, matiere, libres, publiques_des_autres=True, tri=tri_choisi,
+                               genre=genre or None))
     contexte = {"liste": liste, "publiques": publiques, "groupes": [] if q.strip() or archivees else _groupes_notes(liste),
-                "q": q, "m": m, "vue": "archives" if archivees else "", "nb": db.nb_notes(), "tri": tri_choisi,
+                "q": q, "m": m, "vue": "archives" if archivees else "", "genre": genre, "nb": db.nb_notes(), "tri": tri_choisi,
                 "tris": TRIS_NOTES, "par_groupe": NOTES_PAR_GROUPE,
                 "matieres": db.matieres_notes(), "moi_id": (moi() or {}).get("id")}
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == "resultats-notes":
@@ -123,9 +125,12 @@ def _page_note(request: Request, n: dict | None, pre: dict | None = None, statut
 
 @app.get("/notes/nouvelle", response_class=HTMLResponse)
 def nouvelle_note(request: Request, matiere: str = "", doc: int | None = None, pronote_: str = Query("", alias="pronote"),
-                  jour: str = "", titre: str = ""):
-    """Éditeur vide, prérempli depuis une matière, un cours (doc) ou un créneau de l'Agenda (pronote)."""
+                  jour: str = "", titre: str = "", genre: str = ""):
+    """Éditeur vide, prérempli depuis une matière, un cours (doc) ou un créneau de l'Agenda (pronote).
+    genre=config : une config d'équipement (carnet de configs SISR), avec un modèle à remplacer."""
     pre = {"titre": titre.strip()[:notes.TITRE_MAX], "contenu": ""}
+    if genre == "config":
+        pre.update(genre="config", contenu=configs.MODELE)
     pre["niveau"], pre["matiere"] = notes.matiere_choisie(matiere)
     if doc:
         cours = db.cours_lisible(doc)
@@ -154,7 +159,7 @@ async def creer_note(request: Request):
     f = await request.form()
     champs = _lire_champs_note(f)
     cree = db.creer_note(**{k: champs.get(k) for k in ("titre", "contenu", "niveau", "matiere", "document_id")
-                            if champs.get(k) is not None})
+                            if champs.get(k) is not None}, genre="config" if f.get("genre") == "config" else "note")
     if _reponse_auto(request):
         return JSONResponse({"id": cree["id"], "maj_le": cree["maj_le"].isoformat(), "url": f"/notes/{cree['id']}"})
     return RedirectResponse(f"/notes/{cree['id']}", status_code=303)
@@ -358,12 +363,28 @@ def copie_de_version(note_id: int, version_id: int):
     return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
 
 
+@app.post("/notes/{note_id}/expliquer")
+@app.post("/notes/{note_id}/commandes")
+def config_vers_revision(request: Request, note_id: int):
+    """Carnet de configs : « Explique cette config » (fiche) ou « Flashcards des commandes » (paquet), créés par
+    l'IA comme toute révision (forfait, demande à l'admin…), avec la config comme seule source."""
+    n = _note_a_moi(note_id)
+    if n.get("genre") != "config":
+        raise HTTPException(404)
+    if not comptes.peut(moi(), "reviser"):
+        raise HTTPException(403, "il faut le droit Réviser")
+    faire = configs.expliquer if request.url.path.endswith("/expliquer") else configs.flashcards
+    rev_id = faire(n)
+    db.demander_scan(prioritaire=True)
+    return RedirectResponse(f"/revision/{rev_id}", status_code=303)
+
+
 @app.post("/notes/{note_id}/{action}")
 def action_note(note_id: int, action: str, suite: str = Form("")):
     n = _note_a_moi(note_id)
     if action == "dupliquer":   # même texte, même matière et même cours ; privée, pas épinglée
         titre = f"{notes.titre_affiche(n)} (copie)"[:notes.TITRE_MAX]
-        copie = db.creer_note(titre, n["contenu"], n["niveau"], n["matiere"], n["document_id"])
+        copie = db.creer_note(titre, n["contenu"], n["niveau"], n["matiere"], n["document_id"], n.get("genre") or "note")
         return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
     if action == "supprimer":
         sid = supprimes.mettre_de_cote("note", notes.titre_affiche(n), [("notes", note_id)])
