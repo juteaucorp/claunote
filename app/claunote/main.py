@@ -32,7 +32,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
-from claunote import (balises, erreurs, temps_reel, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
+from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
                       disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
                       stockage_local, tags, turnstile, verrou, version)
@@ -151,6 +151,11 @@ def _public(chemin: str) -> bool:
 async def _servir_compte(request: Request, call_next, compte: dict, droit: str | None):
     if comptes.peut(compte, droit):
         return await call_next(request)
+    if fonctions.droit_coupe(droit):
+        # Fonctionnalité coupée par l'admin (Réglages › Fonctionnalités) : la page n'existe plus, pour personne
+        if request.headers.get("HX-Request") or request.method != "GET":
+            return Response("Fonctionnalité désactivée sur ce site.", status_code=404)
+        return templates.TemplateResponse(request, "refuse.html", {"coupee": True}, status_code=404)
     texte = f"Ton compte n'a pas le droit « {comptes.DROITS[droit][0]} »." if droit in comptes.DROITS \
         else "Réservé à l'admin."
     if request.method != "GET" and droit == "claude":
@@ -717,6 +722,8 @@ templates.env.globals["rubriques"] = apparence.RUBRIQUES
 templates.env.globals["apparence_icone"] = apparence.icone_png
 templates.env.globals["mon_profil"] = lambda: profil.lire((moi() or {}).get("id"))   # préférences de révision
 templates.env.globals["peut"] = lambda droit: comptes.peut(moi(), droit)
+templates.env.globals["peut_chercher"] = lambda: bool(recherche_globale.rubriques(moi()))   # loupe de l'en-tête
+templates.env.globals["fonction_active"] = fonctions.active   # fonctionnalité allumée par l'admin (fonctions.py)
 # Boutons Public / Privé : seulement s'il y a d'autres comptes, et sur ses propres éléments
 templates.env.globals["partage_possible"] = lambda: bool(moi()) and db.plusieurs_comptes()
 templates.env.globals["a_moi"] = lambda element: bool(moi()) and element.get("compte_id", moi()["id"]) == moi()["id"]
@@ -1018,7 +1025,7 @@ def _premiere_page(compte: dict | None) -> str:
     if choisie := _sans_erreur(lambda: apparence.accueil(compte, comptes.peut), None):
         return choisie
     for url, droit in (("/actualites", "actualites"), ("/bibliotheque", "bibliotheque"), ("/reviser", "reviser"),
-                       ("/agenda", "agenda")):
+                       ("/agenda", "agenda"), ("/notes", "notes")):
         if comptes.peut(compte, droit):
             return url
     return "/reglages"

@@ -58,7 +58,7 @@
 {% if doc.statut == 'classe' and partage_possible() and a_moi(doc) %}{% from "_visibilite.html" import visibilite with context %}
 {{ visibilite('/doc/' ~ doc.id ~ '/visibilite', doc.public, matiere_publique, 'ce cours') }}{% endif %}
 {% if doc.avis %}<p class="doux">{{ doc.avis }}</p>{% endif %}
-{% if doc.statut == 'classe' %}
+{% if doc.statut == 'classe' and peut('reviser') %}
 <form method="post" action="/reviser" class="carte">
   <input type="hidden" name="doc_id" value="{{ doc.id }}">
   {% set nb_notes = (notes_cours|length) + (notes_publiques_cours|default([])|length) %}

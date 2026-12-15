@@ -8,7 +8,7 @@ import threading
 from urllib.parse import quote, urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-from claunote import appareils, apparence, auth, comptes, db, demandes_ia, disque, emploi_du_temps, erreurs, export, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
+from claunote import appareils, apparence, auth, comptes, db, demandes_ia, disque, emploi_du_temps, erreurs, export, fonctions, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
 from claunote.kdrive import KDrive
 
 from claunote.main import (_contexte_compte, _cookie_session, _duree_min, _echec_code, _fait, _noter_reglage, _page_installation, _refus_apercu, _sans_erreur, adresse_https, apercu_en_cours, app, bandeau_service, etat_service, moi, templates)
@@ -146,6 +146,34 @@ def reglage_rythme_pronote(request: Request, minutes: int = Form(...)):
     db.etat_ecrire(pronote.CLE_VERIF, str(minutes))
     _noter_reglage(request, f"relecture de Pronote toutes les {minutes} min")
     return RedirectResponse(f"/reglages/installation?message={quote('Relecture de Pronote : toutes les ' + _duree_min(minutes) + '.')}#pronote", status_code=303)
+
+
+# --- Fonctionnalités du site : l'admin allume ou coupe Actualités, Scolarité, Cours, Notes, Révisions -------------
+
+@app.get("/reglages/fonctionnalites", response_class=HTMLResponse)
+def page_fonctionnalites(request: Request, message: str = ""):
+    choisies = fonctions.coupees_choisies()
+    return templates.TemplateResponse(request, "fonctionnalites.html", {
+        "fonctions": fonctions.FONCTIONS, "choisies": choisies, "coupees": fonctions.coupees(),
+        "depend_de": fonctions.DEPEND_DE, "message": message})
+
+
+@app.post("/reglages/fonctionnalites")
+async def enregistrer_fonctionnalites(request: Request):
+    """Cases cochées = allumées. Rien n'est effacé : couper cache la fonctionnalité partout, rallumer la remet."""
+    f = await request.form()
+    avant = fonctions.coupees_choisies()
+    actives = {x for x in f.getlist("actives") if x in fonctions.FONCTIONS}
+    for fonction, dep in fonctions.DEPEND_DE.items():
+        if dep not in actives:   # case grisée (pas envoyée) : son choix d'avant est gardé pour quand on rallume
+            (actives.discard if fonction in avant else actives.add)(fonction)
+    coupe = set(fonctions.enregistrer(actives))
+    if coupe != avant:
+        noms = lambda xs: ", ".join(fonctions.FONCTIONS[x][0] for x in sorted(xs)) or "aucune"   # noqa: E731
+        _noter_reglage(request, f"fonctionnalités coupées : {noms(coupe)}")
+    comptes.oublier()
+    return RedirectResponse("/reglages/fonctionnalites?message=" + quote("C'est enregistré. Aucune donnée n'a été effacée."),
+                            status_code=303)
 
 
 # --- Conditions d'utilisation, mentions légales, « Tes données » (pages publiques) -------
@@ -339,6 +367,7 @@ def page_reglages(request: Request):
             "serveur": _resume_serveur(),
             "inst_a_faire": _sans_erreur(installation.a_faire, False),
             "nb_demandes": demandes_ia.nb_en_attente(),
+            "fonctions_coupees": [fonctions.FONCTIONS[x][0] for x in fonctions.FONCTIONS if x in fonctions.coupees()],
         })
     return templates.TemplateResponse(request, "reglages.html", ctx)
 

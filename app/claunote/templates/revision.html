@@ -259,7 +259,7 @@
 {% macro ligne_source(repere, d) %}<li><span class="etiquette">{{ repere }}</span><div class="corps"><a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a> <span class="doux">{{ d.type }}{% if repere in ailleurs %} · autre matière : {{ d.matiere }}{% endif %}</span></div></li>{% endmacro %}
 <ul class="carte lignes">
   {% for repere, d in cours[:12] %}{{ ligne_source(repere, d) }}{% endfor %}
-  {% for repere, n in notes_lues %}
+  {% for repere, n in (notes_lues if peut('notes') else []) %}
   <li><span class="etiquette etiquette-note">{{ repere }}</span><div class="corps"><a href="/notes/{{ n.id }}">📝 {{ n|titre_note }}</a>
     <span class="doux">{{ 'ta note' if n.compte_id == moi_id else 'note de ' ~ n.auteur }}</span></div></li>
   {% endfor %}

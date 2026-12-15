@@ -11,7 +11,7 @@ from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
-from claunote import apercu, appareils, auth, cloudflare, comptes, db, demandes_ia, disque, erreurs, installation, kdrive_seul, local, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, resultats, sante, securite, stockage_local, turnstile, verrou
+from claunote import apercu, appareils, auth, cloudflare, comptes, db, demandes_ia, disque, erreurs, fonctions, installation, kdrive_seul, local, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, resultats, sante, securite, stockage_local, turnstile, verrou
 from claunote.kdrive import KDrive
 
 from claunote.main import (INBOX_ID, _appliquer_reglages, _cle_sessions, _cookie_session, _heure_fr, _https, _instant, _navigation_interne, _noter_reglage, _origine, _page_installation, _premiere_page, _refus_apercu, _retour_comptes, _sans_erreur, _suite_sure, apercu_en_cours, app, etat_service, moi, templates)
@@ -284,7 +284,9 @@ async def installation_enregistrer(request: Request, etape: str):
 #   /comptes/{id}     un compte : En bref · Accès · Appareils · Sécurité du compte (actions risquées en bas)
 
 def _contexte_comptes(**plus) -> dict:
-    return {"droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES}, "forfaits": comptes.FORFAIT,
+    # Droits d'une fonctionnalité coupée (fonctions.py) : cachés ici, mais gardés sur chaque compte
+    coupes = fonctions.droits_coupes()
+    return {"droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES if d not in coupes}, "forfaits": comptes.FORFAIT,
             "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
             "maintenant": dt.datetime.now(dt.timezone.utc), **plus}
 
@@ -348,11 +350,15 @@ def page_compte(request: Request, compte_id: int, message: str = ""):
 
 @app.post("/comptes/inviter", response_class=HTMLResponse)
 def inviter(request: Request, role: str = Form("invite"), droits: list[str] = Form([]), note: str = Form(""),
-            forfait: str = Form(comptes.FORFAIT_INVITE), appareil: str = Form("")):
+            forfait: str = Form(comptes.FORFAIT_INVITE), appareil: str = Form(""), modele: str = Form("")):
     appareil = " ".join(appareil.split())[:60]
     if not appareil:
         return _page_inviter(request, 400, erreur="Donne le nom de l'appareil de la personne (ex. « téléphone de Camille ») : "
                                                   "le lien d'invitation l'autorise à ouvrir le site par Internet.")
+    # Fonctionnalités coupées : leurs cases sont cachées ; le compte reçoit quand même les droits du modèle choisi,
+    # pour les avoir le jour où l'admin les rallume
+    du_modele = MODELES_INVITATION.get(modele, (None, None, comptes.DROITS_INVITE))[2]
+    droits = [d for d in droits if not fonctions.droit_coupe(d)] + [d for d in du_modele if fonctions.droit_coupe(d)]
     jeton, fin = comptes.inviter(moi()["id"], role, comptes.avec_forfait(droits, forfait), note, appareil)
     securite.noter("invitation", request, f"jeton créé ({comptes.ROLES.get(role, role)}, valable "
                    f"{comptes.DUREE_JETON // 60} min, appareil « {appareil} »)"
@@ -415,6 +421,9 @@ def modifier_compte(request: Request, compte_id: int, role: str = Form("invite")
         fin = dt.datetime.combine(dt.date.fromisoformat(expire_le), dt.time(23, 59), pronote.PARIS) if expire_le else None
     except ValueError:
         return _page_compte(request, compte_id, 400, erreur="Date de fin d'accès illisible.")
+    # Cases des fonctionnalités coupées absentes du formulaire : ses droits d'avant restent tels quels
+    droits = [d for d in droits if not fonctions.droit_coupe(d)] + [
+        d for d in (cible.get("droits") or []) if fonctions.droit_coupe(d)]
     droits_ = comptes.avec_forfait(droits, forfait)
     db.maj_compte(compte_id, role=role, droits=droits_, actif=actif_, expire_le=fin, nom=nom.strip()[:60] or None,
                   **({"tout_voir": False} if role != "admin" else {}))
