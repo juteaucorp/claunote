@@ -983,7 +983,10 @@ def test_page_coup_d_oeil(client, monkeypatch):
     assert "<strong>+5</strong> depuis ta visite" in t and 'id="depuis"' not in t   # dans l'en-tête de L'essentiel
     assert "30 s de lecture" not in t and 'class="recherche-actu" method="get" action="/actualites" role="search" hidden' in t
     assert "Sujets et catégories" not in t or "panneau-filtres" in t
-    assert "Grosse fuite chez X." in t and "<strong>Fuite X</strong> : 2 M de comptes." in t
+    assert "Grosse fuite chez X." in t and "<strong>Fuite X</strong>" in t and '<p class="texte-point">2 M de comptes.</p>' in t
+    # Forme : icône de genre (fuite) au lieu du numéro, point repliable au toucher, « En bref » avec temps de lecture
+    assert 'class="genre-point fuite" title="Fuite ou cyberattaque' in t and 'class="titre-point" aria-expanded="false"' in t
+    assert "1 point · lu en 10 s" in t
     assert "<strong>À faire</strong> : Changer son mot de passe" in t and "2 sources" in t
     assert "Pour tes cours · RGPD" in t and 'href="/doc/55"' in t
     assert "Aussi pendant ton absence" in t and "Proxmox 9.1 est sorti" in t   # parti 3 jours
@@ -1337,3 +1340,16 @@ def test_au_plus_une_suite_qui_sonne_par_jour(monkeypatch):
                     _alerte(4, "Faille Exchange exploitée", "exchange-exploit", source="01net")]
     assert ac.annoncer(MAINTENANT + dt.timedelta(hours=2)) == 1
     assert len(b.silencieuses) >= 1
+
+
+def test_genre_et_temps_de_lecture_des_points():
+    g = lambda titre, texte="": ac.genre_point({"titre": titre, "texte": texte})[0]  # noqa: E731
+    assert g("Fuite France Travail", "43 millions de personnes, faille exploitée") == "fuite"   # fuite d'abord
+    assert g("Faille FortiOS", "CVE-2026-1 activement exploitée") == "faille"
+    assert g("Panne Microsoft 365") == "panne"
+    assert g("Claude 6 annoncé", "Anthropic publie un modèle") == "ia"
+    assert g("RGPD : amende record") == "loi"
+    assert g("Wi-Fi 8 validé") == "reseau"
+    assert g("Proxmox VE 9.1", "Nouvelle version du serveur") == "systeme"
+    assert g("Rentrée", "Calendrier") == "info"
+    assert ac.secondes_de_lecture(["un deux"]) == 10 and ac.secondes_de_lecture(["mot " * 230]) == 60
