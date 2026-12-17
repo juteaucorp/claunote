@@ -1256,6 +1256,53 @@ def test_synchro_pronote_en_cascade(monkeypatch):
     assert vus == [3, 1, 4, 5] and worker._FILE_SYNCHRO == []
 
 
+def test_worker_redemarre_sans_se_reconnecter_a_pronote(monkeypatch):
+    """Un worker qui redémarre (mise à jour, plantage en boucle) ne refait pas une synchro qui date de 20 min."""
+    import datetime as dt
+    from claunote import db, pronote, worker
+    vus = []
+    monkeypatch.setattr(worker, "_CASCADE", {"derniere": float("-inf")})
+    monkeypatch.setattr(worker, "_FILE_SYNCHRO", [])
+    monkeypatch.setattr(worker, "_SYNCHRO_FAITE", {})
+    monkeypatch.setattr(pronote, "comptes_relies", lambda: [1, 3])
+    monkeypatch.setattr(db, "etat_consommer", lambda k: False)
+    monkeypatch.setattr(pronote, "synchro_recente", lambda i=None: dt.timedelta(minutes=20) if i == 1 else None)
+    monkeypatch.setattr(worker, "_synchro_compte", lambda i: vus.append(i) or (True, True))
+    worker.synchro_pronote(0)
+    assert vus == [3] and worker._FILE_SYNCHRO == []
+
+
+def test_documents_seuls_apres_une_synchro_du_site(monkeypatch):
+    from claunote import db, pronote, worker
+    vus = []
+    monkeypatch.setattr(worker, "_CASCADE", {"derniere": float("-inf")})
+    monkeypatch.setattr(worker, "_FILE_SYNCHRO", [])
+    monkeypatch.setattr(worker, "_DOCUMENTS_SEULS", set())
+    monkeypatch.setattr(pronote, "comptes_relies", lambda: [1])
+    monkeypatch.setattr(db, "etat_consommer", lambda k: k == "pronote_documents")
+    monkeypatch.setattr(worker, "_synchro_compte", lambda i: pytest.fail("synchro refaite"))
+    monkeypatch.setattr(worker, "_documents_compte", lambda i: vus.append(i) or (True, True))
+    worker.synchro_pronote(10 ** 12)
+    assert vus == [1]
+
+
+def test_limite_de_claunote_ni_echec_ni_connexion(monkeypatch):
+    from claunote import pronote, worker
+    monkeypatch.setattr(pronote, "pause", lambda i=None, m=None: None)
+
+    def limite(compte_id=None):
+        raise pronote.PronoteLimite("Claunote attend 40 s", 40)
+    monkeypatch.setattr(pronote, "synchroniser", limite)
+    assert worker._synchro_compte(1) == (False, False)   # réessayée plus tard, sans compter une connexion
+
+
+def test_verifications_ralenties_apres_un_blocage(monkeypatch):
+    from claunote import db, pronote, worker
+    monkeypatch.setattr(db, "etat_valeur", lambda k: None)
+    monkeypatch.setattr(pronote, "prudence", lambda m=None: True)
+    assert worker.ecart_verification().seconds == 60 * 60
+
+
 def test_decalage_des_comptes():
     import datetime as dt
     from claunote import worker

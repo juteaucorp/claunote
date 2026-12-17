@@ -49,8 +49,11 @@ export const serveur = createServer(async (req, res) => {
   } catch (e) {
     const err = traduire(e);
     const origine = err.cause ?? (e instanceof ErreurPronote ? null : e);
-    console.error(`${req.method} ${req.url} : ${err.message}${origine ? `\n${origine.stack ?? origine}` : ""}`);
-    repondre(err.statut, { erreur: err.message, ...(err.bloque ? { bloque: true } : {}) });
+    if (!err.limite) console.error(`${req.method} ${req.url} : ${err.message}${origine ? `\n${origine.stack ?? origine}` : ""}`);
+    repondre(err.statut, {
+      erreur: err.message, ...(err.bloque ? { bloque: true } : {}),
+      ...(err.limite ? { limite: true, attendre: err.attendre } : {}),
+    });
   }
 });
 

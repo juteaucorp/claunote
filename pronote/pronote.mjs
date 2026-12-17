@@ -124,13 +124,17 @@ export function creerFetcher({ fetch: f = fetchInternet, journal = console.log, 
         entetes[cle] = [entetes[cle], ...poses.map((c) => c.split(";")[0])].filter(Boolean).join("; ");
       }
       fetcher.dernier = { methode, url: `${url.origin}${url.pathname}`, statut: r.status, lieu };
+      const contenu = await r.text();
+      // Page « Votre adresse IP est provisoirement suspendue » servie à n'importe quelle étape (même en HTTP 200 ou
+      // 503) : c'est un blocage, quel que soit le nom de l'erreur que Pawnote en tirera
+      if (IP_SUSPENDUE.test(contenu)) fetcher.dernier.suspendu = true;
       if (r.status >= 300 && r.status < 400 && lieu && methode === "GET" && saut < MAX_REDIRECTIONS) {
         journal(`pronote : ${url.origin}${url.pathname} → ${r.status} vers ${lieu}`);
         url = new URL(lieu, url);
         continue;
       }
       if (r.status >= 400) journal(`pronote : ${methode} ${url.origin}${url.pathname} → ${r.status}`);
-      return { status: r.status, content: await r.text(), headers: r.headers };
+      return { status: r.status, content: contenu, headers: r.headers };
     }
   }
 
@@ -185,6 +189,7 @@ const MESSAGES = {
 };
 
 const BLOCAGES = ["SuspendedIPError", "RateLimitedError"];
+const IP_SUSPENDUE = /adresse IP (?:est |a été )?(?:provisoirement )?suspendue|trop de (?:requêtes|connexions)/iu;
 
 export class ErreurPronote extends Error {
   constructor(message, statut = 400) {
@@ -204,7 +209,7 @@ export const traduire = (e, fetcher = null) => {
   const err = new ErreurPronote(message, 502);
   err.cause = e; // gardé pour les logs du service
   // Pronote nous voit comme une attaque (trop de connexions) : Claunote arrête d'insister et passe au calendrier iCal
-  err.bloque = BLOCAGES.includes(e?.name) || [403, 429].includes(d?.statut);
+  err.bloque = BLOCAGES.includes(e?.name) || [403, 429].includes(d?.statut) || Boolean(d?.suspendu);
   return err;
 };
 
@@ -372,13 +377,64 @@ export const listerPeriodes = (periodes) => periodes.map((p) => ({ nom: p.name, 
 export const MAX_AUTRES_PERIODES = 4;
 
 /**
+ * Réutilisation de la session Pronote (#280). Avant : chaque appel (synchro, chaque lot de documents, chaque
+ * vérification de 30 min) = une connexion complète, soit 40 à 60 connexions par jour et par compte depuis la même
+ * IP, assez pour que Pronote la suspende. Maintenant une session ouverte sert jusqu'à `duree`, entretenue par un
+ * signal de présence (comme l'appli Pronote ouverte) ; ~5 connexions par jour et par compte.
+ */
+export const REUTILISATION = {
+  duree: Number(process.env.PRONOTE_SESSION_MIN ?? 240) * 60 * 1000,      // session gardée 4 h au plus
+  inactivite: 45 * 60 * 1000,                                              // sans échange depuis 45 min : refaite
+  presence: Number(process.env.PRONOTE_PRESENCE_MIN ?? 10) * 60 * 1000,   // signal de présence toutes les 10 min
+  entreTelechargements: 1500,                                              // ms entre deux pièces jointes
+};
+
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
  * Compte Pronote unique de Claunote, persisté dans `fichier`.
  * `pawnote` est injecté pour pouvoir tester sans serveur Pronote.
  */
 export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal = console.log,
-  verifierHote = fetch === fetchInternet ? verifierHotePublic : null }) {
+  verifierHote = fetch === fetchInternet ? verifierHotePublic : null, limiteur = null, qui = "",
+  reutilisation = REUTILISATION, maintenant: horloge = () => Date.now() }) {
   let file = Promise.resolve(); // une seule opération à la fois : le jeton change à chaque connexion
   const enFile = (f) => (file = file.then(f, f));
+
+  // Session ouverte gardée et réutilisée (voir REUTILISATION) : synchro + documents + vérifications = UNE connexion
+  // à Pronote au lieu d'une par appel. `ouverte` : heure de la connexion ; `vue` : dernier échange réussi.
+  let enCours = null;   // { session, fetcher, ouverte, vue }
+  let pieces = null;    // { le, liste } : pièces des profs listées, réutilisées par les lots suivants
+  let entretien = null;
+  const oublier = (pourquoi) => {
+    if (enCours && pourquoi) journal(`pronote : session${qui} fermée (${pourquoi})`);
+    enCours = null;
+    pieces = null;
+    if (entretien) clearInterval(entretien);
+    entretien = null;
+  };
+  const garder = (session, fetcher) => {
+    oublier();
+    const t = horloge();
+    enCours = { session, fetcher, ouverte: t, vue: t };
+    // Présence toutes les PRESENCE (comme l'appli Pronote ouverte) : la session ne s'éteint pas entre deux
+    // vérifications. Au-delà de reutilisation.duree, on la laisse s'éteindre.
+    if (typeof pawnote.presence === "function" && reutilisation.presence > 0) {
+      entretien = setInterval(() => enFile(async () => {
+        if (!enCours || enCours.session !== session) return;
+        if (horloge() - enCours.ouverte >= reutilisation.duree) return oublier("durée maximale atteinte");
+        try {
+          await pawnote.presence(session);
+          enCours.vue = horloge();
+        } catch (e) {
+          oublier(e?.name === "SessionExpiredError" ? "expirée côté Pronote" : `présence refusée : ${e?.name ?? e}`);
+        }
+      }), reutilisation.presence);
+      entretien.unref?.();
+    }
+  };
+  const fraiche = () => enCours && horloge() - enCours.ouverte < reutilisation.duree
+    && horloge() - enCours.vue < reutilisation.inactivite;
   const nouvelleSession = () => {
     const fetcher = creerFetcher({ fetch, journal, diagnostic: join(dirname(fichier), "page-pronote.html") });
     return { session: pawnote.createSessionHandle(fetcher), fetcher };
@@ -401,6 +457,9 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     const etat = await lire();
     if (!etat) throw new ErreurPronote("Pronote n'est pas connecté.", 409);
     if (etat.expire) throw new ErreurPronote("La connexion Pronote a expiré : reconnecte-toi.", 409);
+    if (fraiche()) return enCours.session;   // déjà connecté : aucune nouvelle connexion
+    oublier(enCours ? "trop ancienne" : null);
+    if (limiteur) await limiteur.autoriser(qui);   // garde-fou commun à tous les comptes (même IP)
     const { session, fetcher } = nouvelleSession();
     try {
       const refresh = await pawnote.loginToken(session, { ...etat.refresh, deviceUUID: etat.deviceUUID });
@@ -411,7 +470,33 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
       if (["BadCredentialsError", "SecurityError"].includes(e?.name)) await ecrire({ ...etat, expire: true });
       throw traduire(e, fetcher);
     }
+    garder(session, fetcher);
     return session;
+  }
+
+  /**
+   * Opération sur une session ouverte. Si la session réutilisée a expiré côté Pronote, UNE nouvelle connexion
+   * (limitée comme les autres) et on recommence. Un blocage repéré pendant l'opération ferme la session.
+   */
+  async function avecSession(faire) {
+    const reprise = fraiche();
+    const session = await ouvrir();
+    const erreurs = [];
+    let r = await faire(session, erreurs);
+    if (reprise && erreurs.some((e) => e.expiree)) {
+      oublier("expirée côté Pronote");
+      const neuve = await ouvrir();
+      erreurs.length = 0;
+      r = await faire(neuve, erreurs);
+    }
+    if (erreurs.some((e) => e.bloque)) {
+      oublier("Pronote bloque");
+      const e = new ErreurPronote(erreurs.find((x) => x.bloque).message, 502);
+      e.bloque = true;
+      throw e;
+    }
+    if (enCours?.session) enCours.vue = horloge();
+    return { ...r, erreurs: erreurs.map((e) => e.message) };
   }
 
   // Cours annulés gardés (superposés compris) : c'est ce qui permet de prévenir d'une annulation.
@@ -453,11 +538,31 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
     return r;
   }, erreurs);
 
+  /** Connexion QR ou identifiants : limitée comme les autres, et la session sert tout de suite à la synchro. */
+  async function premiereConnexion(connecter) {
+    oublier(enCours ? "nouvelle connexion" : null);
+    if (limiteur) await limiteur.autoriser(qui);
+    const deviceUUID = randomUUID();
+    const { session, fetcher } = nouvelleSession();
+    try {
+      const refresh = await connecter(session, deviceUUID);
+      const etat = memoriser(refresh, deviceUUID, session);
+      await ecrire(etat);
+      garder(session, fetcher);
+      return etat.profil;
+    } catch (e) {
+      throw traduire(e, fetcher);
+    }
+  }
+
   async function section(nom, f, erreurs) {
     try {
       return await f();
     } catch (e) {
-      erreurs.push(`${nom} : ${traduire(e).message}`);
+      const err = traduire(e, enCours?.fetcher);
+      // Objet qui se lit comme un texte (message) : avecSession y retrouve l'expiration et le blocage
+      erreurs.push({ message: `${nom} : ${err.message}`, expiree: e?.name === "SessionExpiredError", bloque: err.bloque,
+        toString() { return this.message; } });
       return null;
     }
   }
@@ -474,43 +579,26 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
       const donnees = lireQr(qr);
       pin = String(pin ?? "").trim();
       if (!/^\d{4}$/.test(pin)) throw new ErreurPronote("Le code PIN fait 4 chiffres.");
-      const deviceUUID = randomUUID();
-      const { session, fetcher } = nouvelleSession();
-      try {
-        const refresh = await pawnote.loginQrCode(session, { deviceUUID, pin, qr: donnees });
-        const etat = memoriser(refresh, deviceUUID, session);
-        await ecrire(etat);
-        return etat.profil;
-      } catch (e) {
-        throw traduire(e, fetcher);
-      }
+      return premiereConnexion((session) => pawnote.loginQrCode(session, { deviceUUID: randomUUID(), pin, qr: donnees }));
     }),
 
     connexionIdentifiants: ({ url, username, password }) => enFile(async () => {
       if (!url || !username || !password) throw new ErreurPronote("Adresse, identifiant et mot de passe sont requis.");
-      const deviceUUID = randomUUID();
-      const { session, fetcher } = nouvelleSession();
-      try {
-        const refresh = await pawnote.loginCredentials(session, {
-          url, username, password, deviceUUID, kind: pawnote.AccountKind.STUDENT,
-        });
-        const etat = memoriser(refresh, deviceUUID, session);
-        await ecrire(etat);
-        return etat.profil;
-      } catch (e) {
-        throw traduire(e, fetcher);
-      }
+      return premiereConnexion((session, deviceUUID) => pawnote.loginCredentials(session, {
+        url, username, password, deviceUUID, kind: pawnote.AccountKind.STUDENT,
+      }));
     }),
 
-    deconnexion: () => enFile(() => rm(fichier, { force: true })),
+    deconnexion: () => enFile(() => {
+      oublier("déconnexion");
+      return rm(fichier, { force: true });
+    }),
 
     /** Évaluations et devoirs des `jours` prochains jours, notes de la période en cours. */
-    synchro: ({ jours = 28, maintenant = new Date(), periodes = [] } = {}) => enFile(async () => {
-      const session = await ouvrir();
+    synchro: ({ jours = 28, maintenant = new Date(), periodes = [] } = {}) => enFile(() => avecSession(async (session, erreurs) => {
       const debut = new Date(maintenant);
       debut.setHours(0, 0, 0, 0);
       const fin = new Date(debut.getTime() + jours * JOUR);
-      const erreurs = [];
 
       const devoirs = await section("devoirs", async () =>
         extraireDevoirs(await pawnote.assignmentsFromIntervals(session, debut, fin)), erreurs);
@@ -521,47 +609,49 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
       const cours = edt ? extraireCours(edt) : null;
       const notes = await notesDuMoment(session, maintenant, erreurs, periodes);
 
-      return { devoirs, controles, emploi_du_temps, cours, notes, erreurs, du: iso(debut), au: iso(fin) };
-    }),
+      return { devoirs, controles, emploi_du_temps, cours, notes, du: iso(debut), au: iso(fin) };
+    })),
 
     /**
      * Vérification rapide et fréquente : seulement l'emploi du temps des `jours` prochains jours et les notes,
      * pour prévenir tout de suite d'un cours modifié ou d'une nouvelle note.
      */
-    verification: ({ jours = 8, maintenant = new Date() } = {}) => enFile(async () => {
-      const session = await ouvrir();
+    verification: ({ jours = 8, maintenant = new Date() } = {}) => enFile(() => avecSession(async (session, erreurs) => {
       const debut = new Date(maintenant);
       debut.setHours(0, 0, 0, 0);
       const fin = new Date(debut.getTime() + jours * JOUR);
-      const erreurs = [];
       const edt = await emploiDuTemps(session, debut, fin, erreurs);
       const notes = await notesDuMoment(session, maintenant, erreurs);
       return {
         emploi_du_temps: edt ? extraireEmploiDuTemps(edt) : null, cours: edt ? extraireCours(edt) : null,
-        notes, erreurs, du: iso(debut), au: iso(fin),
+        notes, du: iso(debut), au: iso(fin),
       };
-    }),
+    })),
 
     /**
      * Documents déposés par les profs (Contenu et ressources + pièces jointes du Travail à faire)
      * depuis la rentrée. Télécharge ceux dont la clé n'est pas dans `deja`, jusqu'à `maxOctets`.
+     * La liste est demandée une fois par session : les lots suivants la reprennent (pas de nouvel appel).
      */
-    documents: ({ deja = [], maxOctets = MAX_OCTETS_LOT, maintenant = new Date() } = {}) => enFile(async () => {
-      const session = await ouvrir();
-      const fin = new Date(maintenant.getTime() + 28 * JOUR);
-      const rentree = session.instance?.firstDate ?? new Date(maintenant.getTime() - 120 * JOUR);
-      const erreurs = [];
-      const ressources = await section("contenu et ressources", () =>
-        pawnote.resourcesFromIntervals(session, rentree, fin), erreurs) ?? [];
-      const devoirs = await section("travail à faire", () =>
-        pawnote.assignmentsFromIntervals(session, rentree, fin), erreurs) ?? [];
-      const pieces = listerPieces(ressources, devoirs);
+    documents: ({ deja = [], maxOctets = MAX_OCTETS_LOT, maintenant = new Date() } = {}) => enFile(() => avecSession(async (session, erreurs) => {
+      let liste = pieces?.session === session ? pieces.liste : null;
+      if (!liste) {
+        const fin = new Date(maintenant.getTime() + 28 * JOUR);
+        const rentree = session.instance?.firstDate ?? new Date(maintenant.getTime() - 120 * JOUR);
+        const ressources = await section("contenu et ressources", () =>
+          pawnote.resourcesFromIntervals(session, rentree, fin), erreurs);
+        const devoirs = await section("travail à faire", () =>
+          pawnote.assignmentsFromIntervals(session, rentree, fin), erreurs);
+        liste = listerPieces(ressources ?? [], devoirs ?? []);
+        if (ressources && devoirs) pieces = { session, liste };
+      }
 
       const vus = new Set(deja);
       let octets = 0;
       let restant = 0;
+      let telecharges = 0;
       const documents = [];
-      for (const piece of pieces) {
+      for (const piece of liste) {
         if (vus.has(piece.cle)) continue;
         vus.add(piece.cle);
         if (piece.lien) {
@@ -572,6 +662,8 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
           restant++;
           continue;
         }
+        // Un fichier à la fois, espacés comme une personne qui clique : pas de rafale de téléchargements
+        if (telecharges++ && reutilisation.entreTelechargements > 0) await attendre(reutilisation.entreTelechargements);
         try {
           const r = await telechargerPiece(piece.url, { fetch, verifierHote });
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -586,8 +678,8 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
           documents.push({ ...piece, url: undefined, erreur: `téléchargement impossible : ${e.message}` });
         }
       }
-      return { documents, restant, erreurs };
-    }),
+      return { documents, restant };
+    })),
   };
 }
 

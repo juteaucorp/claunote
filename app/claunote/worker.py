@@ -1234,7 +1234,18 @@ ESPACE_PRONOTE = 2 * 60
 _CASCADE = {"derniere": float("-inf")}
 _CASCADE_VERROU = threading.Lock()
 _FILE_SYNCHRO: list[int] = []
+_DOCUMENTS_SEULS: set[int] = set()     # comptes de la file qui n'attendent que les documents des profs
 _SYNCHRO_FAITE: dict[int, float] = {}   # compte → dernière synchro complète (monotonic)
+
+
+def _synchro_deja_faite(compte_id: int) -> bool:
+    """Synchro complète réussie il y a moins des 3/4 de l'intervalle, d'après la base : un worker qui redémarre
+    (mise à jour, plantage en boucle) ne se reconnecte pas à Pronote à chaque démarrage."""
+    try:
+        age = pronote.synchro_recente(compte_id)
+    except Exception:
+        return False
+    return age is not None and age < dt.timedelta(seconds=SYNCHRO_PRONOTE * 3 / 4)
 
 
 def pronote_libre() -> bool:
@@ -1261,15 +1272,26 @@ def synchro_pronote(prochaine: float) -> float:
     for compte_id in relies:
         if db.etat_consommer(pronote.cle("pronote_demande", compte_id)) and compte_id not in _FILE_SYNCHRO:
             _FILE_SYNCHRO.insert(0, compte_id)   # demandée sur le site : passe devant
+            _DOCUMENTS_SEULS.discard(compte_id)
+        if db.etat_consommer(pronote.cle("pronote_documents", compte_id)) and compte_id not in _FILE_SYNCHRO:
+            # Le site vient de synchroniser : il ne reste que les documents (sur la même session Pronote)
+            _FILE_SYNCHRO.insert(0, compte_id)
+            _DOCUMENTS_SEULS.add(compte_id)
     if du:
-        # Un compte synchronisé il y a moins de 30 min (demande du site) ne repasse pas tout de suite
+        # Un compte synchronisé il y a moins de 30 min (demande du site), ou récemment d'après la base (worker
+        # redémarré), ne repasse pas tout de suite
         _FILE_SYNCHRO.extend(i for i in relies if i not in _FILE_SYNCHRO
-                             and time.monotonic() - _SYNCHRO_FAITE.get(i, float("-inf")) >= 30 * 60)
+                             and time.monotonic() - _SYNCHRO_FAITE.get(i, float("-inf")) >= 30 * 60
+                             and not _synchro_deja_faite(i))
         prochaine = time.monotonic() + intervalle_synchro(dt.datetime.now(pronote.PARIS))
     while _FILE_SYNCHRO and pronote_libre():
         compte_id = _FILE_SYNCHRO.pop(0)
-        ok, connecte = _synchro_compte(compte_id)
-        _SYNCHRO_FAITE[compte_id] = time.monotonic()
+        if compte_id in _DOCUMENTS_SEULS:
+            _DOCUMENTS_SEULS.discard(compte_id)
+            ok, connecte = _documents_compte(compte_id)
+        else:
+            ok, connecte = _synchro_compte(compte_id)
+            _SYNCHRO_FAITE[compte_id] = time.monotonic()
         if not ok:
             prochaine = min(prochaine, time.monotonic() + REESSAI_PRONOTE)
         if connecte:
@@ -1312,19 +1334,42 @@ def _synchro_compte(compte_id: int) -> tuple[bool, bool]:
         if r["connecte"]:
             log(f"pronote{qui} : {r['evenements']} évaluation(s)/devoir(s), {len(r['preparees'])} révision(s) lancée(s)"
                 + (f", erreurs : {r['erreurs']}" if r["erreurs"] else ""))
-            # Cours coupés par l'admin : les documents des profs ne sont plus déposés (ils le seront au retour)
-            b = pronote.importer_documents(KDrive.from_env(), INBOX_ID, compte_id=compte_id) \
-                if fonctions.active("cours") else None
-            with db.pour_compte(compte_id):
-                notifications.apres_synchro_pronote(b["deposes"] if b else 0, compte_id)
-            if b:
-                log(f"pronote{qui} : {b['deposes']} document(s) des profs déposé(s) dans l'inbox, {b['liens']} lien(s)"
-                    + (f", {b['restant']} au prochain passage" if b["restant"] else "")
-                    + (f", erreurs : {b['erreurs']}" if b["erreurs"] else ""))
+            _documents(compte_id, qui)   # même session Pronote : pas de nouvelle connexion
         return True, bool(r.get("connecte"))
+    except pronote.PronoteEnPause as e:   # limite de Claunote (ou pause posée entre-temps) : Pronote pas contacté
+        log(f"pronote{qui} : synchro remise à plus tard : {e}")
+        return False, False
     except Exception as e:
         log(f"pronote{qui} : synchro impossible, nouvel essai dans {REESSAI_PRONOTE // 60} min : {e}")
         return False, True
+
+
+def _documents(compte_id: int, qui: str):
+    # Cours coupés par l'admin : les documents des profs ne sont plus déposés (ils le seront au retour)
+    b = pronote.importer_documents(KDrive.from_env(), INBOX_ID, compte_id=compte_id) \
+        if fonctions.active("cours") else None
+    with db.pour_compte(compte_id):
+        notifications.apres_synchro_pronote(b["deposes"] if b else 0, compte_id)
+    if b:
+        log(f"pronote{qui} : {b['deposes']} document(s) des profs déposé(s) dans l'inbox, {b['liens']} lien(s)"
+            + (f", {b['restant']} au prochain passage" if b["restant"] else "")
+            + (f", erreurs : {b['erreurs']}" if b["erreurs"] else ""))
+
+
+def _documents_compte(compte_id: int) -> tuple[bool, bool]:
+    """Documents des profs seulement (le site vient de synchroniser). (réussie, Pronote contacté)."""
+    qui = "" if compte_id == 1 else f" (compte {compte_id})"
+    if pronote.pause(compte_id):
+        return True, False
+    try:
+        _documents(compte_id, qui)
+        return True, True
+    except pronote.PronoteEnPause as e:
+        log(f"pronote{qui} : documents remis à plus tard : {e}")
+        return True, False
+    except Exception as e:
+        log(f"pronote{qui} : documents impossibles : {e}")
+        return True, True
 
 
 def etape(nom: str, faire, *args):
@@ -2040,6 +2085,7 @@ VERIF_PRONOTE = dt.timedelta(minutes=(lambda m: m and max(m, VERIF_MIN))(int(os.
 VERIF_CALME = dt.timedelta(minutes=int(os.environ.get("PRONOTE_VERIF_CALME_MIN", "120") or 0))
 # Week-end : une vérification toutes les 4 h (de 6 h à 22 h) suffit, un cours de lundi modifié est vu le dimanche
 VERIF_WEEKEND = dt.timedelta(minutes=int(os.environ.get("PRONOTE_VERIF_WEEKEND_MIN", "240") or 0))
+VERIF_PRUDENCE = dt.timedelta(minutes=60)   # 2 jours après un blocage par Pronote
 VERIF_ICAL = dt.timedelta(minutes=30)       # lien iCal de secours (un simple fichier, sans connexion)
 VERIF_JOURNEE = (dt.time(6), dt.time(22))   # la nuit, rien ne bouge sur Pronote (la synchro des 3 h suffit)
 VERIF_NOTES = dt.time(7, 12)                # les notes arrivent en général vers 7 h 10
@@ -2051,9 +2097,15 @@ def ecart_verification() -> dt.timedelta | None:
     if not VERIF_PRONOTE:
         return None
     try:
-        return dt.timedelta(minutes=pronote.intervalle_verification(int(VERIF_PRONOTE.total_seconds() // 60)))
+        ecart = dt.timedelta(minutes=pronote.intervalle_verification(int(VERIF_PRONOTE.total_seconds() // 60)))
     except Exception:
-        return VERIF_PRONOTE
+        ecart = VERIF_PRONOTE
+    try:
+        if pronote.prudence():   # Pronote a bloqué Claunote ces 2 derniers jours : on lève le pied
+            ecart = max(ecart, VERIF_PRUDENCE)
+    except Exception:
+        pass
+    return ecart
 
 
 def verification_due(maintenant: dt.datetime, derniere: dt.datetime | None, calme: bool = False) -> bool:

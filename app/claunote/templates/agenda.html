@@ -16,8 +16,8 @@
 {% endif %}
 
 {% if pause %}
-<div class="carte accent" id="pause-pronote"><strong>Pronote bloque Claunote pour le moment</strong> (il prend les connexions répétées pour une attaque).
-  Claunote arrête d'insister et réessaiera une seule fois vers <strong>{{ pause.jusqu.strftime('%H:%M') }}</strong>{% if pause.autre_jour %} le {{ pause.jusqu.strftime('%d/%m') }}{% endif %}.
+<div class="carte accent" id="pause-pronote"><strong>Pronote bloque Claunote pour le moment</strong> (il prend les connexions répétées pour une attaque, et bloque toute l'adresse IP de la maison).
+  Claunote arrête d'insister pour tous les comptes et réessaiera une seule fois vers <strong>{{ pause.jusqu.strftime('%H:%M') }}</strong>{% if pause.autre_jour %} le {{ pause.jusqu.strftime('%d/%m') }}{% endif %}.
   {% if ical.actif %}En attendant, <strong>l'emploi du temps vient du lien iCal</strong> : pas de nouvelles notes, devoirs ni documents, mais l'agenda et les alertes de cours modifiés continuent.
   {% else %}<a href="#ical">Ajoute le lien iCal de Pronote</a> pour garder ton emploi du temps en attendant.{% endif %}</div>
 {% endif %}

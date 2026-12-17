@@ -65,14 +65,22 @@ def _emploi_du_temps(evaluations: list[dict]) -> dict:
 
 
 def _demander_documents():
-    """Le worker récupère les documents des profs (trop long pour une page web)."""
-    db.etat_ecrire(pronote.cle("pronote_demande"), "oui")   # le sien : chaque compte a son Pronote
+    """Le worker récupère les documents des profs (trop long pour une page web), sur la session Pronote que la page
+    vient d'ouvrir : seulement les documents, pas une deuxième synchro."""
+    db.etat_ecrire(pronote.cle("pronote_documents"), "oui")   # le sien : chaque compte a son Pronote
     db.demander_scan()  # réveille le worker
+
+
+SYNCHRO_RAPPROCHEE = dt.timedelta(minutes=10)   # bouton Synchroniser : pas deux synchros en moins de 10 min
 
 
 def _connecter(request: Request, connexion) -> HTMLResponse:
     try:
-        connexion()
+        try:
+            connexion()
+        except pronote.ErreurPronote as e:
+            pronote.noter_echec(e)   # IP suspendue : tous les comptes en pause, comme pour le worker
+            raise
         pronote.noter_succes()   # la connexion a marché : Pronote ne bloque plus, fin de la pause
         r = pronote.synchroniser()
     except pronote.ErreurPronote as e:
@@ -113,6 +121,11 @@ def agenda_connexion(request: Request, url: str = Form(...), identifiant: str = 
 
 @app.post("/agenda/synchroniser", response_class=HTMLResponse)
 def agenda_synchroniser(request: Request):
+    age = _sans_erreur(pronote.synchro_recente)
+    if age is not None and age < SYNCHRO_RAPPROCHEE:
+        # Chaque appui = des requêtes à Pronote depuis l'IP de la maison : rien de neuf en quelques minutes
+        return _agenda(request, message=f"Déjà synchronisé il y a {max(1, int(age.total_seconds() // 60))} min : "
+                                        "réessaie dans quelques minutes.")
     try:
         r = pronote.synchroniser()
     except pronote.ErreurPronote as e:

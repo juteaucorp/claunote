@@ -181,10 +181,15 @@ def test_garde_refuse_pendant_la_pause_et_compte_les_echecs(etat, monkeypatch):
         pronote._garde(1, lambda: appels.append(1))
     assert appels == []                                       # pendant la pause : aucun appel à Pronote
     # La pause finie, la connexion marche : relevé Pronote d'avant oublié, pause levée
-    etat["pronote_pause"] = json.dumps({**json.loads(etat["pronote_pause"]), "jusqu": "2000-01-01T00:00+01:00"})
+    etat["pronote_pause_ip"] = json.dumps({**json.loads(etat["pronote_pause_ip"]), "jusqu": "2000-01-01T00:00+01:00"})
     etat["pronote_cours"] = "{}"
     assert pronote._garde(1, lambda: {"connecte": True}) == {"connecte": True}
-    assert "pronote_pause" not in etat and "pronote_cours" not in etat
+    assert "pronote_cours" not in etat and not pronote.pause(1)
+    # Le niveau reste (un nouveau blocage repart plus long), plus rien qui ressemble à une pause en cours
+    assert set(json.loads(etat["pronote_pause_ip"])) == {"niveau", "dernier_blocage"}
+    etat["pronote_cours"] = "{}"
+    pronote._garde(1, lambda: {"connecte": True})
+    assert etat["pronote_cours"] == "{}"                        # relevé gardé hors retour de pause
 
 
 def test_client_lit_le_blocage():
@@ -194,3 +199,43 @@ def test_client_lit_le_blocage():
     with pytest.raises(pronote.ErreurPronote) as e:
         c.synchro()
     assert e.value.bloque and e.value.statut == 502
+
+
+def test_blocage_met_en_pause_tous_les_comptes(etat):
+    """Pronote voit une seule IP : un compte bloqué = tous les comptes en pause."""
+    pronote.noter_echec(pronote.ErreurPronote("IP suspendue", bloque=True, statut=502), 3, MAINTENANT)
+    assert "pronote_pause_ip" in etat and "pronote_pause:3" not in etat
+    for compte in (1, 3, 7):
+        assert pronote.pause(compte, MAINTENANT + dt.timedelta(minutes=30))["bloque"]
+
+
+def test_niveau_garde_trois_jours_apres_un_succes(etat):
+    bloque = pronote.ErreurPronote("IP suspendue", bloque=True, statut=502)
+    pronote.noter_echec(bloque, 1, MAINTENANT)
+    pronote.noter_succes(1, MAINTENANT + dt.timedelta(hours=3))
+    # Rebloqué le lendemain : 4 h et plus 2 h (Claunote avait déjà été bloqué)
+    p = pronote.noter_echec(bloque, 1, MAINTENANT + dt.timedelta(days=1))
+    assert p["jusqu"] == MAINTENANT + dt.timedelta(days=1, hours=4) and not p["premiere"]
+    pronote.noter_succes(1, MAINTENANT + dt.timedelta(days=1, hours=5))
+    # 3 jours sans blocage : on repart de 2 h
+    p = pronote.noter_echec(bloque, 1, MAINTENANT + dt.timedelta(days=5))
+    assert p["jusqu"] == MAINTENANT + dt.timedelta(days=5, hours=2) and p["premiere"]
+
+
+def test_prudence_deux_jours_apres_un_blocage(etat):
+    assert not pronote.prudence(MAINTENANT)
+    pronote.noter_echec(pronote.ErreurPronote("IP suspendue", bloque=True, statut=502), 1, MAINTENANT)
+    pronote.noter_succes(1, MAINTENANT + dt.timedelta(hours=3))
+    assert pronote.prudence(MAINTENANT + dt.timedelta(days=1))
+    assert not pronote.prudence(MAINTENANT + dt.timedelta(days=2, minutes=1))
+
+
+def test_limite_de_claunote_ni_echec_ni_pause(etat, monkeypatch):
+    def repondre(req):
+        return httpx.Response(429, json={"erreur": "Claunote attend 40 s", "limite": True, "attendre": 40})
+    c = pronote.Client(transport=httpx.MockTransport(repondre), compte_id=1)
+    with pytest.raises(pronote.PronoteLimite) as e:
+        pronote._garde(1, c.synchro)
+    assert e.value.attendre == 40 and isinstance(e.value, pronote.PronoteEnPause)
+    assert pronote.noter_echec(e.value, 1, MAINTENANT) is None
+    assert not any(k.startswith("pronote_pause") for k in etat)

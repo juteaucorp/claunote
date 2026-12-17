@@ -250,6 +250,8 @@ et les réglages du quotidien se font aussi sur le site (*Activité*, *Réglages
 | `PRONOTE_VERIF_CALME_MIN` | La même, un jour sans cours ni aujourd'hui ni demain (week-end, vacances, entreprise) | `120` |
 | `PRONOTE_VERIF_WEEKEND_MIN` | La même, le samedi et le dimanche (de 6 h à 22 h) | `240` |
 | `PRONOTE_INTERVALLE_CREUX_H` | Synchro complète la nuit (22 h-6 h) et le week-end, en heures | `8` |
+| `PRONOTE_SESSION_MIN` | Durée pendant laquelle le service Pronote garde sa session (signal de présence toutes les 10 min) au lieu de se reconnecter à chaque appel | `240` |
+| `PRONOTE_CONNEXIONS_HEURE`, `PRONOTE_CONNEXIONS_JOUR` | Connexions à Pronote au plus, tous comptes confondus (une seule IP vue par Pronote) ; au-delà le service attend sans contacter Pronote | `6`, `30` |
 | `CLAUNOTE_UTILISATEUR`, `CLAUNOTE_MOT_DE_PASSE` | Connexion au site (mot de passe changeable sur le site) | `admin` / `claunote` |
 | `DECOUPAGE_PAGES` | Au-delà, un PDF est d'abord découpé en documents | `40` |
 | `CPU_MOYENNE_MAX`, `CPU_FENETRE_MIN`, `OLLAMA_THREADS` | Budget du processeur sur la durée (pics permis, pas de VM à fond en permanence), cœurs d'Ollama | `0.6`, `15`, tous sauf un |
