@@ -29,7 +29,7 @@
   {% if officiel %}<p>{{ officiel }}</p>{% if officiel_detail %}<p class="doux">{{ officiel_detail }}</p>{% endif %}
   {% elif pages %}<p class="doux">{{ "Illisible au dernier relevé : nouvel essai dans quelques minutes." if inc.releve_le else "Pas encore lue." }}</p>
   {% else %}<p class="doux">Aucune page de statut trouvée pour {{ inc.nom }}.</p>{% endif %}
-  {% if pages %}<p class="liens doux">{% for p in pages %}<a href="{{ p[0] }}" target="_blank" rel="noopener noreferrer">{{ p[0].split('://')[-1].split('/')[0] }} ↗</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% if pages %}<p class="liens doux">{% for p in pages %}<a href="{{ p[0] }}" target="_blank" rel="noopener noreferrer">{{ p[1] }} ↗</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 
   <h2>{{ icone('graphique', 18) }}Signalements (Downdetector)</h2>
   {% if courbe %}

@@ -292,7 +292,7 @@ def test_downdetector_bloque_mis_en_pause(ecrit):
     c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []},
                     incidents.DD_URL.format("github"): (403, "Just a moment")})
     incidents.relever(_inc(), c, maintenant=DEBUT)
-    assert float(ecrit["_pause"]) == DEBUT.timestamp() + incidents.DD_PAUSE
+    assert ecrit["_pause"] == f"{DEBUT.timestamp() + incidents.DD_PAUSE}:direct"
     assert ecrit["signalements"]["bloque"] is True
 
 
@@ -440,3 +440,32 @@ def test_vrais_documents_microsoft():
     assert ok["incidents"] == [] and ok["global"]["indicateur"] == "none"
     mac = incidents.lire_page("https://status.cloud.microsoft/api/posts/mac", "microsoft", c)
     assert mac["incidents"][0]["nom"] == "Centre d'administration Microsoft 365 : Admin center down"
+
+
+def test_pause_levee_quand_flaresolverr_arrive(monkeypatch):
+    etat = {"incidents_dd_pause": f"{DEBUT.timestamp() + 3600}:direct"}
+    monkeypatch.setattr(incidents.db, "etat_valeur", etat.get)
+    monkeypatch.setattr(incidents.db, "etat_ecrire", etat.__setitem__)
+    monkeypatch.setattr(incidents, "flaresolverr_pret", lambda: False)
+    assert incidents._dd_en_pause(DEBUT.timestamp())
+    monkeypatch.setattr(incidents, "flaresolverr_pret", lambda: True)   # profil activé : on réessaie tout de suite
+    assert not incidents._dd_en_pause(DEBUT.timestamp()) and etat["incidents_dd_pause"] == "0"
+    etat["incidents_dd_pause"] = f"{DEBUT.timestamp() + 3600}:flaresolverr"   # refus malgré lui : la pause tient
+    assert incidents._dd_en_pause(DEBUT.timestamp())
+    etat["incidents_dd_pause"] = str(DEBUT.timestamp() + 3600)            # ancienne forme (sans mode) = directe
+    assert not incidents._dd_en_pause(DEBUT.timestamp())
+
+
+def test_refus_par_flaresolverr_pause_d_une_heure(ecrit, monkeypatch):
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []}})
+    _flaresolverr(monkeypatch, lambda d: (200, {"status": "error", "message": "Challenge not solved"}))
+    incidents.relever(_inc(), c, maintenant=DEBUT)
+    assert ecrit["_pause"] == f"{DEBUT.timestamp() + incidents.DD_PAUSE_FS}:flaresolverr"
+
+
+def test_un_lien_par_site_de_statut():
+    assert incidents.liens_pages([["https://status.cloud.microsoft/api/posts/m365Consumer", "microsoft"],
+                                  ["https://status.cloud.microsoft/api/posts/mac", "microsoft"],
+                                  ["https://azure.status.microsoft/en-us/status/feed/", "rss"]]) == [
+        ["https://status.cloud.microsoft/", "status.cloud.microsoft"],
+        ["https://azure.status.microsoft/", "azure.status.microsoft"]]

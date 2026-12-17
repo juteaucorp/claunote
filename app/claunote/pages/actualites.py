@@ -234,7 +234,7 @@ def page_incident(request: Request, incident_id: int):
         "signalements": incidents.texte_signalements(sig.get("tendance") or {}),
         "courbe": incidents.courbe_svg(sig), "dd_url": sig.get("url"), "dd_bloque": sig.get("bloque"),
         "journal": [{**j, "heure": incidents.heure(j["le"])} for j in reversed(inc.get("journal") or [])],
-        "debut": incidents.heure(inc["debut"]), "pages": inc.get("pages") or []})
+        "debut": incidents.heure(inc["debut"]), "pages": incidents.liens_pages(inc.get("pages") or [])})
 
 
 @app.post("/actualites/incident/{incident_id}/suivre", response_class=HTMLResponse)
