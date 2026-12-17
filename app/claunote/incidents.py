@@ -42,6 +42,7 @@ RELEVE_VIF = 5 * 60       # secondes entre deux relevés : quelqu'un suit l'inci
 RELEVE_CALME = 15 * 60
 NOTIF_ECART = dt.timedelta(minutes=30)   # entre deux nouvelles du même incident (sauf rétabli / clos)
 RETABLI_AVANT_CLOS = dt.timedelta(hours=2)
+CALME_AVANT_RETABLI = dt.timedelta(hours=3)   # page officielle sans incident depuis le début : rétabli après 3 h
 SANS_NOUVELLES = dt.timedelta(hours=12)
 DUREE_MAX = dt.timedelta(days=3)
 PAGES_REESSAI = dt.timedelta(days=7)     # page de statut introuvable : recherchée à nouveau une semaine après
@@ -875,6 +876,11 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
         nouveau, raison = "retabli", "signalements Downdetector revenus à la normale"
     elif t.get("etat") == "pic":
         nouveau = "en_cours"
+    elif (lus and o_etat in ("ok", "rien") and t.get("etat") != "baisse"
+          and maintenant - inc["debut"] >= CALME_AVANT_RETABLI):
+        # Page officielle lue, plus rien d'ouvert, pas de vague de signalements : la panne n'est plus d'actualité
+        # (sinon un incident jamais publié restait « En direct » tant que la presse en reparlait)
+        nouveau, raison = "retabli", "la page officielle n'affiche plus d'incident"
     if statut == "retabli" and nouveau == "en_cours":
         _ajouter(journal_l, "reprise", "Rechute : le problème est de retour", "suivi", maintenant)
         champs.update(statut="en_cours", retabli_le=None, fin_raison=None)

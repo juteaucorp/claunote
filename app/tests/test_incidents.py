@@ -410,6 +410,16 @@ def test_pages_lues_sans_rien_sur_la_panne(ecrit):
     incidents.relever(_inc(downdetector=""), c, maintenant=DEBUT)
     assert ecrit["officiel"]["etat"] == "rien" and ecrit["journal"] == []
     assert "aucun incident publié" in incidents.texte_officiel(ecrit["officiel"])
+    assert "statut" not in ecrit   # trop tôt pour conclure
+
+
+def test_page_officielle_calme_retabli_apres_3_h(ecrit):
+    """Microsoft 365 « En direct » depuis la veille alors que sa page ne montre rien : rétabli, puis clos 2 h après."""
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []},
+                    "https://www.githubstatus.com/api/v2/status.json": {"status": {"indicator": "none"}}})
+    plus_tard = DEBUT + dt.timedelta(hours=11)
+    incidents.relever(_inc(downdetector="", dernier_article=plus_tard), c, maintenant=plus_tard)
+    assert ecrit["statut"] == "retabli" and "plus d'incident" in ecrit["fin_raison"]
 
 
 def test_vrais_documents_microsoft():
