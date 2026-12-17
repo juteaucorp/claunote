@@ -8,7 +8,14 @@
   <p class="doux meta">Panne suivie en direct · depuis {{ debut }}</p>
   <h1 id="titre-incident">{{ inc.nom }}</h1>
   <p class="etat-incident"><span class="pastille-incident {{ etat.classe }}">{{ etat.libelle }}</span> {{ etat.texte }}</p>
+  {% if analyse %}<p class="analyse-incident">{{ analyse }}</p>{% endif %}
 
+  {% if admin and inc.statut != 'clos' %}
+  <form method="post" action="/actualites/incident/{{ inc.id }}/relever" class="relever">
+    <button type="submit" class="bouton">{{ icone('relancer', 16) }}Relever maintenant</button>
+    {% if releve_demande %}<span class="doux" role="status">Relevé demandé : résultat d'ici une minute, recharge la page.</span>{% endif %}
+  </form>
+  {% endif %}
   {% if inc.statut != 'clos' %}
   <form method="post" action="/actualites/incident/{{ inc.id }}/suivre" class="suivre">
     {% if suivi %}
@@ -78,6 +85,10 @@
   .pastille-incident { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 700; color: var(--sur-urgence); background: var(--urgence); margin-right: 4px; }
   .pastille-incident.retabli { background: #1f8a4c; }
   .pastille-incident.clos { background: var(--doux); }
+  .analyse-incident { margin: 2px 0 12px; line-height: 1.45; }
+  .relever { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
+  .relever .bouton { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+  .relever .doux { font-size: .85rem; }
   .suivre { display: grid; gap: 6px; justify-items: start; }
   .suivre p { margin: 0; font-size: .88rem; display: flex; gap: 6px; align-items: flex-start; }
   .suivre .bouton { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }

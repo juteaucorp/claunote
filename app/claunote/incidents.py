@@ -834,6 +834,64 @@ def _nombre(n: int) -> str:
     return f"{n:,}".replace(",", "\u202f")
 
 
+def _duree(d: dt.timedelta) -> str:
+    m = int(d.total_seconds() // 60)
+    return f"{m // 60} h {m % 60:02d}" if m >= 60 and m % 60 else (f"{m // 60} h" if m >= 60 else f"{m} min")
+
+
+def indicateur(inc: dict) -> dict | None:
+    """Signalements Downdetector du moment, pour le bandeau : {n, texte, niveau (pic|baisse|normal), titre}."""
+    sig = inc.get("signalements") or {}
+    serie = [(_date(x), y) for x, y in sig.get("serie") or [] if _date(x)]
+    if not serie:
+        return None
+    t = tendance(sig, inc.get("debut"))
+    quand, n = serie[-1]
+    niveau = "pic" if t.get("etat") == "pic" else "baisse" if t.get("etat") == "baisse" else "normal"
+    mot = {"pic": "en hausse", "baisse": "en baisse", "normal": "normal"}[niveau]
+    titre = f"Downdetector, {heure(quand)} : {_nombre(n)} signalements (habituellement {_nombre(round(t.get('base') or 0))})"
+    if t.get("pic") and t["etat"] in ("pic", "baisse", "retombe"):
+        titre += f", pic de {_nombre(t['pic'])} à {heure(t['pic_le'])}"
+    return {"n": n, "nombre": _nombre(n), "texte": f"{_nombre(n)} signalement{'s' if n > 1 else ''} · {mot}",
+            "mot": f" signalement{'s' if n > 1 else ''} · {mot}", "niveau": niveau, "titre": titre}
+
+
+def analyse(inc: dict) -> str:
+    """Ce que disent la courbe Downdetector et la page officielle, en une phrase (sans IA) :
+    « Pic de 1 240 signalements à 4 h 45 (300× la normale), vague de 5 h, revenue à la normale depuis 9 h 30 ·
+    surtout connexion (63 %) · rien sur la page officielle »."""
+    sig = inc.get("signalements") or {}
+    serie = [(_date(x), y) for x, y in sig.get("serie") or [] if _date(x)]
+    morceaux = []
+    if len(serie) >= 4:
+        bases = [y for _, y in sig.get("base") or []]
+        base = statistics.median(bases) if bases else statistics.median(y for _, y in serie)
+        seuil = max(3 * base, 15)
+        pic_le, pic = max(serie, key=lambda p: p[1])
+        actuel_le, actuel = serie[-1]
+        if pic < seuil:
+            morceaux.append(f"signalements normaux sur 24 h ({_nombre(actuel)} à {heure(actuel_le)})")
+        else:
+            hauts = [d for d, y in serie if y >= seuil]
+            fois = f", {round(pic / base)}× la normale" if base >= 1 and pic / base >= 3 else ""
+            texte = f"pic de {_nombre(pic)} signalements à {heure(pic_le)}{fois}"
+            if actuel >= seuil:
+                texte += f", encore {_nombre(actuel)} à {heure(actuel_le)}"
+            else:
+                fin = hauts[-1] + dt.timedelta(minutes=15)
+                texte += f", vague de {_duree(fin - hauts[0])} revenue à la normale depuis {heure(fin)}"
+            morceaux.append(texte)
+        problemes = sig.get("problemes") or []
+        if problemes:
+            morceaux.append("surtout " + ", ".join(f"{p['nom'].lower()} ({p['part']} %)" for p in problemes[:2]))
+    o = inc.get("officiel") or {}
+    morceaux.append({"ok": "rien sur la page officielle", "rien": "rien sur la page officielle",
+                     "incident": "confirmé par la page officielle",
+                     "resolu": "résolu selon la page officielle"}.get(o.get("etat"), ""))
+    texte = " · ".join(m for m in morceaux if m)
+    return (texte[:1].upper() + texte[1:])[:240]
+
+
 def texte_signalements(t: dict) -> str:
     if not t or t.get("etat") in (None, "inconnu"):
         return ""
