@@ -665,10 +665,42 @@ def _lire_recharts(page: str) -> dict | None:
     return {"serie": serie(principale), "base": serie(base) if base else []}
 
 
+# Page actuelle (Next.js) : les points sont dans le bloc de données, en JSON échappé (\"…\")
+POINT_JSON_DD = re.compile(r'timestampUtc\\?"\s*:\s*\\?"([^"\\]+)\\?"\s*,\s*\\?"reportsValue\\?"\s*:\s*(\d+)'
+                           r'\s*,\s*\\?"baselineValue\\?"\s*:\s*(\d+)')
+INDICATEUR_DD = re.compile(r'LastIndicatorType\\?"\s*,\s*\\?"localizedName\\?"\s*:\s*\\?"((?:[^"\\]|\\u[0-9a-fA-F]{4}){1,60})\\?"\s*,'
+                           r'\s*\\?"count\\?"\s*:\s*(\d+)\s*,\s*\\?"percentage\\?"\s*:\s*([\d.]+)')
+
+
+def _lire_donnees_next(page: str) -> dict | None:
+    vus, serie, base = set(), [], []
+    for quand, n, ref in POINT_JSON_DD.findall(page):
+        d = _date(quand)
+        if not d or quand in vus:
+            continue
+        vus.add(quand)
+        serie.append([d.isoformat(), int(n)])
+        base.append([d.isoformat(), int(ref)])
+    if len(serie) < 4:
+        return None
+    serie.sort()
+    base.sort()
+    problemes, noms = [], set()
+    for nom, n, pct in INDICATEUR_DD.findall(page):
+        if nom not in noms and len(problemes) < 3:
+            noms.add(nom)
+            problemes.append({"nom": re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), nom),
+                              "part": round(float(pct))})
+    return {"serie": serie, "base": base, "problemes": problemes}
+
+
 def lire_downdetector(page: str) -> dict | None:
     """Les points du graphique de la page (signalements par quart d'heure sur 24 h, puis la ligne de base, la
     même longueur). {serie: [[iso, n]], base: [[iso, n]]} ou None. Données en clair (ancienne page) ou, à
     défaut, tracé SVG Recharts (page actuelle)."""
+    lu = _lire_donnees_next(page)
+    if lu:
+        return lu
     if "recharts-" in page and not POINT_DD.search(page):
         return _lire_recharts(page)
     points = [(x, float(y)) for x, y in POINT_DD.findall(page)]

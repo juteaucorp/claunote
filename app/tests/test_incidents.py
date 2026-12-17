@@ -519,3 +519,22 @@ def test_courbe_recharts_lue_depuis_le_svg():
 
 def test_courbe_recharts_sans_graduations_illisible():
     assert incidents.lire_downdetector(_page_recharts([1, 2, 3, 4, 5], ticks=())) is None
+
+
+def test_courbe_lue_dans_les_donnees_next():
+    """Page actuelle : points en JSON échappé dans le bloc de données Next.js (vu sur la VM le 17/12)."""
+    pt = ('{\\"__typename\\":\\"ChartDataPointType\\",\\"timestampUtc\\":\\"2026-12-17T{h}:{m}:18+00:00\\",'
+          '\\"reportsValue\\":{n},\\"baselineValue\\":{b}}}')
+    valeurs = [(f"{8 + k // 4:02d}", f"{k % 4 * 15:02d}", v) for k, v in enumerate([4, 5, 3, 6, 220, 180, 60, 9])]
+    points = ",".join(pt.replace("{h}", h).replace("{m}", m).replace("{n}", str(v)).replace("{b}", "4").replace("}}", "}")
+                      for h, m, v in valeurs)
+    indic = ('{\\"__typename\\":\\"LastIndicatorType\\",\\"localizedName\\":\\"Connexion\\",\\"count\\":65,'
+             '\\"percentage\\":64.35643564356435,\\"id\\":31},{\\"__typename\\":\\"LastIndicatorType\\",'
+             '\\"localizedName\\":\\"Messagerie \\u00e9lectronique\\",\\"count\\":20,\\"percentage\\":19.8,\\"id\\":2}')
+    page = (f'<script>self.__next_f.push([1,"9f:{{\\"dataPoints\\":[{points}],\\"lastIndicators\\":[{indic}]}}"])</script>'
+            '<div class="recharts-responsive-container"></div>')
+    lu = incidents.lire_downdetector(page)
+    assert [y for _, y in lu["serie"]] == [4, 5, 3, 6, 220, 180, 60, 9]
+    assert lu["base"][0][1] == 4 and lu["serie"][0][0] == "2026-12-17T08:00:18+00:00"
+    assert lu["problemes"] == [{"nom": "Connexion", "part": 64}, {"nom": "Messagerie électronique", "part": 20}]
+    assert incidents.tendance(lu)["pic"] == 220
