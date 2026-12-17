@@ -69,11 +69,12 @@ MOTIF_SQL = (r"\m(panne|outage|perturb|indisponib|inaccessib|dysfonctionn|coupur
 CATALOGUE = {
     "microsoft-365": {"nom": "Microsoft 365", "alias": ["microsoft 365", "office 365", "m365", "outlook", "teams",
                                                         "exchange online", "onedrive", "sharepoint", "microsoft"],
-                      "pages": [["https://status.cloud.microsoft", "html"],
-                                ["https://azure.status.microsoft/fr-fr/status/feed/", "rss"]],
+                      "pages": [["https://status.cloud.microsoft/api/posts/m365Consumer", "microsoft"],
+                                ["https://status.cloud.microsoft/api/posts/mac", "microsoft"]],
                       "dd": "microsoft-365"},
     "azure": {"nom": "Microsoft Azure", "alias": ["azure", "entra id"],
-              "pages": [["https://azure.status.microsoft/fr-fr/status/feed/", "rss"]], "dd": "windows-azure"},
+              "pages": [["https://status.cloud.microsoft/api/posts/azure", "microsoft"],
+                        ["https://azure.status.microsoft/fr-fr/status/feed/", "rss"]], "dd": "windows-azure"},
     "windows": {"nom": "Windows Update", "alias": ["windows update"], "pages": [], "dd": None},
     "ovhcloud": {"nom": "OVHcloud", "alias": ["ovhcloud", "ovh"],
                  "pages": [["https://public-cloud.status-ovhcloud.com", "statuspage"],
@@ -379,6 +380,65 @@ def lire_rss(url: str, c: httpx.Client) -> dict:
     return {"url": url, "incidents": incidents, "global": None}
 
 
+MS_OK = {"operational", "serviceoperational", "available", "healthy", "ok", "normal", "noissues"}
+MS_FINI = {"servicerestored", "restored", "resolved", "falsepositive", "postincidentreviewpublished",
+           "postincidentreportpublished", "serviceoperationalafterincident"}
+
+
+def _cle_ms(d: dict, *noms) -> object:
+    """Valeur d'une de ces clés, sans tenir compte de la casse (Status, status, STATUS…)."""
+    bas = {str(k).lower(): v for k, v in d.items()}
+    return next((bas[n] for n in noms if bas.get(n) not in (None, "")), None)
+
+
+def _services_ms(donnees, profondeur: int = 0) -> list[dict]:
+    """Les objets « service » d'un document de status.cloud.microsoft : ceux qui ont un état (Status) et un nom."""
+    if profondeur > 5:
+        return []
+    if isinstance(donnees, list):
+        return [x for d in donnees for x in _services_ms(d, profondeur + 1)]
+    if not isinstance(donnees, dict):
+        return []
+    statut = _cle_ms(donnees, "status", "state", "servicestatus", "health")
+    nom = _cle_ms(donnees, "title", "servicedisplayname", "workloaddisplayname", "displayname", "service", "name",
+                  "workload")
+    trouves = [donnees] if isinstance(statut, str) and isinstance(nom, str) else []
+    for v in donnees.values():
+        if isinstance(v, (list, dict)):
+            trouves += _services_ms(v, profondeur + 1)
+    return trouves
+
+
+def lire_microsoft(url: str, c: httpx.Client) -> dict:
+    """Page publique de Microsoft (status.cloud.microsoft) : la page elle-même est une appli JavaScript, mais ses
+    données sont des documents JSON (/api/posts/m365Consumer, /mac, /azure) : un état par service (Outlook.com,
+    Teams…). Lu sans connaître exactement leur forme : tout objet qui a un nom et un état compte."""
+    r = _get(c, url)
+    r.raise_for_status()
+    services = _services_ms(r.json())
+    if not services:
+        raise ValueError("aucun service dans le document Microsoft")
+    incidents_l, tous_ok = [], True
+    for d in services:
+        nom = str(_cle_ms(d, "title", "servicedisplayname", "workloaddisplayname", "displayname", "service", "name",
+                          "workload"))
+        brut = str(_cle_ms(d, "status", "state", "servicestatus", "health"))
+        cle = re.sub(r"[^a-z]", "", brut.lower())
+        maj = _date(_cle_ms(d, "lastupdatedtime", "lastmodifieddatetime", "updatedtime", "updated", "lastupdated",
+                            "starttime", "startdatetime"))
+        message = _propre(_cle_ms(d, "message", "description", "impactdescription", "details", "summary", "text"))
+        if cle in MS_OK:
+            continue
+        fini = cle in MS_FINI
+        tous_ok = tous_ok and fini
+        incidents_l.append({"nom": nom[:160], "statut": "resolved" if fini else "investigating",
+                            "etat_brut": brut[:60], "maj": maj, "debut": maj,
+                            "message": message or brut, "url": "https://status.cloud.microsoft"})
+    return {"url": "https://status.cloud.microsoft", "incidents": incidents_l,
+            "global": {"indicateur": "none" if tous_ok else "minor",
+                       "texte": "Tous les services Microsoft sont opérationnels" if tous_ok else "Incident en cours"}}
+
+
 def lire_html(url: str, c: httpx.Client) -> dict:
     """Page de statut ordinaire : son texte, sans IA (« All Systems Operational », « Partial outage »…)."""
     r = _get(c, url)
@@ -413,7 +473,8 @@ def _rss_de(page: str, base: str) -> str | None:
     return None
 
 
-LECTEURS = {"statuspage": lire_statuspage, "instatus": lire_instatus, "rss": lire_rss, "html": lire_html}
+LECTEURS = {"statuspage": lire_statuspage, "instatus": lire_instatus, "rss": lire_rss, "html": lire_html,
+            "microsoft": lire_microsoft}
 
 
 def lire_page(url: str, genre: str, c: httpx.Client) -> dict:
@@ -504,6 +565,8 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
     for lu in lus:
         for i in lu["incidents"]:
             quand = i["maj"] or i["debut"]
+            if quand is None and i["statut"] not in ("resolved", "postmortem", "completed"):
+                quand = debut   # état actuel sans date (page Microsoft) : vaut pour maintenant
             if not quand or quand < fenetre:
                 continue
             p = _pertinence(i, mots_incident, plusieurs)
@@ -624,6 +687,8 @@ def texte_officiel(o: dict | None) -> str:
     hote = (urlsplit(o.get("url") or "").hostname or "").removeprefix("www.")
     if o["etat"] == "ok":
         return f"Page officielle ({hote}) : aucun incident en cours"
+    if o["etat"] == "rien":
+        return f"Page officielle ({hote}) : aucun incident publié sur ce sujet pour l'instant"
     statut = STATUTS_OFFICIELS.get(o.get("statut") or "", "")
     quand = f" à {heure(o['maj'])}" if o.get("maj") else ""
     titre = o.get("titre") or ""
@@ -701,7 +766,9 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     info = CATALOGUE.get(inc["service"], {})
     champs: dict = {"releve_le": maintenant}
     # 1. Pages de statut (cherchées une fois)
-    pages = inc.get("pages") or []
+    pages = info.get("pages") or inc.get("pages") or []   # catalogue d'abord : ses adresses suivent les mises à jour
+    if pages != (inc.get("pages") or []) and info.get("pages"):
+        champs["pages"] = pages
     if not pages and (not inc.get("pages_le") or inc["pages_le"] < maintenant - dt.timedelta(hours=6)):
         liens = [a["lien"] for a in _liens_articles(inc)]
         try:
@@ -717,12 +784,15 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
         except (httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError) as e:
             log(f"{inc['nom']} : page {url} illisible ({e.__class__.__name__})")
     o = officiel(lus, inc["debut"], _mots_incident(inc), bool(info.get("plusieurs"))) if lus else inc.get("officiel")
+    if lus and o is None:   # pages lues, mais rien qui parle de cette panne
+        o = {"etat": "rien", "titre": "", "statut": "", "message": "", "maj": None, "url": lus[0]["url"]}
     avant = inc.get("officiel") or {}
     if o and (o.get("etat"), o.get("statut"), o.get("titre"), o.get("message")) != (
             avant.get("etat"), avant.get("statut"), avant.get("titre"), avant.get("message")):
         champs["officiel"] = o
         detail = f" : {o['message']}" if o.get("message") and o["etat"] != "ok" else ""
-        _ajouter(journal_l, "officiel", texte_officiel(o) + detail, "page officielle", maintenant)
+        if o["etat"] != "rien":
+            _ajouter(journal_l, "officiel", texte_officiel(o) + detail, "page officielle", maintenant)
     # 2. Downdetector
     sig = dict(inc.get("signalements") or {})
     slug = inc.get("downdetector")

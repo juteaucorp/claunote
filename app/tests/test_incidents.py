@@ -311,3 +311,40 @@ def test_pastille_en_direct_sur_la_carte(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(incidents, "des_cles", lambda cles: {"k1": _inc_page()} if "k1" in cles else {})
     r = client.get("/actualites?vue=tout")
     assert 'class="en-direct retabli" href="/actualites/incident/7"' in r.text
+
+
+@pytest.mark.parametrize("document", [
+    # Liste d'objets à la Microsoft (Title, Status, LastUpdatedTime)
+    [{"Id": "1", "Title": "Outlook.com", "Status": "Service degradation", "LastUpdatedTime": "2026-12-17T10:00:00Z",
+      "Message": "Some users can't sign in."},
+     {"Id": "2", "Title": "Teams", "Status": "Operational"}],
+    # Enveloppe et casse différentes
+    {"value": [{"service": "Outlook.com", "status": "Investigating", "message": "Some users can't sign in."},
+               {"service": "OneDrive", "status": "operational"}]},
+])
+def test_page_microsoft_lue_quelle_que_soit_sa_forme(document):
+    c = _transport({"https://status.cloud.microsoft/api/posts/m365Consumer": document})
+    lu = incidents.lire_page("https://status.cloud.microsoft/api/posts/m365Consumer", "microsoft", c)
+    assert [i["nom"] for i in lu["incidents"]] == ["Outlook.com"]
+    o = incidents.officiel([lu], DEBUT, {"microsoft", "outlook"}, plusieurs=False)
+    assert o["etat"] == "incident" and o["message"] == "Some users can't sign in."
+
+
+def test_page_microsoft_tout_va_bien_puis_retabli():
+    c = _transport({"https://m/ok": [{"Title": "Outlook.com", "Status": "Operational"}],
+                    "https://m/fini": [{"Title": "Outlook.com", "Status": "Service restored",
+                                        "LastUpdatedTime": "2026-12-17T12:00:00Z"}]})
+    ok = incidents.lire_page("https://m/ok", "microsoft", c)
+    assert ok["incidents"] == [] and incidents.officiel([ok], DEBUT, set(), plusieurs=False)["etat"] == "ok"
+    fini = incidents.lire_page("https://m/fini", "microsoft", c)
+    assert incidents.officiel([fini], DEBUT, set(), plusieurs=False)["etat"] == "resolu"
+    with pytest.raises(ValueError):
+        incidents.lire_page("https://m/ok", "microsoft", _transport({"https://m/ok": {"rien": 1}}))
+
+
+def test_pages_lues_sans_rien_sur_la_panne(ecrit):
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []},
+                    "https://www.githubstatus.com/api/v2/status.json": {"status": {}}})
+    incidents.relever(_inc(downdetector=""), c, maintenant=DEBUT)
+    assert ecrit["officiel"]["etat"] == "rien" and ecrit["journal"] == []
+    assert "aucun incident publié" in incidents.texte_officiel(ecrit["officiel"])
