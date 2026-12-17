@@ -484,10 +484,11 @@ def test_releve_de_tout_au_demarrage(monkeypatch):
     appels = []
     monkeypatch.setattr(incidents, "_demarre", False)
     monkeypatch.setattr(incidents.db, "incidents_relever_maintenant", lambda: appels.append("tout"))
+    monkeypatch.setattr(incidents.db, "etat_ecrire", lambda cle, v: appels.append((cle, v)))
     monkeypatch.setattr(incidents.db, "incidents_a_relever", lambda: [])
     incidents.surveiller()
     incidents.surveiller()
-    assert appels == ["tout"]
+    assert appels == ["tout", ("incidents_dd_pause", "0")]   # une pause d'avant la mise à jour ne bloque plus
 
 
 def _page_recharts(valeurs, ticks=((292, 0), (224, 50), (156, 100), (88, 150), (20, 200))):
