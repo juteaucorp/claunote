@@ -88,10 +88,22 @@ LIBELLES_NOTE = {1: "Abs", 2: "Disp", 3: "N.Not", 4: "Inapte", 5: "N.Rdu", 6: "A
 
 class ErreurPronote(Exception):
     """`bloque` : Pronote refuse Claunote (trop de connexions vues comme une attaque). `statut` : HTTP du service
-    (502 = Pronote a mal répondu ; 409 = pas connecté ; None = le service lui-même ne répond pas)."""
+    (502 = Pronote a mal répondu ; 409 = pas connecté ; 429 = limite de Claunote ; None = le service ne répond pas)."""
     def __init__(self, message: str, bloque: bool = False, statut: int | None = None):
         super().__init__(message)
         self.bloque, self.statut = bloque, statut
+
+
+class PronoteEnPause(ErreurPronote):
+    """Pronote est en pause pour ce compte : aucun appel tant qu'elle dure."""
+
+
+class PronoteLimite(PronoteEnPause):
+    """Le service Pronote a refusé de se connecter : la limite de connexions commune à tous les comptes est
+    atteinte (voir pronote/limiteur.mjs). Pronote n'a pas été contacté : ce n'est pas un échec."""
+    def __init__(self, message: str, attendre: int | None = None):
+        super().__init__(message, statut=429)
+        self.attendre = attendre
 
 
 def compte_courant() -> int:
@@ -129,6 +141,9 @@ class Client:
         except httpx.HTTPError as e:
             raise ErreurPronote(f"Le service Pronote ne répond pas ({e.__class__.__name__}).") from e
         donnees = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        if r.status_code >= 400 and donnees.get("limite"):
+            raise PronoteLimite(donnees.get("erreur") or "Limite de connexions à Pronote atteinte.",
+                                donnees.get("attendre"))
         if r.status_code >= 400:
             raise ErreurPronote(donnees.get("erreur") or f"Erreur {r.status_code} du service Pronote.",
                                 bool(donnees.get("bloque")), r.status_code)
@@ -162,23 +177,27 @@ class Client:
 
 # --- Pause quand Pronote bloque ------------------------------------------------------
 #
-# Chaque appel au service = une connexion complète à Pronote. Trop rapprochées, Pronote les prend pour une attaque
-# et coupe l'accès ; réessayer toutes les 15 min prolonge le blocage. Donc :
+# Pronote voit UNE adresse IP pour tout Claunote (celle de la box). Trop de connexions, et il la suspend : Claunote,
+# mais aussi le téléphone et l'ordinateur de la maison. Donc :
 #
-#   Pronote bloque (IP suspendue, trop de requêtes, HTTP 403/429)   →  pause 2 h, puis 4 h, 8 h… (24 h au plus)
-#   3 échecs de suite sans raison claire                             →  pause 1 h, puis 2 h, 4 h… (24 h au plus)
-#   une connexion qui marche                                         →  fin de la pause
+#   Pronote bloque (IP suspendue, trop de requêtes, HTTP 403/429)   →  pause de TOUS les comptes : 2 h, puis 4 h,
+#                                                                       8 h… (24 h au plus)
+#   3 échecs de suite sans raison claire (un compte)                 →  pause de ce compte : 1 h, 2 h, 4 h…
+#   une connexion qui marche                                         →  fin de la pause, mais le niveau reste
+#                                                                       3 jours (un nouveau blocage repart plus long)
+#                                                                       et les vérifications ralentissent 2 jours
 #
-# Pendant la pause, plus aucun appel à Pronote : l'emploi du temps vient du lien iCal (ical.py).
+# Pendant la pause, plus aucun appel à Pronote : l'emploi du temps vient du lien iCal (ical.py). En plus, le
+# service Pronote limite lui-même les connexions de tous les comptes (pronote/limiteur.mjs) et réutilise la
+# session ouverte au lieu de se reconnecter à chaque appel.
 
 PAUSE_BLOCAGE = dt.timedelta(hours=2)
 PAUSE_ECHECS = dt.timedelta(hours=1)
 PAUSE_MAX = dt.timedelta(hours=24)
 ECHECS_AVANT_PAUSE = 3
-
-
-class PronoteEnPause(ErreurPronote):
-    """Pronote est en pause pour ce compte : aucun appel tant qu'elle dure."""
+OUBLI_NIVEAU = dt.timedelta(days=3)       # sans nouveau blocage pendant 3 jours : on repart de 2 h
+PRUDENCE = dt.timedelta(days=2)           # après un blocage : vérifications espacées d'1 h au moins
+CLE_IP = "pronote_pause_ip"               # pause commune à tous les comptes (même adresse IP)
 
 
 def _garde(i: int, faire):
@@ -188,12 +207,14 @@ def _garde(i: int, faire):
         raise PronoteEnPause(f"Pronote bloque les connexions de Claunote : pause jusqu'à {p['jusqu']:%H:%M}"
                              + (f" le {p['jusqu']:%d/%m}" if p["jusqu"].date() != dt.datetime.now(PARIS).date() else "")
                              + ", l'emploi du temps vient du lien iCal en attendant.")
-    if _pause_lue(i).get("niveau"):
+    if _pause_lue(i).get("jusqu") or _pause_lue(None, CLE_IP).get("jusqu"):
         # Retour après une pause : le relevé des cours d'avant est périmé, les changements vus entre-temps par le
         # lien iCal ne doivent pas être annoncés une deuxième fois
         db.etat_ecrire(cle("pronote_cours", i), None)
     try:
         r = faire()
+    except PronoteEnPause:
+        raise   # limite de Claunote : Pronote n'a pas été contacté, rien à compter
     except ErreurPronote as e:
         pose = noter_echec(e, i)
         if pose and pose["premiere"]:
@@ -205,57 +226,96 @@ def _garde(i: int, faire):
     return r
 
 
-def _pause_lue(compte_id: int | None = None) -> dict:
+def _pause_lue(compte_id: int | None = None, nom: str = "pronote_pause") -> dict:
     import json
     try:
-        d = json.loads(db.etat_valeur(cle("pronote_pause", compte_id)) or "{}")
+        d = json.loads(db.etat_valeur(nom if nom == CLE_IP else cle(nom, compte_id)) or "{}")
     except Exception:   # valeur abîmée ou base injoignable un instant : pas de pause plutôt que tout bloquer
         return {}
     return d if isinstance(d, dict) else {}
 
 
-def pause(compte_id: int | None = None, maintenant: dt.datetime | None = None) -> dict | None:
-    """Pause en cours : {jusqu (datetime), raison, bloque}, ou None si Claunote peut appeler Pronote."""
-    d = _pause_lue(compte_id)
+def _ecrire_pause(d: dict, compte_id: int | None = None, nom: str = "pronote_pause"):
+    import json
+    db.etat_ecrire(nom if nom == CLE_IP else cle(nom, compte_id), json.dumps(d) if d else None)
+
+
+def _pause_de(d: dict, maintenant: dt.datetime) -> dict | None:
     jusqu = date_locale(d.get("jusqu"))
-    if not jusqu or jusqu <= (maintenant or dt.datetime.now(PARIS)):
+    if not jusqu or jusqu <= maintenant:
         return None
     return {"jusqu": jusqu, "raison": d.get("raison") or "", "bloque": bool(d.get("bloque"))}
 
 
+def pause(compte_id: int | None = None, maintenant: dt.datetime | None = None) -> dict | None:
+    """Pause en cours (la plus longue de celle du compte et de celle de l'adresse IP) : {jusqu (datetime), raison,
+    bloque}, ou None si Claunote peut appeler Pronote."""
+    maintenant = maintenant or dt.datetime.now(PARIS)
+    pauses = [p for p in (_pause_de(_pause_lue(compte_id), maintenant), _pause_de(_pause_lue(None, CLE_IP), maintenant))
+              if p]
+    return max(pauses, key=lambda p: p["jusqu"]) if pauses else None
+
+
+def _niveau(d: dict, maintenant: dt.datetime) -> int:
+    """Niveau de la dernière pause, oublié 3 jours après le dernier blocage."""
+    dernier = date_locale(d.get("dernier_blocage"))
+    if dernier and maintenant - dernier >= OUBLI_NIVEAU:
+        return 0
+    return int(d.get("niveau") or 0)
+
+
 def noter_echec(e: Exception, compte_id: int | None = None, maintenant: dt.datetime | None = None) -> dict | None:
-    """Un appel à Pronote a échoué : pause s'il bloque ou après 3 échecs. Renvoie la pause posée (ou None).
-    Le service Pronote arrêté ou un compte pas connecté ne comptent pas : Pronote n'y est pour rien."""
-    import json
-    if not isinstance(e, ErreurPronote) or not (e.bloque or e.statut == 502):
+    """Un appel à Pronote a échoué : pause s'il bloque (tous les comptes : même IP) ou après 3 échecs (ce compte).
+    Renvoie la pause posée (ou None). Le service Pronote arrêté, un compte pas connecté ou la limite de Claunote
+    ne comptent pas : Pronote n'y est pour rien."""
+    if not isinstance(e, ErreurPronote) or isinstance(e, PronoteEnPause) or not (e.bloque or e.statut == 502):
         return None
     maintenant = maintenant or dt.datetime.now(PARIS)
-    d = _pause_lue(compte_id)
+    commun = bool(e.bloque)
+    d = _pause_lue(None, CLE_IP) if commun else _pause_lue(compte_id)
     echecs = int(d.get("echecs") or 0) + 1
-    niveau = int(d.get("niveau") or 0)
+    niveau = _niveau(d, maintenant)
     pose = None
     if e.bloque or echecs >= ECHECS_AVANT_PAUSE:
         niveau += 1
         duree = min((PAUSE_BLOCAGE if e.bloque else PAUSE_ECHECS) * 2 ** (niveau - 1), PAUSE_MAX)
         pose = {"jusqu": (maintenant + duree).isoformat(timespec="minutes"), "raison": str(e)[:300],
-                "bloque": e.bloque}
+                "bloque": e.bloque, "dernier_blocage": maintenant.isoformat(timespec="minutes")}
         echecs = 0
-    db.etat_ecrire(cle("pronote_pause", compte_id),
-                   json.dumps({**d, **(pose or {}), "echecs": echecs, "niveau": niveau}))
+    _ecrire_pause({**d, **(pose or {}), "echecs": echecs, "niveau": niveau},
+                  compte_id, CLE_IP if commun else "pronote_pause")
     if pose:
         return {**pose, "jusqu": date_locale(pose["jusqu"]), "premiere": niveau == 1}
     return None
 
 
-def noter_succes(compte_id: int | None = None):
-    """Pronote a répondu : fin de la pause. Le relevé du lien iCal est oublié : à la prochaine pause, il repart
-    de zéro (sans annoncer de vieux changements)."""
-    d = _pause_lue(compte_id)
-    if not d:
-        return
-    db.etat_ecrire(cle("pronote_pause", compte_id), None)
-    if d.get("niveau"):
+def noter_succes(compte_id: int | None = None, maintenant: dt.datetime | None = None):
+    """Pronote a répondu (il ne bloque donc plus l'IP) : fin de la pause du compte et de celle de l'IP. Le niveau reste 3 jours (un nouveau blocage repart plus long). Le relevé
+    du lien iCal est oublié : à la prochaine pause, il repart de zéro (sans annoncer de vieux changements)."""
+    maintenant = maintenant or dt.datetime.now(PARIS)
+    revenu = False
+    for nom in ("pronote_pause", CLE_IP):
+        d = _pause_lue(compte_id, nom)
+        if not d:
+            continue
+        revenu = revenu or bool(d.get("jusqu"))
+        garde = {k: d[k] for k in ("niveau", "dernier_blocage") if d.get(k)} if _niveau(d, maintenant) else {}
+        _ecrire_pause(garde, compte_id, nom)
+    if revenu:
         db.etat_ecrire(cle("ical_cours", compte_id), None)
+
+
+def prudence(maintenant: dt.datetime | None = None) -> bool:
+    """Pronote a bloqué Claunote il y a moins de 2 jours : vérifications espacées d'1 h au moins."""
+    maintenant = maintenant or dt.datetime.now(PARIS)
+    dernier = date_locale(_pause_lue(None, CLE_IP).get("dernier_blocage"))
+    return bool(dernier and maintenant - dernier < PRUDENCE)
+
+
+def synchro_recente(compte_id: int | None = None, maintenant: dt.datetime | None = None) -> dt.timedelta | None:
+    """Temps depuis la dernière synchro complète réussie du compte (None : jamais)."""
+    le = date_locale(db.etat_valeur(cle("pronote_synchro", compte_id)))
+    return ((maintenant or dt.datetime.now(PARIS)) - le) if le else None
 
 
 def normaliser(texte: str) -> str:

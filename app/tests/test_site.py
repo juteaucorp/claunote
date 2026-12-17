@@ -527,7 +527,7 @@ def test_agenda_connexion_qr(agenda):
     r = agenda.post("/agenda/connexion-qr", data={"qr": ' {"jeton":"j"} ', "pin": "1234"})
     assert ("qr", '{"jeton":"j"}', "1234") in FauxPronote.appels
     assert "Connecté à Pronote : 2 évaluation(s)" in r.text and "MARTIN Camille" in r.text
-    assert ("etat", "pronote_demande", "oui") in agenda.appels and "scan" in agenda.appels
+    assert ("etat", "pronote_documents", "oui") in agenda.appels and "scan" in agenda.appels   # documents seuls
 
 
 def test_agenda_connecte(agenda):
@@ -2167,3 +2167,17 @@ def test_notifications_selon_les_droits(client, faux_comptes, monkeypatch):
     with db.pour_compte(i):
         p = main.notifications.preferences()
     assert p["rappel"] is True and p["revisions"] is False and p["pronote"] is True and p["actualites"] is True
+
+
+def test_synchroniser_pas_deux_fois_en_dix_minutes(agenda, monkeypatch):
+    """Chaque synchro = des requêtes à Pronote depuis l'IP de la maison : le bouton ne relance pas tout de suite."""
+    import datetime as dt
+    from claunote import pronote
+    appels = []
+    monkeypatch.setattr(pronote, "synchroniser", lambda: appels.append(1) or {"connecte": True, "evenements": 2})
+    monkeypatch.setattr(pronote, "synchro_recente", lambda: dt.timedelta(minutes=3))
+    r = agenda.post("/agenda/synchroniser")
+    assert "Déjà synchronisé il y a 3 min" in r.text and appels == []
+    monkeypatch.setattr(pronote, "synchro_recente", lambda: dt.timedelta(minutes=11))
+    r = agenda.post("/agenda/synchroniser")
+    assert "Synchronisé : 2 évaluation(s)" in r.text and appels == [1]

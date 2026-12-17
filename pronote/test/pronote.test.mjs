@@ -92,11 +92,13 @@ function fauxPawnote({ refuser = false } = {}) {
 
 const QR = JSON.stringify({ jeton: "abc", login: "def", url: "https://0000000a.index-education.net/pronote/mobile.eleve.html" });
 
-async function nouveau(options) {
+const SANS_REUTILISATION = { duree: 0, inactivite: 0, presence: 0, entreTelechargements: 0 };
+
+async function nouveau(options, compteOptions = {}) {
   const dossier = await mkdtemp(join(tmpdir(), "pronote-"));
   const pawnote = fauxPawnote(options);
   const fichier = join(dossier, "compte.json");
-  return { compte: creerCompte({ pawnote, fichier }), pawnote, fichier };
+  return { compte: creerCompte({ pawnote, fichier, journal: () => {}, ...compteOptions }), pawnote, fichier };
 }
 
 test("pas connecté au départ, synchro refusée", async () => {
@@ -131,7 +133,7 @@ test("QR refusé par Pronote : message en français", async () => {
 });
 
 test("synchro : jeton renouvelé, contrôles, devoirs et notes de la période en cours", async () => {
-  const { compte, pawnote, fichier } = await nouveau();
+  const { compte, pawnote, fichier } = await nouveau({}, { reutilisation: SANS_REUTILISATION });
   await compte.connexionQr({ qr: QR, pin: "1234" });
   const r = await compte.synchro({ jours: 14, maintenant: new Date("2026-10-23T12:00:00") });
   assert.equal(JSON.parse(await readFile(fichier, "utf8")).refresh.token, "jeton-2");
@@ -220,7 +222,7 @@ test("vérification rapide : emploi du temps des 8 jours et notes, sans devoirs"
 });
 
 test("jeton refusé : la connexion passe en expirée", async () => {
-  const { compte, fichier } = await nouveau();
+  const { compte, fichier } = await nouveau({}, { reutilisation: SANS_REUTILISATION });
   await compte.connexionQr({ qr: QR, pin: "1234" });
   const etat = JSON.parse(await readFile(fichier, "utf8"));
   etat.refresh.token = "perime";
@@ -445,7 +447,8 @@ test("documents : télécharge les nouveaux, saute ceux déjà vus, respecte la 
     if (url.includes("BBB")) return new Response("non", { status: 404 });
     return new Response(Buffer.from(`%PDF ${url}`), { status: 200 });
   };
-  const compte = creerCompte({ pawnote, fichier: join(dossier, "c.json"), fetch, journal: () => {} });
+  const compte = creerCompte({ pawnote, fichier: join(dossier, "c.json"), fetch, journal: () => {},
+    reutilisation: { duree: 3600e3, inactivite: 3600e3, presence: 0, entreTelechargements: 0 } });
   await compte.connexionQr({ qr: QR, pin: "1234" });
   const r = await compte.documents({ deja: ["devoir:CEJM:2026-10-27:dossier4.pdf"] });
   assert.equal(telecharges.length, 2);
@@ -547,4 +550,116 @@ test("service : sans le jeton partagé, aucun appel ne passe", async () => {
   assert.equal(autorise(fichier, { [ENTETE]: jeton }), true);
   writeFileSync(fichier, "court\n");                         // jeton abîmé : refus, jamais d'ouverture
   assert.equal(autorise(fichier, { [ENTETE]: "court" }), false);
+});
+
+// --- Moins de connexions à Pronote (#280 : l'IP de la box était suspendue) ---------------------------------------
+
+const GARDEE = { duree: 4 * 3600e3, inactivite: 45 * 60e3, presence: 0, entreTelechargements: 0 };
+const connexions = (pawnote) => pawnote.appels.filter((a) => ["jeton", "qr", "identifiants"].includes(a[0])).length;
+
+test("session réutilisée : QR puis synchro, vérification et documents = une seule connexion", async () => {
+  const { compte, pawnote } = await nouveau({}, { reutilisation: GARDEE });
+  pawnote.resourcesFromIntervals = async () => [];
+  await compte.connexionQr({ qr: QR, pin: "1234" });
+  await compte.synchro();
+  await compte.verification();
+  await compte.documents({});
+  await compte.documents({});
+  assert.equal(connexions(pawnote), 1);
+});
+
+test("session trop vieille : nouvelle connexion", async () => {
+  let t = 0;
+  const { compte, pawnote } = await nouveau({}, { reutilisation: GARDEE, maintenant: () => t });
+  await compte.connexionQr({ qr: QR, pin: "1234" });
+  t += 46 * 60e3;   // plus de 45 min sans échange
+  await compte.verification();
+  t += 10 * 60e3;
+  await compte.verification();
+  assert.deepEqual(pawnote.appels.filter((a) => ["jeton", "qr"].includes(a[0])).map((a) => a[0]), ["qr", "jeton"]);
+});
+
+test("session expirée côté Pronote : une reconnexion, puis l'opération est refaite", async () => {
+  const { compte, pawnote } = await nouveau({}, { reutilisation: GARDEE });
+  await compte.connexionQr({ qr: QR, pin: "1234" });
+  let premier = true;
+  const edt = pawnote.timetableFromIntervals;
+  pawnote.timetableFromIntervals = async (...a) => {
+    if (premier) {
+      premier = false;
+      throw Object.assign(new Error("expirée"), { name: "SessionExpiredError" });
+    }
+    return edt(...a);
+  };
+  const r = await compte.verification();
+  assert.equal(connexions(pawnote), 2);
+  assert.deepEqual(r.erreurs, []);
+  assert.equal(r.cours.length, 5);
+});
+
+test("IP suspendue pendant une opération : erreur « bloque » et session fermée", async () => {
+  const { compte, pawnote } = await nouveau({}, { reutilisation: GARDEE });
+  await compte.connexionQr({ qr: QR, pin: "1234" });
+  pawnote.timetableFromIntervals = async () => { throw Object.assign(new Error("ip"), { name: "SuspendedIPError" }); };
+  await assert.rejects(compte.verification(), (e) => e.bloque === true && /bloqué l'adresse IP/.test(e.message));
+  pawnote.timetableFromIntervals = async () => ({ classes: [] });
+  await compte.verification();
+  assert.equal(connexions(pawnote), 2);   // la session bloquée n'est pas reprise
+});
+
+test("page « adresse IP suspendue » reconnue comme un blocage, quelle que soit l'erreur de Pawnote", async () => {
+  const fetcher = creerFetcher({
+    fetch: async () => new Response("<html>Votre adresse IP est provisoirement suspendue</html>", { status: 200 }),
+    journal: () => {}, verifierHote: null,
+  });
+  await fetcher({ url: new URL("https://x/pronote/appelfonction/6/1/a"), method: "POST", headers: {} });
+  const e = Object.assign(new Error("?"), { name: "PageUnavailableError" });
+  assert.equal(traduire(e, fetcher).bloque, true);
+});
+
+test("limiteur commun : 60 s entre deux connexions, 6 par heure, 30 par jour, gardé sur disque", async () => {
+  const { creerLimiteur } = await import("../limiteur.mjs");
+  const dossier = await mkdtemp(join(tmpdir(), "limiteur-"));
+  const fichier = join(dossier, "connexions.json");
+  let t = Date.UTC(2026, 11, 17, 8);
+  const limites = { espace: 60e3, parHeure: 6, parJour: 30 };
+  const l = creerLimiteur({ fichier, limites, maintenant: () => t, journal: () => {} });
+  await l.autoriser();
+  await assert.rejects(l.autoriser(), (e) => e.limite && e.statut === 429 && e.attendre === 60);
+  for (let i = 0; i < 5; i++) {
+    t += 61e3;
+    await l.autoriser();
+  }
+  t += 61e3;
+  await assert.rejects(l.autoriser(), /cette heure-ci/);
+  // Redémarrage du service : le journal est relu, la limite tient toujours
+  const relu = creerLimiteur({ fichier, limites, maintenant: () => t, journal: () => {} });
+  await assert.rejects(relu.autoriser(), /cette heure-ci/);
+  for (let h = 0; h < 4; h++) {
+    t += 3600e3;
+    for (let i = 0; i < 6; i++) {
+      t += 61e3;
+      await relu.autoriser();
+    }
+  }
+  t += 3600e3;
+  await assert.rejects(relu.autoriser(), /en 24 h/);
+});
+
+test("limite atteinte : Pronote n'est pas contacté", async () => {
+  const { creerLimiteur } = await import("../limiteur.mjs");
+  const limiteur = creerLimiteur({ limites: { espace: 60e3, parHeure: 6, parJour: 30 }, journal: () => {} });
+  const { compte, pawnote } = await nouveau({}, { reutilisation: SANS_REUTILISATION, limiteur });
+  await compte.connexionQr({ qr: QR, pin: "1234" });
+  await assert.rejects(compte.synchro(), (e) => e.limite === true);
+  assert.equal(connexions(pawnote), 1);
+});
+
+test("tous les comptes partagent le même limiteur (une seule IP)", async () => {
+  const { creerComptes } = await import("../comptes.mjs");
+  const dossier = await mkdtemp(join(tmpdir(), "pronote-"));
+  const comptes = creerComptes({ pawnote: fauxPawnote(), fichier: join(dossier, "compte.json"), journal: () => {} });
+  await comptes.pour("1").connexionQr({ qr: QR, pin: "1234" });
+  await assert.rejects(comptes.pour("2").connexionQr({ qr: QR, pin: "1234" }), (e) => e.limite === true);
+  assert.equal(comptes.limiteur.compte().heure, 1);
 });

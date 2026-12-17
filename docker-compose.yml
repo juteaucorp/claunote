@@ -277,6 +277,11 @@ services:
       # 1 seulement si ton Pronote est hébergé sur ton réseau local (sinon : jamais d'adresse locale appelée)
       PRONOTE_RESEAU_LOCAL: ${PRONOTE_RESEAU_LOCAL:-0}
       PRONOTE_JETON_FICHIER: /jeton/pronote   # appels refusés sans ce secret (créé par web/worker)
+      # Garde-fou commun à tous les comptes (Pronote voit une seule IP, celle de la box) : au plus N connexions
+      # par heure et par 24 h, et une session gardée N min au lieu d'une connexion par appel (pronote/limiteur.mjs)
+      PRONOTE_CONNEXIONS_HEURE: ${PRONOTE_CONNEXIONS_HEURE:-6}
+      PRONOTE_CONNEXIONS_JOUR: ${PRONOTE_CONNEXIONS_JOUR:-30}
+      PRONOTE_SESSION_MIN: ${PRONOTE_SESSION_MIN:-240}
     volumes:
       - pronote:/data   # jeton de reconnexion Pronote (jamais le mot de passe)
       - pronote-jeton:/jeton:ro   # secret que web et worker présentent à chaque appel (créé par eux)
