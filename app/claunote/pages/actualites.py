@@ -144,6 +144,11 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                                     "nouveau": bool(precedente and any(a["cree_le"] > precedente for a in x["articles"]))}
                                    for x in essentiel["points"] if x["articles"]]
             essentiel["nouveau"] = bool(precedente and float(p["le"]) > precedente.timestamp())
+            for x in essentiel["points"]:   # icône de genre à la place du numéro (forme seulement)
+                x["genre"], x["genre_nom"] = actualites.genre_point(x)
+            essentiel["lecture"] = actualites.secondes_de_lecture(
+                [essentiel.get("en_bref")] + [f"{x.get('titre') or ''} {x['texte']} {x.get('action') or ''}"
+                                              for x in essentiel["points"]])
             r = essentiel.pop("a_retenir", None)
             if avec_cours and isinstance(r, dict) and r.get("notion") and r.get("texte"):
                 essentiel["a_retenir"] = {**r, "cours": actualites.cours_lies([r["notion"]]).get(r["notion"])}

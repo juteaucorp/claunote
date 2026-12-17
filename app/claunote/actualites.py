@@ -1177,6 +1177,36 @@ def histoires(candidats: list[dict], limite: int) -> list[dict]:
     return liste
 
 
+# Genre d'un point de « L'essentiel », pour son icône (forme seulement : le point lui-même ne change pas). Lu dans
+# son titre et son texte, sans IA ; le premier genre reconnu gagne (une fuite qui cite une faille reste une fuite).
+GENRES_POINT = [
+    ("fuite", "Fuite ou cyberattaque", re.compile(r"\bfuites?\b|donn[ée]es (?:vol|expos|d[ée]rob)|piratag|pirat[ée]|"
+                                                   r"cyberattaq|ran[çc]ongic|ransomware|\bbreach|\bleak", re.I)),
+    ("faille", "Faille", re.compile(r"\bfailles?\b|vuln[ée]rab|\bcve-|correctif|\bpatch|zero-?day|0-?day|exploit", re.I)),
+    ("panne", "Panne", re.compile(r"\bpannes?\b|outage|perturb|indisponib|coupure|hors service|inaccessib", re.I)),
+    ("ia", "Intelligence artificielle", re.compile(r"\bia\b|\bai\b|intelligence artificielle|\bllm|chatgpt|\bgpt|"
+                                                   r"openai|anthropic|claude|gemini|mistral|copilot", re.I)),
+    ("loi", "Loi, règles, justice", re.compile(r"\blois?\b|r[èe]glement|\brgpd|\bcnil|directive|\bnis ?2|d[ée]cret|"
+                                               r"justice|amende|tribunal|sanction|r[ée]gulat|\bdma\b|\bdsa\b", re.I)),
+    ("reseau", "Réseau", re.compile(r"r[ée]seau|wi-?fi|\b5g|fibre|routeur|\bdns|\bbgp|switch|vlan|cisco|fortinet|"
+                                    r"pare-feu|firewall|\bvpn", re.I)),
+    ("systeme", "Système, cloud", re.compile(r"windows|linux|serveur|macos|android|\bios\b|mise à jour|cloud|"
+                                             r"vmware|kubernetes|docker|active directory", re.I)),
+]
+
+
+def genre_point(p: dict) -> tuple[str, str]:
+    """(genre, libellé) d'un point de « L'essentiel » : fuite, faille, panne, ia, loi, reseau, systeme ou info."""
+    texte = f"{p.get('titre') or ''} {p.get('texte') or ''}"
+    return next(((g, nom) for g, nom, motif in GENRES_POINT if motif.search(texte)), ("info", "Actualité"))
+
+
+def secondes_de_lecture(textes: list[str], mots_minute: int = 230) -> int:
+    """Temps pour tout lire, arrondi à la dizaine de secondes (10 s au moins)."""
+    mots = sum(len(str(t or "").split()) for t in textes)
+    return max(10, round(mots * 60 / mots_minute / 10) * 10)
+
+
 def _ligne(texte, longueur: int) -> str:
     return re.sub(r"\s+", " ", str(texte or "")).strip()[:longueur]
 

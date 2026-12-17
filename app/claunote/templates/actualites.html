@@ -117,11 +117,18 @@ href="/actualites/{{ x.id }}/lire"
     <h2 id="titre-essentiel">{{ icone('actualites', 20) }}L'essentiel</h2>
     <span class="doux">{% if depuis and depuis.nouveaux %}<strong>+{{ depuis.nouveaux }}</strong> depuis ta visite · {% endif %}{% if essentiel.nouveau %}<span class="neuf">Mis à jour</span> {% endif %}{{ essentiel.le_txt }}</span>
   </div>
-  {% if essentiel.en_bref %}<p class="en-bref">{{ essentiel.en_bref }}</p>{% endif %}
+  {% if essentiel.en_bref %}<div class="en-bref"><p>{{ essentiel.en_bref }}</p>
+    <span class="doux">{{ essentiel.points|length }} point{{ 's' if essentiel.points|length > 1 }} · lu en {{ essentiel.lecture or 30 }} s</span></div>{% endif %}
   <ol>
+    {% set icones_genre = {'fuite': 'cadenas_ouvert', 'faille': 'bouclier', 'panne': 'eclair', 'ia': 'etincelle', 'loi': 'balance', 'reseau': 'reseau', 'systeme': 'ecran'} %}
     {% for p in essentiel.points %}
-    <li class="{{ 'alerte' if (p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list) }} {{ 'lu' if p.lu }}">
-      <p>{% if p.titre %}<strong>{{ p.titre }}</strong> : {% endif %}{{ p.texte }}</p>
+    {% set urgent = p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list %}
+    <li class="{{ 'alerte' if urgent }} {{ 'lu' if p.lu }} {{ 'repliable' if p.titre }}">
+      <span class="genre-point {{ p.genre or 'info' }}" title="{{ p.genre_nom or 'Actualité' }}{{ ' · urgent' if urgent }}">{{ icone(icones_genre.get(p.genre, 'actualites'), 15) }}{% if urgent %}<b aria-label="urgent">!</b>{% endif %}</span>
+      {% if p.titre %}
+      <button type="button" class="titre-point" aria-expanded="false"><strong>{{ p.titre }}</strong>{% if p.incident %} <span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span>{% endif %}<span class="chevron">{{ icone('fleche', 14) }}</span></button>
+      <p class="texte-point">{{ p.texte }}</p>
+      {% else %}<p>{{ p.texte }}</p>{% endif %}
       {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
       {% if p.action %}<p class="a-faire">{{ icone('check', 14) }}<span><strong>À faire</strong> : {{ p.action }}</span></p>{% endif %}
       <div class="sources doux">
@@ -327,6 +334,33 @@ href="/actualites/{{ x.id }}/lire"
   @keyframes direct-pulse { 50% { opacity: .3; } }
   @media (prefers-reduced-motion: reduce) { .en-direct.en_cours::before { animation: none; } }
   .essentiel .incident-point { margin: 3px 0 0; font-size: .86rem; }
+  /* Forme du point du jour (choix d'Anto, 2026-12-17) : icône de genre au lieu du numéro, « ! » gardé pour l'urgent ;
+     « En bref » en bandeau ; sur téléphone, points repliés (titre + À faire), le texte s'ouvre au toucher */
+  .essentiel li::before { display: none; }
+  .essentiel li { grid-template-columns: 30px 1fr; }
+  .essentiel li > .genre-point { grid-column: 1; grid-row: 1 / span 4; position: relative; width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center; background: var(--accent-pale); color: var(--accent-fonce); }
+  .essentiel li.alerte > .genre-point { background: var(--alerte); color: #fff; }
+  .essentiel .genre-point b { position: absolute; top: -5px; right: -6px; min-width: 15px; height: 15px; border-radius: 8px; padding: 0 3px;
+    background: var(--carte); color: var(--alerte); border: 1.5px solid var(--alerte); font-size: 10px; line-height: 12px; text-align: center; }
+  .essentiel li.lu:not(.alerte) > .genre-point { background: var(--bord); color: var(--doux); }
+  .essentiel .titre-point { all: unset; grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--texte); line-height: 1.35; }
+  .essentiel .titre-point:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .essentiel .titre-point .chevron { display: none; margin-left: auto; color: var(--doux); transition: transform .2s; }
+  .essentiel .texte-point { margin: 2px 0 0; }
+  .essentiel .titre-point .en-direct { display: none; }   /* l'état complet est dessous ; replié, seule la pastille reste */
+  .essentiel div.en-bref { display: grid; gap: 2px; margin: 10px -4px 2px; font-size: inherit; font-weight: inherit; padding: 10px 12px; border-radius: 12px;
+    background: var(--accent-pale); border-left: 4px solid var(--accent-plein); }
+  .essentiel div.en-bref p { margin: 0; font-size: 1.08rem; font-weight: 700; line-height: 1.35; color: var(--texte); }
+  .essentiel div.en-bref .doux { font-size: .78rem; }
+  @media (max-width: 760px) {
+    .essentiel li.repliable .titre-point { cursor: pointer; min-height: 32px; }
+    .essentiel li.repliable .titre-point .chevron { display: inline-flex; }
+    .essentiel li.repliable:not(.ouvert) .titre-point .en-direct { display: inline-flex; }
+    .essentiel li.repliable:not(.ouvert) > .texte-point, .essentiel li.repliable:not(.ouvert) > .incident-point,
+    .essentiel li.repliable:not(.ouvert) > .sources { display: none; }
+    .essentiel li.repliable.ouvert .titre-point .chevron { transform: rotate(90deg); }
+  }
   .essentiel .incident-point a { color: var(--texte); text-decoration: none; }
   .essentiel .incident-point .en-direct { margin-right: 4px; vertical-align: 1px; }
   .essentiel .incident-point svg { vertical-align: -2px; }
@@ -466,6 +500,11 @@ href="/actualites/{{ x.id }}/lire"
   html.actu-titres .actus .fin { flex-direction: row; }
 </style>
 <script>
+  // Point du jour sur téléphone : un point s'ouvre (texte, sources) au toucher de son titre
+  document.querySelectorAll(".essentiel .titre-point").forEach((b) => b.addEventListener("click", () => {
+    const li = b.closest("li");
+    b.setAttribute("aria-expanded", String(li.classList.toggle("ouvert")));
+  }));
   // Image refusée ou introuvable : la place est rendue au texte
   document.addEventListener("error", (e) => {
     if (e.target.classList && e.target.classList.contains("vignette")) e.target.remove();
