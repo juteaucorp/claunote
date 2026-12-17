@@ -121,10 +121,12 @@ href="/actualites/{{ x.id }}/lire"
     <span class="doux">{{ essentiel.points|length }} point{{ 's' if essentiel.points|length > 1 }} · lu en {{ essentiel.lecture or 30 }} s</span></div>{% endif %}
   <ol>
     {% set icones_genre = {'fuite': 'cadenas_ouvert', 'faille': 'bouclier', 'panne': 'eclair', 'ia': 'etincelle', 'loi': 'balance', 'reseau': 'reseau', 'systeme': 'ecran'} %}
+    {# « Nouveau » seulement s'il distingue : tous les points neufs, l'en-tête (« Mis à jour ») suffit #}
+    {% set tous_neufs = essentiel.points|selectattr('nouveau')|list|length == essentiel.points|length %}
     {% for p in essentiel.points %}
     {% set urgent = p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list %}
     <li class="{{ 'alerte' if urgent }} {{ 'lu' if p.lu }} {{ 'repliable' if p.titre }}">
-      <span class="genre-point {{ p.genre or 'info' }}" title="{{ p.genre_nom or 'Actualité' }}{{ ' · urgent' if urgent }}">{{ icone(icones_genre.get(p.genre, 'actualites'), 15) }}{% if urgent %}<b aria-label="urgent">!</b>{% endif %}</span>
+      <span class="genre-point {{ p.genre or 'info' }}" title="{{ p.genre_nom or 'Actualité' }}{{ ' · urgent' if urgent }}">{{ icone(icones_genre.get(p.genre, 'actualites'), 15) }}{% if urgent %}<span class="lecteur">Urgent</span>{% endif %}</span>
       {% if p.titre %}
       <button type="button" class="titre-point" aria-expanded="false"><strong>{{ p.titre }}</strong>{% if p.incident %} <span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span>{% endif %}<span class="chevron">{{ icone('fleche', 14) }}</span></button>
       <p class="texte-point">{{ p.texte }}</p>
@@ -132,7 +134,7 @@ href="/actualites/{{ x.id }}/lire"
       {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
       {% if p.action %}<p class="a-faire">{{ icone('check', 14) }}<span><strong>À faire</strong> : {{ p.action }}</span></p>{% endif %}
       <div class="sources doux">
-        {% if p.nouveau %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
+        {% if p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
         {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
         {% for a in p.liens or p.articles %}{% if a.lien %}<a {{ href_article(a) }} data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
     </li>
@@ -302,7 +304,6 @@ href="/actualites/{{ x.id }}/lire"
   @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { --urgence: #ff7a6b; --urgence-pale: #3e1f1b; --sur-urgence: #1c1b1a; } }
   :root[data-theme="sombre"] { --urgence: #ff7a6b; --urgence-pale: #3e1f1b; --sur-urgence: #1c1b1a; }
   .actus .alerte-actu { background: var(--urgence); color: var(--sur-urgence); }
-  .actus > li.alerte { box-shadow: inset 3px 0 0 var(--urgence); }
   .actus .extrait { margin: 4px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .actus .sujets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .actus .sujets span { font-size: .75rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--bord); color: var(--doux); }
@@ -343,22 +344,19 @@ href="/actualites/{{ x.id }}/lire"
      « En bref » en bandeau ; sur téléphone, points repliés (titre + À faire), le texte s'ouvre au toucher */
   .essentiel li::before { display: none; }
   .essentiel li { grid-template-columns: 30px 1fr; }
-  .essentiel li > .genre-point { grid-column: 1; grid-row: 1 / span 4; position: relative; width: 26px; height: 26px; border-radius: 50%;
-    display: grid; place-items: center; background: var(--accent-pale); color: var(--accent-fonce); }
+  /* Épuré (retour d'Anto) : l'urgent n'a qu'un repère rouge, son icône ; pas de fond, de barre ni de badge en plus */
+  .essentiel li > .genre-point { position: relative; grid-column: 1; grid-row: 1 / span 4; width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center; background: color-mix(in srgb, var(--texte) 7%, transparent); color: var(--doux); }
   .essentiel li.alerte > .genre-point { background: var(--urgence); color: var(--sur-urgence); }
-  .essentiel li.alerte { background: var(--urgence-pale); border-radius: 12px; padding: 8px 8px 8px 6px; margin: 0 -8px 0 -6px;
-    box-shadow: inset 3px 0 0 var(--urgence); }
-  .essentiel li.alerte .titre-point strong, .essentiel li.alerte > p > strong:first-child { color: var(--urgence); }
-  .essentiel .genre-point b { position: absolute; top: -5px; right: -6px; min-width: 15px; height: 15px; border-radius: 8px; padding: 0 3px;
-    background: var(--carte); color: var(--urgence); border: 1.5px solid var(--urgence); font-size: 10px; line-height: 12px; text-align: center; }
-  .essentiel li.lu:not(.alerte) > .genre-point { background: var(--bord); color: var(--doux); }
+  .essentiel li.lu:not(.alerte) > .genre-point { opacity: .6; }
+  .genre-point .lecteur { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .essentiel .titre-point { all: unset; grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--texte); line-height: 1.35; }
   .essentiel .titre-point:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
   .essentiel .titre-point .chevron { display: none; margin-left: auto; color: var(--doux); transition: transform .2s; }
   .essentiel .texte-point { margin: 2px 0 0; }
   .essentiel .titre-point .en-direct { display: none; }   /* l'état complet est dessous ; replié, seule la pastille reste */
-  .essentiel div.en-bref { display: grid; gap: 2px; margin: 10px -4px 2px; font-size: inherit; font-weight: inherit; padding: 10px 12px; border-radius: 12px;
-    background: var(--accent-pale); border-left: 4px solid var(--accent-plein); }
+  .essentiel div.en-bref { display: grid; gap: 3px; margin: 10px 0 4px; font-size: inherit; font-weight: inherit; padding: 0 0 12px;
+    border-bottom: 1px solid var(--bord); }
   .essentiel div.en-bref p { margin: 0; font-size: 1.08rem; font-weight: 700; line-height: 1.35; color: var(--texte); }
   .essentiel div.en-bref .doux { font-size: .78rem; }
   @media (max-width: 760px) {
@@ -432,10 +430,12 @@ href="/actualites/{{ x.id }}/lire"
   .depuis svg { flex: none; color: var(--accent); }
   .depuis strong { color: var(--texte); }
   .depuis .rouge { color: var(--urgence); }
-  .neuf { padding: 0 7px; border-radius: 999px; background: var(--accent-plein); color: var(--sur-accent, #fff); font-weight: 700; font-size: .7rem;
-    line-height: 18px; letter-spacing: .02em; text-transform: uppercase; }
-  .suite { padding: 0 7px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent-fonce); font-weight: 600; font-size: .7rem; line-height: 16px; }
-  .couverture { padding: 0 7px; border-radius: 999px; background: var(--bord); color: var(--texte); font-weight: 600; font-size: .72rem; line-height: 18px; }
+  /* Marques discrètes en texte (plus de pastilles pleines) : seule l'alerte garde une pastille, en rouge */
+  .neuf { color: var(--accent-fonce); font-weight: 700; font-size: .72rem; letter-spacing: .02em; }
+  .essentiel .neuf::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 0 5px 1px 0; vertical-align: middle; }
+  .suite { color: var(--doux); font-weight: 600; font-size: .72rem; }
+  .couverture { color: var(--doux); font-weight: 600; font-size: .72rem; }
+  .essentiel .sources .neuf::after, .essentiel .sources .suite::after, .essentiel .sources .couverture::after { content: " ·"; color: var(--doux); font-weight: 400; }
   .essentiel li > * { grid-column: 2; }
   .essentiel li::before { grid-column: 1; grid-row: 1 / span 3; }
   .essentiel .en-bref { margin: 8px 0 0; font-size: 1.02rem; font-weight: 600; line-height: 1.4; color: var(--texte); }

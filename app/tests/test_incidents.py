@@ -11,6 +11,12 @@ from claunote import incidents
 UTC = dt.timezone.utc
 
 
+@pytest.fixture(autouse=True)
+def _sans_flaresolverr(monkeypatch):
+    """Par défaut, pas de service FlareSolverr : Downdetector lu directement (client simulé des tests)."""
+    monkeypatch.setattr(incidents, "FLARESOLVERR", "")
+
+
 def _a(titre, evenement=None, pourquoi="", titre_ia=None):
     return {"titre": titre, "titre_ia": titre_ia, "evenement": evenement, "pourquoi": pourquoi}
 
@@ -97,6 +103,62 @@ def test_downdetector_qui_refuse_le_robot():
     with pytest.raises(incidents.Bloque):
         incidents.releve_downdetector("ovh", c)
     assert incidents.releve_downdetector("inconnu", c) is None   # 404 : pas de page de ce nom
+
+
+VRAI_CLIENT = httpx.Client
+
+
+def _flaresolverr(monkeypatch, repondre):
+    """FlareSolverr simulé : `repondre(json reçu)` → (code HTTP, corps JSON) ou exception httpx."""
+    vus = []
+
+    def gerer(request):
+        d = json.loads(request.content)
+        vus.append(d)
+        code, corps = repondre(d)
+        return httpx.Response(code, json=corps)
+
+    monkeypatch.setattr(incidents, "FLARESOLVERR", "http://flaresolverr:8191/v1")
+    monkeypatch.setattr(incidents.httpx, "Client",
+                        lambda **k: VRAI_CLIENT(transport=httpx.MockTransport(gerer), timeout=k.get("timeout")))
+    return vus
+
+
+def test_downdetector_lu_par_flaresolverr(monkeypatch):
+    page = ("<script>var chart = {data: [" + ",".join(
+        f"{{ x: '2026-12-17T{h:02d}:00:00+00:00', y: {v} }}" for h, v in [(7, 2), (8, 3), (9, 900), (10, 40)])
+        + "]};</script>")
+    vus = _flaresolverr(monkeypatch, lambda d: (200, {"status": "ok", "solution": {"status": 200, "response": page}}))
+    direct = _transport({})   # jamais appelé : tout passe par FlareSolverr
+    lu = incidents.releve_downdetector("ovh", direct)
+    assert vus == [{"cmd": "request.get", "url": incidents.DD_URL.format("ovh"), "maxTimeout": 60000}]
+    assert [y for _, y in lu["serie"]] == [2, 3, 900, 40]
+
+
+def test_flaresolverr_qui_echoue_ou_page_absente(monkeypatch):
+    direct = _transport({})
+    _flaresolverr(monkeypatch, lambda d: (200, {"status": "error", "message": "Challenge not solved"}))
+    with pytest.raises(incidents.Bloque):
+        incidents.releve_downdetector("ovh", direct)
+    _flaresolverr(monkeypatch, lambda d: (200, {"status": "ok", "solution": {"status": 404, "response": ""}}))
+    assert incidents.releve_downdetector("inconnu", direct) is None
+
+
+def test_flaresolverr_eteint_lecture_directe(monkeypatch):
+    def eteint(d):
+        raise httpx.ConnectError("flaresolverr: Name or service not known")
+    c = _transport({incidents.DD_URL.format("ovh"): (403, "<title>Just a moment...</title>")})
+    _flaresolverr(monkeypatch, eteint)
+    with pytest.raises(incidents.Bloque):   # repli direct : refusé comme avant
+        incidents.releve_downdetector("ovh", c)
+
+
+def test_nom_downdetector_invalide_jamais_envoye(monkeypatch):
+    direct = _transport({})
+    vus = _flaresolverr(monkeypatch, lambda d: (200, {"status": "ok", "solution": {"status": 200, "response": ""}}))
+    for slug in ("../admin", "http://192.168.1.1", "", "a" * 80, "OVH Cloud"):
+        assert incidents.releve_downdetector(slug, direct) is None
+    assert vus == []
 
 
 # --- Pages de statut ----------------------------------------------------------------------------------------
@@ -348,3 +410,33 @@ def test_pages_lues_sans_rien_sur_la_panne(ecrit):
     incidents.relever(_inc(downdetector=""), c, maintenant=DEBUT)
     assert ecrit["officiel"]["etat"] == "rien" and ecrit["journal"] == []
     assert "aucun incident publié" in incidents.texte_officiel(ecrit["officiel"])
+    assert "statut" not in ecrit   # trop tôt pour conclure
+
+
+def test_page_officielle_calme_retabli_apres_3_h(ecrit):
+    """Microsoft 365 « En direct » depuis la veille alors que sa page ne montre rien : rétabli, puis clos 2 h après."""
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []},
+                    "https://www.githubstatus.com/api/v2/status.json": {"status": {"indicator": "none"}}})
+    plus_tard = DEBUT + dt.timedelta(hours=11)
+    incidents.relever(_inc(downdetector="", dernier_article=plus_tard), c, maintenant=plus_tard)
+    assert ecrit["statut"] == "retabli" and "plus d'incident" in ecrit["fin_raison"]
+
+
+def test_vrais_documents_microsoft():
+    """Formes relevées le 2026-12-17 sur status.cloud.microsoft (m365Consumer : une liste ; mac, azure : un bloc)."""
+    conso = [{"ServiceDisplayName": "Microsoft 365 (Consumer)", "ServiceWorkloadName": "M365Consumer", "Id": None,
+              "LastUpdatedTime": "2026-12-17T15:01:00.2673796+00:00", "Title": "", "Message": "", "Status": "Operational"},
+             {"ServiceDisplayName": "Outlook.com", "ServiceWorkloadName": "OutlookConsumer", "Id": "EX1",
+              "LastUpdatedTime": "2026-12-17T15:01:00+00:00", "Title": "Users can't sign in",
+              "Message": "<div>We're <b>investigating</b>.</div>", "Status": "Investigating"}]
+    azure = {"Id": None, "LastUpdatedTime": "2026-12-17T15:01:00.38+00:00", "Title": None,
+             "Message": "No Azure issues detected at this time.", "Status": "Available"}
+    c = _transport({"https://status.cloud.microsoft/api/posts/m365Consumer": conso,
+                    "https://status.cloud.microsoft/api/posts/azure": azure,
+                    "https://status.cloud.microsoft/api/posts/mac": {**azure, "Status": "Degraded", "Title": "Admin center down"}})
+    lu = incidents.lire_page("https://status.cloud.microsoft/api/posts/m365Consumer", "microsoft", c)
+    assert [(i["nom"], i["message"]) for i in lu["incidents"]] == [("Outlook.com : Users can't sign in", "We're investigating .")]
+    ok = incidents.lire_page("https://status.cloud.microsoft/api/posts/azure", "microsoft", c)
+    assert ok["incidents"] == [] and ok["global"]["indicateur"] == "none"
+    mac = incidents.lire_page("https://status.cloud.microsoft/api/posts/mac", "microsoft", c)
+    assert mac["incidents"][0]["nom"] == "Centre d'administration Microsoft 365 : Admin center down"

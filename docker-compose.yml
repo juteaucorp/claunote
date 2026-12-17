@@ -203,6 +203,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db/${POSTGRES_DB}
       CACHE_DIR: /cache
+      FLARESOLVERR_URL: http://flaresolverr:8191/v1   # profil « downdetector » (facultatif)
     volumes:
       - cache:/cache   # copies locales des scans en cours de traitement (+ cache borné des fichiers kDrive)
       - secrets:/secrets   # clé qui déchiffre les secrets réglés sur le site
@@ -300,6 +301,26 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PWD}:${PWD}
       - maj:/maj
+
+  flaresolverr:
+    # Facultatif (COMPOSE_PROFILES=…,downdetector dans .env) : un navigateur sans écran qui lit Downdetector pour le
+    # suivi des pannes (Actualités → page d'un incident), là où le site refuse les robots. Sans lui, le worker
+    # essaie directement et la courbe reste souvent « refusée ». Aucun appel à Claude.
+    #   worker ──(services)──▶ flaresolverr ──(sortie)──▶ downdetector.fr
+    # Il ne reçoit que des adresses Downdetector construites par le worker (incidents.releve_downdetector).
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    profiles: [downdetector]
+    restart: unless-stopped
+    logging: *journaux
+    <<: *durci   # image sans root (utilisateur flaresolverr)
+    pids_limit: 512
+    cpu_shares: 256    # derrière le site, la base et le worker
+    mem_limit: 1g      # Chromium : borné pour ne pas étouffer la VM
+    shm_size: 256m
+    networks: [services, sortie]
+    environment:
+      LOG_LEVEL: warning
+      TZ: Europe/Paris
 
 networks:
   exposition:   # Caddy, relais → site (ports publiés ici)
