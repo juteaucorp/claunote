@@ -235,12 +235,14 @@ def page_incident(request: Request, incident_id: int):
 @app.post("/actualites/incident/{incident_id}/suivre", response_class=HTMLResponse)
 def suivre_incident(incident_id: int, suivre: bool = Form(True)):
     compte = moi()
-    if not compte or not db.incident(incident_id):
+    inc = db.incident(incident_id)
+    if not compte or not inc:
         raise HTTPException(404)
     if db.en_lecture_seule():
         raise HTTPException(403)
-    db.incident_suivre(incident_id, compte["id"], suivre)
-    return RedirectResponse(f"/actualites/incident/{incident_id}", status_code=303)
+    db.incident_suivre(inc["id"], compte["id"], suivre)
+    # Retour vers la page de l'incident lu en base (jamais une adresse venue de la requête)
+    return RedirectResponse("/actualites/incident/" + str(int(inc["id"])), status_code=303)
 
 
 @app.get("/actualites/{article_id}/image")
