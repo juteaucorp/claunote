@@ -1115,6 +1115,7 @@ def surveiller(maintenant: float | None = None) -> int:
         _demarre = True
         try:
             db.incidents_relever_maintenant()
+            db.etat_ecrire("incidents_dd_pause", "0")   # nouvelle version, FlareSolverr arrivé… : on retente
         except Exception as e:
             log(f"relevé au démarrage impossible : {e}")
     a_faire = db.incidents_a_relever()
