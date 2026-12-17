@@ -1,0 +1,313 @@
+"""Incidents suivis en direct, sans base : repérage du service en panne, lecture des pages de statut et de la
+courbe Downdetector, décision (en cours, rétabli, clos), textes courts. Aucun appel à Claude nulle part."""
+import datetime as dt
+import json
+
+import httpx
+import pytest
+
+from claunote import incidents
+
+UTC = dt.timezone.utc
+
+
+def _a(titre, evenement=None, pourquoi="", titre_ia=None):
+    return {"titre": titre, "titre_ia": titre_ia, "evenement": evenement, "pourquoi": pourquoi}
+
+
+@pytest.mark.parametrize("titre, evenement, attendu", [
+    ("Panne Microsoft 365 : Outlook et Teams perturbés", "panne-microsoft-365", "microsoft-365"),
+    ("Connexions à Microsoft 365 perturbées : erreurs 503", None, "microsoft-365"),
+    ("Incident chez OVHcloud : des milliers de sites inaccessibles", "incident-ovhcloud-roubaix", "ovhcloud"),
+    ("Outage at Cloudflare takes down half the web", "cloudflare-outage", "cloudflare"),
+    ("Gmail en panne pour des millions d'utilisateurs", "panne-gmail", "google-workspace"),
+])
+def test_service_du_catalogue(titre, evenement, attendu):
+    assert incidents.service_de(_a(titre, evenement))[0] == attendu
+
+
+def test_le_nom_le_plus_precis_gagne():
+    s = incidents.service_de(_a("Microsoft 365 en panne, pas Azure", "panne-microsoft-365"))
+    assert s == ("microsoft-365", "Microsoft 365", True)
+
+
+@pytest.mark.parametrize("titre, evenement", [
+    ("Fuite de données chez Free : 19 millions de clients", "fuite-free"),
+    ("Faille critique dans FortiOS, activement exploitée", "fortios-cve-2026-1"),
+    ("Microsoft publie ses correctifs de décembre", "patch-tuesday-decembre"),
+    ("Incident de sécurité chez Orange : données volées", "orange-incident-securite"),
+])
+def test_pas_une_panne(titre, evenement):
+    assert incidents.service_de(_a(titre, evenement)) is None
+
+
+def test_cyberattaque_qui_fait_tomber_le_service_reste_une_panne():
+    assert incidents.service_de(_a("Cyberattaque : le site de la SNCF hors service", "panne-sncf-cyberattaque")) \
+        == ("sncf", "SNCF", False)
+
+
+def test_service_hors_catalogue_par_l_etiquette_et_le_titre():
+    s = incidents.service_de(_a("Grosse panne chez Doctolib ce matin", "panne-doctolib"))
+    assert s == ("doctolib", "Doctolib", False)
+    assert incidents.service_de(_a("Panne géante ce matin", "panne-geante")) is None   # aucun nom propre
+
+
+# --- Downdetector -------------------------------------------------------------------------------------------
+
+def _page_dd(valeurs, base=5, debut=dt.datetime(2026, 12, 17, 0, 0, tzinfo=UTC)):
+    xs = [(debut + dt.timedelta(minutes=15 * i)).isoformat() for i in range(len(valeurs))]
+    lignes = [f"{{ x: '{x}', y: {y} }}," for x, y in zip(xs, valeurs)]
+    lignes += [f"{{ x: '{x}', y: {base} }}," for x in xs]
+    return "<script type='text/javascript'>\nvar data = [\n" + "\n".join(lignes) + "\n];</script>", xs
+
+
+def test_courbe_downdetector_lue_et_comprise():
+    valeurs = [4] * 50 + [120, 900, 3200, 2500, 1200, 400] + [60, 20, 8, 6]
+    page, xs = _page_dd(valeurs)
+    lu = incidents.lire_downdetector(page)
+    assert len(lu["serie"]) == len(valeurs) and len(lu["base"]) == len(valeurs)
+    t = incidents.tendance(lu)
+    assert t["etat"] == "retombe" and t["pic"] == 3200 and t["pic_le"] == xs[52] and t["actuel"] == 6
+    en_plein = incidents.tendance({"serie": lu["serie"][:54], "base": lu["base"][:54]})
+    assert en_plein["etat"] == "pic"
+    assert incidents.tendance({"serie": [[x, 5] for x in xs], "base": []})["etat"] == "normal"
+    assert "pic de 3\u202f200 signalements" in incidents.texte_signalements(t)
+    assert "retombés à 6" in incidents.texte_signalements(t)
+
+
+def test_courbe_json_aussi_lue():
+    page = 'window.__data = {"series":[{"x":"2026-12-17T10:00:00Z","y":3},{"x":"2026-12-17T10:15:00Z","y":5},' \
+           '{"x":"2026-12-17T10:30:00Z","y":80},{"x":"2026-12-17T10:45:00Z","y":7}]}'
+    lu = incidents.lire_downdetector(page)
+    assert [y for _, y in lu["serie"]] == [3, 5, 80, 7] and lu["base"] == []
+
+
+def _transport(routes):
+    def gerer(request):
+        r = routes.get(str(request.url))
+        if r is None:
+            return httpx.Response(404)
+        statut, corps = r if isinstance(r, tuple) else (200, r)
+        return httpx.Response(statut, text=corps if isinstance(corps, str) else json.dumps(corps))
+    return httpx.Client(transport=httpx.MockTransport(gerer))
+
+
+def test_downdetector_qui_refuse_le_robot():
+    c = _transport({incidents.DD_URL.format("ovh"): (403, "<title>Just a moment...</title>")})
+    with pytest.raises(incidents.Bloque):
+        incidents.releve_downdetector("ovh", c)
+    assert incidents.releve_downdetector("inconnu", c) is None   # 404 : pas de page de ce nom
+
+
+# --- Pages de statut ----------------------------------------------------------------------------------------
+
+DEBUT = dt.datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
+
+
+def _statuspage(statut="investigating", nom="Degraded performance for Outlook", maj="2026-12-17T10:00:00Z"):
+    return {"incidents": [{"name": nom, "status": statut, "created_at": "2026-12-17T09:05:00Z", "updated_at": maj,
+                           "shortlink": "https://stspg.io/x",
+                           "incident_updates": [{"body": "We are investigating <b>connection</b> errors."}]},
+                          {"name": "Old thing", "status": "resolved", "created_at": "2026-11-01T09:00:00Z",
+                           "updated_at": "2026-11-01T10:00:00Z", "incident_updates": []}]}
+
+
+def test_statuspage_lue_et_incident_choisi():
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": _statuspage(),
+                    "https://www.githubstatus.com/api/v2/status.json": {"status": {"indicator": "minor",
+                                                                                   "description": "Minor"}}})
+    lu = incidents.lire_page("https://www.githubstatus.com", "statuspage", c)
+    o = incidents.officiel([lu], DEBUT, {"github"}, plusieurs=False)
+    assert o["etat"] == "incident" and o["statut"] == "investigating" and o["message"] == \
+        "We are investigating connection errors."
+    assert "enquête en cours" in incidents.texte_officiel(o)
+
+
+def test_page_a_plusieurs_produits_garde_l_incident_qui_correspond():
+    lu = {"url": "https://public-cloud.status-ovhcloud.com", "global": {"indicateur": "minor", "texte": "Minor"},
+          "incidents": [{"nom": "Instances unreachable in GRA7", "statut": "investigating", "maj": DEBUT,
+                         "debut": DEBUT, "message": "", "url": ""}]}
+    # La page a toujours un petit incident quelque part : sans rapport avec la panne, il n'est pas pris
+    assert incidents.officiel([lu], DEBUT, {"roubaix", "datacenter"}, plusieurs=True) is None
+    o = incidents.officiel([lu], DEBUT, {"gra7", "instances"}, plusieurs=True)
+    assert o["titre"] == "Instances unreachable in GRA7"
+
+
+def test_flux_rss_de_statut_resolu():
+    rss = """<?xml version="1.0"?><rss version="2.0"><channel><title>Status</title>
+      <item><title>Resolved: Outlook connectivity issues</title><description>Service has been restored.</description>
+      <pubDate>Wed, 17 Dec 2026 15:05:00 GMT</pubDate><link>https://x/1</link></item></channel></rss>"""
+    c = _transport({"https://status.exemple.com/feed": rss})
+    lu = incidents.lire_page("https://status.exemple.com/feed", "rss", c)
+    o = incidents.officiel([lu], DEBUT, {"outlook"}, plusieurs=False)
+    assert o["etat"] == "resolu" and "résolu" in incidents.texte_officiel(o)
+
+
+def test_page_html_ordinaire():
+    c = _transport({"https://status.exemple.com": "<html><body><h1>All Systems Operational</h1></body></html>",
+                    "https://status.autre.com": "<p>Partial outage: we are investigating login failures.</p>"})
+    ok = incidents.lire_page("https://status.exemple.com", "html", c)
+    assert incidents.officiel([ok], DEBUT, set(), plusieurs=False)["etat"] == "ok"
+    ko = incidents.lire_page("https://status.autre.com", "html", c)
+    assert incidents.officiel([ko], DEBUT, set(), plusieurs=False)["etat"] == "incident"
+
+
+def test_page_de_statut_trouvee_par_les_liens_de_l_article(monkeypatch):
+    notees = {}
+    monkeypatch.setattr(incidents.db, "page_statut_connue", lambda s: None)
+    monkeypatch.setattr(incidents.db, "page_statut_noter", lambda s, p: notees.update({s: p}))
+    c = _transport({
+        "https://journal.fr/article": '<a href="https://status.doctolib.fr/incidents/1">statut</a>'
+                                      '<a href="https://status.ailleurs.com">pub</a>',
+        "https://status.doctolib.fr/incidents/1": "<p>Investigating: appointments unavailable</p>",
+    })
+    pages = incidents.trouver_pages("doctolib", "Doctolib", ["https://journal.fr/article"], c)
+    assert pages == [["https://status.doctolib.fr/incidents/1", "html"]] == notees["doctolib"]
+
+
+def test_catalogue_sans_recherche(monkeypatch):
+    monkeypatch.setattr(incidents.db, "page_statut_connue", lambda s: pytest.fail("pas de recherche"))
+    assert incidents.trouver_pages("github", "GitHub", [], None) == incidents.CATALOGUE["github"]["pages"]
+
+
+# --- Décision et textes -------------------------------------------------------------------------------------
+
+def _inc(**k):
+    base = {"id": 7, "service": "github", "nom": "GitHub", "statut": "en_cours", "debut": DEBUT, "retabli_le": None,
+            "clos_le": None, "fin_raison": None, "pages": [["https://www.githubstatus.com", "statuspage"]],
+            "pages_le": DEBUT, "officiel": None, "signalements": None, "downdetector": None, "evenements": [],
+            "articles": ["k"], "dernier_article": DEBUT, "journal": [], "suivi": False}
+    return {**base, **k}
+
+
+@pytest.fixture
+def ecrit(monkeypatch):
+    champs = {}
+    monkeypatch.setattr(incidents.db, "incident_maj", lambda i, **c: champs.update(c))
+    monkeypatch.setattr(incidents.db, "etat_valeur", lambda cle: None)
+    monkeypatch.setattr(incidents.db, "etat_ecrire", lambda cle, v: champs.update({"_pause": v}))
+    return champs
+
+
+def _pages(statut):
+    return _transport({"https://www.githubstatus.com/api/v2/incidents.json": _statuspage(statut, nom="GitHub Actions down"),
+                       incidents.DD_URL.format("github"): _page_dd([4] * 20 + [500, 50, 6])[0]})
+
+
+def test_cycle_en_cours_retabli_clos(ecrit):
+    m = DEBUT + dt.timedelta(hours=1)
+    incidents.relever(_inc(), _pages("investigating"), maintenant=m)
+    assert ecrit.get("statut") is None and ecrit["officiel"]["etat"] == "incident"
+    assert [j["genre"] for j in ecrit["journal"]] == ["officiel", "signalements"]
+    assert ecrit["prochain_le"] == m + dt.timedelta(seconds=incidents.RELEVE_VIF)   # incident confirmé : relevé serré
+    etape1 = {**_inc(), **ecrit}
+    ecrit.clear()
+    incidents.relever(etape1, _pages("resolved"), maintenant=m + dt.timedelta(minutes=30))
+    assert ecrit["statut"] == "retabli" and ecrit["fin_raison"] == "selon la page officielle"
+    etape2 = {**etape1, **ecrit}
+    ecrit.clear()
+    incidents.relever(etape2, _pages("resolved"), maintenant=m + dt.timedelta(hours=3))
+    assert ecrit["statut"] == "clos" and ecrit["journal"][-1]["genre"] == "clos"
+
+
+def test_rechute_apres_retabli(ecrit):
+    m = DEBUT + dt.timedelta(hours=1)
+    incidents.relever(_inc(statut="retabli", retabli_le=m, officiel={"etat": "resolu"}), _pages("identified"),
+                      maintenant=m + dt.timedelta(minutes=20))
+    assert ecrit["statut"] == "en_cours" and ecrit["journal"][-1]["genre"] == "reprise"
+
+
+def test_sans_page_ni_signalements_clos_apres_12_h(ecrit):
+    c = _transport({})
+    inc = _inc(pages=[], pages_le=DEBUT + dt.timedelta(hours=12), service="doctolib", nom="Doctolib", downdetector="")
+    incidents.relever(inc, c, maintenant=DEBUT + dt.timedelta(hours=2))
+    assert ecrit.get("statut") is None
+    incidents.relever(inc, c, maintenant=DEBUT + dt.timedelta(hours=13))
+    assert ecrit["statut"] == "clos" and "12 h" in ecrit["fin_raison"]
+
+
+def test_downdetector_bloque_mis_en_pause(ecrit):
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []},
+                    incidents.DD_URL.format("github"): (403, "Just a moment")})
+    incidents.relever(_inc(), c, maintenant=DEBUT)
+    assert float(ecrit["_pause"]) == DEBUT.timestamp() + incidents.DD_PAUSE
+    assert ecrit["signalements"]["bloque"] is True
+
+
+def test_resume_et_courbe():
+    r = incidents.resume(_inc(statut="retabli", retabli_le=DEBUT, fin_raison="selon la page officielle"))
+    assert r["libelle"] == "Rétabli" and "selon la page officielle" in r["texte"]
+    page, _ = _page_dd([4] * 10 + [300, 20])
+    lu = incidents.lire_downdetector(page)
+    r = incidents.resume(_inc(signalements={"tendance": incidents.tendance(lu)},
+                              officiel={"etat": "incident", "statut": "identified"}))
+    assert r["texte"].startswith("En cours : cause identifiée · pic de 300 signalements")
+    courbe = incidents.courbe_svg(lu)
+    assert courbe["pic"]["n"] == 300 and courbe["serie"].startswith("M0.0,")
+
+
+def test_un_suiveur_prevenu_au_plus_toutes_les_30_min(monkeypatch):
+    envois, vus = [], {}
+    suiveurs = [{"compte_id": 1, "vu": 0, "notifie_le": None},
+                {"compte_id": 5, "vu": 1, "notifie_le": DEBUT}]
+    monkeypatch.setattr(incidents.db, "incident_suiveurs", lambda i: suiveurs)
+    monkeypatch.setattr(incidents.db, "notifier_compte", lambda *a: envois.append(a) or True)
+    monkeypatch.setattr(incidents.db, "incident_suiveur_maj", lambda i, c, vu, n: vus.update({c: vu}))
+    monkeypatch.setattr(incidents.notifications, "preferences", lambda c=None: {"actualites": True})
+    inc = _inc(journal=[{"le": "", "genre": "officiel", "texte": "A", "source": ""},
+                        {"le": "", "genre": "signalements", "texte": "B", "source": ""}])
+    assert incidents.prevenir(inc, maintenant=DEBUT + dt.timedelta(minutes=10)) == 1
+    assert envois[0][0] is None and envois[0][1] == "actu-incident:7:2@1" and envois[0][4] == "/actualites/incident/7"
+    assert vus == {1: 2}   # le compte 5 a eu une nouvelle il y a 10 min : la suivante attend
+    inc["journal"].append({"le": "", "genre": "retabli", "texte": "Rétabli", "source": ""})
+    envois.clear()
+    assert incidents.prevenir(inc, maintenant=DEBUT + dt.timedelta(minutes=12)) == 2   # rétabli : tout de suite
+    assert envois[1][0] == 5 and "Rétabli" in envois[1][3]
+
+
+# --- Pages du site ------------------------------------------------------------------------------------------
+
+from claunote import db  # noqa: E402
+from tests.test_actualites import SUJETS, article  # noqa: E402
+from tests.test_site import anonyme, client  # noqa: E402,F401  (fixtures du site)
+
+
+def _inc_page():
+    page, _ = _page_dd([4] * 30 + [900, 3200, 400, 20])
+    lu = incidents.lire_downdetector(page)
+    return _inc(nom="Microsoft 365", service="microsoft-365", statut="retabli", retabli_le=DEBUT,
+                fin_raison="selon la page officielle", downdetector="microsoft-365",
+                officiel={"etat": "resolu", "titre": "Outlook errors", "statut": "resolved", "message": "Fixed.",
+                          "maj": DEBUT.isoformat(), "url": "https://status.cloud.microsoft"},
+                signalements={**lu, "tendance": incidents.tendance(lu), "url": incidents.DD_URL.format("microsoft-365")},
+                journal=[{"le": DEBUT.isoformat(), "genre": "retabli", "texte": "Rétabli (selon la page officielle)",
+                          "source": "suivi"}])
+
+
+def test_page_incident_et_me_tenir_informe(client, monkeypatch):  # noqa: F811
+    suivis = set()
+    monkeypatch.setattr(db, "incident", lambda i: _inc_page() if i == 7 else None)
+    monkeypatch.setattr(db, "articles_des_cles", lambda cles: [{**article(3, "Panne Microsoft 365"), "lu": False}])
+    monkeypatch.setattr(db, "incident_suivi_par", lambda i, c: i in suivis)
+    monkeypatch.setattr(db, "incident_suivre", lambda i, c, s=True: suivis.add(i) if s else suivis.discard(i))
+    r = client.get("/actualites/incident/7")
+    assert r.status_code == 200
+    assert "Microsoft 365" in r.text and "Rétabli" in r.text and "Me tenir informé" in r.text
+    assert 'class="courbe-dd"' in r.text and "pic 3200" in r.text and "Panne Microsoft 365" in r.text
+    assert "status.cloud.microsoft" in r.text
+    assert client.post("/actualites/incident/7/suivre", data={"suivre": "true"}, follow_redirects=False).status_code == 303
+    assert 7 in suivis and "Ne plus suivre" in client.get("/actualites/incident/7").text
+    client.post("/actualites/incident/7/suivre", data={"suivre": "false"})
+    assert not suivis
+    assert client.get("/actualites/incident/8").status_code == 404
+
+
+def test_pastille_en_direct_sur_la_carte(client, monkeypatch):  # noqa: F811
+    a = {**article(1, "Panne Microsoft 365", tri="ia", sujets=[7], score=0.9, pourquoi="Pas encore clos"),
+         "cle": "k1", "lu": False, "favori": False, "noms_sujets": [], "total": 1}
+    monkeypatch.setattr(db, "articles", lambda *x, **k: ([a], 1))
+    monkeypatch.setattr(db, "sujets", lambda **k: [{**SUJETS[0], "n": 1, "recherche_id": None, "recherche_erreur": None}])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    monkeypatch.setattr(incidents, "des_cles", lambda cles: {"k1": _inc_page()} if "k1" in cles else {})
+    r = client.get("/actualites?vue=tout")
+    assert 'class="en-direct retabli" href="/actualites/incident/7"' in r.text

@@ -105,6 +105,12 @@ href="/actualites/{{ x.id }}/lire"
 </p>
 {% endif %}
 
+{% if en_direct %}
+<nav class="carte bandeau-direct" aria-label="Pannes suivies en direct">
+  {% for i in en_direct %}<a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span><strong>{{ i.nom }}</strong><span class="doux">{{ i.etat.texte }}</span>{{ icone('fleche', 14) }}</a>{% endfor %}
+</nav>
+{% endif %}
+
 {% if essentiel %}
 <section class="carte essentiel" aria-labelledby="titre-essentiel">
   <div class="tete">
@@ -116,6 +122,7 @@ href="/actualites/{{ x.id }}/lire"
     {% for p in essentiel.points %}
     <li class="{{ 'alerte' if (p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list) }} {{ 'lu' if p.lu }}">
       <p>{% if p.titre %}<strong>{{ p.titre }}</strong> : {% endif %}{{ p.texte }}</p>
+      {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
       {% if p.action %}<p class="a-faire">{{ icone('check', 14) }}<span><strong>À faire</strong> : {{ p.action }}</span></p>{% endif %}
       <div class="sources doux">
         {% if p.nouveau %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
@@ -223,6 +230,8 @@ href="/actualites/{{ x.id }}/lire"
         {% if a.sources > 1 %}<span class="couverture" title="Même information chez {{ a.sources }} sources">{{ a.sources }} sources</span>{% endif %}
         {% if a.media == 'audio' %}<span class="genre">{{ icone('micro', 13) }} Podcast{% if a.duree %} · {{ a.duree|duree }}{% endif %}</span>
         {% elif a.media == 'video' %}<span class="genre">{{ icone('video', 13) }} Vidéo</span>{% endif %}
+        {% set panne = pannes.get(a.cle) if pannes and a.cle else none %}
+        {% if panne %}<a class="en-direct {{ panne.statut }}" href="/actualites/incident/{{ panne.id }}" title="{{ panne.etat.texte }}">{{ 'En direct' if panne.statut == 'en_cours' else panne.etat.libelle }}</a>{% endif %}
         {% if a.alerte %}<span class="important alerte-actu">Alerte</span>
         {% elif a.tri == 'ia' and a.score is not none and a.score >= 0.75 %}<span class="important">Important</span>{% endif %}
       </div>
@@ -309,6 +318,23 @@ href="/actualites/{{ x.id }}/lire"
   .essentiel .sources a { color: inherit; }
   @media (max-width: 760px) { .essentiel { padding: 14px 16px; } }
   .actus .aussi { margin: 4px 0 0; font-size: .82rem; }
+  /* Pannes suivies en direct (incidents.py) : état vérifié sur la page de statut et Downdetector */
+  .en-direct { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: .72rem; font-weight: 700; line-height: 1.6;
+    color: #fff; background: var(--alerte); text-decoration: none; white-space: nowrap; }
+  .en-direct.en_cours::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: direct-pulse 1.6s ease-in-out infinite; }
+  .en-direct.retabli { background: #1f8a4c; }
+  .en-direct.clos { background: var(--doux); }
+  @keyframes direct-pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .en-direct.en_cours::before { animation: none; } }
+  .essentiel .incident-point { margin: 3px 0 0; font-size: .86rem; }
+  .essentiel .incident-point a { color: var(--texte); text-decoration: none; }
+  .essentiel .incident-point .en-direct { margin-right: 4px; vertical-align: 1px; }
+  .essentiel .incident-point svg { vertical-align: -2px; }
+  .bandeau-direct { display: grid; gap: 2px; padding: 6px 12px; margin-bottom: 8px; overflow: hidden; }
+  .bandeau-direct a { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; color: var(--texte); text-decoration: none; }
+  .bandeau-direct a strong { flex: none; }
+  .bandeau-direct a svg { flex: none; }
+  .bandeau-direct a .doux { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
   .actus .aussi a { color: inherit; }
   .actus .sujets .notion { display: inline-flex; align-items: center; gap: 4px; border-color: var(--accent); color: var(--accent-fonce); text-decoration: none;
     font-size: .75rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); }

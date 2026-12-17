@@ -66,7 +66,7 @@ REGLAGES_DROITS = {"rappel": ("reviser",), "pronote": ("agenda",), "edt": ("agen
 CLES_DROITS = (
     (("edt:", "note:", "nouvelle:", "documents:", "pronote-expire:", "pronote-bloque:", "jour:"), ("agenda",)),
     (("rappel:", "revision:", "oral:", "campagne:", "archivage:"), ("reviser",)),
-    (("actu:", "actu-alerte:", "actu-jour:"), ("actualites",)),
+    (("actu:", "actu-alerte:", "actu-jour:", "actu-incident:"), ("actualites",)),
     (("import:", "sensible:", "decoupage:"), ("deposer", "organiser")),
 )
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]

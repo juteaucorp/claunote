@@ -3077,7 +3077,7 @@ def articles_par_ids(ids: list[int]):
         return []
     with connect() as c:
         lignes = c.execute(
-            """SELECT a.id, a.titre, a.titre_ia, a.lien, a.lu, a.alerte, a.cree_le, a.publie_le, a.notion, a.evenement,
+            """SELECT a.id, a.cle, a.titre, a.titre_ia, a.lien, a.lu, a.alerte, a.cree_le, a.publie_le, a.notion, a.evenement,
                       coalesce(nullif(f.titre, ''), f.site) AS source
                FROM articles a JOIN flux f ON f.id = a.flux_id WHERE a.id = ANY(%s)""", (ids,)).fetchall()
     return [_editeur(l) for l in lignes]
@@ -4822,3 +4822,155 @@ def points_faibles(compte_id: int, jours: int = 60, minimum: int = 3, limite: in
                 ORDER BY count(*) FILTER (WHERE NOT x.juste)::float / count(*) DESC,
                          count(*) FILTER (WHERE NOT x.juste) DESC, 2
                 LIMIT %(l)s""", {"c": compte_id, "j": jours, "m": minimum, "l": limite}).fetchall()
+
+
+# --- Incidents suivis en direct (incidents.py) : tables communes, toujours en propriétaire --------------------------
+
+def articles_incidents(heures: int = 48, motif: str = ""):
+    """Articles triés du compte en cours, des dernières heures, qui parlent peut-être d'une panne (`motif` : regex
+    POSIX, insensible à la casse, sur titre, titre de l'IA, étiquette et résumé)."""
+    with connect() as c:
+        return c.execute(
+            _q("""SELECT a.id, a.cle, a.lien, a.titre, a.titre_ia, a.pourquoi, a.evenement, a.alerte, a.score,
+                         a.publie_le, coalesce(nullif(f.titre, ''), f.site) AS source
+                  FROM articles a JOIN flux f ON f.id = a.flux_id
+                  WHERE {compte} AND a.tri <> 'attente' AND a.publie_le > now() - make_interval(hours => %s)
+                    AND concat_ws(' ', a.titre, a.titre_ia, a.evenement, a.pourquoi) ~* %s
+                  ORDER BY a.publie_le""", compte=_du_compte()), (heures, motif)).fetchall()
+
+
+def incident_rattacher(service: str, nom: str, cle: str, evenement: str | None, publie_le: dt.datetime,
+                       rouvrir_apres: int = 6 * 3600) -> tuple[int, bool]:
+    """Rattache un article à l'incident ouvert de ce service, ou en ouvre un. Un article publié avant la clôture
+    d'un incident clos depuis moins de `rouvrir_apres` secondes (article en retard) va à cet incident.
+    Renvoie (id, nouveau)."""
+    with sans_compte(), connect() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtext('incident:' || %s))", (service,))
+        r = c.execute(
+            """SELECT id FROM incidents WHERE service = %(s)s
+                 AND (statut <> 'clos' OR (clos_le > now() - make_interval(secs => %(r)s) AND %(p)s <= clos_le))
+               ORDER BY statut = 'clos', id DESC LIMIT 1""", {"s": service, "r": rouvrir_apres, "p": publie_le}).fetchone()
+        if r:
+            c.execute("""UPDATE incidents SET
+                           articles = CASE WHEN %(cle)s = ANY(articles) THEN articles ELSE articles || %(cle)s END,
+                           evenements = CASE WHEN %(ev)s::text IS NULL OR %(ev)s = ANY(evenements) THEN evenements
+                                             ELSE evenements || %(ev)s::text END,
+                           debut = least(debut, %(p)s), dernier_article = greatest(dernier_article, %(p)s)
+                         WHERE id = %(id)s""", {"cle": cle, "ev": evenement, "p": publie_le, "id": r["id"]})
+            return r["id"], False
+        i = c.execute("""INSERT INTO incidents (service, nom, debut, articles, evenements, dernier_article)
+                         VALUES (%s, %s, %s, ARRAY[%s], %s, %s) RETURNING id""",
+                      (service, nom, publie_le, cle, [evenement] if evenement else [], publie_le)).fetchone()["id"]
+        return i, True
+
+
+def incidents_ouverts():
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM incidents WHERE statut <> 'clos' ORDER BY debut").fetchall()
+
+
+def incidents_a_relever(limite: int = 10):
+    with sans_compte(), connect() as c:
+        return c.execute("""SELECT i.*, EXISTS (SELECT 1 FROM incidents_suivis s WHERE s.incident_id = i.id) AS suivi
+                            FROM incidents i WHERE statut <> 'clos' AND prochain_le <= now()
+                            ORDER BY prochain_le LIMIT %s""", (limite,)).fetchall()
+
+
+def incident(incident_id: int):
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM incidents WHERE id = %s", (incident_id,)).fetchone()
+
+
+_INCIDENT_COLONNES = {"statut", "retabli_le", "clos_le", "fin_raison", "pages", "pages_le", "officiel", "signalements",
+                      "downdetector", "journal", "releve_le", "prochain_le"}
+
+
+def incident_maj(incident_id: int, **champs):
+    if not champs:
+        return
+    inconnues = set(champs) - _INCIDENT_COLONNES
+    if inconnues:
+        raise ValueError(f"colonnes inconnues : {inconnues}")
+    valeurs = [Jsonb(v) if k in ("pages", "officiel", "signalements", "journal") and v is not None else v
+               for k, v in champs.items()]
+    with sans_compte(), connect() as c:
+        c.execute(_q("UPDATE incidents SET {champs} WHERE id = %s", champs=_colonnes(champs)), (*valeurs, incident_id))
+
+
+def incidents_des_cles(cles: list[str]) -> dict[str, dict]:
+    """Pour chaque clé d'article, l'incident (le plus récent) qui en parle : {cle: {id, nom, statut, ...}}."""
+    if not cles:
+        return {}
+    with sans_compte(), connect() as c:
+        lignes = c.execute(
+            """SELECT DISTINCT ON (k) k AS cle, i.id, i.nom, i.service, i.statut, i.debut, i.retabli_le, i.clos_le,
+                      i.fin_raison, i.officiel, i.signalements
+               FROM incidents i, unnest(i.articles) k WHERE i.articles && %s::text[] AND k = ANY(%s::text[])
+               ORDER BY k, i.id DESC""", (cles, cles)).fetchall()
+    return {l["cle"]: l for l in lignes}
+
+
+def articles_des_cles(cles: list[str]):
+    """Articles du compte en cours parmi ces clés (son fil seulement), les plus récents d'abord."""
+    if not cles:
+        return []
+    with connect() as c:
+        return c.execute(
+            _q("""SELECT a.id, a.cle, a.lien, a.titre, a.titre_ia, a.pourquoi, a.lu, a.media, a.publie_le, a.alerte,
+                         coalesce(nullif(f.titre, ''), f.site) AS source
+                  FROM articles a JOIN flux f ON f.id = a.flux_id WHERE {compte} AND a.cle = ANY(%s)
+                  ORDER BY a.publie_le DESC LIMIT 40""", compte=_du_compte()), (cles,)).fetchall()
+
+
+def incident_suivre(incident_id: int, compte_id: int, suivre: bool = True) -> bool:
+    with sans_compte(), connect() as c:
+        if not suivre:
+            c.execute("DELETE FROM incidents_suivis WHERE incident_id = %s AND compte_id = %s", (incident_id, compte_id))
+            return False
+        c.execute("""INSERT INTO incidents_suivis (incident_id, compte_id, vu)
+                     SELECT id, %s, jsonb_array_length(journal) FROM incidents WHERE id = %s
+                     ON CONFLICT DO NOTHING""", (compte_id, incident_id))
+        return True
+
+
+def incident_suivi_par(incident_id: int, compte_id: int) -> bool:
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT 1 FROM incidents_suivis WHERE incident_id = %s AND compte_id = %s",
+                         (incident_id, compte_id)).fetchone() is not None
+
+
+def incident_suiveurs(incident_id: int):
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM incidents_suivis WHERE incident_id = %s ORDER BY compte_id",
+                         (incident_id,)).fetchall()
+
+
+def incident_suiveur_maj(incident_id: int, compte_id: int, vu: int, notifie: bool):
+    with sans_compte(), connect() as c:
+        c.execute("UPDATE incidents_suivis SET vu = %s, notifie_le = CASE WHEN %s THEN now() ELSE notifie_le END "
+                  "WHERE incident_id = %s AND compte_id = %s", (vu, notifie, incident_id, compte_id))
+
+
+def incidents_suivis_de(compte_id: int):
+    with sans_compte(), connect() as c:
+        return c.execute("""SELECT i.id, i.nom, i.statut FROM incidents i JOIN incidents_suivis s ON s.incident_id = i.id
+                            WHERE s.compte_id = %s AND (i.statut <> 'clos' OR i.clos_le > now() - interval '1 day')
+                            ORDER BY i.debut DESC""", (compte_id,)).fetchall()
+
+
+def page_statut_connue(service: str):
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT * FROM pages_statut WHERE service = %s", (service,)).fetchone()
+
+
+def page_statut_noter(service: str, pages: list):
+    with sans_compte(), connect() as c:
+        c.execute("""INSERT INTO pages_statut (service, pages) VALUES (%s, %s)
+                     ON CONFLICT (service) DO UPDATE SET pages = excluded.pages, cherche_le = now()""",
+                  (service, Jsonb(pages)))
+
+
+def incidents_nettoyer(jours: int = 90) -> int:
+    with sans_compte(), connect() as c:
+        return c.execute("DELETE FROM incidents WHERE statut = 'clos' AND clos_le < now() - make_interval(days => %s)",
+                         (jours,)).rowcount
