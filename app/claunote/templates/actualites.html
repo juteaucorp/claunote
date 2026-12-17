@@ -107,7 +107,7 @@ href="/actualites/{{ x.id }}/lire"
 
 {% if en_direct %}
 <nav class="carte bandeau-direct" aria-label="Pannes suivies en direct">
-  {% for i in en_direct %}<a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span><strong>{{ i.nom }}</strong><span class="doux">{{ i.etat.texte }}</span>{{ icone('fleche', 14) }}</a>{% endfor %}
+  {% for i in en_direct %}<a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span><strong>{{ i.nom }}</strong><span class="doux">{{ i.etat.texte }}</span>{% if i.indicateur %}<span class="signalements-dd {{ i.indicateur.niveau }}" title="{{ i.indicateur.titre }}">{{ icone('graphique', 14) }}{{ i.indicateur.nombre }}<span class="mot">{{ i.indicateur.mot }}</span></span>{% endif %}{{ icone('fleche', 14) }}</a>{% endfor %}
 </nav>
 {% endif %}
 
@@ -375,6 +375,12 @@ href="/actualites/{{ x.id }}/lire"
   .bandeau-direct a strong { flex: none; }
   .bandeau-direct a svg { flex: none; }
   .bandeau-direct a .doux { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+  .bandeau-direct .signalements-dd { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; font-weight: 600;
+    color: var(--doux); font-variant-numeric: tabular-nums; }
+  .bandeau-direct .signalements-dd.pic { color: var(--urgence); }
+  .bandeau-direct .signalements-dd.baisse { color: var(--accent-fonce); }
+  @media (max-width: 520px) { .bandeau-direct a .doux { display: none; } .bandeau-direct .signalements-dd { margin-left: auto; }
+    .bandeau-direct .signalements-dd .mot { display: none; } }
   .actus .aussi a { color: inherit; }
   .actus .sujets .notion { display: inline-flex; align-items: center; gap: 4px; border-color: var(--accent); color: var(--accent-fonce); text-decoration: none;
     font-size: .75rem; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); }

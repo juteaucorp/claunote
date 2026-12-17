@@ -210,14 +210,15 @@ def _en_direct() -> list[dict]:
         if not ouverts:
             return []
         miens = {a["cle"] for a in db.articles_des_cles([k for i in ouverts for k in i["articles"]])}
-        return [{**i, "etat": incidents.resume(i)} for i in ouverts if miens & set(i["articles"])]
+        return [{**i, "etat": incidents.resume(i), "indicateur": incidents.indicateur(i)}
+                for i in ouverts if miens & set(i["articles"])]
     except Exception as e:
         print(f"actualités : incidents en direct illisibles : {e}", flush=True)
         return []
 
 
 @app.get("/actualites/incident/{incident_id}", response_class=HTMLResponse)
-def page_incident(request: Request, incident_id: int):
+def page_incident(request: Request, incident_id: int, releve: str = ""):
     """Suivi d'une panne : état vérifié (page de statut officielle, signalements Downdetector), journal, articles,
     et « Me tenir informé » (une notification à chaque vraie nouvelle, jusqu'à la clôture)."""
     inc = db.incident(incident_id)
@@ -238,6 +239,8 @@ def page_incident(request: Request, incident_id: int):
         "dd_par": sig.get("par"),
         "dd_problemes": ", ".join(f"{x['nom']} {x['part']} %" for x in sig.get("problemes") or []),
         "journal": [{**j, "heure": incidents.heure(j["le"])} for j in reversed(inc.get("journal") or [])],
+        "analyse": incidents.analyse(inc), "admin": comptes.est_admin(compte) if compte else False,
+        "releve_demande": releve == "1",
         "debut": incidents.heure(inc["debut"]), "pages": incidents.liens_pages(inc.get("pages") or [])})
 
 
@@ -252,6 +255,22 @@ def suivre_incident(incident_id: int, suivre: bool = Form(True)):
     db.incident_suivre(inc["id"], compte["id"], suivre)
     # Retour vers la page de l'incident lu en base (jamais une adresse venue de la requête)
     return RedirectResponse("/actualites/incident/" + str(int(inc["id"])), status_code=303)
+
+
+@app.post("/actualites/incident/{incident_id}/relever")
+def relever_incident(request: Request, incident_id: int):
+    """Admin : relevé tout de suite (page officielle + Downdetector, pause levée). Le site n'a pas Internet : c'est le
+    worker qui relève, à son prochain passage (≤ 30 s)."""
+    compte = moi()
+    inc = db.incident(incident_id)
+    if not inc:
+        raise HTTPException(404)
+    if not compte or not comptes.est_admin(compte) or db.en_lecture_seule():
+        raise HTTPException(403)
+    db.incident_maj(inc["id"], prochain_le=dt.datetime.now(dt.timezone.utc))
+    db.etat_ecrire("incidents_dd_pause", "0")
+    securite.noter("incident_releve", request, f"relevé demandé : {inc['nom']}")
+    return RedirectResponse("/actualites/incident/" + str(int(inc["id"])) + "?releve=1", status_code=303)
 
 
 @app.get("/actualites/{article_id}/image")

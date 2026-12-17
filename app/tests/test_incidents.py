@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from claunote import incidents
+from claunote import comptes, incidents
 
 UTC = dt.timezone.utc
 
@@ -364,6 +364,23 @@ def test_page_incident_et_me_tenir_informe(client, monkeypatch):  # noqa: F811
     assert client.get("/actualites/incident/8").status_code == 404
 
 
+def test_admin_demande_un_releve(client, monkeypatch):  # noqa: F811
+    maj, etat = {}, {}
+    monkeypatch.setattr(db, "incident", lambda i: _inc_page() if i == 7 else None)
+    monkeypatch.setattr(db, "articles_des_cles", lambda cles: [])
+    monkeypatch.setattr(db, "incident_suivi_par", lambda i, c: False)
+    monkeypatch.setattr(db, "incident_maj", lambda i, **c: maj.update(c))
+    monkeypatch.setattr(db, "etat_ecrire", lambda k, v: etat.update({k: v}))
+    assert "Relever maintenant" in client.get("/actualites/incident/7").text
+    r = client.post("/actualites/incident/7/relever", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/actualites/incident/7?releve=1"
+    assert maj["prochain_le"] and etat["incidents_dd_pause"] == "0"
+    assert "Relevé demandé" in client.get("/actualites/incident/7?releve=1").text
+    monkeypatch.setattr(comptes, "est_admin", lambda c: False)   # un invité : ni bouton ni relevé
+    assert "Relever maintenant" not in client.get("/actualites/incident/7").text
+    assert client.post("/actualites/incident/7/relever").status_code == 403
+
+
 def test_pastille_en_direct_sur_la_carte(client, monkeypatch):  # noqa: F811
     a = {**article(1, "Panne Microsoft 365", tri="ia", sujets=[7], score=0.9, pourquoi="Pas encore clos"),
          "cle": "k1", "lu": False, "favori": False, "noms_sujets": [], "total": 1}
@@ -539,3 +556,22 @@ def test_courbe_lue_dans_les_donnees_next():
     assert lu["base"][0][1] == 4 and lu["serie"][0][0] == "2026-12-17T08:00:18+00:00"
     assert lu["problemes"] == [{"nom": "Connexion", "part": 64}, {"nom": "Messagerie électronique", "part": 20}]
     assert incidents.tendance(lu)["pic"] == 220
+
+
+def test_analyse_de_la_courbe_en_une_phrase():
+    serie = [[(DEBUT + dt.timedelta(minutes=15 * k)).isoformat(), v]
+             for k, v in enumerate([4, 5, 4, 300, 1240, 900, 200, 6, 5, 4])]
+    base = [[x, 4] for x, _ in serie]
+    inc = _inc(signalements={"serie": serie, "base": base, "problemes": [{"nom": "Connexion", "part": 63},
+                                                                          {"nom": "Application", "part": 26}]},
+               officiel={"etat": "ok"})
+    a = incidents.analyse(inc)
+    assert a.startswith("Pic de 1\u202f240 signalements à ") and "310× la normale" in a
+    assert "vague de 1 h revenue à la normale depuis" in a
+    assert "surtout connexion (63 %), application (26 %)" in a and a.endswith("rien sur la page officielle")
+    calme = _inc(signalements={"serie": [[x, 4] for x, _ in serie], "base": base}, officiel=None)
+    assert incidents.analyse(calme).startswith("Signalements normaux sur 24 h")
+    assert incidents.analyse(_inc()) == ""
+    ind = incidents.indicateur(inc)
+    assert ind["texte"] == "4 signalements · normal" and ind["niveau"] == "normal" and "pic de 1\u202f240" in ind["titre"]
+    assert incidents.indicateur(_inc()) is None
