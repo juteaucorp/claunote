@@ -488,3 +488,34 @@ def test_releve_de_tout_au_demarrage(monkeypatch):
     incidents.surveiller()
     incidents.surveiller()
     assert appels == ["tout"]
+
+
+def _page_recharts(valeurs, ticks=((292, 0), (224, 50), (156, 100), (88, 150), (20, 200))):
+    """Page Downdetector actuelle (Recharts) : courbe en SVG, graduations sur l'axe vertical."""
+    haut, bas = 20, 292
+    pas = 810 / (len(valeurs) - 1)
+    d = "".join(f"{'M' if k == 0 else 'L'}{49 + k * pas:.3f},{bas - v * (bas - haut) / 200:.3f}" for k, v in enumerate(valeurs))
+    graduations = "".join(
+        f'<g class="recharts-layer recharts-cartesian-axis-tick"><text orientation="left" width="60" height="272" '
+        f'x="41" y="{y}" class="recharts-text recharts-cartesian-axis-tick-value" text-anchor="end">'
+        f'<tspan x="41" dy="0.355em">{v}</tspan></text></g>' for y, v in ticks)
+    return ('<html><head><meta name="generated" content="2026-12-17T16:00:30.854Z"></head><body>'
+            '<div class="recharts-wrapper"><svg><g class="recharts-cartesian-grid"></g>'
+            f'<path stroke-width="1" fill="url(#g)" class="recharts-curve recharts-area-area" d="{d}L859,292L49,292Z"></path>'
+            f'<path fill="none" class="recharts-curve recharts-area-curve" stroke="var(--color-dd-yellow)" d="{d}"></path>'
+            f'<g class="recharts-layer recharts-cartesian-axis recharts-yAxis yAxis">{graduations}</g>'
+            '<g class="recharts-layer recharts-cartesian-axis recharts-xAxis xAxis"></g></svg></div></body></html>')
+
+
+def test_courbe_recharts_lue_depuis_le_svg():
+    valeurs = [4] * 60 + [180, 150, 90, 40] + [6] * 32
+    lu = incidents.lire_downdetector(_page_recharts(valeurs))
+    assert [y for _, y in lu["serie"]] == valeurs and lu["base"] == []
+    assert lu["serie"][-1][0] == "2026-12-17T16:00:00+00:00"
+    assert lu["serie"][0][0] == "2026-12-16T16:15:00+00:00"   # 96 quarts d'heure = 24 h
+    t = incidents.tendance(lu)
+    assert t["pic"] == 180 and t["etat"] == "retombe"
+
+
+def test_courbe_recharts_sans_graduations_illisible():
+    assert incidents.lire_downdetector(_page_recharts([1, 2, 3, 4, 5], ticks=())) is None

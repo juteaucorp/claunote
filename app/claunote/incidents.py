@@ -601,9 +601,76 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
 POINT_DD = re.compile(r"""\{\s*["']?x["']?\s*:\s*["']([^"']+)["']\s*,\s*["']?y["']?\s*:\s*(-?\d+(?:\.\d+)?)\s*\}""")
 
 
+CHEMIN_DD = re.compile(r"""<path\b[^>]*\bclass="[^"]*recharts-(?:area|line)-curve[^"]*"[^>]*>""")
+D_SVG = re.compile(r'\bd="([^"]+)"')
+CLASSE_SVG = re.compile(r'\bclass="([^"]+)"')
+TICK_Y = re.compile(r"""<text\b[^>]*?\by="(-?[\d.]+)"[^>]*>\s*(?:<tspan[^>]*>)?\s*([\d\s\u202f\u00a0.,]+?)\s*<""")
+GENERE_DD = re.compile(r'<meta\s+name="generated"\s+content="([^"]+)"')
+
+
+def _points_svg(d: str) -> list[tuple[float, float]]:
+    """Points d'un tracé SVG (M, L, et la fin de chaque segment C/Q/S/T)."""
+    pts = []
+    for cmd, args in re.findall(r"([MLCSQT])([^MLCSQTZHVA]*)", d, re.I):
+        nombres = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?(?:e-?\d+)?", args)]
+        pas = {"M": 2, "L": 2, "T": 2, "C": 6, "S": 4, "Q": 4}[cmd.upper()]
+        for i in range(0, len(nombres) - pas + 1, pas):
+            pts.append((nombres[i + pas - 2], nombres[i + pas - 1]))
+    return pts
+
+
+def _lire_recharts(page: str) -> dict | None:
+    """Downdetector (fin 2026) dessine la courbe en SVG avec Recharts, sans les données en clair : on relit le tracé
+    (24 h, un point par quart d'heure) et on remet les pixels à l'échelle des graduations de l'axe vertical."""
+    courbes = []
+    for m in CHEMIN_DD.finditer(page):
+        d = D_SVG.search(m.group(0))
+        if d:
+            pts = _points_svg(d.group(1))
+            if len(pts) >= 4:
+                courbes.append((CLASSE_SVG.search(m.group(0)).group(1), pts))
+    if not courbes:
+        return None
+    graduations = []   # libellés de l'axe vertical : <text orientation="left" y="…"><tspan>150</tspan></text>
+    for m in TICK_Y.finditer(page):
+        balise = m.group(0)[:m.group(0).find(">")]
+        if 'orientation="left"' not in balise and "tick-value" not in balise:
+            continue
+        if 'orientation="bottom"' in balise or 'orientation="top"' in balise:
+            continue
+        v = re.sub(r"[\s\u202f\u00a0.,]", "", m.group(2))
+        if v.isdigit():
+            graduations.append((float(m.group(1)), int(v)))
+    graduations = sorted(set(graduations))
+    if len({v for _, v in graduations}) < 2:
+        return None
+    (y0, v0), (y1, v1) = graduations[0], graduations[-1]
+    if y0 == y1 or v0 == v1:
+        return None
+    echelle = (v1 - v0) / (y1 - y0)
+    g = GENERE_DD.search(page)
+    fin = _date(g.group(1)) if g else None
+    fin = fin or dt.datetime.now(dt.timezone.utc)
+    fin = fin.replace(minute=fin.minute - fin.minute % 15, second=0, microsecond=0)
+
+    def serie(pts):
+        pts = sorted(dict(pts).items())   # un point par abscisse (aire = courbe + retour sur l'axe)
+        n = len(pts)
+        return [[(fin - dt.timedelta(minutes=15 * (n - 1 - k))).isoformat(), max(0, round(v0 + (y - y0) * echelle))]
+                for k, (_, y) in enumerate(pts)]
+    aires = [p for c, p in courbes if "area-curve" in c]
+    lignes = [p for c, p in courbes if "line-curve" in c]
+    principale = aires[0] if aires else lignes[0]
+    base = next((p for p in lignes if p is not principale), None)
+    return {"serie": serie(principale), "base": serie(base) if base else []}
+
+
 def lire_downdetector(page: str) -> dict | None:
     """Les points du graphique de la page (signalements par quart d'heure sur 24 h, puis la ligne de base, la
-    même longueur). {serie: [[iso, n]], base: [[iso, n]]} ou None."""
+    même longueur). {serie: [[iso, n]], base: [[iso, n]]} ou None. Données en clair (ancienne page) ou, à
+    défaut, tracé SVG Recharts (page actuelle)."""
+    if "recharts-" in page and not POINT_DD.search(page):
+        return _lire_recharts(page)
     points = [(x, float(y)) for x, y in POINT_DD.findall(page)]
     points = [(x, y) for x, y in points if _date(x)]
     if len(points) < 4:
