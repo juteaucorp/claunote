@@ -49,7 +49,7 @@ import feedparser
 import httpx
 from rapidfuzz import fuzz, process
 
-from claunote import agent, db, journal, local, notifications, reseau
+from claunote import agent, db, incidents, journal, local, notifications, reseau
 
 RELEVE = 30 * 60          # secondes entre deux relevés des flux
 LOT = 40                  # articles par appel à l'IA
@@ -1145,6 +1145,12 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
             "escalade": escalade}
 
 
+def _pannes_par_article(articles: list[dict]) -> dict[int, dict]:
+    """{id d'article: incident suivi en direct qui en parle} (pannes vérifiées sur la page de statut)."""
+    par_cle = incidents.des_cles([a["cle"] for a in articles if a.get("cle")])
+    return {a["id"]: par_cle[a["cle"]] for a in articles if a.get("cle") in par_cle}
+
+
 def histoires(candidats: list[dict], limite: int) -> list[dict]:
     """Les articles du point regroupés par information (même « evenement ») : l'IA voit des histoires distinctes,
     pas cinq fois la même fuite, avec le nombre de sites qui en parlent."""
@@ -1261,6 +1267,7 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
     if not claude_ok():
         return False
     lot = histoires(candidats, POINT_HISTOIRES)
+    pannes = _pannes_par_article(candidats)
     entree = "\n".join(json.dumps({"id": h["id"], "source": " · ".join(h["noms"][:3]), "titre": h["titre"],
                                    "resume": h["resume"], "alerte": h["alerte"], "notion": h["notion"],
                                    "sources": h["sources"]}, ensure_ascii=False) for h in lot)
@@ -1284,7 +1291,11 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
         return False
     if sans_cours:
         lu["a_retenir"] = None
-    escalade = lu.pop("escalade", [])
+    finies = {i for i, p in pannes.items() if p["statut"] in ("retabli", "clos")}
+    for p in lu["points"]:   # une panne déjà rétablie n'est plus « ! », quoi qu'en dise l'IA
+        if p.get("urgent") and set(p["ids"]) <= finies:
+            p["urgent"] = False
+    escalade = [i for i in lu.pop("escalade", []) if i not in finies]
     if escalade:   # avant d'écrire le point : le « ! » et la notification arrivent ensemble
         db.articles_alerter(escalade)
         log(f"alerte : histoire urgente reprise par {SOURCES_URGENT}+ sites ({len(escalade)} articles)")
@@ -1774,12 +1785,16 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
     sujets = {s["id"]: s for s in db.sujets(comptes=False)}
     notifiants = {i for i, s in sujets.items() if s["notifier"]}
     n, vus, deja = 0, set(), None
+    pannes = incidents.des_cles([a["cle"] for a in articles if a.get("alerte")])   # suivies en direct
     for a in sorted(articles, key=lambda a: -(a["score"] or 0)):
         neuf = not a.get("annonce")
         recent = a["publie_le"] >= maintenant - dt.timedelta(days=AGE_NOTIF)
         resume = a["pourquoi"] or a["extrait"][:200]
         url = f"/actualites?article={a['id']}#a{a['id']}"
         if a.get("alerte") and a["sujets"]:
+            panne = pannes.get(a["cle"])
+            if panne:   # une panne suivie en direct : la notification mène à son suivi (et à « Me tenir informé »)
+                url = f"/actualites/incident/{panne['id']}"
             pourquoi_pas = ("notifications Actualités coupées" if not pref else "aucun appareil abonné" if not appareils
                             else "trop ancienne" if not recent
                             else "sujet sans « Me notifier »" if not any(s in notifiants for s in a["sujets"]) else None)
@@ -1924,6 +1939,10 @@ def _tour_compte(claude_ok):
         trier(claude_ok)
     except (agent.LimiteAtteinte, agent.ClaudeIndisponible) as e:
         erreur = e
+    try:   # pannes de ce fil rattachées aux incidents suivis en direct (sans IA), avant les alertes : leur lien y mène
+        incidents.detecter()
+    except Exception as e:
+        log(f"incidents non repérés : {e}")
     annoncer()
     if erreur is None:
         try:
@@ -1958,6 +1977,10 @@ def tour(claude_ok, maintenant: float | None = None):
         db.etat_ecrire("actualites_releve", str(maintenant))
         _chaque_compte(lambda: None if suit_l_admin() else relever(), comptes_ids)
     _chaque_compte(lambda: _tour_compte(claude_ok), comptes_ids)
+    try:   # pages de statut et signalements des pannes en cours (toutes les 5 à 15 min, sans IA)
+        incidents.surveiller()
+    except Exception as e:
+        print(f"actualités : incidents non relevés : {e}", flush=True)
     if demande or maintenant - dernier >= RELEVE:   # après le tri et les alertes : jamais en retard à cause des images
         try:
             prechauffer_vignettes()

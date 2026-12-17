@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}{{ inc.nom }} : {{ etat.libelle }}{% endblock %}
+{% block vivant %}remplacer{% endblock %}
+{% block contenu %}
+<p class="retour"><a href="/actualites">‹ Actualités</a></p>
+<section class="carte incident {{ etat.classe }}" aria-labelledby="titre-incident">
+  <p class="doux meta">Panne suivie en direct · depuis {{ debut }}</p>
+  <h1 id="titre-incident">{{ inc.nom }}</h1>
+  <p class="etat-incident"><span class="pastille-incident {{ etat.classe }}">{{ etat.libelle }}</span> {{ etat.texte }}</p>
+
+  {% if inc.statut != 'clos' %}
+  <form method="post" action="/actualites/incident/{{ inc.id }}/suivre" class="suivre">
+    {% if suivi %}
+    <input type="hidden" name="suivre" value="false">
+    <p class="doux">{{ icone('cloche', 16) }} Tu es tenu informé : une notification à chaque vraie nouvelle (au plus une par 30 min), jusqu'à la clôture.</p>
+    <button type="submit" class="bouton">Ne plus suivre</button>
+    {% else %}
+    <input type="hidden" name="suivre" value="true">
+    <button type="submit" class="bouton principal">{{ icone('cloche', 18) }}Me tenir informé</button>
+    <p class="doux">Une notification quand la page officielle change, quand les signalements retombent, et à la clôture. Rien d'autre.</p>
+    {% endif %}
+  </form>
+  {% endif %}
+</section>
+
+<section class="carte sources-incident" aria-label="Sources vérifiées">
+  <h2>{{ icone('etat', 18) }}Page de statut officielle</h2>
+  {% if officiel %}<p>{{ officiel }}</p>{% if officiel_detail %}<p class="doux">{{ officiel_detail }}</p>{% endif %}
+  {% elif pages %}<p class="doux">Pas encore lue.</p>
+  {% else %}<p class="doux">Aucune page de statut trouvée pour {{ inc.nom }}.</p>{% endif %}
+  {% if pages %}<p class="liens doux">{% for p in pages %}<a href="{{ p[0] }}" target="_blank" rel="noopener noreferrer">{{ p[0].split('://')[-1].split('/')[0] }} ↗</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+
+  <h2>{{ icone('graphique', 18) }}Signalements (Downdetector)</h2>
+  {% if courbe %}
+  <svg class="courbe-dd" viewBox="0 0 {{ courbe.largeur }} {{ courbe.hauteur }}" role="img" aria-label="{{ signalements }}" preserveAspectRatio="none">
+    <path d="{{ courbe.aire }}" class="aire"/>
+    {% if courbe.base %}<path d="{{ courbe.base }}" class="base"/>{% endif %}
+    <path d="{{ courbe.serie }}" class="serie"/>
+    <circle cx="{{ courbe.pic.x }}" cy="{{ courbe.pic.y }}" r="3.5" class="pic"/>
+  </svg>
+  <p class="echelle doux"><span>{{ courbe.debut }}</span><span>pic {{ courbe.pic.n }} à {{ courbe.pic.heure }}</span><span>{{ courbe.fin }}</span></p>
+  {% endif %}
+  {% if signalements %}<p>{{ signalements }}</p>
+  {% elif dd_bloque %}<p class="doux">Downdetector refuse pour l'instant la lecture automatique : nouvel essai dans quelques heures.</p>
+  {% elif inc.downdetector == '' %}<p class="doux">Pas de page Downdetector pour ce service.</p>
+  {% else %}<p class="doux">Pas encore relevés.</p>{% endif %}
+  {% if dd_url %}<p class="liens doux"><a href="{{ dd_url }}" target="_blank" rel="noopener noreferrer">Voir sur Downdetector ↗</a></p>{% endif %}
+</section>
+
+{% if journal %}
+<section class="carte journal-incident" aria-labelledby="titre-journal">
+  <h2 id="titre-journal">{{ icone('historique', 18) }}Ce qui a changé</h2>
+  <ol>
+    {% for j in journal %}<li class="{{ j.genre }}"><span class="doux">{{ j.heure }}</span> {{ j.texte }}</li>{% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if articles %}
+<section class="carte" aria-labelledby="titre-articles">
+  <h2 id="titre-articles">{{ icone('actualites', 18) }}Articles</h2>
+  <ul class="lignes articles-incident">
+    {% for a in articles %}<li><a href="/actualites/{{ a.id }}/lire">{{ a.titre_ia or a.titre }}</a>
+      <span class="doux">{{ a.source }} · {{ a.publie_le.astimezone(paris).strftime('%d/%m %H:%M') }}</span></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<style>
+  .incident h1 { margin: 2px 0 6px; font-size: 1.4rem; }
+  .incident .meta { margin: 0; font-size: .85rem; }
+  .etat-incident { margin: 0 0 10px; line-height: 1.45; }
+  .pastille-incident { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 700; color: #fff; background: var(--alerte); margin-right: 4px; }
+  .pastille-incident.retabli { background: #1f8a4c; }
+  .pastille-incident.clos { background: var(--doux); }
+  .suivre { display: grid; gap: 6px; justify-items: start; }
+  .suivre p { margin: 0; font-size: .88rem; display: flex; gap: 6px; align-items: flex-start; }
+  .suivre .bouton { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+  .sources-incident h2, .journal-incident h2, .incident ~ .carte h2 { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: 14px 0 6px; }
+  .sources-incident h2:first-child, .journal-incident h2, .incident ~ .carte h2:first-child { margin-top: 0; }
+  .sources-incident p { margin: 4px 0; line-height: 1.45; }
+  .courbe-dd { width: 100%; height: 90px; display: block; margin-top: 6px; }
+  .courbe-dd .serie { fill: none; stroke: var(--alerte); stroke-width: 2; vector-effect: non-scaling-stroke; }
+  .courbe-dd .aire { fill: var(--alerte); opacity: .12; }
+  .courbe-dd .base { fill: none; stroke: var(--doux); stroke-width: 1.2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+  .courbe-dd .pic { fill: var(--alerte); }
+  .echelle { display: flex; justify-content: space-between; font-size: .75rem; margin: 2px 0 6px; }
+  .journal-incident ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .journal-incident li { padding-left: 12px; border-left: 3px solid var(--bord); line-height: 1.4; }
+  .journal-incident li.retabli { border-color: #1f8a4c; }
+  .journal-incident li.reprise, .journal-incident li.signalements { border-color: var(--alerte); }
+  .journal-incident li.clos { border-color: var(--doux); }
+  .articles-incident li { display: grid; gap: 2px; }
+  .articles-incident .doux { font-size: .8rem; }
+  .liens a { color: inherit; }
+</style>
+{% endblock %}

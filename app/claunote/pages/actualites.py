@@ -9,7 +9,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
-from claunote import actualites, apparence, article_complet, comptes, db, notifications, pronote, securite
+from claunote import actualites, apparence, article_complet, comptes, db, incidents, notifications, pronote, securite
 
 from claunote.main import (_entier_ou_rien, _navigation_interne, accueil, app, moi, rendu_markdown, templates)
 
@@ -151,6 +151,17 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         vus = {a["id"] for x in essentiel["points"] for a in x["articles"]}
         vus_ev = {a.get("evenement") for x in essentiel["points"] for a in x["articles"]} - {None}
         depuis["a_la_une"] = [a for a in depuis["a_la_une"] if a["id"] not in vus and a.get("evenement") not in vus_ev]
+    # Pannes suivies en direct (page de statut, Downdetector) : pastille d'état sur les cartes et dans « L'essentiel »
+    cles = [a["cle"] for a in liste if a.get("cle")] + [a["cle"] for x in (essentiel or {}).get("points", [])
+                                                       for a in x["articles"] if a.get("cle")]
+    pannes = _pannes(cles)
+    if essentiel:
+        for x in essentiel["points"]:
+            inc = next((pannes[a["cle"]] for a in x["articles"] if a.get("cle") in pannes), None)
+            x["incident"] = inc
+            if inc and inc["statut"] != "en_cours":
+                x["urgent"] = False   # rétablie depuis : plus de « ! »
+    en_direct = _en_direct() if accueil else []
     groupes: list[tuple[str, list]] = []
     for a in liste:
         jour = _jour_actu(a["publie_le"], aujourdhui)
@@ -179,7 +190,57 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         "flux_nom": next((f["titre"] or f["url"] for f in flux_l if f["id"] == flux), None),
         "en_attente": sum(1 for f in flux_l if f["releve_le"] is None),
         "reglages": actualites.reglages(), "essentiel": essentiel, "cours": cours, "avec_cours": avec_cours, "tri": tri,
-        "depuis": depuis, "tendances": tendances, "accueil": accueil})
+        "depuis": depuis, "tendances": tendances, "accueil": accueil, "pannes": pannes, "en_direct": en_direct})
+
+
+def _pannes(cles: list[str]) -> dict[str, dict]:
+    """{clé d'article: incident + son état en une ligne}. Une base qui ne répond pas n'empêche pas la page."""
+    return {k: {**i, "etat": incidents.resume(i)} for k, i in incidents.des_cles(cles).items()}
+
+
+def _en_direct() -> list[dict]:
+    """Pannes ouvertes dont parle le fil de ce compte (bandeau « En direct » en haut de la page)."""
+    try:
+        ouverts = db.incidents_ouverts()
+        if not ouverts:
+            return []
+        miens = {a["cle"] for a in db.articles_des_cles([k for i in ouverts for k in i["articles"]])}
+        return [{**i, "etat": incidents.resume(i)} for i in ouverts if miens & set(i["articles"])]
+    except Exception as e:
+        print(f"actualités : incidents en direct illisibles : {e}", flush=True)
+        return []
+
+
+@app.get("/actualites/incident/{incident_id}", response_class=HTMLResponse)
+def page_incident(request: Request, incident_id: int):
+    """Suivi d'une panne : état vérifié (page de statut officielle, signalements Downdetector), journal, articles,
+    et « Me tenir informé » (une notification à chaque vraie nouvelle, jusqu'à la clôture)."""
+    inc = db.incident(incident_id)
+    if not inc:
+        raise HTTPException(404)
+    compte = moi()
+    articles_l = db.articles_des_cles(list(inc["articles"]))
+    sig = inc.get("signalements") or {}
+    return templates.TemplateResponse(request, "incident.html", {
+        "inc": inc, "etat": incidents.resume(inc), "articles": articles_l, "paris": pronote.PARIS,
+        "suivi": bool(compte) and db.incident_suivi_par(incident_id, compte["id"]),
+        "officiel": incidents.texte_officiel(inc.get("officiel")),
+        "officiel_detail": (inc.get("officiel") or {}).get("message") or "",
+        "signalements": incidents.texte_signalements(sig.get("tendance") or {}),
+        "courbe": incidents.courbe_svg(sig), "dd_url": sig.get("url"), "dd_bloque": sig.get("bloque"),
+        "journal": [{**j, "heure": incidents.heure(j["le"])} for j in reversed(inc.get("journal") or [])],
+        "debut": incidents.heure(inc["debut"]), "pages": inc.get("pages") or []})
+
+
+@app.post("/actualites/incident/{incident_id}/suivre", response_class=HTMLResponse)
+def suivre_incident(incident_id: int, suivre: bool = Form(True)):
+    compte = moi()
+    if not compte or not db.incident(incident_id):
+        raise HTTPException(404)
+    if db.en_lecture_seule():
+        raise HTTPException(403)
+    db.incident_suivre(incident_id, compte["id"], suivre)
+    return RedirectResponse(f"/actualites/incident/{incident_id}", status_code=303)
 
 
 @app.get("/actualites/{article_id}/image")
