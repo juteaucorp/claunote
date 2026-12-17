@@ -469,3 +469,22 @@ def test_un_lien_par_site_de_statut():
                                   ["https://azure.status.microsoft/en-us/status/feed/", "rss"]]) == [
         ["https://status.cloud.microsoft/", "status.cloud.microsoft"],
         ["https://azure.status.microsoft/", "azure.status.microsoft"]]
+
+
+def test_essai_et_reessai_notes_pour_la_page(ecrit, monkeypatch):
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []}})
+    _flaresolverr(monkeypatch, lambda d: (200, {"status": "ok", "solution": {"status": 403, "response": "Just a moment"}}))
+    incidents.relever(_inc(), c, maintenant=DEBUT)
+    sig = ecrit["signalements"]
+    assert sig["bloque"] and sig["par"] == "flaresolverr" and sig["essai_le"] == DEBUT.isoformat()
+    assert sig["reessai_le"] == (DEBUT + dt.timedelta(hours=1)).isoformat()
+
+
+def test_releve_de_tout_au_demarrage(monkeypatch):
+    appels = []
+    monkeypatch.setattr(incidents, "_demarre", False)
+    monkeypatch.setattr(incidents.db, "incidents_relever_maintenant", lambda: appels.append("tout"))
+    monkeypatch.setattr(incidents.db, "incidents_a_relever", lambda: [])
+    incidents.surveiller()
+    incidents.surveiller()
+    assert appels == ["tout"]

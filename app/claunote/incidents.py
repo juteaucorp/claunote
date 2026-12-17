@@ -652,18 +652,28 @@ def releve_downdetector(slug: str, c: httpx.Client) -> dict | None:
     par_fs = True
     try:
         code, corps = via_flaresolverr(url)
-    except SansFlareSolverr:
+    except SansFlareSolverr as e:
         par_fs = False
+        log(f"Downdetector « {slug} » : FlareSolverr absent ({e}), lecture directe")
         r = _get(c, url)
         code, corps = r.status_code, r.text
     except Bloque as e:
         e.flaresolverr = True
+        log(f"Downdetector « {slug} » par FlareSolverr : échec ({e})")
         raise
+    par = "par FlareSolverr" if par_fs else "en direct"
     try:
-        return _courbe_dd(url, code, corps)
+        lu = _courbe_dd(url, code, corps)
     except Bloque as e:
         e.flaresolverr = par_fs
+        log(f"Downdetector « {slug} » {par} : refusé ({e}, page de {len(corps)} caractères)")
         raise
+    except httpx.HTTPError as e:
+        log(f"Downdetector « {slug} » {par} : {e}")
+        raise
+    log(f"Downdetector « {slug} » {par} : " + ("pas de page de ce nom (404)" if lu is None
+                                                else f"courbe lue ({len(lu['serie'])} points)"))
+    return lu
 
 
 def _courbe_dd(url: str, code: int, corps: str) -> dict | None:
@@ -890,7 +900,10 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     slug = inc.get("downdetector")
     if slug is None:
         slug = info.get("dd", inc["service"]) if "dd" in info else inc["service"]
-    if slug and not _dd_en_pause(maintenant.timestamp()):
+    if slug and _dd_en_pause(maintenant.timestamp()):
+        log(f"{inc['nom']} : Downdetector en pause après un refus")
+    elif slug:
+        sig["essai_le"] = maintenant.isoformat()
         try:
             lu = releve_downdetector(slug, cn or c)
             if lu is None:
@@ -899,15 +912,17 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
             else:
                 t = tendance(lu, inc["debut"])
                 ancien = (sig.get("tendance") or {}).get("etat")
-                sig = {**lu, "tendance": t, "releve_le": maintenant.isoformat(), "url": DD_URL.format(slug)}
+                sig = {**lu, "tendance": t, "releve_le": maintenant.isoformat(), "url": DD_URL.format(slug),
+                       "essai_le": maintenant.isoformat()}
                 if t["etat"] != ancien and t["etat"] in ("pic", "retombe") or (t["etat"] == "baisse" and ancien == "pic"):
                     _ajouter(journal_l, "signalements", texte_signalements(t), "Downdetector", maintenant)
         except Bloque as e:
             fs = getattr(e, "flaresolverr", False)
             db.etat_ecrire("incidents_dd_pause", f"{maintenant.timestamp() + (DD_PAUSE_FS if fs else DD_PAUSE)}"
                                                  f":{'flaresolverr' if fs else 'direct'}")
-            log(f"{e} : nouvel essai dans {'1' if fs else '6'} h")
-            sig["bloque"] = True
+            log(f"{inc['nom']} : {e} : nouvel essai dans {'1' if fs else '6'} h")
+            sig.update(bloque=True, par="flaresolverr" if fs else "direct",
+                       reessai_le=(maintenant + dt.timedelta(seconds=DD_PAUSE_FS if fs else DD_PAUSE)).isoformat())
         except (httpx.HTTPError, ValueError) as e:
             log(f"{inc['nom']} : Downdetector injoignable ({e.__class__.__name__})")
     champs["signalements"] = sig or None
@@ -991,8 +1006,18 @@ def prevenir(inc: dict, maintenant: dt.datetime | None = None) -> int:
     return envoyees
 
 
+_demarre = False
+
+
 def surveiller(maintenant: float | None = None) -> int:
     """Relève les incidents dont c'est le tour (au plus 10 par passage). Renvoie le nombre relevé."""
+    global _demarre
+    if not _demarre:   # démarrage du worker (mise à jour, FlareSolverr activé…) : tout est relevé tout de suite
+        _demarre = True
+        try:
+            db.incidents_relever_maintenant()
+        except Exception as e:
+            log(f"relevé au démarrage impossible : {e}")
     a_faire = db.incidents_a_relever()
     if not a_faire:
         return 0
