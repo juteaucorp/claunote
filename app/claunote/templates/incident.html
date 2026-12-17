@@ -41,8 +41,8 @@
   </svg>
   <p class="echelle doux"><span>{{ courbe.debut }}</span><span>pic {{ courbe.pic.n }} à {{ courbe.pic.heure }}</span><span>{{ courbe.fin }}</span></p>
   {% endif %}
-  {% if signalements %}<p>{{ signalements }}</p>
-  {% elif dd_bloque %}<p class="doux">Downdetector refuse pour l'instant la lecture automatique : nouvel essai dans quelques heures.</p>
+  {% if signalements %}<p>{{ signalements }}</p>{% if dd_problemes %}<p class="doux">Problèmes signalés : {{ dd_problemes }}</p>{% endif %}
+  {% elif dd_bloque %}<p class="doux">Downdetector a refusé la lecture automatique{% if dd_essai %} (essai {{ dd_essai }}{{ ', par FlareSolverr' if dd_par == 'flaresolverr' else ', sans FlareSolverr' if dd_par == 'direct' }}){% endif %} : nouvel essai {{ 'vers ' ~ dd_reessai if dd_reessai else 'dans quelques heures' }}.</p>
   {% elif inc.downdetector == '' %}<p class="doux">Pas de page Downdetector pour ce service.</p>
   {% else %}<p class="doux">Pas encore relevés.</p>{% endif %}
   {% if dd_url %}<p class="liens doux"><a href="{{ dd_url }}" target="_blank" rel="noopener noreferrer">Voir sur Downdetector ↗</a></p>{% endif %}

@@ -601,9 +601,108 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
 POINT_DD = re.compile(r"""\{\s*["']?x["']?\s*:\s*["']([^"']+)["']\s*,\s*["']?y["']?\s*:\s*(-?\d+(?:\.\d+)?)\s*\}""")
 
 
+CHEMIN_DD = re.compile(r"""<path\b[^>]*\bclass="[^"]*recharts-(?:area|line)-curve[^"]*"[^>]*>""")
+D_SVG = re.compile(r'\bd="([^"]+)"')
+CLASSE_SVG = re.compile(r'\bclass="([^"]+)"')
+TICK_Y = re.compile(r"""<text\b[^>]*?\by="(-?[\d.]+)"[^>]*>\s*(?:<tspan[^>]*>)?\s*([\d\s\u202f\u00a0.,]+?)\s*<""")
+GENERE_DD = re.compile(r'<meta\s+name="generated"\s+content="([^"]+)"')
+
+
+def _points_svg(d: str) -> list[tuple[float, float]]:
+    """Points d'un tracé SVG (M, L, et la fin de chaque segment C/Q/S/T)."""
+    pts = []
+    for cmd, args in re.findall(r"([MLCSQT])([^MLCSQTZHVA]*)", d, re.I):
+        nombres = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?(?:e-?\d+)?", args)]
+        pas = {"M": 2, "L": 2, "T": 2, "C": 6, "S": 4, "Q": 4}[cmd.upper()]
+        for i in range(0, len(nombres) - pas + 1, pas):
+            pts.append((nombres[i + pas - 2], nombres[i + pas - 1]))
+    return pts
+
+
+def _lire_recharts(page: str) -> dict | None:
+    """Downdetector (fin 2026) dessine la courbe en SVG avec Recharts, sans les données en clair : on relit le tracé
+    (24 h, un point par quart d'heure) et on remet les pixels à l'échelle des graduations de l'axe vertical."""
+    courbes = []
+    for m in CHEMIN_DD.finditer(page):
+        d = D_SVG.search(m.group(0))
+        if d:
+            pts = _points_svg(d.group(1))
+            if len(pts) >= 4:
+                courbes.append((CLASSE_SVG.search(m.group(0)).group(1), pts))
+    if not courbes:
+        return None
+    graduations = []   # libellés de l'axe vertical : <text orientation="left" y="…"><tspan>150</tspan></text>
+    for m in TICK_Y.finditer(page):
+        balise = m.group(0)[:m.group(0).find(">")]
+        if 'orientation="left"' not in balise and "tick-value" not in balise:
+            continue
+        if 'orientation="bottom"' in balise or 'orientation="top"' in balise:
+            continue
+        v = re.sub(r"[\s\u202f\u00a0.,]", "", m.group(2))
+        if v.isdigit():
+            graduations.append((float(m.group(1)), int(v)))
+    graduations = sorted(set(graduations))
+    if len({v for _, v in graduations}) < 2:
+        return None
+    (y0, v0), (y1, v1) = graduations[0], graduations[-1]
+    if y0 == y1 or v0 == v1:
+        return None
+    echelle = (v1 - v0) / (y1 - y0)
+    g = GENERE_DD.search(page)
+    fin = _date(g.group(1)) if g else None
+    fin = fin or dt.datetime.now(dt.timezone.utc)
+    fin = fin.replace(minute=fin.minute - fin.minute % 15, second=0, microsecond=0)
+
+    def serie(pts):
+        pts = sorted(dict(pts).items())   # un point par abscisse (aire = courbe + retour sur l'axe)
+        n = len(pts)
+        return [[(fin - dt.timedelta(minutes=15 * (n - 1 - k))).isoformat(), max(0, round(v0 + (y - y0) * echelle))]
+                for k, (_, y) in enumerate(pts)]
+    aires = [p for c, p in courbes if "area-curve" in c]
+    lignes = [p for c, p in courbes if "line-curve" in c]
+    principale = aires[0] if aires else lignes[0]
+    base = next((p for p in lignes if p is not principale), None)
+    return {"serie": serie(principale), "base": serie(base) if base else []}
+
+
+# Page actuelle (Next.js) : les points sont dans le bloc de données, en JSON échappé (\"…\")
+POINT_JSON_DD = re.compile(r'timestampUtc\\?"\s*:\s*\\?"([^"\\]+)\\?"\s*,\s*\\?"reportsValue\\?"\s*:\s*(\d+)'
+                           r'\s*,\s*\\?"baselineValue\\?"\s*:\s*(\d+)')
+INDICATEUR_DD = re.compile(r'LastIndicatorType\\?"\s*,\s*\\?"localizedName\\?"\s*:\s*\\?"((?:[^"\\]|\\u[0-9a-fA-F]{4}){1,60})\\?"\s*,'
+                           r'\s*\\?"count\\?"\s*:\s*(\d+)\s*,\s*\\?"percentage\\?"\s*:\s*([\d.]+)')
+
+
+def _lire_donnees_next(page: str) -> dict | None:
+    vus, serie, base = set(), [], []
+    for quand, n, ref in POINT_JSON_DD.findall(page):
+        d = _date(quand)
+        if not d or quand in vus:
+            continue
+        vus.add(quand)
+        serie.append([d.isoformat(), int(n)])
+        base.append([d.isoformat(), int(ref)])
+    if len(serie) < 4:
+        return None
+    serie.sort()
+    base.sort()
+    problemes, noms = [], set()
+    for nom, n, pct in INDICATEUR_DD.findall(page):
+        if nom not in noms and len(problemes) < 3:
+            noms.add(nom)
+            problemes.append({"nom": re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), nom),
+                              "part": round(float(pct))})
+    return {"serie": serie, "base": base, "problemes": problemes}
+
+
 def lire_downdetector(page: str) -> dict | None:
     """Les points du graphique de la page (signalements par quart d'heure sur 24 h, puis la ligne de base, la
-    même longueur). {serie: [[iso, n]], base: [[iso, n]]} ou None."""
+    même longueur). {serie: [[iso, n]], base: [[iso, n]]} ou None. Données en clair (ancienne page) ou, à
+    défaut, tracé SVG Recharts (page actuelle)."""
+    lu = _lire_donnees_next(page)
+    if lu:
+        return lu
+    if "recharts-" in page and not POINT_DD.search(page):
+        return _lire_recharts(page)
     points = [(x, float(y)) for x, y in POINT_DD.findall(page)]
     points = [(x, y) for x, y in points if _date(x)]
     if len(points) < 4:
@@ -652,18 +751,28 @@ def releve_downdetector(slug: str, c: httpx.Client) -> dict | None:
     par_fs = True
     try:
         code, corps = via_flaresolverr(url)
-    except SansFlareSolverr:
+    except SansFlareSolverr as e:
         par_fs = False
+        log(f"Downdetector « {slug} » : FlareSolverr absent ({e}), lecture directe")
         r = _get(c, url)
         code, corps = r.status_code, r.text
     except Bloque as e:
         e.flaresolverr = True
+        log(f"Downdetector « {slug} » par FlareSolverr : échec ({e})")
         raise
+    par = "par FlareSolverr" if par_fs else "en direct"
     try:
-        return _courbe_dd(url, code, corps)
+        lu = _courbe_dd(url, code, corps)
     except Bloque as e:
         e.flaresolverr = par_fs
+        log(f"Downdetector « {slug} » {par} : refusé ({e}, page de {len(corps)} caractères)")
         raise
+    except httpx.HTTPError as e:
+        log(f"Downdetector « {slug} » {par} : {e}")
+        raise
+    log(f"Downdetector « {slug} » {par} : " + ("pas de page de ce nom (404)" if lu is None
+                                                else f"courbe lue ({len(lu['serie'])} points)"))
+    return lu
 
 
 def _courbe_dd(url: str, code: int, corps: str) -> dict | None:
@@ -890,7 +999,10 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     slug = inc.get("downdetector")
     if slug is None:
         slug = info.get("dd", inc["service"]) if "dd" in info else inc["service"]
-    if slug and not _dd_en_pause(maintenant.timestamp()):
+    if slug and _dd_en_pause(maintenant.timestamp()):
+        log(f"{inc['nom']} : Downdetector en pause après un refus")
+    elif slug:
+        sig["essai_le"] = maintenant.isoformat()
         try:
             lu = releve_downdetector(slug, cn or c)
             if lu is None:
@@ -899,15 +1011,17 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
             else:
                 t = tendance(lu, inc["debut"])
                 ancien = (sig.get("tendance") or {}).get("etat")
-                sig = {**lu, "tendance": t, "releve_le": maintenant.isoformat(), "url": DD_URL.format(slug)}
+                sig = {**lu, "tendance": t, "releve_le": maintenant.isoformat(), "url": DD_URL.format(slug),
+                       "essai_le": maintenant.isoformat()}
                 if t["etat"] != ancien and t["etat"] in ("pic", "retombe") or (t["etat"] == "baisse" and ancien == "pic"):
                     _ajouter(journal_l, "signalements", texte_signalements(t), "Downdetector", maintenant)
         except Bloque as e:
             fs = getattr(e, "flaresolverr", False)
             db.etat_ecrire("incidents_dd_pause", f"{maintenant.timestamp() + (DD_PAUSE_FS if fs else DD_PAUSE)}"
                                                  f":{'flaresolverr' if fs else 'direct'}")
-            log(f"{e} : nouvel essai dans {'1' if fs else '6'} h")
-            sig["bloque"] = True
+            log(f"{inc['nom']} : {e} : nouvel essai dans {'1' if fs else '6'} h")
+            sig.update(bloque=True, par="flaresolverr" if fs else "direct",
+                       reessai_le=(maintenant + dt.timedelta(seconds=DD_PAUSE_FS if fs else DD_PAUSE)).isoformat())
         except (httpx.HTTPError, ValueError) as e:
             log(f"{inc['nom']} : Downdetector injoignable ({e.__class__.__name__})")
     champs["signalements"] = sig or None
@@ -991,8 +1105,18 @@ def prevenir(inc: dict, maintenant: dt.datetime | None = None) -> int:
     return envoyees
 
 
+_demarre = False
+
+
 def surveiller(maintenant: float | None = None) -> int:
     """Relève les incidents dont c'est le tour (au plus 10 par passage). Renvoie le nombre relevé."""
+    global _demarre
+    if not _demarre:   # démarrage du worker (mise à jour, FlareSolverr activé…) : tout est relevé tout de suite
+        _demarre = True
+        try:
+            db.incidents_relever_maintenant()
+        except Exception as e:
+            log(f"relevé au démarrage impossible : {e}")
     a_faire = db.incidents_a_relever()
     if not a_faire:
         return 0

@@ -4876,6 +4876,11 @@ def incidents_a_relever(limite: int = 10):
                             ORDER BY prochain_le LIMIT %s""", (limite,)).fetchall()
 
 
+def incidents_relever_maintenant():
+    with sans_compte(), connect() as c:
+        c.execute("UPDATE incidents SET prochain_le = now() WHERE statut <> 'clos'")
+
+
 def incident(incident_id: int):
     with sans_compte(), connect() as c:
         return c.execute("SELECT * FROM incidents WHERE id = %s", (incident_id,)).fetchone()

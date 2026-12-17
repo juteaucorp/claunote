@@ -469,3 +469,72 @@ def test_un_lien_par_site_de_statut():
                                   ["https://azure.status.microsoft/en-us/status/feed/", "rss"]]) == [
         ["https://status.cloud.microsoft/", "status.cloud.microsoft"],
         ["https://azure.status.microsoft/", "azure.status.microsoft"]]
+
+
+def test_essai_et_reessai_notes_pour_la_page(ecrit, monkeypatch):
+    c = _transport({"https://www.githubstatus.com/api/v2/incidents.json": {"incidents": []}})
+    _flaresolverr(monkeypatch, lambda d: (200, {"status": "ok", "solution": {"status": 403, "response": "Just a moment"}}))
+    incidents.relever(_inc(), c, maintenant=DEBUT)
+    sig = ecrit["signalements"]
+    assert sig["bloque"] and sig["par"] == "flaresolverr" and sig["essai_le"] == DEBUT.isoformat()
+    assert sig["reessai_le"] == (DEBUT + dt.timedelta(hours=1)).isoformat()
+
+
+def test_releve_de_tout_au_demarrage(monkeypatch):
+    appels = []
+    monkeypatch.setattr(incidents, "_demarre", False)
+    monkeypatch.setattr(incidents.db, "incidents_relever_maintenant", lambda: appels.append("tout"))
+    monkeypatch.setattr(incidents.db, "incidents_a_relever", lambda: [])
+    incidents.surveiller()
+    incidents.surveiller()
+    assert appels == ["tout"]
+
+
+def _page_recharts(valeurs, ticks=((292, 0), (224, 50), (156, 100), (88, 150), (20, 200))):
+    """Page Downdetector actuelle (Recharts) : courbe en SVG, graduations sur l'axe vertical."""
+    haut, bas = 20, 292
+    pas = 810 / (len(valeurs) - 1)
+    d = "".join(f"{'M' if k == 0 else 'L'}{49 + k * pas:.3f},{bas - v * (bas - haut) / 200:.3f}" for k, v in enumerate(valeurs))
+    graduations = "".join(
+        f'<g class="recharts-layer recharts-cartesian-axis-tick"><text orientation="left" width="60" height="272" '
+        f'x="41" y="{y}" class="recharts-text recharts-cartesian-axis-tick-value" text-anchor="end">'
+        f'<tspan x="41" dy="0.355em">{v}</tspan></text></g>' for y, v in ticks)
+    return ('<html><head><meta name="generated" content="2026-12-17T16:00:30.854Z"></head><body>'
+            '<div class="recharts-wrapper"><svg><g class="recharts-cartesian-grid"></g>'
+            f'<path stroke-width="1" fill="url(#g)" class="recharts-curve recharts-area-area" d="{d}L859,292L49,292Z"></path>'
+            f'<path fill="none" class="recharts-curve recharts-area-curve" stroke="var(--color-dd-yellow)" d="{d}"></path>'
+            f'<g class="recharts-layer recharts-cartesian-axis recharts-yAxis yAxis">{graduations}</g>'
+            '<g class="recharts-layer recharts-cartesian-axis recharts-xAxis xAxis"></g></svg></div></body></html>')
+
+
+def test_courbe_recharts_lue_depuis_le_svg():
+    valeurs = [4] * 60 + [180, 150, 90, 40] + [6] * 32
+    lu = incidents.lire_downdetector(_page_recharts(valeurs))
+    assert [y for _, y in lu["serie"]] == valeurs and lu["base"] == []
+    assert lu["serie"][-1][0] == "2026-12-17T16:00:00+00:00"
+    assert lu["serie"][0][0] == "2026-12-16T16:15:00+00:00"   # 96 quarts d'heure = 24 h
+    t = incidents.tendance(lu)
+    assert t["pic"] == 180 and t["etat"] == "retombe"
+
+
+def test_courbe_recharts_sans_graduations_illisible():
+    assert incidents.lire_downdetector(_page_recharts([1, 2, 3, 4, 5], ticks=())) is None
+
+
+def test_courbe_lue_dans_les_donnees_next():
+    """Page actuelle : points en JSON échappé dans le bloc de données Next.js (vu sur la VM le 17/12)."""
+    pt = ('{\\"__typename\\":\\"ChartDataPointType\\",\\"timestampUtc\\":\\"2026-12-17T{h}:{m}:18+00:00\\",'
+          '\\"reportsValue\\":{n},\\"baselineValue\\":{b}}}')
+    valeurs = [(f"{8 + k // 4:02d}", f"{k % 4 * 15:02d}", v) for k, v in enumerate([4, 5, 3, 6, 220, 180, 60, 9])]
+    points = ",".join(pt.replace("{h}", h).replace("{m}", m).replace("{n}", str(v)).replace("{b}", "4").replace("}}", "}")
+                      for h, m, v in valeurs)
+    indic = ('{\\"__typename\\":\\"LastIndicatorType\\",\\"localizedName\\":\\"Connexion\\",\\"count\\":65,'
+             '\\"percentage\\":64.35643564356435,\\"id\\":31},{\\"__typename\\":\\"LastIndicatorType\\",'
+             '\\"localizedName\\":\\"Messagerie \\u00e9lectronique\\",\\"count\\":20,\\"percentage\\":19.8,\\"id\\":2}')
+    page = (f'<script>self.__next_f.push([1,"9f:{{\\"dataPoints\\":[{points}],\\"lastIndicators\\":[{indic}]}}"])</script>'
+            '<div class="recharts-responsive-container"></div>')
+    lu = incidents.lire_downdetector(page)
+    assert [y for _, y in lu["serie"]] == [4, 5, 3, 6, 220, 180, 60, 9]
+    assert lu["base"][0][1] == 4 and lu["serie"][0][0] == "2026-12-17T08:00:18+00:00"
+    assert lu["problemes"] == [{"nom": "Connexion", "part": 64}, {"nom": "Messagerie électronique", "part": 20}]
+    assert incidents.tendance(lu)["pic"] == 220
