@@ -649,11 +649,24 @@ def releve_downdetector(slug: str, c: httpx.Client) -> dict | None:
     if not SLUG.match(slug or ""):
         return None
     url = DD_URL.format(slug)
+    par_fs = True
     try:
         code, corps = via_flaresolverr(url)
     except SansFlareSolverr:
+        par_fs = False
         r = _get(c, url)
         code, corps = r.status_code, r.text
+    except Bloque as e:
+        e.flaresolverr = True
+        raise
+    try:
+        return _courbe_dd(url, code, corps)
+    except Bloque as e:
+        e.flaresolverr = par_fs
+        raise
+
+
+def _courbe_dd(url: str, code: int, corps: str) -> dict | None:
     if code == 404:
         return None
     if code in (403, 429, 503) or "challenge-platform" in corps or "Just a moment" in corps[:4000]:
@@ -797,8 +810,43 @@ def _ajouter(journal_l: list, genre: str, texte: str, source: str, maintenant: d
     journal_l.append({"le": maintenant.isoformat(), "genre": genre, "texte": texte[:300], "source": source})
 
 
+DD_PAUSE_FS = 3600   # refus malgré FlareSolverr : nouvel essai dans 1 h
+
+
+def flaresolverr_pret() -> bool:
+    """FlareSolverr répond-il ? (sa page d'accueil : « FlareSolverr is ready! »)"""
+    if not FLARESOLVERR:
+        return False
+    try:
+        with httpx.Client(timeout=3, trust_env=False) as c:
+            return c.get(FLARESOLVERR.rsplit("/v1", 1)[0] + "/").status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
+def liens_pages(pages: list) -> list[list[str]]:
+    """Liens à montrer pour les pages de statut : un par site, vers sa page d'accueil (les adresses lues sont
+    souvent des API, ex. status.cloud.microsoft/api/posts/m365Consumer et /mac)."""
+    vus, liens = set(), []
+    for p in pages:
+        u = httpx.URL(p[0])
+        if u.host and u.host not in vus:
+            vus.add(u.host)
+            liens.append([f"{u.scheme}://{u.host}/", u.host])
+    return liens
+
+
 def _dd_en_pause(maintenant: float) -> bool:
-    return float(db.etat_valeur("incidents_dd_pause") or 0) > maintenant
+    """Pause après un refus. Une pause prise en lecture directe saute dès que FlareSolverr répond (profil activé
+    après coup) : inutile d'attendre 6 h."""
+    v = str(db.etat_valeur("incidents_dd_pause") or "0")
+    fin, _, mode = v.partition(":")
+    if float(fin or 0) <= maintenant:
+        return False
+    if mode != "flaresolverr" and flaresolverr_pret():
+        db.etat_ecrire("incidents_dd_pause", "0")
+        return False
+    return True
 
 
 def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
@@ -855,8 +903,10 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
                 if t["etat"] != ancien and t["etat"] in ("pic", "retombe") or (t["etat"] == "baisse" and ancien == "pic"):
                     _ajouter(journal_l, "signalements", texte_signalements(t), "Downdetector", maintenant)
         except Bloque as e:
-            db.etat_ecrire("incidents_dd_pause", str(maintenant.timestamp() + DD_PAUSE))
-            log(f"{e} : nouvel essai dans 6 h")
+            fs = getattr(e, "flaresolverr", False)
+            db.etat_ecrire("incidents_dd_pause", f"{maintenant.timestamp() + (DD_PAUSE_FS if fs else DD_PAUSE)}"
+                                                 f":{'flaresolverr' if fs else 'direct'}")
+            log(f"{e} : nouvel essai dans {'1' if fs else '6'} h")
             sig["bloque"] = True
         except (httpx.HTTPError, ValueError) as e:
             log(f"{inc['nom']} : Downdetector injoignable ({e.__class__.__name__})")
