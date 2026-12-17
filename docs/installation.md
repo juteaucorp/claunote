@@ -159,6 +159,7 @@ Il reste **sur ta VM** (il est ignoré par git) : ne le partage jamais, il conti
 | `GITHUB_TOKEN` | si dépôt privé | Jeton fine-grained en **lecture seule**, pour le bouton *Mise à jour* (voir [plus bas](#mettre-à-jour)) |
 | `CLAUNOTE_HOTE`, `CLAUNOTE_PUSH_CONTACT` | pour l'iPhone | Adresse VPN de la VM et ton e-mail (`mailto:…`) : appli iPhone en HTTPS et notifications |
 | `COMPOSE_PROFILES=tunnel`, `CLOUDFLARE_TUNNEL_TOKEN` | pour Internet | Active Cloudflare Tunnel ([procédure](cloudflare-tunnel.md)) |
+| `COMPOSE_PROFILES=…,downdetector` | non | Courbe Downdetector des pannes suivies (Actualités) lue par un navigateur sans écran (service `flaresolverr`, ~300 Mo de mémoire) ; sans lui, Downdetector refuse souvent le robot |
 
 Pronote ne se règle pas dans le `.env` : la connexion se fait sur la page *Scolarité* du site, et **ton mot de
 passe Pronote n'est jamais stocké** (seul un jeton de reconnexion l'est).

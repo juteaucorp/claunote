@@ -21,6 +21,7 @@
 """
 import datetime as dt
 import html as html_mod
+import os
 import re
 import statistics
 import time
@@ -380,6 +381,9 @@ def lire_rss(url: str, c: httpx.Client) -> dict:
     return {"url": url, "incidents": incidents, "global": None}
 
 
+NOMS_MS = ("servicedisplayname", "workloaddisplayname", "displayname", "service", "name", "workload", "title")
+PAGES_MS = {"m365consumer": "Microsoft 365", "mac": "Centre d'administration Microsoft 365", "azure": "Azure",
+            "ppac": "Power Platform"}
 MS_OK = {"operational", "serviceoperational", "available", "healthy", "ok", "normal", "noissues"}
 MS_FINI = {"servicerestored", "restored", "resolved", "falsepositive", "postincidentreviewpublished",
            "postincidentreportpublished", "serviceoperationalafterincident"}
@@ -400,9 +404,9 @@ def _services_ms(donnees, profondeur: int = 0) -> list[dict]:
     if not isinstance(donnees, dict):
         return []
     statut = _cle_ms(donnees, "status", "state", "servicestatus", "health")
-    nom = _cle_ms(donnees, "title", "servicedisplayname", "workloaddisplayname", "displayname", "service", "name",
-                  "workload")
-    trouves = [donnees] if isinstance(statut, str) and isinstance(nom, str) else []
+    nom = _cle_ms(donnees, *NOMS_MS)
+    # Un document d'un seul bloc (/mac, /azure) n'a pas de nom : c'est l'état de toute la page
+    trouves = [donnees] if isinstance(statut, str) and (isinstance(nom, str) or profondeur == 0) else []
     for v in donnees.values():
         if isinstance(v, (list, dict)):
             trouves += _services_ms(v, profondeur + 1)
@@ -415,13 +419,16 @@ def lire_microsoft(url: str, c: httpx.Client) -> dict:
     Teams…). Lu sans connaître exactement leur forme : tout objet qui a un nom et un état compte."""
     r = _get(c, url)
     r.raise_for_status()
-    services = _services_ms(r.json())
+    document = r.json()
+    services = _services_ms(document)
     if not services:
         raise ValueError("aucun service dans le document Microsoft")
     incidents_l, tous_ok = [], True
     for d in services:
-        nom = str(_cle_ms(d, "title", "servicedisplayname", "workloaddisplayname", "displayname", "service", "name",
-                          "workload"))
+        service, titre = _cle_ms(d, *NOMS_MS[:-1]), _cle_ms(d, "title")
+        if not service and d is document:   # document d'un seul bloc (/mac, /azure) : le nom de la page
+            service = PAGES_MS.get(url.rstrip("/").rsplit("/", 1)[-1].lower(), "Microsoft")
+        nom = f"{service} : {titre}" if service and titre and titre != service else str(service or titre)
         brut = str(_cle_ms(d, "status", "state", "servicestatus", "health"))
         cle = re.sub(r"[^a-z]", "", brut.lower())
         maj = _date(_cle_ms(d, "lastupdatedtime", "lastmodifieddatetime", "updatedtime", "updated", "lastupdated",
@@ -608,15 +615,51 @@ def lire_downdetector(page: str) -> dict | None:
     return {"serie": [[x, int(y)] for x, y in serie], "base": [[x, int(y)] for x, y in base]}
 
 
+# FlareSolverr (service optionnel « downdetector » de docker-compose.yml) : un vrai navigateur qui passe la protection
+# anti-robots de Downdetector. Sans lui (profil non activé), le worker essaie directement, souvent refusé.
+FLARESOLVERR = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191/v1")
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
+
+
+class SansFlareSolverr(Exception):
+    """Service FlareSolverr absent ou injoignable : on lit Downdetector directement."""
+
+
+def via_flaresolverr(url: str, delai: int = 60) -> tuple[int, str]:
+    """(code HTTP, page) de `url` lue par FlareSolverr. Adresse interne (réseau Docker « services ») : client à part,
+    sans la garde « Internet seulement » ; seule une adresse Downdetector construite ici lui est envoyée."""
+    if not FLARESOLVERR:
+        raise SansFlareSolverr("non réglé")
+    try:
+        with httpx.Client(timeout=delai + 15, trust_env=False) as c:   # nom Docker interne : jamais par un proxy
+            r = c.post(FLARESOLVERR, json={"cmd": "request.get", "url": url, "maxTimeout": delai * 1000})
+            d = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise SansFlareSolverr(e.__class__.__name__) from e
+    if d.get("status") != "ok" or not isinstance(d.get("solution"), dict):
+        raise Bloque(f"FlareSolverr : {str(d.get('message') or d.get('status'))[:120]}")
+    sol = d["solution"]
+    return int(sol.get("status") or 0), str(sol.get("response") or "")[:TAILLE_MAX]
+
+
 def releve_downdetector(slug: str, c: httpx.Client) -> dict | None:
-    """Courbe de la page Downdetector ; None : pas de page de ce nom ; Bloque : le site refuse le robot."""
-    r = _get(c, DD_URL.format(slug))
-    if r.status_code == 404:
+    """Courbe de la page Downdetector ; None : pas de page de ce nom ; Bloque : le site refuse le robot.
+    Par FlareSolverr s'il tourne, sinon directement."""
+    if not SLUG.match(slug or ""):
         return None
-    corps = r.text
-    if r.status_code in (403, 429, 503) or "challenge-platform" in corps or "Just a moment" in corps[:4000]:
-        raise Bloque(f"Downdetector refuse le robot ({r.status_code})")
-    r.raise_for_status()
+    url = DD_URL.format(slug)
+    try:
+        code, corps = via_flaresolverr(url)
+    except SansFlareSolverr:
+        r = _get(c, url)
+        code, corps = r.status_code, r.text
+    if code == 404:
+        return None
+    if code in (403, 429, 503) or "challenge-platform" in corps or "Just a moment" in corps[:4000]:
+        raise Bloque(f"Downdetector refuse le robot ({code})")
+    if code >= 400:
+        raise httpx.HTTPStatusError(f"Downdetector répond {code}", request=httpx.Request("GET", url),
+                                    response=httpx.Response(code))
     lu = lire_downdetector(corps)
     if lu is None:
         raise Bloque("Downdetector : courbe introuvable dans la page")

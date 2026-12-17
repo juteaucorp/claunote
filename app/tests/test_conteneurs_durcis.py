@@ -35,7 +35,7 @@ def _reseaux(bloc: str) -> set[str]:
 
 def test_tous_les_services_sont_connus():
     assert set(SERVICES) == {"permissions", "db", "web", "caddy", "cloudflared", "relais", "worker", "ollama",
-                             "lecture", "pronote", "maj"}
+                             "lecture", "pronote", "maj", "flaresolverr"}
 
 
 @pytest.mark.parametrize("nom", [n for n in SERVICES if n != "maj"])
@@ -85,6 +85,7 @@ def test_reseaux_separes():
         "web": {"exposition", "base", "services"},
         "worker": {"base", "services", "sortie"},
         "pronote": {"services", "sortie"}, "ollama": {"services", "sortie"}, "lecture": {"services", "sortie"},
+        "flaresolverr": {"services", "sortie"},          # Downdetector (profil facultatif)
         "maj": {"sortie"},
     }
     assert {n: _reseaux(SERVICES[n]) for n in attendus} == attendus
