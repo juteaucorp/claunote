@@ -61,6 +61,50 @@ document.addEventListener("keydown", (e) => {
   if (champ) { e.preventDefault(); champ.focus(); champ.select && champ.select(); }
 });
 
+// Appli iPhone (écran d'accueil) : bug WebKit (iOS 17 → 26, rapport Apple FB19889436). Après le clavier (code du
+// cadenas, recherche, note…), l'écran reste « rétréci » de la hauteur du clavier : barre d'onglets au milieu de
+// l'écran, fond coupé, bande vide en bas, et ça suit d'une page à l'autre jusqu'à fermer l'appli.
+//   hauteur normale (la plus grande vue) ──► clavier ouvert ──► clavier fermé mais innerHeight reste petit
+//                                                                  └─► réparer() : body masqué puis remis dans la même
+//                                                                      image (reflow forcé) → WebKit remesure l'écran
+// Seulement dans l'appli installée (navigator.standalone, iPhone/iPad), jamais pendant qu'un champ a le clavier.
+(() => {
+  if (navigator.standalone !== true) return;
+  const CLE = "claunote-hauteur-ecran";
+  const lire = () => { try { return JSON.parse(localStorage.getItem(CLE)) || {}; } catch (_) { return {}; } };
+  const sens = () => (innerWidth > innerHeight ? "paysage" : "portrait") + innerWidth;   // une hauteur par largeur
+  const retenir = () => {
+    const vues = lire();
+    if ((vues[sens()] || 0) >= innerHeight) return;
+    vues[sens()] = innerHeight;
+    try { localStorage.setItem(CLE, JSON.stringify(vues)); } catch (_) {}
+  };
+  const clavierPossible = () => {
+    const a = document.activeElement;
+    return a && a !== document.body && a.matches && a.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, select, [contenteditable], [contenteditable] *");
+  };
+  let essais = 0;
+  const reparer = () => {
+    if (clavierPossible()) return;
+    const attendu = lire()[sens()] || 0;
+    if (attendu - innerHeight <= 4) { essais = 0; retenir(); return; }
+    if (essais++ > 2) return;   // jamais en boucle si l'écran est vraiment plus petit (ex. multitâche iPad)
+    const x = scrollX, y = scrollY;
+    document.body.style.display = "none";
+    void document.body.offsetHeight;   // reflow synchrone, rien n'est affiché entre les deux
+    document.body.style.display = "";
+    scrollTo(x, y);
+    setTimeout(retenir, 50);
+  };
+  retenir();
+  const plusTard = () => { setTimeout(reparer, 150); setTimeout(reparer, 450); };
+  document.addEventListener("focusout", plusTard);
+  addEventListener("pageshow", plusTard);
+  addEventListener("resize", () => { retenir(); if (!clavierPossible()) setTimeout(reparer, 150); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { essais = 0; plusTard(); } });
+  plusTard();   // la page s'ouvre déjà rétrécie (on venait de valider un code avec le clavier)
+})();
+
 // Android (appli installée) sait verrouiller l'orientation ; iOS non : la bannière ci-dessus prend le relais
 try { screen.orientation?.lock?.("portrait").catch(() => {}); } catch (e) {}
 
