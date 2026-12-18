@@ -388,7 +388,7 @@ def test_point_du_jour(monkeypatch):
     assert ac.faire_point(lambda: True, 10_000)
     assert p.appels == [("actualites_point", [1, 3])]
     point = ac.point()
-    assert point["points"] == [{"texte": "Fuite chez X : 2 M de comptes.", "ids": [1, 3], "titre": "", "action": "",
+    assert point["points"] == [{"texte": "Fuite chez X : 2 M de comptes.", "ids": [1, 3], "titre": "", "explication": "",
                                 "suite": False, "urgent": False}]   # ids inventés retirés
     assert point["a_retenir"] is None and point["en_bref"] == ""           # ancienne forme : ignorée
     assert point["ids"] == [1, 3] and point["modele"] == "opus"
@@ -422,21 +422,22 @@ def test_point_du_jour_sans_droit_cours(monkeypatch):
 
 def test_essentiel_selectif():
     """Rumeur retirée, même histoire = un point, « ! » seulement pour une alerte urgente (2 au plus),
-    « À faire » creux vidés, une histoire citée = tous ses articles."""
+    explications qui sont des conseils vidées, une histoire citée = tous ses articles."""
     groupes = {1: [1, 2], 3: [3], 4: [4], 5: [5], 6: [6]}
     texte = json.dumps({"points": [
-        {"titre": "Faille A", "texte": "Exploitée.", "urgent": True, "action": "Mettre à jour A en 3.2", "ids": [1]},
+        {"titre": "Faille A", "texte": "Exploitée.", "urgent": True,
+         "explication": "A est un pare-feu très répandu en entreprise", "ids": [1]},
         {"titre": "Faille A bis", "texte": "Même chose.", "urgent": True, "ids": [2, 1]},
-        {"titre": "Fuite B", "texte": "4 M.", "urgent": True, "action": "Rester vigilant", "ids": [3]},
+        {"titre": "Fuite B", "texte": "4 M.", "urgent": True, "explication": "Rester vigilant", "ids": [3]},
         {"titre": "Faille C", "texte": "Pas encore exploitée.", "urgent": True,
-         "action": "Appliquer les correctifs dès leur publication", "ids": [4]},
+         "explication": "Appliquer les correctifs dès leur publication", "ids": [4]},
         {"titre": "RSA cassé", "texte": "Rumeur.", "confirme": False, "ids": [5]},
         {"titre": "Faille D", "texte": "Alerte de trop.", "urgent": True, "ids": [6]}]})
     p = ac.lire_point(texte, set(groupes), groupes, alertes={1, 3, 6})
     assert [x["titre"] for x in p["points"]] == ["Faille A", "Fuite B", "Faille C", "Faille D"]
-    assert p["points"][0]["ids"] == [1, 2] and p["points"][0]["action"] == "Mettre à jour A en 3.2"
+    assert p["points"][0]["ids"] == [1, 2] and p["points"][0]["explication"] == "A est un pare-feu très répandu en entreprise"
     assert [x["urgent"] for x in p["points"]] == [True, True, False, False]   # C sans alerte, D : déjà 2
-    assert p["points"][1]["action"] == "" and p["points"][2]["action"] == ""
+    assert p["points"][1]["explication"] == "" and p["points"][2]["explication"] == ""   # conseils, pas des explications
 
 
 def test_histoires_regroupe_la_meme_information():
@@ -900,14 +901,14 @@ def test_essentiel_renforce(monkeypatch):
     def demander(tache, prompt, cwd, entree=None, timeout=0, lire=None, **k):
         vus.update(prompt=prompt, entree=[json.loads(l) for l in entree.splitlines()])
         return lire('{"en_bref": "Fuite massive chez X : change ton mot de passe.", "points": [{"titre": "Fuite X",'
-                    ' "texte": "2 M de comptes.", "action": "Changer son mot de passe", "suite": true, "ids": [1, 3]}],'
+                    ' "texte": "2 M de comptes.", "explication": "X est un grand site de vente en ligne", "suite": true, "ids": [1, 3]}],'
                     ' "a_retenir": {"notion": "RGPD", "texte": "Une fuite se déclare à la CNIL sous 72 h."}}'), "opus"
     monkeypatch.setattr(agent, "demander", demander)
     assert ac.faire_point(lambda: True, 9_000 + ac.POINT_TOUTES)
     assert "L'essentiel précédent disait : Fuite X." in vus["prompt"] and vus["entree"][0]["sources"] == 3
     point = ac.point()
     assert point["en_bref"] == "Fuite massive chez X : change ton mot de passe."
-    assert point["points"] == [{"titre": "Fuite X", "texte": "2 M de comptes.", "action": "Changer son mot de passe",
+    assert point["points"] == [{"titre": "Fuite X", "texte": "2 M de comptes.", "explication": "X est un grand site de vente en ligne",
                                 "suite": True, "ids": [1, 3], "urgent": False}]
     assert point["a_retenir"] == {"notion": "RGPD", "texte": "Une fuite se déclare à la CNIL sous 72 h."}
     assert p.appels == []   # demander remplacé
@@ -975,7 +976,7 @@ def test_page_coup_d_oeil(client, monkeypatch):
     client.etat["actualites_visite"] = json.dumps({"derniere": time.time() - 3 * 86400, "precedente": None})
     client.etat["actualites_point"] = json.dumps({
         "le": time.time(), "ids": [1, 2], "en_bref": "Grosse fuite chez X.",
-        "points": [{"titre": "Fuite X", "texte": "2 M de comptes.", "action": "Changer son mot de passe", "ids": [1, 2]}],
+        "points": [{"titre": "Fuite X", "texte": "2 M de comptes.", "explication": "X est un grand site de vente en ligne", "ids": [1, 2]}],
         "a_retenir": {"notion": "RGPD", "texte": "Déclarer à la CNIL sous 72 h."}})
     r = client.get("/actualites")
     assert r.status_code == 200 and appels["tri"] == "importance"
@@ -987,7 +988,7 @@ def test_page_coup_d_oeil(client, monkeypatch):
     # Forme : icône de genre (fuite) au lieu du numéro, point repliable au toucher, « En bref » avec temps de lecture
     assert 'class="genre-point fuite" title="Fuite ou cyberattaque' in t and 'class="titre-point" aria-expanded="false"' in t
     assert "1 point · lu en 10 s" in t
-    assert "<strong>À faire</strong> : Changer son mot de passe" in t and "2 sources" in t
+    assert '<p class="explication">X est un grand site de vente en ligne</p>' in t and "À faire" not in t and "2 sources" in t
     assert "Pour tes cours · RGPD" in t and 'href="/doc/55"' in t
     assert "Aussi pendant ton absence" in t and "Proxmox 9.1 est sorti" in t   # parti 3 jours
     assert 'data-lu="1" title="x"' not in t                                 # déjà dans L'essentiel : pas répété
