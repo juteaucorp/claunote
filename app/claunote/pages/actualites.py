@@ -147,7 +147,7 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
             for x in essentiel["points"]:   # icône de genre à la place du numéro (forme seulement)
                 x["genre"], x["genre_nom"] = actualites.genre_point(x)
             essentiel["lecture"] = actualites.secondes_de_lecture(
-                [essentiel.get("en_bref")] + [f"{x.get('titre') or ''} {x['texte']} {x.get('action') or ''}"
+                [essentiel.get("en_bref")] + [f"{x.get('titre') or ''} {x['texte']} {x.get('explication') or ''}"
                                               for x in essentiel["points"]])
             r = essentiel.pop("a_retenir", None)
             if avec_cours and isinstance(r, dict) and r.get("notion") and r.get("texte"):

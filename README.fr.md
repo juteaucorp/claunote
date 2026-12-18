@@ -70,7 +70,7 @@ seulement ce qui compte.
 
 | | |
 | --- | --- |
-| 🗞️ **L'essentiel du jour** | **Les 3 à 5 infos du moment en une phrase chacune**, avec leurs sources, des « À faire » et des liens vers tes cours. Écrit par **Claude Opus 5.5**. |
+| 🗞️ **L'essentiel du jour** | **Les 3 à 5 infos du moment en une phrase chacune**, avec leurs sources, une explication courte de chaque sujet et des liens vers tes cours. Écrit par **Claude Opus 5.5**. |
 | 🔔 **Notification du jour** | Une fois par jour, **à l'heure où tu lis d'habitude** (apprise sur 4 semaines). Heure fixe ou désactivation possibles. |
 | 🚨 **Alertes rares** | Seules les infos **graves** sonnent tout de suite : fuite de données confirmée, faille critique exploitée, panne majeure. **Une seule fois par événement**. |
 | 🧩 **Une info = une carte** | Le même événement repris par 3 sites devient **une seule carte**. Lecture sans pub, recherche plein texte, filtres. |

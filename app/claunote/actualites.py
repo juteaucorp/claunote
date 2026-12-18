@@ -219,10 +219,11 @@ sources = nombre de sites qui en parlent). Les articles qui racontent la même c
     demande d'agir tout de suite sur le chiffrement, TLS, les VPN ou un produit que tout le monde utilise ; une
     « suite » reste urgente si l'histoire l'est). 1 point urgent au plus, 2 les jours exceptionnels ; la plupart des jours :
     aucun ;
-  - "action" : un geste concret et vérifiable qu'un étudiant peut faire lui-même, 10 mots au plus, avec la
-    version, la commande ou le réglage (« Mettre à jour FortiOS en 7.4.5 », « Vérifier son e-mail sur
-    haveibeenpwned.com ») ; "" si rien de concret : jamais « rester vigilant », « surveiller », « appliquer les
-    correctifs dès leur publication », « se tenir informé » ;
+  - "explication" : UNE phrase de 15 mots au plus qui explique simplement le sujet à quelqu'un qui n'en a
+    jamais entendu parler : ce qu'est la chose (produit, technique, service, entreprise) et ce qui lui arrive,
+    sans sigle laissé sans explication (« ASA et FTD sont les pare-feu Cisco ; un trou y ouvre le VPN sans mot
+    de passe », « NemesIIS est un ver qui infecte les serveurs web Windows (IIS) ») ; pas de conseil ni
+    d'action à faire, pas une copie du texte ;
   - "suite" : true si c'est la suite d'un point de l'essentiel précédent (du nouveau sur la même histoire) ;
     une suite sans fait nouveau n'a pas sa place ;
   - "confirme" : false pour une information non vérifiée, sinon true ;
@@ -231,7 +232,7 @@ sources = nombre de sites qui en parlent). Les articles qui racontent la même c
   (de préférence une notion technique de son programme), {{"notion": "1 à 4 mots", "texte": "20 mots au plus :
   le lien entre l'info et la notion, pour réviser"}} ; sinon null.
 Réponds seulement en JSON :
-{{"en_bref": "...", "points": [{{"titre": "...", "texte": "...", "urgent": false, "action": "", "suite": false,
+{{"en_bref": "...", "points": [{{"titre": "...", "texte": "...", "urgent": false, "explication": "...", "suite": false,
   "confirme": true, "ids": [12, 15]}}], "a_retenir": {{"notion": "...", "texte": "..."}}}}"""
 
 
@@ -1080,10 +1081,9 @@ def point() -> dict | None:
     return p if isinstance(p, dict) else None
 
 
-# « À faire » creux : mieux vaut rien qu'un conseil qui vaut pour toutes les failles
-ACTION_VAGUE = re.compile(r"vigilan|surveill|se tenir inform|rester (attentif|inform|prudent)|suivre l'actualit|"
-                          r"d[èe]s (leur|sa|la) (publication|disponibilit|sortie)|quand (ils|elles?) seront|"
-                          r"sensibilis|faire attention|être prudent", re.I)
+# « Explication » qui n'en est pas une : un conseil (« Mettre à jour… ») au lieu de dire ce qu'est le sujet
+EXPLICATION_CONSEIL = re.compile(r"^(mettre|installer|v[ée]rifier|appliquer|changer|consulter|r[ée]importer|"
+                                 r"d[ée]sactiver|activer|rester|surveiller|penser|il faut|pensez|faites)\b", re.I)
 URGENTS_MAX = 2
 # Une histoire reprise par autant de sites, que l'IA du point juge urgente, devient une alerte même si le tri
 # article par article ne l'avait pas vue (fuite à la BRED : chaque article seul n'avait pas l'air « massif »)
@@ -1094,7 +1094,7 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
                alertes: set[int] | None = None, sources: dict[int, int] | None = None) -> dict:
     """Le JSON de l'IA en points sûrs : ids de l'entrée seulement (une histoire citée = tous ses articles),
     rumeurs et doublons retirés, « ! » réservé à une alerte jugée urgente ou à une histoire reprise par
-    SOURCES_URGENT sites (2 au plus), « À faire » creux vidés. "escalade" : les articles de l'histoire la plus
+    SOURCES_URGENT sites (2 au plus), explications qui sont des conseils vidées. "escalade" : les articles de l'histoire la plus
     reprise d'un point urgent sans alerte, à passer en alerte (notification, pop-up)."""
     debut, fin = texte.find("{"), texte.rfind("}")
     try:
@@ -1123,9 +1123,9 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
             continue
         if len(points) >= 5:
             continue
-        action = _ligne(p.get("action"), 100)
-        if ACTION_VAGUE.search(action):
-            action = ""
+        explication = _ligne(p.get("explication"), 140)
+        if EXPLICATION_CONSEIL.search(explication) or explication.casefold() == _ligne(p["texte"], 240).casefold():
+            explication = ""
         alerte = alertes is None or bool(alertes & set(cites))
         reprise = max(tetes, key=lambda t: sources.get(t, 1), default=None)
         tres_reprise = reprise is not None and sources.get(reprise, 1) >= SOURCES_URGENT
@@ -1133,7 +1133,8 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
         urgents += urgent
         if urgent and not alerte:
             escalade += [j for j in groupes.get(reprise, [reprise]) if j not in escalade]
-        points.append({"texte": _ligne(p["texte"], 240), "ids": cites[:8], "titre": titre, "action": action,
+        points.append({"texte": _ligne(p["texte"], 240), "ids": cites[:8], "titre": titre,
+                       "explication": explication,
                        "suite": p.get("suite") is True, "urgent": urgent})
     if not points:
         raise agent.ErreurAgent("point du jour sans aucun point relié aux articles")

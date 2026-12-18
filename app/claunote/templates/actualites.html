@@ -132,7 +132,7 @@ href="/actualites/{{ x.id }}/lire"
       <p class="texte-point">{{ p.texte }}</p>
       {% else %}<p>{{ p.texte }}</p>{% endif %}
       {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
-      {% if p.action %}<p class="a-faire">{{ icone('check', 14) }}<span><strong>À faire</strong> : {{ p.action }}</span></p>{% endif %}
+      {% if p.explication %}<p class="explication">{{ p.explication }}</p>{% endif %}
       <div class="sources doux">
         {% if p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
         {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
@@ -341,7 +341,7 @@ href="/actualites/{{ x.id }}/lire"
   @media (prefers-reduced-motion: reduce) { .en-direct.en_cours::before { animation: none; } }
   .essentiel .incident-point { margin: 3px 0 0; font-size: .86rem; }
   /* Forme du point du jour (choix d'Anto, 2026-12-17) : icône de genre au lieu du numéro, « ! » gardé pour l'urgent ;
-     « En bref » en bandeau ; sur téléphone, points repliés (titre + À faire), le texte s'ouvre au toucher */
+     « En bref » en bandeau ; sur téléphone, points repliés (titre + explication courte, 2026-12-18 : remplace l’ancienne ligne d’action), le texte s'ouvre au toucher */
   .essentiel li::before { display: none; }
   .essentiel li { grid-template-columns: 30px 1fr; }
   /* Épuré (retour d'Anto) : l'urgent n'a qu'un repère rouge, son icône ; pas de fond, de barre ni de badge en plus */
@@ -449,10 +449,8 @@ href="/actualites/{{ x.id }}/lire"
   .essentiel li.lu:not(.alerte) p { color: var(--doux); }
   .essentiel li.lu:not(.alerte)::before { background: var(--bord); color: var(--doux); }
   .essentiel li p strong { color: var(--texte); }
-  .essentiel li p.a-faire { color: var(--accent-fonce); }
-  .essentiel .a-faire { display: flex; align-items: flex-start; gap: 6px; margin: 3px 0 0; font-size: .88rem; color: var(--accent-fonce); }
-  .essentiel .a-faire svg { flex: none; margin-top: 3px; }
-  .essentiel .a-faire strong { color: inherit; }
+  .essentiel li p.explication { margin: 2px 0 0; font-size: .88rem; line-height: 1.4; color: var(--doux); }
+  .essentiel li.repliable.ouvert > .explication { display: none; }   /* ouvert : le texte complet suffit */
   .essentiel .sources { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   .essentiel .a-retenir { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 12px; border-radius: 12px;
     background: var(--carte); border: 1px dashed var(--accent); }
