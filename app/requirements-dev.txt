@@ -2,9 +2,9 @@
 #   pip install -r requirements.txt -r requirements-dev.txt
 pytest==9.2.0
 # Tests en parallèle : python -m pytest -n auto (une base jetable par worker, voir tests/conftest.py)
-pytest-xdist==3.8.0
+pytest-xdist==3.9.0
 # Tests par propriétés : milliers d'entrées générées pour les analyseurs de texte (tests/test_proprietes.py)
-hypothesis==6.170.40
+hypothesis==6.177.1
 # Vrai navigateur (Chromium) : parcours sur iPhone, mode sombre, erreurs JavaScript (tests/test_navigateur.py)
 #   python -m playwright install --with-deps chromium
 pytest-playwright==0.10.0
