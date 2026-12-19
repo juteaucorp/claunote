@@ -1,25 +1,25 @@
-fastapi==0.168.0
-uvicorn[standard]==0.57.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
 httpx==0.29.0
 psycopg[binary]==3.3.10
 jinja2==3.1.6
 markdown==3.11.4
-python-multipart==0.0.34
+python-multipart==0.0.37
 tzdata==2026.6
 genanki==0.13.1
 pywebpush==2.5.0
 feedparser==6.0.14
 psycopg-pool==3.3.4
 weasyprint==70.0
-pypdf==7.4.0
+pypdf==7.4.2
 fsrs==6.3.4
 # Profileur des pages lentes : ?profil=1 pour l'admin (voir mesure.py)
 pyinstrument==5.1.4
 # Commandes en couleur dans fiches, notes et PDF (```bash, ```cisco…) : voir code_couleur.py
 pygments==2.21.0
-webauthn==3.0.1
+webauthn==3.1.0
 # Word, PowerPoint, Excel en Markdown structuré (sans PyTorch ni modèle : extras bureautiques seulement)
-docling-slim[format-office]==2.159.0
+docling-slim[format-office]==2.159.1
 pillow==13.0.0
 pillow-heif==1.9.0
 # Noms presque identiques : matières en double, matière d'une phrase ou de Pronote, même info dans Actualités

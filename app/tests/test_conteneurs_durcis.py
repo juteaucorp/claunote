@@ -75,6 +75,7 @@ def test_reseaux_separes():
     assert "internal: true" in RESEAUX["base"] and "internal: true" in RESEAUX["services"]
     assert "internal" not in RESEAUX["exposition"] and "internal" not in RESEAUX["sortie"]
     assert "internal" not in RESEAUX["cloudflare"]   # cloudflared joint Cloudflare par là
+    assert "internal: true" in RESEAUX["navigateur"] and "internal" not in RESEAUX["sortie-navigateur"]
     # Pas d'enable_icc=false sur « sortie » : le DNS de Docker y rendrait parfois l'adresse de Pronote sur ce réseau,
     # et le worker ne le joindrait plus (vérifié sur un vrai Docker)
     assert "enable_icc" not in COMPOSE
@@ -83,9 +84,10 @@ def test_reseaux_separes():
         "caddy": {"exposition"}, "relais": {"exposition", "cloudflare"},   # ne voient que le site
         "cloudflared": {"cloudflare"},                   # Internet et le relais, jamais le site directement
         "web": {"exposition", "base", "services"},
-        "worker": {"base", "services", "sortie"},
+        "worker": {"base", "services", "sortie", "navigateur"},
         "pronote": {"services", "sortie"}, "ollama": {"services", "sortie"}, "lecture": {"services", "sortie"},
-        "flaresolverr": {"services", "sortie"},          # Downdetector (profil facultatif)
+        # Downdetector (profil facultatif) : son Chromium lit des pages tierces, il ne voit aucun autre conteneur
+        "flaresolverr": {"navigateur", "sortie-navigateur"},
         "maj": {"sortie"},
     }
     assert {n: _reseaux(SERVICES[n]) for n in attendus} == attendus
