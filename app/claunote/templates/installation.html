@@ -202,6 +202,31 @@
 </section>
 {% endif %}
 
+{# ---- Suivi des pannes (Réglages seulement, pas une étape de l'assistant) ---- #}
+{% if not etape %}
+<section class="carte" id="pannes">
+  <h2>Suivi des pannes (facultatif, gratuit)</h2>
+  <p class="doux">Pour une panne suivie dans Actualités, Claunote lit déjà la page officielle et Downdetector,
+    plus <strong>IODA</strong> et <strong>RIPEstat</strong> (réseau coupé vu de l'extérieur, sans compte).
+    Deux sources de plus demandent un accès gratuit :</p>
+  <form method="post" action="/reglages/installation/pannes">
+    <h3>Cloudflare Radar</h3>
+    <p class="doux">Pannes d'Internet annoncées et trafic anormal, par opérateur. Jeton <strong>en lecture
+      seule</strong>, droit <strong>Compte · Radar · Lecture</strong>.</p>
+    {{ secret('CLOUDFLARE_RADAR_TOKEN', 'radar_jeton') }}
+    <h3>Bluesky</h3>
+    <p class="doux">Combien de gens écrivent « &lt;service&gt; panne » ou « &lt;service&gt; down » sur la dernière heure.
+      Utilise un <strong>mot de passe d'application</strong> (révocable), jamais ton vrai mot de passe.</p>
+    {{ champ('BLUESKY_IDENTIFIANT', 'bsky_id') }}
+    {{ secret('BLUESKY_MOT_DE_PASSE', 'bsky_mdp') }}
+    <div class="actions"><button class="principal">Enregistrer</button>
+      <button name="effacer" value="1" class="lien-danger" formnovalidate>Tout retirer</button></div>
+    <p class="doux">Vérifier toutes les sources depuis la VM :
+      <code>docker compose exec worker python -m claunote.incidents</code></p>
+  </form>
+</section>
+{% endif %}
+
 {# ---- 6. Pronote ---- #}
 {% if etape == 'pronote' or not etape %}
 <section class="carte" id="pronote">

@@ -53,6 +53,14 @@
   {% elif inc.downdetector == '' %}<p class="doux">Pas de page Downdetector pour ce service.</p>
   {% else %}<p class="doux">Pas encore relevés.</p>{% endif %}
   {% if dd_url %}<p class="liens doux"><a href="{{ dd_url }}" target="_blank" rel="noopener noreferrer">Voir sur Downdetector ↗</a></p>{% endif %}
+
+  {% if autres %}
+  <h2>{{ icone('reseau', 18) }}Autres signaux</h2>
+  <ul class="autres-signaux">
+    {% for s in autres %}<li class="{{ s.etat }}"><span class="source">{% if s.url %}<a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.nom }}</a>{% else %}{{ s.nom }}{% endif %}</span>
+      <span class="{{ 'doux' if s.etat != 'alerte' }}">{{ s.texte }}</span></li>{% endfor %}
+  </ul>
+  {% endif %}
 </section>
 
 {% if journal %}
@@ -101,6 +109,12 @@
   .courbe-dd .base { fill: none; stroke: var(--doux); stroke-width: 1.2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
   .courbe-dd .pic { fill: var(--urgence); }
   .echelle { display: flex; justify-content: space-between; font-size: .75rem; margin: 2px 0 6px; }
+  .autres-signaux { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .autres-signaux li { display: grid; grid-template-columns: 9.5em 1fr; gap: 8px; line-height: 1.4; font-size: .92rem; }
+  .autres-signaux .source { font-weight: 600; }
+  .autres-signaux .source a { color: inherit; }
+  .autres-signaux li.alerte .source { color: var(--urgence); }
+  @media (max-width: 520px) { .autres-signaux li { grid-template-columns: 1fr; gap: 0; } }
   .journal-incident ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   .journal-incident li { padding-left: 12px; border-left: 3px solid var(--bord); line-height: 1.4; }
   .journal-incident li.retabli { border-color: #1f8a4c; }
