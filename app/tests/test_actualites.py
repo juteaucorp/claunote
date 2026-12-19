@@ -389,7 +389,7 @@ def test_point_du_jour(monkeypatch):
     assert p.appels == [("actualites_point", [1, 3])]
     point = ac.point()
     assert point["points"] == [{"texte": "Fuite chez X : 2 M de comptes.", "ids": [1, 3], "titre": "", "explication": "",
-                                "suite": False, "urgent": False}]   # ids inventés retirés
+                                "suite": False, "urgent": False, "ajoute_le": 10_000}]   # ids inventés retirés
     assert point["a_retenir"] is None and point["en_bref"] == ""           # ancienne forme : ignorée
     assert point["ids"] == [1, 3] and point["modele"] == "opus"
     assert not ac.faire_point(lambda: True, 10_060)      # rien de neuf : pas de nouvel appel
@@ -453,6 +453,22 @@ def test_point_du_jour_sans_claude_ni_assez_d_articles(monkeypatch):
     assert not ac.faire_point(lambda: False, 10_000) and p.appels == []
     p = Point(monkeypatch, [carte(1)])
     assert not ac.faire_point(lambda: True, 10_000) and p.appels == []
+
+
+def test_point_pas_encore_lu_garde_au_suivant(monkeypatch):
+    """Un point de l'essentiel d'avant dont aucun article n'est lu reste (même au-delà de 5), sauf s'il est repris
+    par le nouveau point ou arrivé il y a 48 h ou plus."""
+    ancien = json.dumps({"le": 1_000, "ids": [7, 8, 9], "points": [
+        {"titre": "Pas lu", "texte": "a", "ids": [7]}, {"titre": "Lu", "texte": "b", "ids": [8]},
+        {"titre": "Repris", "texte": "c", "ids": [3]}, {"titre": "Trop vieux", "texte": "d", "ids": [9], "garde": True,
+                                                         "ajoute_le": 1_000 - ac.GARDE_MAX}]})
+    Point(monkeypatch, [carte(1, alerte=True), carte(3)], {"actualites_point": ancien})
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [{"id": i, "lu": i == 8} for i in ids])
+    assert ac.faire_point(lambda: True, 10_000)
+    points = ac.point()["points"]
+    assert [p.get("titre") or p["texte"] for p in points] == ["Fuite chez X : 2 M de comptes.", "Pas lu"]
+    assert points[0]["ajoute_le"] == 10_000 and not points[0].get("garde")
+    assert points[1]["garde"] is True and points[1]["ajoute_le"] == 1_000   # arrivé avec l'ancien point
 
 
 def test_point_du_jour_illisible_garde_l_ancien(monkeypatch):
@@ -909,7 +925,7 @@ def test_essentiel_renforce(monkeypatch):
     point = ac.point()
     assert point["en_bref"] == "Fuite massive chez X : change ton mot de passe."
     assert point["points"] == [{"titre": "Fuite X", "texte": "2 M de comptes.", "explication": "X est un grand site de vente en ligne",
-                                "suite": True, "ids": [1, 3], "urgent": False}]
+                                "suite": True, "ids": [1, 3], "urgent": False, "ajoute_le": 9_000 + ac.POINT_TOUTES}]
     assert point["a_retenir"] == {"notion": "RGPD", "texte": "Une fuite se déclare à la CNIL sous 72 h."}
     assert p.appels == []   # demander remplacé
 
@@ -1005,6 +1021,20 @@ def test_page_coup_d_oeil(client, monkeypatch):
     monkeypatch.setattr(ac, "cours_permis", lambda: False)
     t = client.get("/actualites").text
     assert "Grosse fuite chez X." in t and "Pour tes cours" not in t and 'href="/doc/55"' not in t
+    # Point d'avant pas encore lu : gardé et signalé, parti dès sa lecture ou 48 h après son arrivée
+    def avec_garde(ajoute_le):
+        client.etat["actualites_point"] = json.dumps({"le": time.time(), "ids": [1], "points": [
+            {"titre": "Fuite X", "texte": "2 M de comptes.", "ids": [1]},
+            {"titre": "Faille Y", "texte": "Corrigée.", "ids": [2], "garde": True, "ajoute_le": ajoute_le}]})
+        return client.get("/actualites").text
+    t = avec_garde(time.time() - 30 * 3600)
+    assert "<strong>Faille Y</strong>" in t and "Pas encore lu · d" in t and "2 points · " not in t
+    assert "<strong>Faille Y</strong>" not in avec_garde(time.time() - 49 * 3600)
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [
+        {"id": i, "titre": "F", "lien": f"https://ex.fr/{i}", "lu": i == 2, "alerte": False, "source": "Ex",
+         "cree_le": MAINTENANT} for i in ids])
+    t = avec_garde(time.time() - 3600)
+    assert "<strong>Fuite X</strong>" in t and "<strong>Faille Y</strong>" not in t
 
 
 def test_histoire_lue(client, monkeypatch):
