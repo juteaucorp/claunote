@@ -61,6 +61,16 @@ PANNE_FORTE = re.compile(r"\b(pannes?|outages?|perturb\w*|indisponib\w*|inaccess
                          r"erreurs? 50\d)\b", re.I)
 SECURITE = re.compile(r"\b(fuites?|piratag\w*|pirat[ée]s?|cyberattaques?|ran[cç]ongiciel\w*|ransomware|vol de donn|"
                       r"failles?|vuln[ée]rab\w*|cve-|s[ée]curit[ée]|donn[ée]es vol[ée]es)\b", re.I)
+# Changement annoncé (fin d'un service, dépréciation, migration) : pas une panne, même s'il « coupera » quelque chose
+CHANGEMENT = re.compile(r"\b(fin d[eu]s?|end of (?:life|support)|deprecat\w*|d[ée]pr[ée]ci\w*|retir\w*|retrait|"
+                        r"abandonn\w*|sunset\w*|coupera|couperont|d[ée]sactivera|arr[êe]tera|cessera|supprimera|"
+                        r"ne (?:pourra|pourront|sera|seront|fonctionnera|marchera) plus|à partir d[eu]|"
+                        r"d'ici (?:le|la|fin)|en (?:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|"
+                        r"octobre|novembre|d[ée]cembre) 20\d\d|migr\w*|pr[ée]voir|will (?:be )?(?:retire|end|stop|disable)\w*)\b",
+                        re.I)
+# Ce qui dit qu'un service est tombé, là, maintenant (« coupure »/« interruption » peuvent être annoncées)
+PANNE_EN_COURS = re.compile(r"\b(pannes?|outages?|perturb\w*|indisponib\w*|inaccessib\w*|hors service|down|"
+                            r"en rade|erreurs? 50\d|ne (?:fonctionne|marche)\w* plus)\b", re.I)
 # Même chose côté base (regex POSIX de PostgreSQL : \m début de mot) : un premier tri large, affiné en Python
 MOTIF_SQL = (r"\m(panne|outage|perturb|indisponib|inaccessib|dysfonctionn|coupure|interruption|incident|"
              r"hors service|down|en rade|ne fonctionne|ne marche|erreur 50|50[23])")
@@ -189,6 +199,9 @@ def _mots(texte: str) -> list[str]:
 def est_une_panne(a: dict) -> bool:
     t = _texte(a)
     if not PANNE.search(t):
+        return False
+    # Fin de Basic Auth, retrait d'une fonction… : un changement annoncé, pas une panne (retour d'Anto, 19/12)
+    if CHANGEMENT.search(t) and not PANNE_EN_COURS.search(t):
         return False
     # « incident de sécurité », fuite, faille : pas une panne, sauf si le service est vraiment tombé
     return not SECURITE.search(t) or bool(PANNE_FORTE.search(t))
@@ -1024,6 +1037,17 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     journal_l = list(inc.get("journal") or [])
     info = CATALOGUE.get(inc["service"], {})
     champs: dict = {"releve_le": maintenant}
+    # Repéré avant que le tri sache écarter les changements annoncés : plus aucun article ne parle d'une panne
+    try:
+        arts = _liens_articles(inc)
+    except Exception:
+        arts = []
+    if arts and not any(est_une_panne(a) for a in arts):
+        journal_l = list(inc.get("journal") or [])
+        _ajouter(journal_l, "clos", "Incident clos : pas une panne (changement annoncé)", "suivi", maintenant)
+        champs.update(statut="clos", clos_le=maintenant, fin_raison="pas une panne", journal=journal_l)
+        db.incident_maj(inc["id"], **champs)
+        return champs
     # 1. Pages de statut (cherchées une fois)
     pages = info.get("pages") or inc.get("pages") or []   # catalogue d'abord : ses adresses suivent les mises à jour
     if pages != (inc.get("pages") or []) and info.get("pages"):
@@ -1188,3 +1212,43 @@ def surveiller(maintenant: float | None = None) -> int:
                 log(f"incident #{inc['id']} ({inc['nom']}) : relevé raté : {e}")
                 db.incident_maj(inc["id"], prochain_le=dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=RELEVE_CALME))
     return len(a_faire)
+
+
+# --- Vérification des sources du catalogue (à la main, sur la VM) ---------------------------------------------
+#   docker compose exec worker python -m claunote.incidents            (tous les services)
+#   docker compose exec worker python -m claunote.incidents ovhcloud   (un seul)
+
+def verifier_catalogue(services: list[str] | None = None) -> list[dict]:
+    """Chaque page de statut et la page Downdetector de chaque service : lisible ou pas, et ce qu'on en tire."""
+    lignes = []
+    with client() as c, client(navigateur=True) as cn:
+        for cle, info in CATALOGUE.items():
+            if services and cle not in services:
+                continue
+            pages = []
+            for url, genre in info.get("pages") or []:
+                try:
+                    lu = lire_page(url, genre, c)
+                    g = (lu.get("global") or {}).get("indicateur") or "?"
+                    pages.append(f"✓ {urlsplit(url).hostname} ({len(lu['incidents'])} incident(s), global {g})")
+                except Exception as e:
+                    pages.append(f"✗ {urlsplit(url).hostname} ({e.__class__.__name__})")
+            slug, dd = info.get("dd"), "—"
+            if slug:
+                try:
+                    lu = releve_downdetector(slug, cn)
+                    dd = (f"✓ {slug} ({len(lu['serie'])} points, dernier {lu['serie'][-1][1]})" if lu
+                          else f"✗ {slug} (pas de page de ce nom)")
+                except Exception as e:
+                    dd = f"✗ {slug} ({e.__class__.__name__}: {str(e)[:60]})"
+            lignes.append({"service": cle, "nom": info["nom"], "pages": pages or ["— aucune page connue"], "dd": dd})
+    return lignes
+
+
+if __name__ == "__main__":
+    import sys
+    for ligne in verifier_catalogue(sys.argv[1:] or None):
+        print(f"\n{ligne['nom']} [{ligne['service']}]")
+        for p in ligne["pages"]:
+            print(f"  statut       {p}")
+        print(f"  downdetector {ligne['dd']}")

@@ -42,6 +42,10 @@ def test_le_nom_le_plus_precis_gagne():
     ("Faille critique dans FortiOS, activement exploitée", "fortios-cve-2026-1"),
     ("Microsoft publie ses correctifs de décembre", "patch-tuesday-decembre"),
     ("Incident de sécurité chez Orange : données volées", "orange-incident-securite"),
+    # Changement annoncé (retour d'Anto, 19/12) : pas une panne
+    ("Exchange Online : coupure de l'authentification Basic en janvier 2027, SQL Server Database Mail ne pourra "
+     "plus envoyer de mails", "fin-basic-auth-exchange"),
+    ("Microsoft retire l'authentification de base : interruption prévue pour les vieux clients", "fin-basic-auth"),
 ])
 def test_pas_une_panne(titre, evenement):
     assert incidents.service_de(_a(titre, evenement)) is None
@@ -575,3 +579,24 @@ def test_analyse_de_la_courbe_en_une_phrase():
     ind = incidents.indicateur(inc)
     assert ind["texte"] == "4 signalements · normal" and ind["niveau"] == "normal" and "pic de 1\u202f240" in ind["titre"]
     assert incidents.indicateur(_inc()) is None
+
+
+def test_vraie_panne_meme_avec_une_date():
+    assert incidents.est_une_panne(_a("Panne d'Outlook : la messagerie ne fonctionne plus à partir de 9 h", "panne-outlook"))
+
+
+def test_changement_annonce_deja_suivi_clos(ecrit, monkeypatch):
+    monkeypatch.setattr(incidents, "_liens_articles", lambda inc: [
+        {**_a("Fin de Basic Auth Exchange", "fin-basic-auth-exchange",
+              "Exchange Online coupera l'authentification Basic en janvier 2027 : prévoir une alternative."),
+         "lien": "https://4sysops.com/x"}])
+    incidents.relever(_inc(service="microsoft-365", nom="Microsoft 365"), _transport({}), maintenant=DEBUT)
+    assert ecrit["statut"] == "clos" and ecrit["fin_raison"] == "pas une panne"
+
+
+def test_verification_du_catalogue(monkeypatch):
+    monkeypatch.setattr(incidents, "lire_page", lambda url, genre, c: {"incidents": [], "global": {"indicateur": "none"}})
+    monkeypatch.setattr(incidents, "releve_downdetector", lambda slug, c: {"serie": [["x", 3]] * 96})
+    (l,) = incidents.verifier_catalogue(["cloudflare"])
+    assert l["pages"] == ["✓ www.cloudflarestatus.com (0 incident(s), global none)"]
+    assert l["dd"] == "✓ cloudflare (96 points, dernier 3)"
