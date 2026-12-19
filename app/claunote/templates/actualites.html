@@ -134,7 +134,7 @@ href="/actualites/{{ x.id }}/lire"
       {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
       {% if p.explication %}<p class="explication">{{ p.explication }}</p>{% endif %}
       <div class="sources doux">
-        {% if p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
+        {% if p.garde %}<span class="garde" title="Pas encore lu : reste ici jusqu'à ta lecture, 48 h au plus">Pas encore lu · {{ p.garde_txt }}</span>{% elif p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
         {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
         {% for a in p.liens or p.articles %}{% if a.lien %}<a {{ href_article(a) }} data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
     </li>
@@ -439,9 +439,9 @@ href="/actualites/{{ x.id }}/lire"
   /* Marques discrètes en texte (plus de pastilles pleines) : seule l'alerte garde une pastille, en rouge */
   .neuf { color: var(--accent-fonce); font-weight: 700; font-size: .72rem; letter-spacing: .02em; }
   .essentiel .neuf::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 0 5px 1px 0; vertical-align: middle; }
-  .suite { color: var(--doux); font-weight: 600; font-size: .72rem; }
+  .suite, .essentiel .garde { color: var(--doux); font-weight: 600; font-size: .72rem; }
   .couverture { color: var(--doux); font-weight: 600; font-size: .72rem; }
-  .essentiel .sources .neuf::after, .essentiel .sources .suite::after, .essentiel .sources .couverture::after { content: " ·"; color: var(--doux); font-weight: 400; }
+  .essentiel .sources .neuf::after, .essentiel .sources .suite::after, .essentiel .sources .garde::after, .essentiel .sources .couverture::after { content: " ·"; color: var(--doux); font-weight: 400; }
   .essentiel li > * { grid-column: 2; }
   .essentiel li::before { grid-column: 1; grid-row: 1 / span 3; }
   .essentiel .en-bref { margin: 8px 0 0; font-size: 1.02rem; font-weight: 600; line-height: 1.4; color: var(--texte); }

@@ -1213,6 +1213,26 @@ def _ligne(texte, longueur: int) -> str:
 
 
 POINT_AFFICHE = 36 * 3600   # au-delà, « L'essentiel » n'est plus montré (ni copié)
+GARDE_MAX = 48 * 3600       # un point pas encore lu reste dans le suivant, au plus 48 h après son arrivée
+
+
+def garder_non_lus(ancien: dict, nouveaux: list[dict], maintenant: float) -> list[dict]:
+    """Points de l'essentiel d'avant pas encore lus (aucun de leurs articles ouvert) et absents du nouveau : ils
+    restent, signalés « Pas encore lu », même au-delà de 5 points. Ils partent dès la lecture (page) ou 48 h après
+    leur arrivée, quoi qu'il arrive."""
+    pris = {i for x in nouveaux for i in x.get("ids") or []}
+    debut = float(ancien.get("le") or 0)
+    vieux = [x for x in ancien.get("points") or []
+             if maintenant - float(x.get("ajoute_le") or debut) < GARDE_MAX and not set(x.get("ids") or []) & pris]
+    if not vieux:
+        return []
+    lus = {a["id"]: a["lu"] for a in db.articles_par_ids(sorted({i for x in vieux for i in x["ids"]}))}
+    return [{**x, "ajoute_le": float(x.get("ajoute_le") or debut), "garde": True, "suite": False}
+            for x in vieux if any(i in lus for i in x["ids"]) and not all(lus.get(i, True) for i in x["ids"])]
+
+
+def _dater(points: list[dict], maintenant: float) -> list[dict]:
+    return [{**x, "ajoute_le": maintenant} if not x.get("garde") else x for x in points]
 
 
 def essentiel_permis() -> bool:
@@ -1256,6 +1276,8 @@ def copier_point_admin(maintenant: float | None = None) -> bool | None:
               if (ids := [miens[cles[i]] for i in x["ids"] if cles.get(i) in miens])]
     if not points:
         return None
+    points = _dater(points, float(p["le"]))
+    points += garder_non_lus(point() or {}, points, maintenant)
     db.etat_ecrire(cle("actualites_point"), json.dumps(
         {"points": points, "le": p["le"], "ids": sorted({i for x in points for i in x["ids"]}),
          "en_bref": p.get("en_bref") or "", "a_retenir": p.get("a_retenir") if cours_permis() else None,
@@ -1330,8 +1352,13 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
     if escalade:   # avant d'écrire le point : le « ! » et la notification arrivent ensemble
         db.articles_alerter(escalade)
         log(f"alerte : histoire urgente reprise par {SOURCES_URGENT}+ sites ({len(escalade)} articles)")
+    lu["points"] = _dater(lu["points"], maintenant)
+    gardes = garder_non_lus(ancien, lu["points"], maintenant)
+    lu["points"] += gardes
     db.etat_ecrire(cle("actualites_point"), json.dumps({**lu, "le": maintenant, "ids": ids, "modele": modele},
                                                   ensure_ascii=False))
+    if gardes:
+        log(f"« L'essentiel » : {len(gardes)} point(s) pas encore lu(s) gardé(s)")
     log(f"point du jour refait ({len(lu['points'])} points, {modele})")
     return True
 
