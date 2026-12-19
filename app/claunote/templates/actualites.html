@@ -74,6 +74,7 @@ href="/actualites/{{ x.id }}/lire"
     {% for cle, libelle in vues.items() %}
     <a href="/actualites?vue={{ cle }}" class="{{ 'actif' if vue == cle and not sujet and not flux and not cat_active }}">{{ libelle }}{% if cle == 'pour_toi' and nb_actualites() %}<span class="badge">{{ nb_actualites() }}</span>{% endif %}</a>
     {% endfor %}
+    <a href="/actualites/failles" title="Les failles de la semaine, avec leurs données officielles">Failles</a>
     {% if sujet_actif %}<a href="/actualites?sujet={{ sujet_actif.id }}" class="actif">{{ sujet_actif.nom }}</a>{% endif %}
     {% if cat_active %}<a href="/actualites?categorie={{ cat_active|urlencode }}" class="actif">{{ cat_active }}</a>{% endif %}
   </nav>
@@ -249,6 +250,9 @@ href="/actualites/{{ x.id }}/lire"
       {% else %}<span class="titre">{{ titre|marquer(recherche.q) }}</span>{% endif %}
       {% if a.pourquoi %}<p class="pourquoi">{{ a.pourquoi|marquer(recherche.q) }}</p>
       {% elif a.extrait and a.extrait != a.titre %}<p class="extrait doux">{{ a.extrait|marquer(recherche.q) }}</p>{% endif %}
+      {# Faille citée : données officielles (cve.py), une ligne discrète, rouge seulement si exploitée ou critique #}
+      {% set fa = failles.get(a.id) if failles else none %}
+      {% if fa %}<p class="faille-ligne doux"><a href="/actualites/failles#{{ fa.pire.cve }}" title="Voir la fiche de la faille">{{ fa.pire.cve }}</a>{% if fa.pire.cvss_txt %} · <span class="gravite {{ fa.pire.gravite }}">{{ fa.pire.cvss_txt }} {{ fa.pire.gravite }}</span>{% endif %}{% if fa.pire.exploitee %} · <span class="exploitee">exploitée</span>{% endif %}{% if fa.parc %} · <span class="parc-touche">ton parc</span>{% endif %}{% if fa.autres %} · +{{ fa.autres }} CVE{% endif %}</p>{% endif %}
       {% if a.media == 'audio' and a.media_url %}<button type="button" class="petit ecouter" data-audio="{{ a.media_url }}" data-lu-id="{{ a.id }}">{{ icone('video', 14) }} Écouter</button>{% endif %}
       {# Un site par nom : deux articles du même site sur la même info ne donnent plus « Aussi chez X, X » #}
       {% set autres = a.aussi|unique(attribute='source')|rejectattr('source', 'equalto', a.source)|list %}
@@ -331,6 +335,12 @@ href="/actualites/{{ x.id }}/lire"
   .essentiel .sources a { color: inherit; }
   @media (max-width: 760px) { .essentiel { padding: 14px 16px; } }
   .actus .aussi { margin: 4px 0 0; font-size: .82rem; }
+  /* Faille citée (cve.py) : une ligne de texte discret, pas de pastille */
+  .actus .faille-ligne { margin: 3px 0 0; font-size: .8rem; overflow-wrap: anywhere; }
+  .actus .faille-ligne a { color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .76rem; }
+  .actus .faille-ligne .gravite { font-variant-numeric: tabular-nums; }
+  .actus .faille-ligne .gravite.critique, .actus .faille-ligne .exploitee { color: var(--urgence); font-weight: 600; }
+  .actus .faille-ligne .parc-touche { color: var(--accent-fonce); font-weight: 600; }
   /* Pannes suivies en direct (incidents.py) : état vérifié sur la page de statut et Downdetector */
   .en-direct { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: .72rem; font-weight: 700; line-height: 1.6;
     color: var(--sur-urgence); background: var(--urgence); text-decoration: none; white-space: nowrap; }
