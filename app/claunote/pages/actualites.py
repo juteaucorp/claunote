@@ -9,7 +9,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
-from claunote import actualites, apparence, article_complet, comptes, db, incidents, notifications, pronote, securite
+from claunote import actualites, apparence, article_complet, comptes, cve, db, incidents, notifications, pronote, securite
 
 from claunote.main import (_entier_ou_rien, _navigation_interne, accueil, app, moi, rendu_markdown, templates)
 
@@ -195,7 +195,38 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
         "flux_nom": next((f["titre"] or f["url"] for f in flux_l if f["id"] == flux), None),
         "en_attente": sum(1 for f in flux_l if f["releve_le"] is None),
         "reglages": actualites.reglages(), "essentiel": essentiel, "cours": cours, "avec_cours": avec_cours, "tri": tri,
-        "depuis": depuis, "tendances": tendances, "accueil": accueil, "pannes": pannes, "en_direct": en_direct})
+        "depuis": depuis, "tendances": tendances, "accueil": accueil, "pannes": pannes, "en_direct": en_direct,
+        "failles": cve.pour_articles(liste)})
+
+
+# --- Failles : les CVE de la semaine avec leurs données officielles (cve.py) ---------------------
+
+@app.get("/actualites/failles", response_class=HTMLResponse)
+def page_failles(request: Request, filtre: str = "", message: str = ""):
+    filtre = filtre if filtre in ("exploitees", "critiques", "parc") else ""
+    try:
+        liste = cve.failles()
+    except Exception as e:
+        print(f"actualités : failles illisibles : {e}", flush=True)
+        liste = []
+    compte = {"tout": len(liste), "exploitees": sum(1 for f in liste if f["exploitee"]),
+              "critiques": sum(1 for f in liste if (f["cvss"] or 0) >= 9), "parc": sum(1 for f in liste if f["parc"])}
+    if filtre == "exploitees":
+        liste = [f for f in liste if f["exploitee"]]
+    elif filtre == "critiques":
+        liste = [f for f in liste if (f["cvss"] or 0) >= 9]
+    elif filtre == "parc":
+        liste = [f for f in liste if f["parc"]]
+    return templates.TemplateResponse(request, "actualites_failles.html", {
+        "failles": liste, "filtre": filtre, "compte": compte, "parc": cve.parc(), "jours": cve.FAILLES_JOURS,
+        "lecture_seule": db.en_lecture_seule(), "message": message[:80]})
+
+
+@app.post("/actualites/parc")
+def regler_parc(request: Request, produits: str = Form("")):
+    liste = cve.lire_parc(produits[:4000])
+    cve.enregistrer_parc(liste)
+    return RedirectResponse("/actualites/failles?message=Parc+enregistré", status_code=303)
 
 
 def _pannes(cles: list[str]) -> dict[str, dict]:

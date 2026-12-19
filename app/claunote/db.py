@@ -4979,3 +4979,90 @@ def incidents_nettoyer(jours: int = 90) -> int:
     with sans_compte(), connect() as c:
         return c.execute("DELETE FROM incidents WHERE statut = 'clos' AND clos_le < now() - make_interval(days => %s)",
                          (jours,)).rowcount
+
+
+# --- Fiches des failles (cve.py) : table commune, hors règles de ligne --------------------
+
+CVE_COLONNES = ("cvss", "severite", "vecteur", "vendeur", "produit", "nom", "description", "exploitee", "kev_le",
+                "kev_echeance", "rancongiciel", "epss", "epss_centile", "publie_le", "rejetee", "fiche_le",
+                "fiche_trouvee", "epss_le", "vu_le")
+
+
+def cve_enregistrer(fiches: list[dict]):
+    """Crée ou complète les fiches : seules les colonnes données changent (une fiche CVE.org ne retire pas
+    l'entrée au catalogue KEV, et inversement)."""
+    with connect() as c, _proprietaire(c):
+        for f in fiches:
+            cles = [k for k in CVE_COLONNES if k in f]
+            if not cles:
+                c.execute("INSERT INTO cve_infos (cve) VALUES (%s) ON CONFLICT DO NOTHING", (f["cve"],))
+                continue
+            c.execute(_q("INSERT INTO cve_infos (cve, {cols}) VALUES (%s, {places}) "
+                         "ON CONFLICT (cve) DO UPDATE SET {maj}",
+                         cols=sql.SQL(", ").join(sql.Identifier(k) for k in cles),
+                         places=sql.SQL(", ").join(sql.Placeholder() for _ in cles),
+                         # « kev » (catalogue de la CISA) n'est jamais rétrogradé par une fiche qui dit « active »
+                         maj=_colonnes(cles, "{0} = EXCLUDED.{0}") if "exploitee" not in cles else sql.SQL(", ").join(
+                             [_colonnes([k for k in cles if k != "exploitee"], "{0} = EXCLUDED.{0}")]
+                             * bool(len(cles) > 1)
+                             + [sql.SQL("exploitee = CASE WHEN cve_infos.exploitee = 'kev' THEN 'kev' "
+                                        "ELSE EXCLUDED.exploitee END")])),
+                      [f["cve"], *[f[k] for k in cles]])
+
+
+def cve_kev_remplacer(entrees: list[dict]):
+    """Catalogue KEV complet : chaque entrée marquée exploitée (ce que la fiche CVE.org ne sait pas encore)."""
+    if not entrees:
+        return
+    with connect() as c, _proprietaire(c):
+        c.cursor().executemany(
+            """INSERT INTO cve_infos (cve, vendeur, produit, nom, description, exploitee, kev_le, kev_echeance, rancongiciel)
+               VALUES (%(cve)s, %(vendeur)s, %(produit)s, %(nom)s, %(description)s, 'kev', %(kev_le)s, %(kev_echeance)s,
+                       %(rancongiciel)s)
+               ON CONFLICT (cve) DO UPDATE SET exploitee = 'kev', kev_le = EXCLUDED.kev_le,
+                   kev_echeance = EXCLUDED.kev_echeance, rancongiciel = EXCLUDED.rancongiciel,
+                   vendeur = coalesce(cve_infos.vendeur, EXCLUDED.vendeur),
+                   produit = coalesce(cve_infos.produit, EXCLUDED.produit), nom = EXCLUDED.nom,
+                   description = coalesce(cve_infos.description, EXCLUDED.description)""", entrees)
+
+
+def cve_infos(cves: list[str]) -> dict[str, dict]:
+    if not cves:
+        return {}
+    with connect() as c, _proprietaire(c):
+        return {r["cve"]: r for r in c.execute("SELECT * FROM cve_infos WHERE cve = ANY(%s)", (list(cves),)).fetchall()}
+
+
+def cve_vues(cves: list[str]):
+    if cves:
+        with connect() as c, _proprietaire(c):
+            c.execute("""INSERT INTO cve_infos (cve, vu_le) SELECT unnest(%s::text[]), now()
+                         ON CONFLICT (cve) DO UPDATE SET vu_le = now()""", (list(cves),))
+
+
+def kev_recents(jours: int = 7) -> list[dict]:
+    with connect() as c, _proprietaire(c):
+        return c.execute("SELECT * FROM cve_infos WHERE kev_le >= (now() - make_interval(days => %s))::date "
+                         "ORDER BY kev_le DESC", (jours,)).fetchall()
+
+
+def textes_avec_cve(jours: int = 3) -> list[str]:
+    """Titres et extraits des articles récents (de tous les comptes) qui citent une CVE."""
+    with sans_compte(), connect() as c:
+        return [r["t"] for r in c.execute(
+            """SELECT concat_ws(' ', titre, titre_ia, pourquoi, extrait) AS t FROM articles
+               WHERE publie_le > now() - make_interval(days => %s)
+                 AND concat_ws(' ', titre, pourquoi, extrait) ~* 'CVE-[0-9]{4}-[0-9]'""", (jours,)).fetchall()]
+
+
+def articles_avec_cve(jours: int = 7, limite: int = 600) -> list[dict]:
+    """Articles du compte en cours (règles de ligne) des derniers jours qui citent une CVE."""
+    with connect() as c:
+        lignes = c.execute(
+            _q("""SELECT a.id, a.cle, a.titre, a.titre_ia, a.pourquoi, a.extrait, a.lien, a.lu, a.alerte, a.publie_le,
+                      a.score, coalesce(nullif(f.titre, ''), f.site) AS source
+               FROM articles a JOIN flux f ON f.id = a.flux_id
+               WHERE {compte} AND a.publie_le > now() - make_interval(days => %s)
+                 AND concat_ws(' ', a.titre, a.pourquoi, a.extrait) ~* 'CVE-[0-9]{{4}}-[0-9]'
+               ORDER BY a.publie_le DESC LIMIT %s""", compte=_du_compte()), (jours, limite)).fetchall()
+    return [_editeur(l) for l in lignes]

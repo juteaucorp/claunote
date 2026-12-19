@@ -49,7 +49,7 @@ import feedparser
 import httpx
 from rapidfuzz import fuzz, process
 
-from claunote import agent, db, incidents, journal, local, notifications, reseau
+from claunote import agent, cve, db, incidents, journal, local, notifications, reseau
 
 RELEVE = 30 * 60          # secondes entre deux relevés des flux
 LOT = 40                  # articles par appel à l'IA
@@ -81,6 +81,15 @@ FLUX_DEFAUT = [
     ("https://feeds.feedburner.com/TheHackersNews", "The Hacker News", "Sécurité", "https://thehackernews.com/"),
     ("https://www.undernews.fr/feed", "UnderNews", "Sécurité", "https://www.undernews.fr/"),
     ("https://www.welivesecurity.com/fr/rss/feed/", "WeLiveSecurity", "Sécurité", "https://www.welivesecurity.com/fr/"),
+    # Références cyber ajoutées en décembre 2026 : fuites françaises (ZATAZ, LeMagIT), failles et attaques (SecurityWeek,
+    # The Record, Krebs), conseils officiels aux particuliers et entreprises (Cybermalveillance.gouv.fr)
+    ("https://www.zataz.com/feed/", "ZATAZ", "Sécurité", "https://www.zataz.com/"),
+    ("https://www.lemagit.fr/rss/ContentSyndication.xml", "LeMagIT", "Sécurité", "https://www.lemagit.fr/"),
+    ("https://www.securityweek.com/feed/", "SecurityWeek", "Sécurité", "https://www.securityweek.com/"),
+    ("https://therecord.media/feed", "The Record", "Sécurité", "https://therecord.media/"),
+    ("https://krebsonsecurity.com/feed/", "Krebs on Security", "Sécurité", "https://krebsonsecurity.com/"),
+    ("https://www.cybermalveillance.gouv.fr/feed/atom-flux-actualites", "Cybermalveillance.gouv.fr", "Sécurité",
+     "https://www.cybermalveillance.gouv.fr/"),
     # Tech généraliste
     ("https://next.ink/feed/", "Next", "Tech généraliste", "https://next.ink/"),
     ("https://korben.info/feed", "Korben", "Tech généraliste", "https://korben.info/"),
@@ -114,11 +123,14 @@ FLUX_DEFAUT = [
     # YouTube (une chaîne = un flux de ses vidéos)
     ("youtube:Tech2Tech Mikaël", "Tech2Tech (YouTube)", "YouTube", ""),
 ]
+FLUX_CYBER_2026_12 = ["ZATAZ", "LeMagIT", "SecurityWeek", "The Record", "Krebs on Security", "Cybermalveillance.gouv.fr"]
 # Ajoutés après coup aux installations existantes (une fois), par nom
 FLUX_AJOUTES = {"actualites_flux_2": ["Numerama", "01net"], "actualites_flux_3": ["Clubic"],
                 # les sources de ton lecteur RSS (2026-11), rangées par catégories comme chez toi
                 "actualites_flux_4": [t for _, t, _, _ in FLUX_DEFAUT
-                                      if not t.startswith("CERT-FR") and t not in ("Le Monde Informatique", "01net", "Clubic")]}
+                                      if not t.startswith("CERT-FR") and t not in ("Le Monde Informatique", "01net", "Clubic")
+                                      and t not in FLUX_CYBER_2026_12],
+                "actualites_flux_5": FLUX_CYBER_2026_12}
 SUJETS_DEFAUT = [   # sélection de départ (informatique), à changer sur la page Sources selon ta formation
     ("Cybersécurité", "Failles critiques à corriger, cyberattaques marquantes, rançongiciels, fuites de données, "
      "recommandations de l'ANSSI.",
@@ -155,7 +167,10 @@ lire, et n'être alerté que pour le rare et le grave.
 {formation}Ses sujets suivis :
 {sujets}
 {deja}
-Sur l'entrée : des articles, un par ligne en JSON (id, source, titre, extrait).
+Sur l'entrée : des articles, un par ligne en JSON (id, source, titre, extrait, et parfois "faits" : les données
+officielles des failles citées : note CVSS, exploitation confirmée par la CISA, probabilité d'exploitation EPSS).
+Les "faits" priment sur le ton de l'article : une faille « exploitée » et critique dans un produit répandu de ses
+sujets mérite un score haut ; une faille sans exploitation et de note moyenne reste modeste, même racoleuse.
 Pour chaque article :
 - "sujets" : les codes des sujets qu'il concerne VRAIMENT (pas un simple mot en commun ; [] si aucun) ;
 - "score" : son importance pour lui, d'après ses sujets et sa formation, de 0 à 1 (0,9 : événement majeur ;
@@ -1030,10 +1045,17 @@ def trier(claude_ok) -> int:
         faits += len(repris)
         a_ia = [a for a in a_ia if a["id"] not in repris]
     code_de = {i: c for c, i in codes.items()}
+    try:   # faits officiels sur les CVE citées (cve.py) : la gravité ne repose plus sur l'avis de l'IA seule
+        fiches = db.cve_infos(sorted({c for a in a_ia for c in cve.extraire(f"{a['titre']} {a['extrait']}")}))
+    except Exception as e:
+        log(f"fiches des failles illisibles : {e}")
+        fiches = {}
     for debut in range(0, len(a_ia), LOT):
         lot = a_ia[debut:debut + LOT]
         entree = "\n".join(json.dumps({"id": a["id"], "source": a["source"], "titre": a["titre"],
-                                       "extrait": a["extrait"][:300]}, ensure_ascii=False) for a in lot)
+                                       "extrait": a["extrait"][:300],
+                                       **({"faits": f} if (f := cve.faits_texte(f"{a['titre']} {a['extrait']}", fiches)) else {})},
+                                      ensure_ascii=False) for a in lot)
         ids = {a["id"] for a in lot}
         try:
             resultats, _ = agent.demander("actualites", consigne, Path(tempfile.gettempdir()), entree=entree,
@@ -1975,6 +1997,10 @@ def _tour_compte(claude_ok):
     except Exception as e:
         log(f"incidents non repérés : {e}")
     annoncer()
+    try:   # faille exploitée dans un produit de ton parc (données officielles, sans IA)
+        cve.annoncer_parc()
+    except Exception as e:
+        log(f"parc non vérifié : {e}")
     if erreur is None:
         try:
             if faire_point(claude_ok):
@@ -2007,6 +2033,8 @@ def tour(claude_ok, maintenant: float | None = None):
     if demande or maintenant - dernier >= RELEVE:
         db.etat_ecrire("actualites_releve", str(maintenant))
         _chaque_compte(lambda: None if suit_l_admin() else relever(), comptes_ids)
+        # Fiches officielles des failles citées (gravité, exploitation confirmée, EPSS) : avant le tri, l'IA s'en sert
+        cve.enrichir()
     _chaque_compte(lambda: _tour_compte(claude_ok), comptes_ids)
     try:   # pages de statut et signalements des pannes en cours (toutes les 5 à 15 min, sans IA)
         incidents.surveiller()
