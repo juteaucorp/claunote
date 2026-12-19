@@ -56,6 +56,14 @@ CATALOGUE = [
             aide="ton domaine → Vue d'ensemble → colonne de droite « API » → ID de zone (32 caractères)"),
     Reglage("CLOUDFLARE_ACCOUNT_ID", "Supervision : identifiant de compte (facultatif, pour Turnstile)", "cloudflare",
             aide="même endroit → ID de compte ; vide = pas de chiffres Turnstile"),
+    Reglage("CLOUDFLARE_RADAR_TOKEN", "Cloudflare Radar : jeton (lecture seule)", "pannes", secret=True,
+            aide="dash.cloudflare.com → Mon profil → Jetons API → Créer un jeton personnalisé : "
+                 "Compte · Radar · Lecture (vide = le jeton de supervision s'il a ce droit)"),
+    Reglage("BLUESKY_IDENTIFIANT", "Bluesky : identifiant du compte", "pannes",
+            aide="ton pseudo (ex. moi.bsky.social) ; vide = recherche sans compte, souvent refusée"),
+    Reglage("BLUESKY_MOT_DE_PASSE", "Bluesky : mot de passe d'application", "pannes", secret=True,
+            aide="bsky.app → Réglages → Confidentialité et sécurité → Mots de passe d'application → Ajouter "
+                 "(jamais ton vrai mot de passe)"),
     Reglage("CLAUNOTE_PAYS", "Pays acceptés par Internet", "cloudflare", aide="codes à 2 lettres séparés par des virgules (FR,BE), ou * pour tous"),
     Reglage("CLAUNOTE_CONTACT", "Contact affiché dans les mentions légales", "compte"),
 ]

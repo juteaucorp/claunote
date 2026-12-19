@@ -237,6 +237,7 @@ def page_incident(request: Request, incident_id: int, releve: str = ""):
         "dd_essai": incidents.heure(sig["essai_le"]) if sig.get("essai_le") else "",
         "dd_reessai": incidents.heure(sig["reessai_le"]) if sig.get("reessai_le") else "",
         "dd_par": sig.get("par"),
+        "autres": sig.get("autres") or [],
         "dd_problemes": ", ".join(f"{x['nom']} {x['part']} %" for x in sig.get("problemes") or []),
         "journal": [{**j, "heure": incidents.heure(j["le"])} for j in reversed(inc.get("journal") or [])],
         "analyse": incidents.analyse(inc), "admin": comptes.est_admin(compte) if compte else False,

@@ -6,7 +6,8 @@
     incident (un par service ouvert) ──► relevé toutes les 5 min (suivi ou en plein pic), 15 min sinon :
          ├─ page de statut officielle : connue (catalogue) ou cherchée une fois (liens des articles, status.<nom>.com…)
          │    lue sans IA : API Statuspage / Instatus, flux RSS, ou texte de la page
-         └─ Downdetector : courbe des signalements (pic, retombée), si le site se laisse lire
+         ├─ Downdetector : courbe des signalements (pic, retombée), si le site se laisse lire
+         └─ autres signaux (signaux.py) : réseau coupé (IODA, RIPEstat, Cloudflare Radar), messages Bluesky
          ▼
     journal de l'incident ──► page /actualites/incident/<id>, pastille « En direct » sur les articles et dans
                               « L'essentiel » (l'état vérifié corrige un résumé périmé : « pas encore clos »)
@@ -32,7 +33,7 @@ import feedparser
 import httpx
 from rapidfuzz import fuzz
 
-from claunote import db, journal, notifications, reseau
+from claunote import db, journal, notifications, reseau, signaux
 
 DETECTION_HEURES = 48     # articles pris en compte pour ouvrir ou nourrir un incident
 SCORE_MIN = 0.6           # importance (IA) qu'il faut pour ouvrir un incident d'un service connu
@@ -79,35 +80,47 @@ MOTIF_SQL = (r"\m(panne|outage|perturb|indisponib|inaccessib|dysfonctionn|coupur
 # Les adresses suivent ce que publient les entreprises ; une adresse qui ne répond plus est simplement ignorée,
 # et un service absent d'ici est cherché tout seul (voir trouver_pages).
 CATALOGUE = {
-    "microsoft-365": {"nom": "Microsoft 365", "alias": ["microsoft 365", "office 365", "m365", "outlook", "teams",
-                                                        "exchange online", "onedrive", "sharepoint", "microsoft"],
+    "microsoft-365": {"nom": "Microsoft 365", "alias": ["microsoft 365", "office 365", "m365", "exchange online",
+                                                        "onedrive", "sharepoint", "microsoft"],
                       "pages": [["https://status.cloud.microsoft/api/posts/m365Consumer", "microsoft"],
                                 ["https://status.cloud.microsoft/api/posts/mac", "microsoft"]],
-                      "dd": "microsoft-365"},
+                      "dd": "microsoft-365", "asn": [8075]},
+    "teams": {"nom": "Microsoft Teams", "alias": ["microsoft teams", "teams"],
+              "pages": [["https://status.cloud.microsoft/api/posts/m365Consumer", "microsoft"],
+                        ["https://status.cloud.microsoft/api/posts/mac", "microsoft"]],
+              "dd": "microsoft-teams", "asn": [8075], "plusieurs": True},
+    "outlook": {"nom": "Outlook", "alias": ["outlook", "outlook.com", "hotmail"],
+                "pages": [["https://status.cloud.microsoft/api/posts/m365Consumer", "microsoft"],
+                          ["https://status.cloud.microsoft/api/posts/mac", "microsoft"]],
+                "dd": "outlook", "asn": [8075], "plusieurs": True},
     "azure": {"nom": "Microsoft Azure", "alias": ["azure", "entra id"],
               "pages": [["https://status.cloud.microsoft/api/posts/azure", "microsoft"],
-                        ["https://azure.status.microsoft/fr-fr/status/feed/", "rss"]], "dd": "windows-azure"},
+                        ["https://azure.status.microsoft/fr-fr/status/feed/", "rss"]], "dd": "windows-azure", "asn": [8075]},
     "windows": {"nom": "Windows Update", "alias": ["windows update"], "pages": [], "dd": None},
     "ovhcloud": {"nom": "OVHcloud", "alias": ["ovhcloud", "ovh"],
                  "pages": [["https://public-cloud.status-ovhcloud.com", "statuspage"],
                            ["https://web-cloud.status-ovhcloud.com", "statuspage"],
                            ["https://network.status-ovhcloud.com", "statuspage"],
                            ["https://bare-metal-servers.status-ovhcloud.com", "statuspage"]],
-                 "dd": "ovh", "plusieurs": True},
+                 "dd": "ovh", "plusieurs": True, "asn": [16276]},
     "aws": {"nom": "Amazon Web Services", "alias": ["aws", "amazon web services"],
             "pages": [["https://status.aws.amazon.com/rss/all.rss", "rss"]], "dd": "aws-amazon-web-services",
-            "plusieurs": True},
+            "plusieurs": True, "asn": [16509]},
+    "amazon": {"nom": "Amazon", "alias": ["amazon.fr", "amazon"], "pages": [], "dd": "amazon", "asn": [16509]},
+    "prime-video": {"nom": "Prime Video", "alias": ["prime video", "amazon prime video"], "pages": [],
+                    "dd": "amazon-prime-video", "asn": [16509]},
     "google-cloud": {"nom": "Google Cloud", "alias": ["google cloud", "gcp"],
                      "pages": [["https://status.cloud.google.com/en/feed.atom", "rss"]], "dd": "google-cloud",
-                     "plusieurs": True},
+                     "plusieurs": True, "asn": [15169]},
     "google-workspace": {"nom": "Google Workspace", "alias": ["google workspace", "gmail", "google drive",
                                                               "google docs", "google meet"],
-                         "pages": [["https://www.google.com/appsstatus/dashboard/en/feed.atom", "rss"]], "dd": "gmail"},
+                         "pages": [["https://www.google.com/appsstatus/dashboard/en/feed.atom", "rss"]], "dd": "gmail",
+                         "asn": [15169]},
     "youtube": {"nom": "YouTube", "alias": ["youtube"], "pages": [], "dd": "youtube"},
     "cloudflare": {"nom": "Cloudflare", "alias": ["cloudflare"],
-                   "pages": [["https://www.cloudflarestatus.com", "statuspage"]], "dd": "cloudflare"},
+                   "pages": [["https://www.cloudflarestatus.com", "statuspage"]], "dd": "cloudflare", "asn": [13335]},
     "github": {"nom": "GitHub", "alias": ["github"], "pages": [["https://www.githubstatus.com", "statuspage"]],
-               "dd": "github"},
+               "dd": "github", "asn": [36459]},
     "gitlab": {"nom": "GitLab", "alias": ["gitlab"], "pages": [["https://status.gitlab.com", "html"]], "dd": "gitlab"},
     "discord": {"nom": "Discord", "alias": ["discord"], "pages": [["https://discordstatus.com", "statuspage"]],
                 "dd": "discord"},
@@ -121,31 +134,37 @@ CATALOGUE = {
                "dd": "openai"},
     "claude": {"nom": "Claude", "alias": ["claude", "anthropic"], "pages": [["https://status.claude.com", "statuspage"]],
                "dd": None},
-    "meta": {"nom": "Meta (Facebook, Instagram, WhatsApp)", "alias": ["facebook", "instagram", "whatsapp", "messenger",
-                                                                      "meta"],
-             "pages": [["https://metastatus.com", "html"]], "dd": "facebook"},
+    "meta": {"nom": "Facebook", "alias": ["facebook", "messenger", "meta"],
+             "pages": [["https://metastatus.com", "html"]], "dd": "facebook", "asn": [32934], "plusieurs": True},
+    "instagram": {"nom": "Instagram", "alias": ["instagram"], "pages": [["https://metastatus.com", "html"]],
+                  "dd": "instagram", "asn": [32934], "plusieurs": True},
+    "whatsapp": {"nom": "WhatsApp", "alias": ["whatsapp"], "pages": [["https://metastatus.com", "html"]],
+                 "dd": "whatsapp", "asn": [32934], "plusieurs": True},
     "x": {"nom": "X (Twitter)", "alias": ["twitter", "réseau social x"], "pages": [], "dd": "twitter"},
     "apple": {"nom": "Apple (iCloud, App Store)", "alias": ["icloud", "app store", "apple music", "imessage", "facetime"],
-              "pages": [["https://www.apple.com/fr/support/systemstatus/", "html"]], "dd": "icloud"},
+              "pages": [["https://www.apple.com/fr/support/systemstatus/", "html"]], "dd": "icloud", "asn": [714]},
     "playstation": {"nom": "PlayStation Network", "alias": ["playstation network", "psn"],
                     "pages": [["https://status.playstation.com", "html"]], "dd": "playstation-network"},
     "steam": {"nom": "Steam", "alias": ["steam"], "pages": [], "dd": "steam"},
-    "netflix": {"nom": "Netflix", "alias": ["netflix"], "pages": [], "dd": "netflix"},
+    "netflix": {"nom": "Netflix", "alias": ["netflix"], "pages": [], "dd": "netflix", "asn": [2906]},
     "spotify": {"nom": "Spotify", "alias": ["spotify"], "pages": [], "dd": "spotify"},
-    "fastly": {"nom": "Fastly", "alias": ["fastly"], "pages": [["https://www.fastlystatus.com", "html"]], "dd": None},
-    "akamai": {"nom": "Akamai", "alias": ["akamai"], "pages": [["https://www.akamaistatus.com", "statuspage"]], "dd": None},
+    "fastly": {"nom": "Fastly", "alias": ["fastly"], "pages": [["https://www.fastlystatus.com", "html"]], "dd": None, "asn": [54113]},
+    "akamai": {"nom": "Akamai", "alias": ["akamai"], "pages": [["https://www.akamaistatus.com", "statuspage"]], "dd": None,
+               "asn": [20940]},
     "scaleway": {"nom": "Scaleway", "alias": ["scaleway"], "pages": [["https://status.scaleway.com", "html"]],
-                 "dd": None},
-    "infomaniak": {"nom": "Infomaniak", "alias": ["infomaniak", "kdrive"], "pages": [], "dd": None},
+                 "dd": None, "asn": [12876]},
+    "infomaniak": {"nom": "Infomaniak", "alias": ["infomaniak", "kdrive"], "pages": [], "dd": None, "asn": [29222]},
     "proton": {"nom": "Proton", "alias": ["proton mail", "protonmail", "proton vpn", "proton"],
                "pages": [["https://status.proton.me", "html"]], "dd": "protonmail"},
     "docker": {"nom": "Docker Hub", "alias": ["docker hub", "docker"], "pages": [["https://www.dockerstatus.com", "html"]],
                "dd": None},
-    "orange": {"nom": "Orange", "alias": ["orange"], "pages": [], "dd": "orange"},
-    "sfr": {"nom": "SFR", "alias": ["sfr", "red by sfr"], "pages": [], "dd": "sfr"},
-    "bouygues": {"nom": "Bouygues Telecom", "alias": ["bouygues telecom", "bouygues"], "pages": [],
-                 "dd": "bouygues-telecom"},
-    "free": {"nom": "Free", "alias": ["free mobile", "freebox", "free"], "pages": [], "dd": "free"},
+    "orange": {"nom": "Orange", "alias": ["orange", "livebox", "orange business", "orange france", "sosh"], "pages": [],
+               "dd": "orange", "asn": [3215], "operateur": True},
+    "sfr": {"nom": "SFR", "alias": ["sfr", "red by sfr"], "pages": [], "dd": "sfr", "asn": [15557], "operateur": True},
+    "bouygues": {"nom": "Bouygues Telecom", "alias": ["bouygues telecom", "bouygues", "bbox"], "pages": [],
+                 "dd": "bouygues-telecom", "asn": [5410], "operateur": True},
+    "free": {"nom": "Free", "alias": ["free mobile", "freebox", "free"], "pages": [], "dd": "free", "asn": [12322],
+             "operateur": True},
     "crowdstrike": {"nom": "CrowdStrike", "alias": ["crowdstrike"], "pages": [], "dd": None},
     "pronote": {"nom": "Pronote", "alias": ["pronote", "ent "], "pages": [], "dd": "pronote"},
 }
@@ -897,12 +916,14 @@ def analyse(inc: dict) -> str:
         problemes = sig.get("problemes") or []
         if problemes:
             morceaux.append("surtout " + ", ".join(f"{p['nom'].lower()} ({p['part']} %)" for p in problemes[:2]))
+    for s in signaux.reseau_en_alerte(sig.get("autres")) + signaux.gens_en_alerte(sig.get("autres")):
+        morceaux.append(f"{s['texte']} ({s['nom']})")
     o = inc.get("officiel") or {}
     morceaux.append({"ok": "rien sur la page officielle", "rien": "rien sur la page officielle",
                      "incident": "confirmé par la page officielle",
                      "resolu": "résolu selon la page officielle"}.get(o.get("etat"), ""))
     texte = " · ".join(m for m in morceaux if m)
-    return (texte[:1].upper() + texte[1:])[:240]
+    return (texte[:1].upper() + texte[1:])[:320]
 
 
 def texte_signalements(t: dict) -> str:
@@ -1106,6 +1127,19 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
                        reessai_le=(maintenant + dt.timedelta(seconds=DD_PAUSE_FS if fs else DD_PAUSE)).isoformat())
         except (httpx.HTTPError, ValueError) as e:
             log(f"{inc['nom']} : Downdetector injoignable ({e.__class__.__name__})")
+    # 2 bis. Autres signaux : réseau (IODA, RIPEstat, Cloudflare Radar) et messages Bluesky
+    anciens = {s["source"]: s.get("etat") for s in (inc.get("signalements") or {}).get("autres") or []}
+    try:
+        autres = signaux.relever(info, inc["nom"], c, maintenant)
+    except Exception as e:   # jamais bloquant
+        log(f"{inc['nom']} : autres signaux illisibles : {e}")
+        autres = (inc.get("signalements") or {}).get("autres") or []
+    for s in autres:
+        if s["etat"] == "alerte" and anciens.get(s["source"]) != "alerte":
+            _ajouter(journal_l, "signalements", f"{s['nom']} : {s['texte']}", s["nom"], maintenant)
+    if autres:
+        sig["autres"] = autres
+    reseau_ko, gens_ko = signaux.reseau_en_alerte(autres), signaux.gens_en_alerte(autres)
     champs["signalements"] = sig or None
     if slug != inc.get("downdetector"):
         champs["downdetector"] = slug
@@ -1116,13 +1150,13 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     raison = None
     if o_etat == "resolu" or (o_etat == "ok" and avant.get("etat") == "incident"):
         nouveau, raison = "retabli", "selon la page officielle"
-    elif o_etat == "incident":
+    elif o_etat == "incident" or reseau_ko:   # réseau coupé vu de l'extérieur : la panne n'est pas finie
         nouveau = "en_cours"
     elif t.get("etat") == "retombe":
         nouveau, raison = "retabli", "signalements Downdetector revenus à la normale"
     elif t.get("etat") == "pic":
         nouveau = "en_cours"
-    elif (lus and o_etat in ("ok", "rien") and t.get("etat") != "baisse"
+    elif (lus and o_etat in ("ok", "rien") and t.get("etat") != "baisse" and not gens_ko
           and maintenant - inc["debut"] >= CALME_AVANT_RETABLI):
         # Page officielle lue, plus rien d'ouvert, pas de vague de signalements : la panne n'est plus d'actualité
         # (sinon un incident jamais publié restait « En direct » tant que la presse en reparlait)
@@ -1142,12 +1176,12 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     elif maintenant - inc["debut"] >= DUREE_MAX and o_etat != "incident":
         clos = "plus suivi après 3 jours"
     elif (statut == "en_cours" and o_etat != "incident" and t.get("etat") not in ("pic", "baisse")
-          and maintenant - dernier >= SANS_NOUVELLES):
+          and not reseau_ko and not gens_ko and maintenant - dernier >= SANS_NOUVELLES):
         clos = "plus aucune nouvelle depuis 12 h"
     if clos:
         _ajouter(journal_l, "clos", f"Incident clos : {clos}", "suivi", maintenant)
         champs.update(statut="clos", clos_le=maintenant, fin_raison=champs.get("fin_raison") or inc.get("fin_raison") or clos)
-    vif = inc.get("suivi") or o_etat == "incident" or t.get("etat") in ("pic", "baisse")
+    vif = inc.get("suivi") or o_etat == "incident" or t.get("etat") in ("pic", "baisse") or reseau_ko
     champs["prochain_le"] = maintenant + dt.timedelta(seconds=RELEVE_VIF if vif and statut == "en_cours" else RELEVE_CALME)
     champs["journal"] = journal_l
     db.incident_maj(inc["id"], **champs)
@@ -1241,7 +1275,13 @@ def verifier_catalogue(services: list[str] | None = None) -> list[dict]:
                           else f"✗ {slug} (pas de page de ce nom)")
                 except Exception as e:
                     dd = f"✗ {slug} ({e.__class__.__name__}: {str(e)[:60]})"
-            lignes.append({"service": cle, "nom": info["nom"], "pages": pages or ["— aucune page connue"], "dd": dd})
+            try:
+                autres = [f"{'✓' if s['etat'] != 'inconnu' else '✗'} {s['nom']} : {s['texte']}"
+                          for s in signaux.relever(info, info["nom"], c)]
+            except Exception as e:
+                autres = [f"✗ autres signaux ({e.__class__.__name__})"]
+            lignes.append({"service": cle, "nom": info["nom"], "pages": pages or ["— aucune page connue"], "dd": dd,
+                           "autres": autres})
     return lignes
 
 
@@ -1252,3 +1292,5 @@ if __name__ == "__main__":
         for p in ligne["pages"]:
             print(f"  statut       {p}")
         print(f"  downdetector {ligne['dd']}")
+        for a in ligne["autres"]:
+            print(f"  signal       {a}")

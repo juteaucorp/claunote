@@ -4,9 +4,11 @@ Routes découpées de main.py (A2). Le socle du site (app, templates, moi(), mid
 """
 import datetime as dt
 import html
+import re
 import threading
 from urllib.parse import quote, urlencode
 from fastapi import Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from claunote import appareils, apparence, auth, comptes, cursus, db, demandes_ia, disque, emploi_du_temps, erreurs, export, fonctions, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
 from claunote.kdrive import KDrive
@@ -146,6 +148,33 @@ def reglage_rythme_pronote(request: Request, minutes: int = Form(...)):
     db.etat_ecrire(pronote.CLE_VERIF, str(minutes))
     _noter_reglage(request, f"relecture de Pronote toutes les {minutes} min")
     return RedirectResponse(f"/reglages/installation?message={quote('Relecture de Pronote : toutes les ' + _duree_min(minutes) + '.')}#pronote", status_code=303)
+
+
+@app.post("/reglages/installation/pannes")
+async def reglage_pannes(request: Request):
+    """Accès gratuits du suivi des pannes : jeton Cloudflare Radar, compte Bluesky (mot de passe d'application).
+    Secret vide = gardé ; « Tout retirer » efface les trois."""
+    f = await request.form()
+    compte_id = moi()["id"]
+    if f.get("effacer") == "1":
+        for cle in ("CLOUDFLARE_RADAR_TOKEN", "BLUESKY_IDENTIFIANT", "BLUESKY_MOT_DE_PASSE"):
+            await run_in_threadpool(reglages.ecrire, cle, None, compte_id)
+        _noter_reglage(request, "suivi des pannes : accès retirés")
+        return RedirectResponse(f"/reglages/installation?message={quote('Accès du suivi des pannes retirés.')}#pannes",
+                                status_code=303)
+    ident = (f.get("bsky_id") or "").strip().lstrip("@")
+    if ident and not re.fullmatch(r"[A-Za-z0-9.\-]{3,253}|did:plc:[a-z0-9]{24}", ident):
+        raise HTTPException(400, "identifiant Bluesky invalide")
+    await run_in_threadpool(reglages.ecrire, "BLUESKY_IDENTIFIANT", ident, compte_id)
+    for champ_f, cle in (("radar_jeton", "CLOUDFLARE_RADAR_TOKEN"), ("bsky_mdp", "BLUESKY_MOT_DE_PASSE")):
+        saisi = (f.get(champ_f) or "").strip()
+        if saisi:
+            if len(saisi) > 300 or any(ch.isspace() for ch in saisi):
+                raise HTTPException(400, "valeur invalide")
+            await run_in_threadpool(reglages.ecrire, cle, saisi, compte_id)
+    _noter_reglage(request, "suivi des pannes : accès enregistrés")
+    return RedirectResponse(f"/reglages/installation?message={quote('Suivi des pannes enregistré.')}#pannes",
+                            status_code=303)
 
 
 # --- Fonctionnalités du site : l'admin allume ou coupe Actualités, Scolarité, Cours, Notes, Révisions -------------
