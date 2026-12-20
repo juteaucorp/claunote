@@ -280,19 +280,86 @@ def enrichir(maintenant: dt.datetime | None = None, client: httpx.Client | None 
 
 # --- Ce que montrent la page et l'IA ----------------------------------------------------------
 
-def resume(info: dict) -> dict:
+def resume(info: dict, aujourdhui: dt.date | None = None) -> dict:
     """Une fiche en quelques mots pour l'affichage."""
+    aujourdhui = aujourdhui or dt.date.today()
     cvss = info.get("cvss")
     exploitee = info.get("exploitee") in ("kev", "active")
     epss = info.get("epss")
+    produit = _produit(info.get("vendeur"), info.get("produit"))
+    echeance = info.get("kev_echeance")
+    annee = annee_de(info)
     return {"cve": info["cve"], "cvss": cvss, "cvss_txt": f"{cvss:.1f}".replace(".", ",") if cvss is not None else "",
             "gravite": gravite(cvss), "exploitee": exploitee, "kev": info.get("exploitee") == "kev",
             "rancongiciel": bool(info.get("rancongiciel")),
             "epss": epss, "epss_txt": _pourcent(epss) if epss is not None else "",
-            "produit": _produit(info.get("vendeur"), info.get("produit")),
+            "produit": produit, "type": type_de_faille(info),
             "nom": info.get("nom"), "description": info.get("description"),
-            "kev_le": info.get("kev_le"), "kev_echeance": info.get("kev_echeance"),
+            "kev_le": info.get("kev_le"),
+            # Échéance de la CISA : seulement à venir (celle d'une faille de 2017 est passée depuis des années)
+            "echeance_txt": date_txt(echeance, aujourdhui) if echeance and echeance >= aujourdhui else "",
+            "annee": annee, "ancienne": bool(annee and annee <= aujourdhui.year - 2),
+            "recente": recente(info, aujourdhui),
             "lien": f"https://www.cve.org/CVERecord?id={info['cve']}", "rejetee": bool(info.get("rejetee"))}
+
+
+MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+
+
+def date_txt(d: dt.date, aujourdhui: dt.date) -> str:
+    """« 3 janv. », avec l'année si ce n'est pas celle en cours (« 10 août 2022 »)."""
+    return f"{d.day} {MOIS[d.month - 1]}" + (f" {d.year}" if d.year != aujourdhui.year else "")
+
+
+def annee_de(info: dict) -> int | None:
+    """Année de publication de la faille (fiche, sinon numéro de la CVE)."""
+    if info.get("publie_le"):
+        return info["publie_le"].year
+    m = CVE.search(info.get("cve") or "")
+    return int(m.group(1)) if m else None
+
+
+def recente(info: dict, aujourdhui: dt.date | None = None) -> bool:
+    """Une faille nouvelle : publiée depuis 60 jours, ou entrée au catalogue KEV depuis 14 jours. Une vieille
+    faille citée par un article (fuite chez HMRC par une faille WebLogic de 2017) ne l'est pas."""
+    aujourdhui = aujourdhui or dt.date.today()
+    if info.get("kev_le") and info["kev_le"] >= aujourdhui - dt.timedelta(days=14):
+        return True
+    if info.get("publie_le"):
+        return info["publie_le"].date() >= aujourdhui - dt.timedelta(days=60)
+    annee = annee_de(info)
+    return bool(annee and annee >= aujourdhui.year - (1 if aujourdhui.month <= 2 else 0))
+
+
+# Le genre de faille en français, d'après son nom (catalogue KEV) ou sa description : « exécution de code à
+# distance » plutôt que « Remote Code Execution Vulnerability ». Le premier motif trouvé l'emporte.
+TYPES = [
+    (r"remote code execution|\brce\b|code execution", "exécution de code à distance"),
+    (r"os command injection|command injection", "injection de commandes"),
+    (r"sql injection", "injection SQL"),
+    (r"code injection", "injection de code"),
+    (r"authentication bypass|bypass(es)? authentication|improper authentication|missing authentication",
+     "contournement d'authentification"),
+    (r"privilege escalation|elevation of privilege|escalate privileges", "élévation de privilèges"),
+    (r"deserialization", "désérialisation de données non fiables"),
+    (r"path traversal|directory traversal", "accès à des fichiers hors du dossier prévu"),
+    (r"arbitrary file (upload|write|creation)|unrestricted upload", "dépôt de fichiers arbitraires"),
+    (r"server-side request forgery|\bssrf\b", "requêtes forgées côté serveur (SSRF)"),
+    (r"cross-site scripting|\bxss\b", "injection de script (XSS)"),
+    (r"hard-?coded (credentials|password)", "mot de passe codé en dur"),
+    (r"use-after-free|out-of-bounds|buffer overflow|memory corruption|heap|type confusion",
+     "corruption de mémoire"),
+    (r"improper authorization|incorrect authorization|missing authorization|access control",
+     "contrôle d'accès insuffisant"),
+    (r"information disclosure|exposure of sensitive", "fuite d'informations"),
+    (r"denial[- ]of[- ]service", "déni de service"),
+    (r"improper input validation", "validation des entrées insuffisante"),
+]
+
+
+def type_de_faille(info: dict) -> str | None:
+    texte = f"{info.get('nom') or ''} {info.get('description') or ''}".lower()
+    return next((nom for motif, nom in TYPES if re.search(motif, texte)), None)
 
 
 def _produit(vendeur, produit) -> str | None:
@@ -312,8 +379,10 @@ def _pourcent(x: float) -> str:
 
 
 def rang(r: dict, parc: str | None = None) -> tuple:
-    """Ordre de gravité : ton parc, exploitée, rançongiciels, note CVSS, EPSS."""
-    return (bool(parc), r["exploitee"], r["rancongiciel"], r["cvss"] or 0, r["epss"] or 0)
+    """Ordre : les nouvelles d'abord (ton parc, puis exploitées, rançongiciels, note, EPSS), puis les anciennes
+    que cite un article dans le même ordre. Une faille de 2017 de ton parc ne passe plus devant une faille
+    critique de la semaine."""
+    return (r["recente"], bool(parc), r["exploitee"], r["rancongiciel"], r["cvss"] or 0, r["epss"] or 0)
 
 
 def pour_articles(articles: list[dict]) -> dict[int, dict]:
@@ -354,6 +423,8 @@ def faits_texte(texte, infos: dict[str, dict]) -> str:
             d.append("utilisée par des rançongiciels")
         if r["epss"] is not None:
             d.append(f"EPSS {r['epss_txt']}")
+        if r["ancienne"]:
+            d.append(f"faille ancienne ({r['annee']}), pas une nouveauté")
         if d:
             morceaux.append(f"{c} : {', '.join(d)}")
     return " ; ".join(morceaux)
@@ -373,6 +444,29 @@ def parc() -> list[str]:
     except ValueError:
         return []
     return [str(x) for x in valeur if str(x).strip()] if isinstance(valeur, list) else []
+
+
+def _parle_de(a: dict, cve: str, info: dict) -> bool:
+    """L'article parle surtout de cette faille : son titre cite la CVE ou le produit touché."""
+    titre = f"{a.get('titre_ia') or ''} {a.get('titre') or ''}"
+    if cve.lower() in titre.lower():
+        return True
+    noms = [x for x in (info.get("produit"), info.get("vendeur")) if x]
+    t = f" {_norme(titre)} "
+    return any(f" {_norme(n).split(' ')[0]} " in t for n in noms if _norme(n))
+
+
+def _produit_court(info: dict) -> str:
+    """« Oracle WebLogic Server » plutôt que « Oracle Corporation WebLogic Server », « Cisco ASA » plutôt que
+    « Cisco Secure Firewall Adaptive Security Appliance (ASA) Software »."""
+    vendeur = re.sub(r",?\s+(corporation|corp\.?|inc\.?|incorporated|ltd\.?|llc|co\.?|gmbh|s\.?a\.?)$", "",
+                     str(info.get("vendeur") or ""), flags=re.I).strip()
+    produit = str(info.get("produit") or "").strip()
+    sigle = re.search(r"\(([A-Z][A-Za-z0-9-]{1,12})\)", produit)
+    if sigle:
+        produit = sigle.group(1)
+    produit = re.sub(r"\s+software$", "", produit, flags=re.I).strip()
+    return _produit(vendeur or None, produit or None) or ""
 
 
 def lire_parc(texte: str) -> list[str]:
@@ -429,10 +523,18 @@ def failles(jours: int = FAILLES_JOURS) -> list[dict]:
         liste = par_cve.get(c, [])
         r["articles"] = liste[:4]
         r["sources"] = len({a["source"] for a in liste})
-        r["parc"] = dans_parc(info, produits) or next(
+        # Ton parc : d'après le produit de la fiche. Le texte de l'article ne sert que sans fiche : un article qui
+        # parle de Cisco ASA et de Fortinet ne met pas « Fortinet » sur la faille Cisco
+        r["parc"] = dans_parc(info, produits) if (info.get("vendeur") or info.get("produit")) else next(
             (p for a in liste if (p := dans_parc(f"{a.get('titre')} {a.get('extrait')}", produits))), None)
-        r["titre"] = next((a.get("titre_ia") or a["titre"] for a in liste), None) or r["nom"] or c
-        r["resume"] = next((a["pourquoi"] for a in liste if a.get("pourquoi")), None)
+        # Le titre décrit LA FAILLE (produit + genre), pas l'article : « HMRC : 8,5 millions de personnes… » était
+        # le titre d'une fuite qui cite la faille au passage
+        propres = [a for a in liste if _parle_de(a, c, info)]
+        if r["produit"] and r["type"]:
+            r["titre"] = f"{_produit_court(info)} : {r['type']}"
+        else:
+            r["titre"] = next((a.get("titre_ia") or a["titre"] for a in propres), None) or r["nom"] or r["produit"] or c
+        r["resume"] = next((a["pourquoi"] for a in propres if a.get("pourquoi")), None)
         sortie.append(r)
     sortie.sort(key=lambda r: rang(r, r["parc"]), reverse=True)
     return sortie
@@ -454,8 +556,8 @@ def annoncer_parc(maintenant: dt.datetime | None = None) -> int:
     limite = maintenant - dt.timedelta(days=PARC_JOURS)
     candidates = []
     for f in failles(PARC_JOURS):
-        if not f["exploitee"] or not f["parc"]:
-            continue
+        if not f["exploitee"] or not f["parc"] or not f["recente"]:
+            continue   # une vieille faille citée par un article ne sonne pas
         frais = (f["kev_le"] and f["kev_le"] >= limite.date()) or any(a["publie_le"] >= limite for a in f["articles"])
         if not frais:
             continue

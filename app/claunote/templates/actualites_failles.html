@@ -6,7 +6,7 @@
 <p class="retour"><a href="/actualites">‹ Actualités</a></p>
 <div class="entete-failles">
   <h1>Failles</h1>
-  <p class="doux">Les {{ jours }} derniers jours, avec les données officielles : gravité (CVE.org), exploitation confirmée (CISA), probabilité d'attaque (EPSS).</p>
+  <p class="doux">Les failles dont parlent tes sources depuis {{ jours }} jours, et celles que l'agence américaine CISA vient de confirmer comme attaquées. <strong>Les plus urgentes pour toi en premier.</strong></p>
 </div>
 {% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
 
@@ -22,7 +22,7 @@
 
 <nav class="onglets-page" aria-label="Filtrer les failles">
   <a href="/actualites/failles" class="{{ 'actif' if not filtre }}">Toutes<span class="nb">{{ compte.tout }}</span></a>
-  <a href="/actualites/failles?filtre=exploitees" class="{{ 'actif' if filtre == 'exploitees' }}">Exploitées<span class="nb">{{ compte.exploitees }}</span></a>
+  <a href="/actualites/failles?filtre=exploitees" class="{{ 'actif' if filtre == 'exploitees' }}">Attaquées<span class="nb">{{ compte.exploitees }}</span></a>
   <a href="/actualites/failles?filtre=critiques" class="{{ 'actif' if filtre == 'critiques' }}">Critiques<span class="nb">{{ compte.critiques }}</span></a>
   {% if parc %}<a href="/actualites/failles?filtre=parc" class="{{ 'actif' if filtre == 'parc' }}">Ton parc<span class="nb">{{ compte.parc }}</span></a>{% endif %}
 </nav>
@@ -35,22 +35,25 @@
 {% else %}
 <ul class="carte lignes failles">
   {% for f in failles %}
+  {% if not f.recente and (loop.first or failles[loop.index0 - 1].recente) %}
+  <li class="separation" role="presentation"><h2>Plus anciennes, citées cette semaine</h2></li>{% endif %}
   <li id="{{ f.cve }}">
-    <p class="meta doux"><span class="id-cve" translate="no">{{ f.cve }}</span>{% if f.produit %} · {{ f.produit }}{% endif %}{% if f.parc %} · <span class="parc-touche">Ton parc : {{ f.parc }}</span>{% endif %}</p>
+    {% if f.parc or f.exploitee or f.recente or f.ancienne %}<p class="etiquettes">
+      {%- if f.parc %}<span class="parc-touche">{{ icone('bouclier', 14) }}Ton parc · {{ f.parc }}</span>{% endif -%}
+      {%- if f.exploitee %}<span class="exploitee" title="{{ 'Catalogue KEV de la CISA' if f.kev else 'Avis de la CISA' }}">Attaques confirmées</span>{% endif -%}
+      {%- if f.recente %}<span class="nouvelle">Nouvelle</span>{% elif f.ancienne %}<span class="doux">Faille de {{ f.annee }}</span>{% endif -%}
+    </p>{% endif %}
     <p class="titre-faille">{{ f.titre }}</p>
     {% if f.resume %}<p class="resume">{{ f.resume }}</p>
-    {% elif f.description %}<p class="resume doux" lang="en">{{ f.description|truncate(220) }}</p>{% endif %}
-    <p class="faits">
-      {% if f.cvss_txt %}<span class="gravite {{ f.gravite }}" title="Note CVSS sur 10">{{ f.cvss_txt }} {{ f.gravite }}</span>{% endif %}
-      {% if f.exploitee %}<span class="exploitee" title="{{ 'Catalogue KEV de la CISA' if f.kev else 'Avis de la CISA' }}{% if f.kev_le %}, depuis le {{ f.kev_le.strftime('%d/%m') }}{% endif %}">Exploitée</span>{% endif %}
-      {% if f.rancongiciel %}<span title="Utilisée par des rançongiciels (CISA)">Rançongiciels</span>{% endif %}
-      {% if f.epss_txt %}<span title="Probabilité d'exploitation dans les 30 jours (EPSS, FIRST)">EPSS {{ f.epss_txt }}</span>{% endif %}
-      {% if f.kev_echeance %}<span title="Date limite de correction donnée par la CISA aux administrations américaines">À corriger avant le {{ f.kev_echeance.strftime('%d/%m') }}</span>{% endif %}
-    </p>
-    <p class="liens doux">
-      {% for a in f.articles[:3] %}{% if a.lien %}<a href="/actualites/{{ a.id }}/lire">{{ a.source }}</a>{% else %}{{ a.source }}{% endif %} · {% endfor %}
-      <a href="{{ f.lien }}" target="_blank" rel="noopener noreferrer">Fiche officielle</a>
-    </p>
+    {% elif f.description and not f.type %}<p class="resume doux" lang="en">{{ f.description|truncate(200) }}</p>{% endif %}
+    <ul class="faits" aria-label="Données officielles">
+      {% if f.cvss_txt %}<li><span class="cle">Gravité</span> <span class="gravite {{ f.gravite }}">{{ f.cvss_txt }}/10 · {{ f.gravite }}</span></li>{% endif %}
+      {% if f.epss_txt %}<li title="Calculé chaque jour par le FIRST (EPSS)"><span class="cle">Risque d'attaque sous 30 jours</span> {{ f.epss_txt }}</li>{% endif %}
+      {% if f.rancongiciel %}<li>Utilisée par des rançongiciels</li>{% endif %}
+      {% if f.echeance_txt %}<li title="Délai fixé par la CISA aux administrations américaines"><span class="cle">À corriger avant le</span> {{ f.echeance_txt }}</li>{% endif %}
+    </ul>
+    {% if f.articles %}<p class="citee doux">Citée dans {% for a in f.articles[:2] %}<a href="/actualites/{{ a.id }}/lire">{{ (a.titre_ia or a.titre)|truncate(70) }}</a> ({{ a.source }}){% if not loop.last %}, {% endif %}{% endfor %}{% if f.articles|length > 2 %} et {{ f.articles|length - 2 }} autre{{ 's' if f.articles|length > 3 }}{% endif %}</p>{% endif %}
+    <p class="pied doux"><span class="id-cve" translate="no">{{ f.cve }}</span>{% if f.produit %} · {{ f.produit }}{% endif %} · <a href="{{ f.lien }}" target="_blank" rel="noopener noreferrer">Fiche officielle</a></p>
   </li>
   {% endfor %}
 </ul>
@@ -58,7 +61,7 @@
 
 <details class="comment-lire doux">
   <summary>Comment lire ces données</summary>
-  <p><strong>Note CVSS</strong> : gravité sur 10 donnée par l'éditeur (9 et plus : critique). <strong>Exploitée</strong> : des attaques réelles sont confirmées par la CISA (agence de cybersécurité américaine), c'est le signal le plus fiable pour corriger en priorité. <strong>EPSS</strong> : probabilité qu'elle soit exploitée dans les 30 jours, calculée chaque jour par le FIRST.</p>
+  <p><strong>Gravité</strong> : note CVSS sur 10 donnée par l'éditeur (9 et plus : critique). <strong>Attaques confirmées</strong> : la CISA (agence de cybersécurité américaine) a vu des attaques réelles, c'est le signal le plus fiable pour corriger en priorité. <strong>Risque d'attaque sous 30 jours</strong> : probabilité calculée chaque jour par le FIRST (score EPSS). <strong>Nouvelle</strong> : publiée depuis moins de 60 jours ou ajoutée par la CISA cette quinzaine ; une faille ancienne apparaît quand un article la cite.</p>
 </details>
 
 <style>
@@ -83,19 +86,25 @@
   @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
     .onglets-page a { padding: 7px 13px; } }
   .onglets-page .nb { margin-left: 6px; color: var(--doux); font-size: .8rem; font-variant-numeric: tabular-nums; }
-  .failles li { display: grid; gap: 3px; padding-top: 12px; padding-bottom: 12px; scroll-margin-top: 80px; }
+  .failles > li { display: grid; gap: 4px; padding-top: 14px; padding-bottom: 14px; scroll-margin-top: 80px; }
+  .failles > li.separation { padding-top: 16px; padding-bottom: 2px; }
+  .failles .separation h2 { margin: 0; font-family: inherit; font-size: .78rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--doux); }
   .failles p { margin: 0; line-height: 1.45; }
-  .failles .meta { font-size: .8rem; overflow-wrap: anywhere; }
-  .failles .id-cve { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
-  .failles .parc-touche { color: var(--accent-fonce); font-weight: 600; white-space: nowrap; }
-  .failles .titre-faille { font-weight: 600; }
+  .failles .etiquettes { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: .8rem; font-weight: 600; }
+  .failles .parc-touche { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-fonce); }
+  .failles .exploitee { color: var(--urgence); }
+  .failles .nouvelle { color: var(--texte); }
+  .failles .etiquettes .doux { font-weight: 500; }
+  .failles .titre-faille { font-weight: 600; font-size: 1.02rem; text-wrap: pretty; }
   .failles .resume { font-size: .92rem; }
-  .failles .faits { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .82rem; color: var(--doux); }
+  .failles .faits { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: .84rem; }
+  .failles .faits .cle { color: var(--doux); }
   .failles .gravite { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .failles .gravite.critique, .failles .exploitee { color: var(--urgence); font-weight: 700; }
-  .failles .gravite.haute { color: var(--texte); }
-  .failles .liens { font-size: .8rem; }
-  .failles .liens a { color: inherit; }
+  .failles .gravite.critique { color: var(--urgence); }
+  .failles .citee { font-size: .82rem; overflow-wrap: anywhere; }
+  .failles .citee a, .failles .pied a { color: inherit; }
+  .failles .pied { font-size: .76rem; overflow-wrap: anywhere; }
+  .failles .id-cve { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .comment-lire { margin: 14px 2px; font-size: .85rem; line-height: 1.5; }
   .comment-lire summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 </style>
