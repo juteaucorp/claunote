@@ -92,8 +92,28 @@ def test_resume_et_faits_pour_l_ia():
     assert cve._pourcent(0.012) == "1,2 %" and cve._pourcent(0.0004) == "< 1 %"
     texte = cve.faits_texte("Faille CVE-2024-3400 et CVE-2024-1111", {"CVE-2024-3400": info})
     assert texte == ("CVE-2024-3400 : CVSS 9.8 critique, exploitée (catalogue KEV de la CISA), "
-                     "utilisée par des rançongiciels, EPSS 94 %")
+                     "utilisée par des rançongiciels, EPSS 94 %, faille ancienne (2024), pas une nouveauté")
     assert cve.faits_texte("rien", {}) == ""
+    assert "faille ancienne (2017)" in cve.faits_texte("CVE-2017-10271", {"CVE-2017-10271": {"cve": "CVE-2017-10271",
+                                                                                            "cvss": 7.5}})
+
+
+def test_dates_age_et_genre_de_faille():
+    j = dt.date(2026, 12, 20)
+    vieille = {"cve": "CVE-2017-10271", "kev_echeance": dt.date(2022, 8, 10), "kev_le": dt.date(2022, 7, 20),
+               "vendeur": "Oracle Corporation", "produit": "WebLogic Server",
+               "nom": "Oracle WebLogic Server Remote Code Execution Vulnerability", "exploitee": "kev"}
+    r = cve.resume(vieille, j)
+    assert r["echeance_txt"] == "" and r["ancienne"] and r["annee"] == 2017 and not r["recente"]   # échéance passée : rien
+    assert r["type"] == "exécution de code à distance" and cve._produit_court(vieille) == "Oracle WebLogic Server"
+    assert cve._produit_court({"vendeur": "Cisco", "produit": "Secure Firewall Adaptive Security Appliance (ASA) Software"}) \
+        == "Cisco ASA"
+    neuve = cve.resume({"cve": "CVE-2026-131524", "kev_le": dt.date(2026, 12, 18), "kev_echeance": dt.date(2027, 1, 8)}, j)
+    assert neuve["recente"] and neuve["echeance_txt"] == "8 janv. 2027" and not neuve["ancienne"]
+    assert cve.date_txt(dt.date(2026, 12, 24), j) == "24 déc."
+    assert cve.type_de_faille({"description": "An improper authentication flaw lets attackers bypass login"}) == \
+        "contournement d'authentification"
+    assert cve.type_de_faille({"nom": "Something odd"}) is None
 
 
 def test_parc_saisie_et_correspondance():
@@ -109,15 +129,17 @@ def test_parc_saisie_et_correspondance():
 def test_page_failles_et_ligne_sur_les_cartes(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(cve, "failles", lambda jours=7: [{
         **cve.resume({"cve": "CVE-2024-3400", "cvss": 10.0, "exploitee": "kev", "kev_le": dt.date(2026, 12, 18),
-                      "kev_echeance": dt.date(2027, 1, 1), "vendeur": "Palo Alto Networks", "produit": "PAN-OS"}),
-        "articles": [{"id": 3, "lien": "https://ex.fr/3", "source": "BleepingComputer"}], "sources": 1,
+                      "kev_echeance": dt.date(2027, 1, 1), "vendeur": "Palo Alto Networks", "produit": "PAN-OS"},
+                     aujourdhui=dt.date(2026, 12, 20)),
+        "articles": [{"id": 3, "lien": "https://ex.fr/3", "source": "BleepingComputer", "titre": "PAN-OS attaqué"}], "sources": 1,
         "parc": "Palo Alto", "titre": "Faille critique exploitée dans PAN-OS", "resume": "Corriger GlobalProtect."}])
     r = client.get("/actualites/failles")
     assert r.status_code == 200
-    for attendu in ("Faille critique exploitée dans PAN-OS", "10,0 critique", "Exploitée", "Ton parc : Palo Alto",
-                    "À corriger avant le 01/01", 'href="/actualites/3/lire"', "cve.org/CVERecord?id=CVE-2024-3400"):
+    for attendu in ("Faille critique exploitée dans PAN-OS", "10,0/10 · critique", "Attaques confirmées",
+                    "Ton parc · Palo Alto", "À corriger avant le</span> 1 janv. 2027", 'href="/actualites/3/lire"',
+                    "cve.org/CVERecord?id=CVE-2024-3400"):
         assert attendu in r.text, attendu
-    assert "Exploitées<span class=\"nb\">1</span>" in r.text
+    assert "Attaquées<span class=\"nb\">1</span>" in r.text
     # Enregistrer le parc
     r = client.post("/actualites/parc", data={"produits": "Fortinet, Proxmox"}, follow_redirects=False)
     assert r.status_code == 303 and cve.parc() == ["Fortinet", "Proxmox"]

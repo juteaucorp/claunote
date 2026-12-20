@@ -66,7 +66,9 @@ def test_failles_du_compte_et_alerte_ton_parc_une_seule_fois(base, monkeypatch):
         f = cve.failles()
         assert [x["cve"] for x in f][:2] == ["CVE-2026-1000", "CVE-2026-5000"]   # parc + exploitée d'abord
         assert {x["cve"] for x in f} == {"CVE-2026-1000", "CVE-2026-5000", "CVE-2026-1001"}
-        assert f[0]["parc"] == "Fortinet" and f[0]["sources"] == 1 and f[0]["titre"].startswith("Fortinet corrige")
+        assert f[0]["parc"] == "Fortinet" and f[0]["sources"] == 1 and f[0]["titre"] == "Fortinet FortiOS : exécution de code à distance"
+        # La faille Ivanti, citée nulle part et d'un autre éditeur : jamais « ton parc »
+        assert next(x for x in f if x["cve"] == "CVE-2026-1001")["parc"] is None
         monkeypatch.setattr(notifications, "preferences", lambda: {"actualites": True})
         monkeypatch.setattr(db, "abonnements_de", lambda compte: [{"id": 1}])
         assert cve.annoncer_parc() == 1   # seule l'exploitée de son parc sonne
@@ -77,3 +79,25 @@ def test_failles_du_compte_et_alerte_ton_parc_une_seule_fois(base, monkeypatch):
         (n,) = c.execute("SELECT * FROM notifications WHERE cle LIKE 'actu-parc:%'").fetchall()
     assert n["compte_id"] == autre and "FortiOS" in n["titre"] and n["url"] == "/actualites/failles#CVE-2026-1000"
     assert actualites._cle_notif  # (même clés que les alertes : une alerte IA de la même CVE bloque le doublon)
+
+
+def test_failles_titre_de_la_faille_parc_par_la_fiche_et_vieille_faille_silencieuse(base, monkeypatch):  # noqa: F811
+    db.cve_enregistrer([
+        {"cve": "CVE-2017-10271", "cvss": 7.5, "exploitee": "kev", "vendeur": "Oracle Corporation", "produit": "WebLogic Server",
+         "nom": "Oracle WebLogic Server Remote Code Execution Vulnerability", "kev_le": dt.date(2022, 7, 20)},
+        {"cve": "CVE-2026-131524", "cvss": 9.1, "exploitee": "kev", "vendeur": "Cisco",
+         "produit": "Adaptive Security Appliance (ASA) Software", "kev_le": dt.date.today()}])
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.connect() as c:
+        _article(c, flux_id, "h1", "HMRC : 8,5 millions de personnes non informées, faille CVE-2017-10271 en cause")
+        _article(c, flux_id, "c1", "Cisco et Fortinet : CVE-2026-131524 touche les ASA")
+    cve.enregistrer_parc(["Fortinet", "Oracle"])
+    f = {x["cve"]: x for x in cve.failles()}
+    vieille, cisco = f["CVE-2017-10271"], f["CVE-2026-131524"]
+    assert vieille["titre"] == "Oracle WebLogic Server : exécution de code à distance"   # plus le titre de la fuite HMRC
+    assert vieille["ancienne"] and vieille["echeance_txt"] == "" and vieille["parc"] == "Oracle"
+    assert cisco["parc"] is None   # l'article cite Fortinet, mais la faille est chez Cisco
+    assert list(f) == ["CVE-2026-131524", "CVE-2017-10271"]   # la nouvelle d'abord, même hors de ton parc…
+    monkeypatch.setattr(notifications, "preferences", lambda: {"actualites": True})
+    monkeypatch.setattr(db, "abonnements_de", lambda compte: [{"id": 1}])
+    assert cve.annoncer_parc() == 0   # … mais une faille de 2017 ne sonne pas
