@@ -19,7 +19,7 @@
 <p class="doux">{{ reste }} {{ mot }}{{ 's' if reste > 1 }} à revoir{% if carte.repetitions == 0 and not carte.vue_le %} · {{ 'nouveau point' if fiche else 'nouvelle carte' }}{% endif %}
   {%- if carte.origine == 'fiche' and not fiche %} · <span class="etiquette-point">point de ta fiche « {{ carte.sujet|truncate(40) }} »</span>{% endif %}</p>
 {% if fiche and carte.repetitions == 0 and not carte.vue_le %}<p class="doux aide-point">Dis la réponse de tête (à voix haute, c'est mieux), puis retourne et sois honnête : « À revoir » le fera revenir vite.</p>{% endif %}
-<div class="carte flashcard">
+<div class="carte flashcard" hx-disable>
   <div class="recto"><strong>{{ carte.recto|maths }}</strong></div>
   <details id="reponse">
     <summary>Voir la réponse <span class="doux clavier">(espace)</span></summary>
@@ -31,7 +31,7 @@
 <div class="notes-carte">
   {% for n, libelle in notes.items() %}
   <form method="post" action="/cartes/{{ carte.id }}/noter" data-carte="{{ carte.id }}">
-    <input type="hidden" name="note" value="{{ n }}">
+    <input type="hidden" name="note" value="{{ n }}"><input type="hidden" name="vue" value="{{ vue }}">
     {% if paquet %}<input type="hidden" name="paquet" value="{{ paquet }}">{% endif %}
     <button class="n{{ n }}" data-touche="{{ loop.index }}">{{ libelle }}<br>
       <span class="doux">{{ apercu[n] }}</span></button>
@@ -58,7 +58,11 @@
   });
   // Réseau coupé pendant la séance (VPN, métro) : la réponse reste sur le téléphone et la séance continue sans
   // réseau (/cartes/hors-ligne, static/hors_ligne.js), elle partira au retour du réseau
+  let notee = false;   // double toucher : une seule réponse par carte (la page suivante arrive)
+  addEventListener("pageshow", (e) => { if (e.persisted) notee = false; });
   document.querySelectorAll(".notes-carte form").forEach((f) => f.addEventListener("submit", (e) => {
+    if (notee) { e.preventDefault(); return; }
+    notee = true;
     if (!window.HorsLigne || !HorsLigne.compte || !window.fetch) return;
     e.preventDefault();
     const suite = location.search;

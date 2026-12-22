@@ -87,7 +87,7 @@
 <div class="carte accent rangee-attente"><span>Claunote modifie ta {{ genres[rev.genre]|lower }} : « {{ rev.retouche|truncate(140) }} ». La page se met à jour toute seule ; d'ici là, voici la version actuelle.</span>
   <form method="post" action="/revision/{{ rev.id }}/annuler-modification"><button>Annuler</button></form></div>
 {% elif rev.statut == 'pret' and rev.erreur %}
-<div class="carte"><p class="alerte">{{ rev.erreur }}</p><p class="doux">La version d'avant est gardée. Reformule ta demande plus bas pour réessayer.</p></div>
+<div class="carte"><p class="alerte">{{ rev.erreur }}</p><p class="doux">La version d'avant est gardée. Pour réessayer : {% if rev.genre in ('fiche', 'examen', 'plan') %}reformule ta demande plus bas, ou {% endif %}« {{ 'Nouvelles questions' if rev.genre == 'oral' else 'Régénérer' }} » dans le menu.</p></div>
 {% endif %}
 {% if rev.statut == 'pret' and rev.controle and not rev.retouche %}
 {% if not rev.controle.ok %}
@@ -111,7 +111,7 @@
     <form method="post" action="/revision/{{ rev.id }}/supprimer"><button>Supprimer</button></form>
   </div></div>
 {% elif rev.genre == 'quiz' %}
-<form id="quiz" class="quiz" onsubmit="return false">
+<form id="quiz" class="quiz" onsubmit="return false" hx-disable>
   {% for q in questions %}
   {% set i = loop.index0 %}
   <fieldset class="carte question" data-reponse="{{ q.reponse }}">
@@ -172,7 +172,7 @@
   <a class="bouton" href="/cartes/anki?paquet={{ rev.id }}" download>Exporter vers Anki</a>
 </div>
 {% for k in cartes %}
-<details class="carte">
+<details class="carte" hx-disable>
   <summary>{{ k.recto|maths }}</summary>
   <p>{{ k.verso|maths }}
   {% if k.source in reperes %}<a href="{{ reperes[k.source]|lien_source }}">[{{ k.source }}]</a>
@@ -192,7 +192,7 @@
 </div>
 {% endif %}
 <nav class="sommaire" id="sommaire" hidden aria-label="Sommaire"></nav>
-<div class="carte transcription contenu-revision" id="texte-revision">{{ contenu }}</div>
+<div class="carte transcription contenu-revision" id="texte-revision" hx-disable>{{ contenu }}</div>
 <script>
   // Sommaire : une puce par grande partie (titres ##), dès qu'il y en a au moins quatre
   (() => {
@@ -241,7 +241,7 @@
 </script>
 {% endif %}
 {% if corrige %}
-<details class="carte corrige"><summary>Voir le corrigé</summary><div class="transcription contenu-revision">{{ corrige }}</div></details>
+<details class="carte corrige"><summary>Voir le corrigé</summary><div class="transcription contenu-revision" hx-disable>{{ corrige }}</div></details>
 {% elif rev.genre == 'examen' %}<p class="doux">Pas de corrigé séparé dans ce sujet.</p>{% endif %}
 {% endif %}
 

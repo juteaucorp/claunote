@@ -17,7 +17,7 @@
 <h1>{{ n|titre_note }}</h1>
 <p class="doux">{% if not a_moi_note %}📝 Note de <strong>{{ n.auteur }}</strong> · {% endif %}modifiée le {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m/%Y à %H:%M') }}
   {% if cours and peut('bibliotheque') %} · {{ icone('trombone', 14) }} <a href="/{{ 'doc' if cours.compte_id == moi_id or est_admin() else 'partages/doc' }}/{{ cours.id }}">{{ cours.titre or cours.nom }}</a>{% endif %} · lecture seule</p>
-<div class="carte transcription rendu-note">{{ rendu if n.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
+<div class="carte transcription rendu-note" hx-disable>{{ rendu if n.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
 {% else %}
 
 <form id="editeur" method="post" action="{{ '/notes/' ~ n.id if n else '/notes' }}" class="editeur-note"
@@ -73,7 +73,7 @@
   </div>
   <textarea name="contenu" id="texte-note" class="texte-note" placeholder="Écris ici…&#10;&#10;# Titre   - liste   - [ ] à faire   **gras**   `commande`   $formule$"
             aria-label="Texte de la note" spellcheck="true" {{ 'autofocus' if not n and src.titre }}>{{ src.contenu or '' }}</textarea>
-  <div id="apercu-note" class="carte transcription rendu-note" hidden></div>
+  <div id="apercu-note" class="carte transcription rendu-note" hx-disable hidden></div>
   </div>
   <div class="pied-editeur">
     <span class="pied-infos"><span id="etat-note" class="doux" role="status" aria-live="polite">{% if n %}Enregistrée · {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m à %H:%M') }}{% else %}Enregistrée dès que tu écris{% endif %}</span>
