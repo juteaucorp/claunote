@@ -1008,14 +1008,15 @@ def revisions_en_attente():
 # Clés : « r12 » (fiche, quiz, plan, cartes, modification…), « c3 » (programme de campagne), « f:BTS1 » (référentiel).
 # Une demande qui attend l'accord de l'admin (validation « attente ») ou refusée n'est pas « en cours ».
 _GENERATIONS = """
-    SELECT 'r' || id AS cle, statut, validation, genre, sujet, retouche IS NOT NULL AS retouche FROM revisions
+    SELECT 'r' || id AS cle, statut, validation, genre, sujet, retouche IS NOT NULL AS retouche,
+           erreur IS NOT NULL AS ratee FROM revisions
      WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'r' || id = ANY(%(suivies)s))
     UNION ALL
-    SELECT 'c' || id, statut, validation, 'campagne', titre, false FROM campagnes
+    SELECT 'c' || id, statut, validation, 'campagne', titre, false, false FROM campagnes
      WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'c' || id = ANY(%(suivies)s))
     UNION ALL
     SELECT 'f:' || niveau, CASE WHEN statut IN ('a_chercher', 'en_cours') THEN 'en_attente' ELSE statut END, NULL,
-           'formation', niveau, false
+           'formation', niveau, false, false
       FROM formations
      WHERE compte_id = %(compte)s AND (statut IN ('a_chercher', 'en_cours') OR 'f:' || niveau = ANY(%(suivies)s))"""
 
@@ -1045,7 +1046,8 @@ def generations(compte_id: int, suivies: list[str] | tuple = ()) -> dict:
         lignes = c.execute(_GENERATIONS, {"compte": compte_id, "suivies": suivies}).fetchall()
     actives = sorted(l["cle"] for l in lignes
                      if l["statut"] == "en_attente" and l["validation"] not in ("attente", "refusee"))
-    finies = sorted(l["cle"] for l in lignes if l["statut"] == "pret" and l["cle"] in suivies)
+    # « Refaire » ou modification ratée : le support redevient prêt, avec l'erreur. Rien à fêter
+    finies = sorted(l["cle"] for l in lignes if l["statut"] == "pret" and not l["ratee"] and l["cle"] in suivies)
     garder = set(actives) | set(finies)
     quoi = {l["cle"]: libelle_generation(l["genre"], l["sujet"], l["retouche"]) for l in lignes if l["cle"] in garder}
     return {"actives": actives, "finies": finies, "quoi": quoi}
@@ -1054,11 +1056,13 @@ def generations(compte_id: int, suivies: list[str] | tuple = ()) -> dict:
 def maj_revision(rev_id: int, statut: str, contenu=None, reperes=None, erreur=None, kdrive_id=None, web=None,
                  controle=None):
     """Prête : nouveau contenu, donc plus de score, de « Fait » ni de réponses d'oral de l'ancien (les notes des
-    passages restent). En erreur : un support refait garde sa version d'avant, prête et lisible, avec l'erreur."""
+    passages restent). En erreur : un support refait garde sa version d'avant, prête et lisible, avec l'erreur ;
+    rien ne bouge si la demande a été annulée entre-temps, ou remplacée par une modification."""
     with connect() as c:
         if statut == "erreur":
             c.execute("UPDATE revisions SET statut = CASE WHEN contenu IS NULL THEN 'erreur' ELSE 'pret' END, "
-                      "erreur = %s WHERE id = %s", (erreur, rev_id))
+                      "erreur = %s WHERE id = %s AND statut = 'en_attente' AND (retouche IS NULL OR contenu IS NULL)",
+                      (erreur, rev_id))
             return
         c.execute("UPDATE revisions SET statut = %s, contenu = %s, reperes = %s, erreur = %s, kdrive_id = %s, "
                   "sources_web = %s, controle = %s, score = NULL, fait_le = NULL, "
@@ -1229,11 +1233,13 @@ COMPTE_INACTIF = "Compte supprimé, désactivé ou expiré : création arrêtée
 
 def arreter_travaux_comptes_inactifs() -> int:
     """Fiches, quiz, programmes de campagne, référentiels et reclassements encore en file d'un compte supprimé,
-    désactivé ou expiré : en erreur, au lieu de partir sur le forfait Claude de l'admin. Relancer remet en file
+    désactivé ou expiré : en erreur, au lieu de partir sur le forfait Claude de l'admin (un support qu'il refaisait
+    garde sa version d'avant, lisible). Relancer remet en file
     (le worker les arrête de nouveau tant que le compte n'est pas réactivé)."""
     inactifs = sql.SQL("SELECT id FROM comptes WHERE NOT actif OR (expire_le IS NOT NULL AND expire_le <= now())")
     with sans_compte(), connect() as c:
-        n = 0
+        n = c.execute(_q("UPDATE revisions SET statut = 'pret', retouche = NULL, erreur = %s WHERE statut = 'en_attente' "
+                         "AND contenu IS NOT NULL AND compte_id IN ({inactifs})", inactifs=inactifs), (COMPTE_INACTIF,)).rowcount
         for table, statuts in (("revisions", "('en_attente')"), ("campagnes", "('en_attente')"),
                                ("formations", "('a_chercher', 'en_cours')")):
             n += c.execute(_q("UPDATE {table} SET statut = 'erreur', erreur = %s "
@@ -1278,9 +1284,10 @@ def basculer_tache(campagne_id: int, cle: str, fait: bool | None = None) -> bool
 
 # --- Flashcards -------------------------------------------------------------
 
-# Carte à revoir : son échéance FSRS est passée (ou dans moins de 20 min, comme Anki), sinon sa date SM-2
+# Carte à revoir : son échéance FSRS est passée (ou dans moins de 20 min, comme Anki), sinon sa date SM-2.
+# Seulement les siennes : en « Tout voir », l'admin ne révise pas à la place d'un élève
 A_REVOIR = ("COALESCE(k.echeance, k.prochaine::timestamp AT TIME ZONE 'Europe/Paris') "
-            "<= now() + interval '20 minutes'")
+            "<= now() + interval '20 minutes' AND (claunote_compte() IS NULL OR k.compte_id = claunote_compte())")
 # Point de fiche jamais testé : il ne revient pas tout seul (seuls les points déjà vus sont « à revoir »)
 SUIVIE = "(k.origine = 'carte' OR k.vue_le IS NOT NULL)"
 # Paquet archivé : ses cartes ne reviennent plus (ni dans « à revoir », ni dans les rappels)
@@ -3970,14 +3977,19 @@ def mettre_en_demande(table: str, item_id: int) -> bool:
         return ok
 
 
+# Support qui a sa propre demande : hors campagne, ou d'une campagne qui n'attend plus rien (relancé seul)
+_SEULE = """NOT EXISTS (SELECT 1 FROM campagnes g WHERE g.id = r.campagne_id AND g.validation = 'attente'
+                        AND g.statut = 'en_attente')"""
+
+
 def demandes_ia():
-    """Demandes en attente de l'admin, les plus anciennes d'abord (supports d'une campagne : avec elle)."""
+    """Demandes en attente de l'admin, les plus anciennes d'abord (supports d'une campagne qui attend : avec elle)."""
     with sans_compte(), connect() as c:
         revs = c.execute(
             _q("""SELECT 'revision' AS quoi, r.id, r.genre, r.sujet, r.consigne, r.retouche, r.doc_ids, r.niveau,
                        r.matiere, r.demande_le, r.compte_id, {_AUTEUR}
                 FROM revisions r JOIN comptes a ON a.id = r.compte_id
-                WHERE r.validation = 'attente' AND r.statut = 'en_attente' AND r.campagne_id IS NULL""", _AUTEUR=sql.SQL(_AUTEUR))).fetchall()
+                WHERE r.validation = 'attente' AND r.statut = 'en_attente' AND {_SEULE}""", _AUTEUR=sql.SQL(_AUTEUR), _SEULE=sql.SQL(_SEULE))).fetchall()
         camps = c.execute(
             _q("""SELECT 'campagne' AS quoi, k.id, 'campagne' AS genre, k.titre AS sujet, k.consigne, NULL AS retouche,
                        k.debut, k.fin, k.demande_le, k.compte_id, {_AUTEUR},
@@ -3990,9 +4002,9 @@ def demandes_ia():
 def nb_demandes_ia() -> int:
     with sans_compte(), connect() as c:
         return c.execute(
-            "SELECT (SELECT count(*) FROM revisions WHERE validation = 'attente' AND statut = 'en_attente' "
-            "AND campagne_id IS NULL) + (SELECT count(*) FROM campagnes WHERE validation = 'attente' "
-            "AND statut = 'en_attente') AS n").fetchone()["n"]
+            _q("SELECT (SELECT count(*) FROM revisions r WHERE r.validation = 'attente' AND r.statut = 'en_attente' "
+               "AND {_SEULE}) + (SELECT count(*) FROM campagnes WHERE validation = 'attente' "
+               "AND statut = 'en_attente') AS n", _SEULE=sql.SQL(_SEULE))).fetchone()["n"]
 
 
 def decider_demande(quoi: str, item_id: int, oui: bool, erreur: str = ""):
@@ -4005,10 +4017,11 @@ def decider_demande(quoi: str, item_id: int, oui: bool, erreur: str = ""):
                           "WHERE id = %s AND validation = 'attente' RETURNING id, titre AS sujet, compte_id",
                           ("acceptee" if oui else "refusee", oui, oui, erreur, item_id)).fetchone()
             if k:
-                c.execute("UPDATE revisions SET validation = %s, statut = CASE WHEN %s THEN statut ELSE 'erreur' END, "
-                          "erreur = CASE WHEN %s THEN erreur ELSE %s END "
+                c.execute("UPDATE revisions SET validation = %s, statut = CASE WHEN %s THEN statut "
+                          "WHEN contenu IS NOT NULL THEN 'pret' ELSE 'erreur' END, "
+                          "retouche = CASE WHEN %s THEN retouche END, erreur = CASE WHEN %s THEN erreur ELSE %s END "
                           "WHERE campagne_id = %s AND statut = 'en_attente'",
-                          ("acceptee" if oui else "refusee", oui, oui, erreur, item_id))
+                          ("acceptee" if oui else "refusee", oui, oui, oui, erreur, item_id))
             return k
         if oui:
             return c.execute("UPDATE revisions SET validation = 'acceptee' WHERE id = %s AND validation = 'attente' "

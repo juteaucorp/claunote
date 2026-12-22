@@ -369,9 +369,13 @@ def revision_pdf(rev_id: int, corrige: int = 1, telecharger: int = 0):
 @app.post("/revision/{rev_id}/fait")
 async def revision_faite(request: Request, rev_id: int):
     """Marque une révision comme faite (et garde le score d'un quiz)."""
-    if db.revision(rev_id) is None:
+    rev = db.revision(rev_id)
+    if rev is None:
         raise HTTPException(404)
     f = await request.form()
+    if f.get("bonnes") is not None and rev.get("compte_id") not in (None, (moi() or {}).get("id")):
+        # Quiz d'un autre essayé en « Tout voir » : ni son score, ni la mémoire de l'admin ne changent
+        return RedirectResponse(f"/revision/{rev_id}", status_code=303)
     fait = f.get("fait", "1") == "1"
     score = None
     if f.get("bonnes") is not None and f.get("total"):
@@ -451,7 +455,8 @@ def annuler_modification(rev_id: int):
 
 
 @app.post("/revision/{rev_id}/supprimer")
-def supprimer_revision(rev_id: int):
+def supprimer_revision(rev_id: int, annuler: str = Form("")):
+    """`annuler` : bouton « Annuler » d'une demande. Déjà annulée ou finie (page pas à jour) : rien n'est supprimé."""
     rev = db.revision(rev_id)
     if rev is None:
         raise HTTPException(404)
@@ -462,6 +467,8 @@ def supprimer_revision(rev_id: int):
     if rev["statut"] in ("en_attente", "en_cours"):   # « Annuler cette demande » : rien à garder
         db.supprimer_revision(rev_id)
         return _fait(RedirectResponse(suite, status_code=303), "Demande annulée")
+    if annuler:
+        return RedirectResponse(f"/revision/{rev_id}", status_code=303)
     sid = supprimes.mettre_de_cote("revision", rev.get("titre") or rev.get("sujet") or "", [("revisions", rev_id)])
     return _fait(RedirectResponse(suite, status_code=303), "Support supprimé", f"/supprimes/{sid}/restaurer")
 
@@ -1039,6 +1046,8 @@ def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(
     carte = db.carte(carte_id)
     if carte is None or note not in revision.NOTES:
         raise HTTPException(400, "carte ou note invalide")
+    if carte.get("compte_id") not in (None, (moi() or {}).get("id")):   # « Tout voir » : le calendrier de l'élève reste le sien
+        raise HTTPException(403, "seulement sur tes cartes")
     if (not vue or vue == _vue_carte(carte)) and db.maj_carte(carte_id, note, revision.repetition(carte, note), lue=carte):
         memoire.essayer(memoire.apres_carte, carte_id, (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
     return RedirectResponse("/cartes/session" + (f"?paquet={paquet}" if paquet else ""), status_code=303)

@@ -95,6 +95,100 @@ def test_refaire_refuse_par_l_admin_garde_la_version_d_avant(cours):
     assert (x["statut"], x["contenu"], x["erreur"]) == ("pret", "# Ma fiche", "Refusé")
 
 
+def test_refaire_annule_puis_rate_ne_touche_plus_a_rien(cours, ia):
+    """Annulé pendant la rédaction, puis modification demandée : l'échec de la rédaction annulée ne l'efface pas."""
+    r = _prete("fiche", cours, "# Ma fiche")
+    with parcours.client("admin") as c:
+        def generer(*a, **k):
+            c.post(f"/revision/{r}/supprimer", data={"annuler": "1"}, headers=H)
+            if modifier:
+                c.post(f"/revision/{r}/modifier", data={"demande": "plus court"}, headers=H)
+            raise ErreurAgent("raté")
+        ia(generer)
+        for modifier, attendu in ((False, ("pret", None, None)), (True, ("en_attente", "plus court", None))):
+            db.relancer_revision(r)
+            worker.traiter_revision(None, db.revision(r))
+            x = db.revision(r)
+            assert (x["statut"], x["retouche"], x["erreur"]) == attendu
+
+
+def test_annuler_deux_fois_ne_supprime_pas_la_fiche(cours):
+    """Page pas à jour (demande déjà annulée, ou nouvelle version tout juste arrivée) : « Annuler » ne supprime rien."""
+    r = _prete("fiche", cours, "# Ma fiche")
+    db.relancer_revision(r)
+    with parcours.client("admin") as c:
+        page = c.get(f"/revision/{r}").text
+        assert re.search(rf'/revision/{r}/supprimer"[^>]*><input type="hidden" name="annuler" value="1">', page)
+        for _ in range(2):
+            assert c.post(f"/revision/{r}/supprimer", data={"annuler": "1"}, headers=H).headers["location"] == f"/revision/{r}"
+        assert db.revision(r)["contenu"] == "# Ma fiche"
+        assert c.post(f"/revision/{r}/supprimer", headers=H).headers["location"] == "/reviser"   # « Supprimer » du menu
+    assert db.revision(r) is None
+
+
+def test_refaire_rate_pas_de_coche_de_reussite(cours, ia):
+    r = _prete("fiche", cours, "# Ma fiche")
+    db.relancer_revision(r)
+    assert db.generations(1, [f"r{r}"])["actives"] == [f"r{r}"]
+    ia(_echec)
+    worker.traiter_revision(None, db.revision(r))
+    assert db.generations(1, [f"r{r}"])["finies"] == []
+    db.relancer_revision(r)
+    ia(lambda *a, **k: ("# V2", {}, []))
+    worker.traiter_revision(None, db.revision(r))
+    assert db.generations(1, [f"r{r}"])["finies"] == [f"r{r}"]
+
+
+def _camille() -> int:
+    with db.connect() as c:
+        return c.execute("SELECT id FROM comptes WHERE identifiant = 'camille'").fetchone()["id"]
+
+
+def test_refaire_compte_desactive_garde_la_version_d_avant(cours):
+    camille = _camille()
+    with db.pour_compte(camille):
+        r, neuve = db.creer_revision("fiche", "S", []), db.creer_revision("fiche", "Neuve", [])
+        db.maj_revision(r, "pret", contenu="# A")
+        db.relancer_revision(r)
+    db.maj_compte(camille, actif=False)
+    db.arreter_travaux_comptes_inactifs()
+    x = db.revision(r)
+    assert (x["statut"], x["contenu"], x["erreur"]) == ("pret", "# A", db.COMPTE_INACTIF)
+    assert db.revision(neuve)["statut"] == "erreur"
+
+
+def test_support_de_campagne_relance_seul_arrive_chez_l_admin(cours, ia, monkeypatch):
+    """Compte sans forfait : le programme reste prêt, le support relancé a sa propre demande. Avant, il attendait un
+    accord qu'aucune page ne proposait."""
+    camille, jour = _camille(), dt.date.today()
+    monkeypatch.setattr(worker, "CLAUDE", worker.Garde("Claude"))
+    monkeypatch.setattr(worker.comptes, "peut_demander_claude", lambda i: True)
+    monkeypatch.setattr(worker.agent, "forfait_autorise", lambda: False)
+    with db.pour_compte(camille):
+        k = db.creer_campagne("Bac", "", jour, jour)
+        r = db.creer_revision("fiche", "S", [], campagne_id=k)
+    worker.revisions_en_attente(None)                        # une seule demande pour toute la campagne
+    assert [(d["quoi"], d["id"]) for d in db.demandes_ia()] == [("campagne", k)] and db.nb_demandes_ia() == 1
+    db.decider_demande("campagne", k, True)
+    db.maj_campagne(k, "pret", {"jours": []})
+    db.maj_revision(r, "erreur", erreur="x")
+    db.relancer_campagne(k)
+    worker.revisions_en_attente(None)
+    assert [(d["quoi"], d["id"]) for d in db.demandes_ia()] == [("revision", r)] and db.nb_demandes_ia() == 1
+    ia(lambda *a, **kw: ("# A", {}, []))
+    assert db.decider_demande("revision", r, True)["id"] == r
+    worker.revisions_en_attente(None)
+    assert db.revision(r)["statut"] == "pret"
+    # Campagne redemandée puis refusée pendant qu'un support est refait : sa version d'avant reste lisible
+    db.maj_campagne(k, "erreur", erreur="x")
+    db.relancer_campagne(k)
+    db.relancer_revision(r)
+    worker.revisions_en_attente(None)
+    assert db.decider_demande("campagne", k, False, "non")["id"] == k
+    x = db.revision(r)
+    assert (x["statut"], x["contenu"], x["erreur"]) == ("pret", "# A", "non")
+
+
 def test_quiz_refait_sans_l_ancien_score(cours):
     r = _prete("quiz", cours, "[]")
     db.marquer_fait(r, True, {"bonnes": 9, "total": 10})
@@ -258,6 +352,37 @@ def test_carte_notee_deux_fois_compte_une_fois(cours):
     lue = db.carte(k)
     assert db.maj_carte(k, 4, revision.repetition(lue, 4), lue=lue)
     assert not db.maj_carte(k, 4, revision.repetition(lue, 4), lue=lue) and revues() == 3
+
+
+def test_tout_voir_ne_repond_pas_a_la_place_d_un_autre(cours):
+    """L'admin en « Tout voir » ouvre le quiz ou les cartes d'un élève : ni son score, ni son calendrier, ni la mémoire
+    de l'admin ne changent."""
+    camille = _camille()
+    quiz = [{"question": "Port de SSH ?", "choix": ["22", "23"], "reponse": 0}]
+    with db.pour_compte(camille):
+        r, p = db.creer_revision("quiz", "S", []), db.creer_revision("cartes", "S", [])
+        db.maj_revision(r, "pret", contenu=json.dumps(quiz))
+        db.maj_revision(p, "pret", contenu="[]")
+        db.creer_cartes(p, [{"recto": "RECTO-CAMILLE", "verso": "b"}])
+        carte = db.cartes(p)[0]["id"]
+    with db.connect() as c:
+        c.execute("UPDATE comptes SET tout_voir = true WHERE id = 1")
+    faux = {"bonnes": 0, "total": 1, "ratees": "0"}
+
+    def souvenirs(compte):
+        with db.pour_compte(compte):
+            return [s for s in db.souvenirs(compte) if "Port de SSH" in s["texte"]]
+    with parcours.client("admin") as c:
+        assert c.post(f"/revision/{r}/fait", data=faux, headers=H).status_code == 303
+        assert "RECTO-CAMILLE" not in c.get(f"/cartes/session?paquet={p}").text
+        assert c.post(f"/cartes/{carte}/noter", data={"note": 0}, headers=H).status_code == 403
+    assert db.revision(r)["score"] is None and db.revision(r)["fait_le"] is None and db.carte(carte)["vue_le"] is None
+    assert souvenirs(1) == []
+    with parcours.client("camille") as c:
+        c.post(f"/revision/{r}/fait", data=faux, headers=H)
+        assert "RECTO-CAMILLE" in c.get(f"/cartes/session?paquet={p}").text
+        assert c.post(f"/cartes/{carte}/noter", data={"note": 0}, headers=H).status_code == 303
+    assert db.revision(r)["score"] == {"bonnes": 0, "total": 1} and len(souvenirs(camille)) == 1
 
 
 def test_export_anki_avec_le_titre_des_notes(cours, tmp_path):
