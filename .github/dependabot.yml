@@ -1,5 +1,5 @@
 # Propose chaque mois les mises à jour de dépendances sous forme de PR (testées par la CI avant fusion).
-# Les versions figées volontairement (PostgreSQL 16) sont ignorées : voir les commentaires.
+# Les versions figées volontairement (PostgreSQL 19) sont ignorées : voir les commentaires.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -29,7 +29,8 @@ updates:
     directory: /
     schedule: {interval: monthly}
     ignore:
-      # Changer de version majeure de PostgreSQL demande une migration des données (pg_upgrade)
+      # Changer de version majeure de PostgreSQL demande une conversion des données (infra/postgres/convertir.sh) ; et le
+      # service « conversion » garde exprès la version de l'ancienne base
       - dependency-name: pgvector/pgvector
   - package-ecosystem: github-actions
     directory: /

@@ -181,7 +181,7 @@ def tester(kd, etudes_id: int, maintenant: dt.datetime | None = None, executer=s
         _sql_base_test(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(BASE_TEST)))
         _sql_base_test(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(BASE_TEST)))
         base_creee = True
-        # Sans --exit-on-error : un pg_restore plus récent que la base (client 17+ de l'image, PostgreSQL 16) envoie
+        # Sans --exit-on-error : un pg_restore plus récent que la base (client 17+, base d'avant : PostgreSQL 16) envoie
         # « SET transaction_timeout » qu'elle ne connaît pas. Cette erreur-là est sans effet ; toute autre fait rater.
         p = executer(["pg_restore", "--no-owner", "--no-privileges", "--dbname", BASE_TEST, str(dump)],
                      env=_env(BASE_TEST), capture_output=True, timeout=3600)

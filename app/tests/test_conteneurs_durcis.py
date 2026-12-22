@@ -34,7 +34,7 @@ def _reseaux(bloc: str) -> set[str]:
 
 
 def test_tous_les_services_sont_connus():
-    assert set(SERVICES) == {"permissions", "db", "web", "caddy", "cloudflared", "relais", "worker", "ollama",
+    assert set(SERVICES) == {"permissions", "db", "conversion", "web", "caddy", "cloudflared", "relais", "worker", "ollama",
                              "lecture", "pronote", "maj", "flaresolverr"}
 
 
@@ -81,6 +81,7 @@ def test_reseaux_separes():
     assert "enable_icc" not in COMPOSE
     attendus = {
         "db": {"base"},                                  # jamais Internet, seulement le site et le worker
+        "conversion": {"base"},                          # la base neuve seulement
         "caddy": {"exposition"}, "relais": {"exposition", "cloudflare"},   # ne voient que le site
         "cloudflared": {"cloudflare"},                   # Internet et le relais, jamais le site directement
         "web": {"exposition", "base", "services"},
@@ -106,6 +107,23 @@ def test_permissions_avant_les_services_sans_root():
     assert "umask 002" in SERVICES["worker"]
     for chemin in ("/cache", "/secrets", "/jeton", "/maj", "/tunnel", "/fichiers"):
         assert chemin in script and f":{chemin}" in SERVICES["permissions"]
+
+
+def test_conversion_de_la_base_sans_droits_ni_ecriture_sur_l_ancienne():
+    """Le service qui lit l'ancienne base (PostgreSQL 16) tourne en utilisateur postgres et ne peut pas y écrire."""
+    bloc = SERVICES["conversion"]
+    assert "user: postgres" in bloc and 'restart: "no"' in bloc and "cap_add" not in bloc
+    assert "- pgdata:/var/lib/postgresql/data:ro" in bloc and "./infra/postgres:/postgres:ro" in bloc
+    assert all("- pgdata:" not in SERVICES[n] for n in SERVICES if n != "conversion")
+
+
+def test_client_postgresql_au_moins_aussi_recent_que_la_base():
+    """pg_dump refuse un serveur plus récent que lui : la sauvegarde de nuit s'arrêterait."""
+    serveur = int(re.search(r"image: pgvector/pgvector:pg(\d+)", SERVICES["db"]).group(1))
+    app = (RACINE / "app" / "Dockerfile").read_text()
+    assert int(re.search(r"postgresql-client-(\d+)", app).group(1)) >= serveur
+    ci = (RACINE / ".github" / "workflows" / "tests.yml").read_text()
+    assert f"pgvector/pgvector:pg{serveur}" in ci
 
 
 def test_images_sans_root():
@@ -144,12 +162,13 @@ def test_vu_illisible_lu_par_sa_date(tmp_path, monkeypatch):
         vu.chmod(0o644)
 
 
-def test_tache_permissions_cachee_de_la_sante(tmp_path):
+@pytest.mark.parametrize("tache", ["permissions", "conversion"])
+def test_tache_de_demarrage_cachee_de_la_sante(tmp_path, tache):
     f = tmp_path / "conteneurs.json"
     f.write_text(json.dumps({"le": "2026-12-08T09:00:00+01:00", "ps": [
-        {"Name": "claunote-permissions-1", "Service": "permissions", "State": "exited", "ExitCode": 0},
+        {"Name": f"claunote-{tache}-1", "Service": tache, "State": "exited", "ExitCode": 0},
         {"Name": "claunote-web-1", "Service": "web", "State": "running", "ExitCode": 0}], "stats": []}))
     assert [c["service"] for c in sante.conteneurs(f)["liste"]] == ["web"]
     f.write_text(json.dumps({"le": "x", "ps": [
-        {"Name": "claunote-permissions-1", "Service": "permissions", "State": "exited", "ExitCode": 1}], "stats": []}))
+        {"Name": f"claunote-{tache}-1", "Service": tache, "State": "exited", "ExitCode": 1}], "stats": []}))
     assert "code 1" in sante.conteneurs(f)["liste"][0]["probleme"]   # un échec, lui, se voit
