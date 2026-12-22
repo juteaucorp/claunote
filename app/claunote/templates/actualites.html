@@ -11,6 +11,24 @@ href="{{ x.lien }}" target="_blank" rel="noopener noreferrer"
 href="/actualites/{{ x.id }}/lire"
 {%- endif -%}
 {%- endmacro %}
+{# Un point de « L'essentiel » : ceux du jour et, plus bas, ceux d'avant pas encore lus #}
+{% macro point_essentiel(p, tous_neufs=false) %}
+    {% set icones_genre = {'fuite': 'cadenas_ouvert', 'faille': 'bouclier', 'panne': 'eclair', 'ia': 'etincelle', 'loi': 'balance', 'reseau': 'reseau', 'systeme': 'ecran'} %}
+    {% set urgent = p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list %}
+    <li class="{{ 'alerte' if urgent }} {{ 'lu' if p.lu }} {{ 'repliable' if p.titre }}">
+      <span class="genre-point {{ p.genre or 'info' }}" title="{{ p.genre_nom or 'Actualité' }}{{ ' · urgent' if urgent }}">{{ icone(icones_genre.get(p.genre, 'actualites'), 15) }}{% if urgent %}<span class="lecteur">Urgent</span>{% endif %}</span>
+      {% if p.titre %}
+      <button type="button" class="titre-point" aria-expanded="false"><strong>{{ p.titre }}</strong>{% if p.incident %} <span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span>{% endif %}<span class="chevron">{{ icone('fleche', 14) }}</span></button>
+      <p class="texte-point">{{ p.texte }}</p>
+      {% else %}<p>{{ p.texte }}</p>{% endif %}
+      {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
+      {% if p.explication %}<p class="explication">{{ p.explication }}</p>{% endif %}
+      <div class="sources doux">
+        {% if p.garde %}<span class="garde" title="Pas encore lu : reste ici jusqu'à ta lecture, 48 h au plus">Pas encore lu · {{ p.garde_txt }}</span>{% elif p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
+        {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
+        {% for a in p.liens or p.articles %}{% if a.lien %}<a {{ href_article(a) }} data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
+    </li>
+{% endmacro %}
 {% block contenu %}
 <div class="entete-actu">
   <h1>Actualités</h1>
@@ -100,9 +118,8 @@ href="/actualites/{{ x.id }}/lire"
 
 {% if depuis and not essentiel and depuis.nouveaux %}
 <p class="depuis" id="depuis">
-  {% if depuis.nouveaux %}{{ icone('nouveau', 16) }}<span>Depuis ta visite {{ depuis.le_txt }} :
+  {{ icone('nouveau', 16) }}<span>Depuis ta visite {{ depuis.le_txt }} :
     <strong>{{ depuis.nouveaux }} nouveauté{{ 's' if depuis.nouveaux > 1 }}</strong>{% if depuis.histoires < depuis.nouveaux %} en {{ depuis.histoires }} histoire{{ 's' if depuis.histoires > 1 }}{% endif %}{% if depuis.alertes %} · <strong class="rouge">{{ depuis.alertes }} alerte{{ 's' if depuis.alertes > 1 }}</strong>{% endif %}</span>
-  {% else %}{{ icone('check', 16) }}<span>Rien de neuf depuis ta visite {{ depuis.le_txt }}.</span>{% endif %}
 </p>
 {% endif %}
 
@@ -119,28 +136,23 @@ href="/actualites/{{ x.id }}/lire"
     <span class="doux">{% if depuis and depuis.nouveaux %}<strong>+{{ depuis.nouveaux }}</strong> depuis ta visite · {% endif %}{% if essentiel.nouveau %}<span class="neuf">Mis à jour</span> {% endif %}{{ essentiel.le_txt }}</span>
   </div>
   {% if essentiel.en_bref %}<div class="en-bref"><p>{{ essentiel.en_bref }}</p>
-    <span class="doux">{{ essentiel.points|length }} point{{ 's' if essentiel.points|length > 1 }} · lu en {{ essentiel.lecture or 30 }} s</span></div>{% endif %}
+    {% if essentiel.du_jour %}<span class="doux">{{ essentiel.du_jour|length }} point{{ 's' if essentiel.du_jour|length > 1 }} · lu en {{ essentiel.lecture or 30 }} s</span>{% endif %}</div>{% endif %}
+  {% if essentiel.du_jour %}
+  {# « Nouveau » seulement s'il distingue : tous les points neufs, l'en-tête (« Mis à jour ») suffit #}
+  {% set tous_neufs = essentiel.du_jour|selectattr('nouveau')|list|length == essentiel.du_jour|length %}
   <ol>
-    {% set icones_genre = {'fuite': 'cadenas_ouvert', 'faille': 'bouclier', 'panne': 'eclair', 'ia': 'etincelle', 'loi': 'balance', 'reseau': 'reseau', 'systeme': 'ecran'} %}
-    {# « Nouveau » seulement s'il distingue : tous les points neufs, l'en-tête (« Mis à jour ») suffit #}
-    {% set tous_neufs = essentiel.points|selectattr('nouveau')|list|length == essentiel.points|length %}
-    {% for p in essentiel.points %}
-    {% set urgent = p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list %}
-    <li class="{{ 'alerte' if urgent }} {{ 'lu' if p.lu }} {{ 'repliable' if p.titre }}">
-      <span class="genre-point {{ p.genre or 'info' }}" title="{{ p.genre_nom or 'Actualité' }}{{ ' · urgent' if urgent }}">{{ icone(icones_genre.get(p.genre, 'actualites'), 15) }}{% if urgent %}<span class="lecteur">Urgent</span>{% endif %}</span>
-      {% if p.titre %}
-      <button type="button" class="titre-point" aria-expanded="false"><strong>{{ p.titre }}</strong>{% if p.incident %} <span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span>{% endif %}<span class="chevron">{{ icone('fleche', 14) }}</span></button>
-      <p class="texte-point">{{ p.texte }}</p>
-      {% else %}<p>{{ p.texte }}</p>{% endif %}
-      {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
-      {% if p.explication %}<p class="explication">{{ p.explication }}</p>{% endif %}
-      <div class="sources doux">
-        {% if p.garde %}<span class="garde" title="Pas encore lu : reste ici jusqu'à ta lecture, 48 h au plus">Pas encore lu · {{ p.garde_txt }}</span>{% elif p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
-        {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
-        {% for a in p.liens or p.articles %}{% if a.lien %}<a {{ href_article(a) }} data-lu="{{ a.id }}" title="{{ a.titre }}">{{ a.source }}</a>{% else %}<a href="#a{{ a.id }}">{{ a.source }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
-    </li>
-    {% endfor %}
+    {% for p in essentiel.du_jour %}{{ point_essentiel(p, tous_neufs) }}{% endfor %}
   </ol>
+  {% endif %}
+  {# Points d'avant pas encore lus (48 h au plus) : à part et repliés, ceux du jour restent seuls en haut #}
+  {% if essentiel.anciens %}
+  <details class="anciens">
+    <summary>Pas encore lus · {{ essentiel.anciens|length }}<span class="chevron">{{ icone('fleche', 14) }}</span></summary>
+    <ol>
+      {% for p in essentiel.anciens %}{{ point_essentiel(p) }}{% endfor %}
+    </ol>
+  </details>
+  {% endif %}
   {% if essentiel.a_retenir %}{% set r = essentiel.a_retenir %}
   <div class="a-retenir">
     {{ icone('etudiant', 18) }}
@@ -377,6 +389,14 @@ href="/actualites/{{ x.id }}/lire"
     .essentiel li.repliable:not(.ouvert) > .sources { display: none; }
     .essentiel li.repliable.ouvert .titre-point .chevron { transform: rotate(90deg); }
   }
+  .essentiel .anciens { margin-top: 10px; border-top: 1px solid var(--bord); }
+  .essentiel .anciens summary { display: flex; align-items: center; gap: 8px; min-height: 44px; list-style: none; cursor: pointer; color: var(--doux);
+    font-size: .92rem; }
+  .essentiel .anciens summary::-webkit-details-marker { display: none; }
+  .essentiel .anciens summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .essentiel .anciens summary .chevron { display: inline-flex; transition: transform .2s; }
+  .essentiel .anciens[open] summary .chevron { transform: rotate(90deg); }
+  .essentiel .anciens ol { margin: 4px 0 0; }
   .essentiel .incident-point a { color: var(--texte); text-decoration: none; }
   .essentiel .incident-point .en-direct { margin-right: 4px; vertical-align: 1px; }
   .essentiel .incident-point svg { vertical-align: -2px; }
@@ -430,9 +450,6 @@ href="/actualites/{{ x.id }}/lire"
   .puces { display: flex; flex-wrap: wrap; gap: 6px; }
   .puces a { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-size: .85rem; }
   .puces a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
-  .onglets-page.categories a { font-size: .85rem; padding: 5px 12px; }
-  .onglets-page .compte { font-size: .75rem; color: var(--doux); font-weight: 600; }
-  .onglets-page a.actif .compte { color: inherit; }
   .resultats { font-size: .95rem; }
   .actus mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
   .actus .genre { padding: 0 8px; border-radius: 999px; border: 1px solid var(--bord); font-size: .75rem; line-height: 20px; }
@@ -523,10 +540,11 @@ href="/actualites/{{ x.id }}/lire"
 </style>
 <script>
   // Point du jour sur téléphone : un point s'ouvre (texte, sources) au toucher de son titre
-  document.querySelectorAll(".essentiel .titre-point").forEach((b) => b.addEventListener("click", () => {
-    const li = b.closest("li");
-    b.setAttribute("aria-expanded", String(li.classList.toggle("ouvert")));
-  }));
+  // (écouté sur la page entière : les points remplacés par la mise à jour automatique s'ouvrent aussi)
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".essentiel .titre-point");
+    if (b) b.setAttribute("aria-expanded", String(b.closest("li").classList.toggle("ouvert")));
+  });
   // Image refusée ou introuvable : la place est rendue au texte
   document.addEventListener("error", (e) => {
     if (e.target.classList && e.target.classList.contains("vignette")) e.target.remove();

@@ -156,12 +156,15 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                                    for x in essentiel["points"] if not (x.get("garde") and x["lu"])]
             essentiel = essentiel if essentiel["points"] else None
         if essentiel:
+            # Ceux du jour en haut ; les gardés (pas encore lus) dessous, repliés
+            essentiel["anciens"] = [x for x in essentiel["points"] if x.get("garde")]
+            essentiel["du_jour"] = [x for x in essentiel["points"] if not x.get("garde")]
             essentiel["nouveau"] = bool(precedente and float(p["le"]) > precedente.timestamp())
             for x in essentiel["points"]:   # icône de genre à la place du numéro (forme seulement)
                 x["genre"], x["genre_nom"] = actualites.genre_point(x)
             essentiel["lecture"] = actualites.secondes_de_lecture(
                 [essentiel.get("en_bref")] + [f"{x.get('titre') or ''} {x['texte']} {x.get('explication') or ''}"
-                                              for x in essentiel["points"]])
+                                              for x in essentiel["du_jour"]])
             r = essentiel.pop("a_retenir", None)
             if avec_cours and isinstance(r, dict) and r.get("notion") and r.get("texte"):
                 essentiel["a_retenir"] = {**r, "cours": actualites.cours_lies([r["notion"]]).get(r["notion"])}

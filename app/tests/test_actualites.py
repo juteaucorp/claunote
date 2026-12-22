@@ -714,6 +714,15 @@ def test_notification_du_jour(monkeypatch):
     assert not ac.quotidien(paris(21, 11)) and len(q.notifs) == 1    # worker arrêté à l'heure prévue : pas le soir
 
 
+def test_notification_du_jour_compte_les_points_neufs(monkeypatch):
+    """Les points gardés parce que pas lus datent d'avant : ni comptés ni cités comme infos du jour."""
+    garde = {"texte": "Vieille info.", "ids": [3], "garde": True, "ajoute_le": paris(19, 6).timestamp()}
+    point = {"le": paris(20, 6).timestamp(), "ids": [1, 3], "points": [garde, {"texte": "Fuite chez X.", "ids": [1]}]}
+    q = Quotidien(monkeypatch, {"actualites_point": json.dumps(point)})
+    assert ac.quotidien(paris(20, 8))
+    assert q.notifs[0][1:3] == ("📰 L'essentiel : 1 info du jour", "Fuite chez X.")
+
+
 def test_notification_du_jour_jamais_avec_un_point_perime(monkeypatch):
     """Claude en échec ce matin : l'essentiel d'il y a 30 h n'est pas annoncé comme celui du jour."""
     p = Point(monkeypatch, [carte(1), carte(2)], {"actualites_point": json.dumps(
@@ -1127,12 +1136,60 @@ def test_page_coup_d_oeil(client, monkeypatch):
         return client.get("/actualites").text
     t = avec_garde(time.time() - 30 * 3600)
     assert "<strong>Faille Y</strong>" in t and "Pas encore lu · d" in t and "2 points · " not in t
+    # … à part, dans un bloc replié sous ceux du jour
+    assert "Pas encore lus · 1<" in t and '<details class="anciens">' in t
+    assert t.index("<strong>Fuite X</strong>") < t.index('<details class="anciens">') < t.index("<strong>Faille Y</strong>")
     assert "<strong>Faille Y</strong>" not in avec_garde(time.time() - 49 * 3600)
     monkeypatch.setattr(db, "articles_par_ids", lambda ids: [
         {"id": i, "titre": "F", "lien": f"https://ex.fr/{i}", "lu": i == 2, "alerte": False, "source": "Ex",
          "cree_le": MAINTENANT} for i in ids])
     t = avec_garde(time.time() - 3600)
     assert "<strong>Fuite X</strong>" in t and "<strong>Faille Y</strong>" not in t
+    assert '<details class="anciens">' not in t   # plus rien à montrer : pas de bloc vide
+
+
+def _page_essentiel(client, monkeypatch, point, lus=()):
+    monkeypatch.setattr(db, "articles", lambda *x, **k: ([], 0))
+    monkeypatch.setattr(db, "sujets", lambda **k: [])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [
+        {"id": i, "titre": "F", "lien": f"https://ex.fr/{i}", "lu": i in lus, "alerte": False, "source": "Ex",
+         "cree_le": MAINTENANT} for i in ids])
+    client.etat["actualites_point"] = json.dumps(point)
+    return client.get("/actualites").text
+
+
+def test_essentiel_point_garde_part_des_un_article_lu(client, monkeypatch):
+    """Un point gardé part dès qu'UN de ses articles est lu ; un point du jour n'est grisé que si tous le sont."""
+    import time
+    point = {"le": time.time(), "ids": [1, 2, 3, 4], "points": [
+        {"titre": "Du jour", "texte": "a", "ids": [1, 2]},
+        {"titre": "Gardé entamé", "texte": "b", "ids": [2, 3], "garde": True, "ajoute_le": time.time() - 3600},
+        {"titre": "Gardé intact", "texte": "c", "ids": [3, 4], "garde": True, "ajoute_le": time.time() - 3600}]}
+    t = _page_essentiel(client, monkeypatch, point, lus=(2,))
+    assert "Gardé entamé" not in t and "Gardé intact" in t and "Pas encore lus · 1<" in t
+    assert t[:t.index("<strong>Du jour")].rsplit("<li class=", 1)[1].split('"')[1].split() == ["repliable"]   # pas « lu »
+
+
+def test_essentiel_perime_sans_la_phrase_du_jour(client, monkeypatch):
+    """Plus de 36 h : il ne reste que les points gardés, sans la phrase, le compte ni la notion du jour d'alors."""
+    import time
+    le = time.time() - ac.POINT_AFFICHE - 60
+    point = {"le": le, "ids": [1, 2], "en_bref": "Grosse journée.", "a_retenir": {"notion": "RGPD", "texte": "72 h."},
+             "points": [{"titre": "Périmé", "texte": "a", "ids": [1]},
+                        {"titre": "Pas lu", "texte": "b", "ids": [2], "garde": True, "ajoute_le": time.time() - 40 * 3600}]}
+    t = _page_essentiel(client, monkeypatch, point)
+    assert "<strong>Pas lu</strong>" in t and "<strong>Périmé</strong>" not in t
+    assert "Grosse journée." not in t and "Pour tes cours" not in t and "lu en" not in t
+    t = _page_essentiel(client, monkeypatch, {**point, "le": time.time()})   # le même, frais : tout y est
+    assert "Grosse journée." in t and "Pour tes cours" in t and "1 point · lu en" in t   # le gardé n'est pas compté
+
+
+def test_essentiel_points_gardes_sans_plafond(client, monkeypatch):
+    import time
+    t = _page_essentiel(client, monkeypatch, {"le": time.time(), "ids": [1], "points": [
+        {"titre": f"Gardé {i}", "texte": "x", "ids": [i], "garde": True, "ajoute_le": time.time() - 3600} for i in range(1, 31)]})
+    assert "Pas encore lus · 30<" in t and all(f"<strong>Gardé {i}</strong>" in t for i in range(1, 31))
 
 
 def test_histoire_lue(client, monkeypatch):
