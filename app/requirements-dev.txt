@@ -10,5 +10,7 @@ hypothesis==6.177.1
 pytest-playwright==0.10.0
 # Failles connues dans les dépendances : pip-audit -r requirements.txt
 pip-audit==2.10.1
+# Versions du service lecture résolues pour pip-audit, sans rien installer (.github/workflows/tests.yml)
+uv==0.11.32
 # Code Python risqué (shell, SQL construit à la main…) : bandit -r claunote -ll -b bandit-base.json
 bandit==1.9.4
