@@ -38,12 +38,23 @@ from psycopg import sql
 from claunote import anki, db, notes as notes_mod, rangement
 
 # Colonnes jamais exportées : techniques (index de recherche, vecteurs) ou secrètes
-EXCLUES = {"recherche", "embedding", "hash", "etag", "modifie", "generation", "tout_voir"}
+EXCLUES = {"recherche", "embedding", "hash", "etag", "modifie", "generation", "tout_voir", "presence"}
 COMPTE_CHAMPS = ("id", "identifiant", "nom", "role", "droits", "cree_le", "connecte_le", "expire_le",
                  "conditions_version", "conditions_le")
 # Tables avec une colonne compte_id, exportées brutes dans donnees.json (en plus des fichiers lisibles)
 TABLES = ("documents", "notes", "revisions", "cartes", "revues_cartes", "reponses_quiz", "campagnes", "conversations", "messages",
-          "pronote_notes", "pronote_periodes", "pronote_evenements", "formations", "matieres_publiques", "sujets", "flux")
+          "pronote_notes", "pronote_periodes", "pronote_evenements", "formations", "matieres_publiques", "sujets", "flux",
+          "souvenirs", "notes_versions", "supprimes", "pronote_documents", "matieres_regles", "matieres_distinctes", "sensibles")
+# Tables d'un compte laissées de côté, et pourquoi. Une nouvelle table va dans l'une des deux listes (test_export.py).
+HORS_EXPORT = {
+    "duels": "ajoutés à part (deux joueurs, pas de compte_id)", "articles": "les favoris seulement, ajoutés à part",
+    "pieces_jointes": "ajoutées à part, avec leurs fichiers",
+    "passages": "morceaux des cours, pour la recherche", "sens_articles": "vecteurs, pour la recherche",
+    "depots": "file de travail", "decoupages": "file de travail", "import_fichiers": "file de travail",
+    "import_lots": "file de travail", "notifications": "file d'envoi", "appels_ia": "mesure technique du forfait",
+    "erreurs": "pannes du site", "incidents_suivis": "pannes suivies", "invitations": "jetons",
+    "abonnements_push": "adresses techniques des appareils", "cles_acces": "clés de connexion", "totp_admin": "secret 2FA",
+}
 
 
 def _propre(ligne: dict) -> dict:
@@ -69,7 +80,9 @@ def collecter(compte_id: int) -> dict:
         ordres = {"documents": "id", "notes": "id", "revisions": "id", "cartes": "revision_id, id",
                   "revues_cartes": "id", "reponses_quiz": "id", "campagnes": "id", "conversations": "id", "messages": "conversation_id, id",
                   "pronote_notes": "le", "pronote_periodes": "ordre", "pronote_evenements": "", "formations": "niveau",
-                  "matieres_publiques": "niveau, matiere", "sujets": "id", "flux": "id"}
+                  "matieres_publiques": "niveau, matiere", "sujets": "id", "flux": "id",
+                  "souvenirs": "id", "notes_versions": "note_id, id", "supprimes": "id", "pronote_documents": "le",
+                  "matieres_regles": "niveau, source", "matieres_distinctes": "niveau, a, b", "sensibles": "id"}
         for t in TABLES:
             try:
                 d[t] = _lignes(c, t, compte_id, ordres[t])
@@ -80,6 +93,9 @@ def collecter(compte_id: int) -> dict:
             "WHERE compte_id = %s AND favori ORDER BY publie_le DESC", (compte_id,)).fetchall()]
         d["pieces_jointes"] = [dict(r) for r in c.execute(
             "SELECT * FROM pieces_jointes WHERE compte_id = %s ORDER BY id", (compte_id,)).fetchall()]
+    for s in d["supprimes"]:   # l'élément supprimé et ce qui partait avec lui : mêmes colonnes retirées qu'ailleurs
+        s["lignes"] = [{**x, "ligne": _propre(x.get("ligne") or {})} for x in s["lignes"]]
+    d["duels"] = [_propre(r) for r in db.duels_du_compte(compte_id, limite=None)]
     d["profil"] = _profil(compte_id)
     return d
 

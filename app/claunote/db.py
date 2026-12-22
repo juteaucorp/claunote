@@ -19,6 +19,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from claunote import jsonrapide
+from claunote.duel import DECOMPTE, EXPIRE_INVITATION, REVELATION
 
 jsonrapide.installer_psycopg()   # colonnes json/jsonb lues et écrites par orjson
 
@@ -4380,7 +4381,7 @@ def duel(duel_id: int, compte_id: int):
                          (duel_id, compte_id)).fetchone()
 
 
-def duels_du_compte(compte_id: int, limite: int = 30):
+def duels_du_compte(compte_id: int, limite: int | None = 30):
     with sans_compte(), connect() as c:
         return c.execute(_q("{_DUEL} WHERE %s IN (d.createur_id, d.adversaire_id) ORDER BY d.cree_le DESC, d.id DESC "
                             "LIMIT %s", _DUEL=sql.SQL(_DUEL)), (compte_id, limite)).fetchall()
@@ -4389,9 +4390,14 @@ def duels_du_compte(compte_id: int, limite: int = 30):
 def nb_duels_a_jouer(compte_id: int) -> int:
     """Défis reçus pas encore acceptés, et duels prêts ou en cours (pastille, carte sur Réviser)."""
     with sans_compte(), connect() as c:
-        return c.execute("SELECT count(*) AS n FROM duels WHERE (adversaire_id = %s AND statut = 'invite') "
-                         "OR (%s IN (createur_id, adversaire_id) AND statut IN ('pret', 'en_cours'))",
-                         (compte_id, compte_id)).fetchone()["n"]
+        return c.execute(
+            """SELECT count(*) AS n FROM duels
+               WHERE (((adversaire_id = %(k)s AND statut = 'invite') OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'pret'))
+                      AND cree_le > now() - make_interval(secs => %(expire)s))
+                  OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'en_cours'
+                      AND debut_ms + 1000 * (%(decompte)s + jsonb_array_length(questions) * (duree + %(revelation)s))::bigint
+                          > extract(epoch FROM now()) * 1000)""",
+            {"k": compte_id, "expire": EXPIRE_INVITATION, "decompte": DECOMPTE, "revelation": REVELATION}).fetchone()["n"]
 
 
 def changer_statut_duel(duel_id: int, avant: tuple[str, ...], apres: str, debut_ms: int | None = None) -> bool:

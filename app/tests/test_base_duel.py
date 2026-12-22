@@ -45,3 +45,18 @@ def test_defis_sans_suite_expirent(base):  # noqa: F811
         c.execute("UPDATE duels SET cree_le = now() - interval '2 hours'")
     assert db.expirer_duels(1800) == 1
     assert db.duel(d, 1)["statut"] == "expire" and db.duel(joue, 1)["statut"] == "en_cours"
+
+
+def test_pastille_sans_les_duels_perimes(base):  # noqa: F811
+    """Le statut ne change qu'en ouvrant le duel : la pastille ne doit pas attendre ça pour s'éteindre."""
+    import time
+    camille = db.creer_compte("camille", "h", "invite", ["reviser"])
+    maintenant = int(time.time() * 1000)
+    en_cours = db.creer_duel(1, camille, None, "Ports", QUESTIONS, 20)
+    db.changer_statut_duel(en_cours, ("invite",), "en_cours", debut_ms=maintenant)
+    defi = db.creer_duel(1, camille, None, "Ports", QUESTIONS, 20)
+    assert db.nb_duels_a_jouer(camille) == 2 and db.nb_duels_a_jouer(1) == 1
+    with db.connect() as c:
+        c.execute("UPDATE duels SET cree_le = now() - interval '31 minutes' WHERE id = %s", (defi,))
+        c.execute("UPDATE duels SET debut_ms = %s WHERE id = %s", (maintenant - 60_000, en_cours))   # 5 + 1 × (20 + 5) s
+    assert db.nb_duels_a_jouer(camille) == 0 and db.nb_duels_a_jouer(1) == 0
