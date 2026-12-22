@@ -63,7 +63,8 @@
       menu.classList.toggle("en-haut", bas.bottom > innerHeight - h - 130 && bas.top < innerHeight && haut > h + 190);
       return;
     }
-    const x = Math.min(Math.max(12, bas.right - l / 2), document.documentElement.clientWidth - l - 12);
+    const bord = (r.startContainer.parentElement.closest(".transcription") || document.body).getBoundingClientRect().left;
+    const x = Math.min(Math.max(12, bord, bas.right - l / 2), document.documentElement.clientWidth - l - 12);
     let y = bas.bottom + 8;
     if (y + h > innerHeight - 12) y = haut - h - 8 > 70 ? haut - h - 8 : Math.max(76, innerHeight - h - 16);
     menu.style.left = `${x + scrollX}px`;

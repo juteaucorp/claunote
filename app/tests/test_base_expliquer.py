@@ -119,6 +119,7 @@ def test_cours_d_un_autre_compte(demo, cours, claude):  # noqa: F811
         r = _expliquer(c, cours[0])
         assert r.status_code == 303
         conv = _conv(r)
+        claude()   # la première réponse d'abord : l'ordre des deux compte
         c.post("/demander", data={"question": "Et après ?", "conversation": conv}, headers=H)
         recus = claude()
     with db.pour_compte(demo["camille"]):

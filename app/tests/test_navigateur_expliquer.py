@@ -72,6 +72,7 @@ def test_souris_expliquer(page, cours):  # noqa: F811
     expect(menu.get_by_role("button", name="Expliquer")).to_be_focused()
     page.keyboard.press("Enter")
     page.wait_for_url("**/demander/*")
+    assert "$" not in page.locator("h1").first.inner_text()   # formule lisible dans le titre
     expect(page.locator(".msg.eleve blockquote .math")).to_have_count(1)   # la formule, pas son texte écrit trois fois
     expect(page.locator(".msg.reponse .texte")).to_contain_text("multiplication", timeout=10000)
     with db.connect() as c:
@@ -103,6 +104,14 @@ def test_doigt_carte_preremplie(page, cours):  # noqa: F811
         k = c.execute("SELECT k.*, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id WHERE k.a_la_main").fetchall()
     assert [(x["recto"], x["verso"], x["reperes"][x["source"]]) for x in k] == [("La raison est constante.", "q", cours)]
     assert tel.evaluate("document.documentElement.scrollWidth") <= 390
+    # Saisie en série : une carte au recto très long, listée dessous, n'élargit pas la page
+    tel.goto("/cartes/nouvelle")
+    tel.fill("#carte-recto", "Un recto assez long pour dépasser la largeur d'un téléphone " * 3)
+    tel.fill("#carte-verso", "x")
+    tel.locator("[data-carte-main] .principal").tap()
+    expect(tel.locator(".cartes-ajoutees li")).to_be_visible()
+    assert tel.evaluate("document.documentElement.scrollWidth") <= 390
+    assert tel.locator("#carte-recto").bounding_box()["width"] < 370
 
 
 def test_passage_long_au_verso_brouillon_garde(page, cours):  # noqa: F811

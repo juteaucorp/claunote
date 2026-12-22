@@ -34,7 +34,7 @@
   <div class="cartes-ajoutees" hidden><strong>Ajoutées à l'instant</strong><ul class="lignes"></ul></div>
 </form>
 <style>
-  .saisie-carte { display: grid; gap: 6px; margin: 0; }
+  .saisie-carte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; }
   .saisie-carte > label { font-weight: 600; margin-top: 6px; }
   .saisie-carte label .doux { font-weight: 400; margin-left: 4px; }
   .saisie-carte textarea, .saisie-carte select, .saisie-carte input { width: 100%; }
@@ -48,7 +48,8 @@
   .etat-carte { margin: 4px 0 0; min-height: 1.5em; }
   .etat-carte.alerte { font-weight: 600; }
   .cartes-ajoutees li { align-items: center; padding: 6px 0; }
-  .cartes-ajoutees .corps { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cartes-ajoutees { min-width: 0; }
+  .cartes-ajoutees .corps { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cartes-ajoutees .fin { display: flex; gap: 6px; align-items: center; }
   @media (pointer: coarse) { .clavier-carte { display: none; } }
 </style>

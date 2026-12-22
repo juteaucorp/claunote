@@ -919,7 +919,7 @@ def poser_question(request: Request, question_: str = Form("", alias="question")
         niveau, _, matiere = portee.partition("|")
         if extrait:   # dans la matière du cours, comme « Poser une question » sur sa page
             niveau, matiere = extrait.pop("ou")
-        titre = f"Explique : {extrait['texte']}" if extrait and q == question.EXPLIQUER else q
+        titre = f"Explique : {formules.en_ligne_texte(extrait['texte'])}" if extrait and q == question.EXPLIQUER else q
         conv = db.conversation(db.creer_conversation(question.titre(titre), niveau, matiere))
     elif extrait:
         extrait.pop("ou")

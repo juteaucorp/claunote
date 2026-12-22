@@ -33,7 +33,8 @@
   {# Au doigt : en bas, au-dessus des onglets. Le menu d'iOS (Copier…) colle à la sélection, celui-ci n'y touche pas #}
   .menu-passage.au-doigt { position: fixed; left: 12px; right: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); width: auto; max-width: 480px; margin: 0 auto; }
   .menu-passage.au-doigt > form, .menu-passage.au-doigt > button { flex: 1 1 auto; }
-  .menu-passage.au-doigt button { width: 100%; padding-inline: 10px; }
+  .menu-passage.au-doigt button { padding-inline: 10px; }
+  .menu-passage.au-doigt form button { width: 100%; }
   @media (max-width: 1000px) { .menu-passage.au-doigt { bottom: calc(84px + env(safe-area-inset-bottom)); } }
   .menu-passage.au-doigt.en-haut { bottom: auto; top: calc(66px + env(safe-area-inset-top)); }
   .fenetre-carte { border: 0; padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px; width: min(560px, calc(100vw - 24px)); max-width: none;
