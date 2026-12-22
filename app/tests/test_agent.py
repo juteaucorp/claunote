@@ -495,6 +495,23 @@ def test_appel_claude_avec_les_interdits(monkeypatch, tmp_path):
     cmd = vus[0]
     assert cmd[cmd.index("--settings") + 1] == agent.REGLAGES_CLAUDE
     assert "Bash" in cmd[cmd.index("--disallowedTools") + 1].split(",")
+    # Seulement les outils demandés : un nouvel outil de Claude Code n'arrive pas tout seul
+    assert cmd[cmd.index("--tools") + 1] == "Read" and "--strict-mcp-config" in cmd
+    with agent.forfait(True):
+        agent.appeler_claude("x", tmp_path)   # tri d'articles : aucun outil
+        agent.appeler_claude("x", tmp_path, outils=["WebSearch"])   # texte d'un autre compte : aucune page ouverte
+    assert [c[c.index("--tools") + 1] for c in vus[1:]] == ["", "WebSearch"]
+
+
+def test_essai_du_jeton_claude_sans_les_secrets(monkeypatch):
+    from claunote import reglages
+    vus = {}
+    monkeypatch.setenv("POSTGRES_PASSWORD", "mdp")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "facture")
+    monkeypatch.setattr(reglages.subprocess, "run", lambda cmd, env, **k: vus.update(env) or
+                        subprocess.CompletedProcess(cmd, 0, stdout="OK", stderr=""))
+    assert reglages.tester_claude("sk-ant-oat-neuf")[0] and vus["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat-neuf"
+    assert not {"POSTGRES_PASSWORD", "ANTHROPIC_API_KEY"} & set(vus)
 
 
 def test_sonnet_et_haiku_par_leur_dernier_identifiant(claude, tmp_path):

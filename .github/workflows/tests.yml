@@ -63,6 +63,13 @@ jobs:
       # n'appellent jamais ImageMath (tests/test_dependances.py). À retirer dès qu'un Pillow corrigé sort.
       - run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
         working-directory: app
+      # Service lecture (autre Python, PyTorch figé dans son Dockerfile) : versions résolues sans rien installer, puis vérifiées
+      - run: |
+          pip install uv -c requirements-dev.txt
+          { cat ../lecture/requirements.txt; grep -oE 'torch(vision)?==[0-9.]+' ../lecture/Dockerfile; } > /tmp/lecture.in
+          uv pip compile -q --python-version 3.14 --python-platform linux /tmp/lecture.in -o /tmp/lecture.txt
+          pip-audit -r /tmp/lecture.txt --no-deps --disable-pip --progress-spinner off --ignore-vuln CVE-2026-137940
+        working-directory: app
       - run: bandit -r claunote -q -ll -b bandit-base.json
         working-directory: app
   pronote:

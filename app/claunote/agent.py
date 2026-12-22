@@ -370,7 +370,11 @@ def appeler_claude(prompt: str, cwd: Path, outils: list[str] | None = None,
     plafond.verifier()
     prompt = profil.adapter(prompt, tache)   # son parcours et, pour une création, son profil (profil.py)
     cmd = ["claude", "-p", prompt, "--output-format", "json", "--model", modeles.identifiant(modele),
-           "--settings", REGLAGES_CLAUDE, "--disallowedTools", ",".join(OUTILS_INTERDITS)]
+           "--settings", REGLAGES_CLAUDE, "--disallowedTools", ",".join(OUTILS_INTERDITS),
+           # Seulement les outils demandés (aucun : ""), et aucun serveur MCP ni connecteur du compte claude.ai (mails,
+           # fichiers…). Une liste d'interdits ne suffit pas : l'image prend la dernière version de Claude Code, avec ses
+           # nouveaux outils (publier une page, lancer une commande en fond…), qu'un document piégé demanderait.
+           "--tools", ",".join(outils or []), "--strict-mcp-config", "--permission-mode", "default"]
     if modele == "opus" and not modeles.obligatoire(tache):
         cmd += ["--fallback-model", modeles.identifiant("sonnet")]  # Opus surchargé : Sonnet prend le relais (sauf création de contenu)
     if outils:

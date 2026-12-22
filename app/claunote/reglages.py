@@ -302,8 +302,8 @@ def creer_dossiers_kdrive(jeton: str, drive_id: str) -> tuple[int, int]:
 
 def tester_claude(jeton: str) -> tuple[bool, str]:
     """Le plus petit appel possible (Haiku, une ligne) avec ce jeton. Aucun crédit acheté, jamais de clé API."""
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    env["CLAUDE_CODE_OAUTH_TOKEN"] = jeton
+    from claunote.agent import env_claude   # import tardif : agent lit les réglages
+    env = {**env_claude(), "CLAUDE_CODE_OAUTH_TOKEN": jeton}   # jamais les autres secrets de .env
     try:
         p = subprocess.run(["claude", "-p", "Réponds seulement : OK", "--model", modeles.identifiant("haiku"),
                             "--output-format", "text"],

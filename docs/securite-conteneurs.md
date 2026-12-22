@@ -12,7 +12,7 @@ Tout est dans `docker-compose.yml` et les `Dockerfile`, verrouillé par `app/tes
 | Ressources bornées | `pids_limit` partout. Pas de limite de mémoire dure : une analyse tuée en plein milieu (OOM) coûterait plus qu'elle ne protège. |
 | Réseaux cloisonnés | voir le schéma en tête de `docker-compose.yml` : `base` et `services` sans Internet ; la base ne voit que le site et le worker ; Caddy et cloudflared ne voient que le site. |
 | Ports | publiés sur `BIND_ADDR` (IP du VPN), jamais `0.0.0.0`. |
-| Pas de socket Docker monté | sauf **maj** : il reconstruit et redémarre les services, ce qui demande le socket (équivalent root sur la VM). Il n'exécute que 4 actions fixes (`infra/maj/boucle.sh`) et écrit dans `/maj` sans suivre de lien (`infra/maj/sur.sh`). |
+| Pas de socket Docker monté | sauf **maj** : il reconstruit et redémarre les services, ce qui demande le socket (équivalent root sur la VM). Il n'exécute que 4 actions fixes (`infra/maj/boucle.sh`) et écrit dans `/maj` sans suivre de lien (`infra/maj/sur.sh`). `/maj` est à root et « collant » (1777) : le site y dépose ses demandes, sans pouvoir remplacer un fichier du service maj, ni lire les copies de la base (`infra/permissions.sh`). |
 
 ## Service « permissions »
 
