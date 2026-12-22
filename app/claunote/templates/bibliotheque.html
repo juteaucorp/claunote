@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
+{% from "_matieres_lignes.html" import lignes %}
 {% block titre %}Cours{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
-<h1>Cours</h1>
+<div class="tete-cours"><h1>Cours</h1>
+  {% if peut('deposer') %}<a class="bouton principal" href="/deposer">{{ icone('deposer', 18) }} Ajouter</a>{% endif %}</div>
 {% set attente = nb_a_verifier() %}
 {% if attente %}
 <a class="carte accent ligne-alerte" href="/a-verifier"><strong>{{ attente }} document{{ 's' if attente > 1 }} à vérifier</strong> ›</a>
@@ -15,75 +17,47 @@
 {% if not niveaux and not niveaux_autres %}
 <div class="carte vide"><span class="vide-icone">{{ icone('cours', 26) }}</span>
   <p><strong>Aucun cours pour l’instant.</strong></p>
-  <p class="doux">Dépose des scans ici, ou dans <code>Etudes/inbox</code> sur kDrive : je les lis et je les range.</p>
-  <a class="bouton principal" href="/deposer">Ajouter des documents</a></div>
+  <p class="doux">{% if peut('deposer') %}Dépose des scans ici{% if est_admin() %}, ou dans <code>Etudes/inbox</code> sur kDrive{% endif %} : je les lis et je les range.{% else %}Les cours que les autres comptes rendent publics arriveront ici.{% endif %}</p>
+  {% if peut('deposer') %}<a class="bouton principal" href="/deposer">Ajouter des documents</a>{% endif %}</div>
 {% endif %}
-{% if niveaux %}
-<a class="carte ligne-alerte lien-carte-notions" href="/bibliotheque/carte">{{ icone('carte_mentale', 20) }} <span><strong>Carte des notions</strong>
-  <span class="doux">· tes cours reliés d'une année à l'autre</span></span> ›</a>
-{% endif %}
-{% if nb_hors_cours %}
-<p class="doux ligne-icone">{{ icone('dossier', 18) }} <a href="/hors-cours">Hors cours</a> · {{ nb_hors_cours }} document{{ 's' if nb_hors_cours > 1 }} rangé{{ 's' if nb_hors_cours > 1 }} à part</p>
-{% endif %}
-{% for niveau in niveaux %}
-<h2>{{ niveau }}</h2>
-<div class="grille">
-  {% for matiere, types in arbre[niveau].items() %}
-  <div class="carte">
-    <div class="tete-matiere"><strong>{{ matiere }}</strong></div>
-    <div class="pastilles">
-      {% for t in types %}
-      <a href="/liste?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}&type={{ t.type|urlencode }}">{{ t.type }} · {{ t.n }}</a>
-      {% endfor %}
-      {% if tags_par_matiere[(niveau, matiere)] %}<a class="pastille-tags" href="/liste?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}" title="Tous ses cours, filtrés par tag">{{ icone('tag', 14) }} Tags · {{ tags_par_matiere[(niveau, matiere)] }}</a>{% endif %}
-      {% if notes_matiere[(niveau, matiere)] %}<a class="pastille-notes" href="/bibliotheque/notes?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}">{{ icone('notes', 14) }} Notes · {{ notes_matiere[(niveau, matiere)] }}</a>{% endif %}
-    {% if partage %}{% set pub = (niveau, matiere) in publiques %}
-    <form method="post" action="/bibliotheque/visibilite" class="vis-matiere"><input type="hidden" name="niveau" value="{{ niveau }}"><input type="hidden" name="matiere" value="{{ matiere }}">
-      <button name="valeur" value="{{ 'prive' if pub else 'public' }}" class="pastille-vis {{ 'publique' if pub }}" title="{{ 'Publique : les autres comptes lisent ses cours (sans les modifier). Cliquer pour la rendre privée.' if pub else 'Privée : toi seul. Cliquer pour la rendre publique : les autres comptes liront ses cours, sans les modifier.' }}" aria-label="{{ 'Matière publique, rendre privée' if pub else 'Matière privée, rendre publique' }}">{{ icone('public' if pub else 'prive', 13) }} {{ 'Publique' if pub else 'Privée' }}</button></form>{% endif %}
-    </div>
-  </div>
-  {% endfor %}
-</div>
-{% endfor %}
+{{ lignes(niveaux) }}
 {% if niveaux_autres %}
 <h2 class="titre-partages">{{ icone('public', 18) }} Cours publics des autres <span class="pastille-vis">Lecture seule</span></h2>
-{% for niveau in niveaux_autres %}
-<h3>{{ niveau }}</h3>
-<div class="grille">
-  {% for matiere, types in autres[niveau].items() %}
-  <div class="carte carte-partagee">
-    <div class="tete-matiere"><strong>{{ matiere }}</strong>{% set auteurs = types|map(attribute='auteurs')|sum(start=[])|unique(case_sensitive=true)|sort %}{% if auteurs %}<span class="doux petit-texte">{{ auteurs|join(', ') }}</span>{% endif %}</div>
-    <div class="pastilles">
-      {% for t in types %}
-      <a href="/partages/liste?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}&type={{ t.type|urlencode }}">{{ t.type }} · {{ t.n }}</a>
-      {% endfor %}
-      {% if notes_matiere[(niveau, matiere)] and matiere not in arbre.get(niveau, {}) %}<a class="pastille-notes" href="/bibliotheque/notes?niveau={{ niveau|urlencode }}&matiere={{ matiere|urlencode }}">{{ icone('notes', 14) }} Notes · {{ notes_matiere[(niveau, matiere)] }}</a>{% endif %}
-    </div>
-  </div>
-  {% endfor %}
+{{ lignes(niveaux_autres, True, not niveaux) }}
+{% endif %}
+{% if niveaux or nb_hors_cours %}
+<div class="carte lignes-matieres pied-cours">
+  {% if niveaux %}<a href="/bibliotheque/carte">{{ icone('carte_mentale', 20) }} <span class="corps"><strong>Carte des notions</strong> <span class="doux">tes cours reliés d'une année à l'autre</span></span><span class="chevron">{{ icone('fleche', 16) }}</span></a>{% endif %}
+  {% if nb_hors_cours %}<a href="/hors-cours">{{ icone('dossier', 20) }} <span class="corps"><strong>Hors cours</strong> <span class="doux">{{ nb_hors_cours }} document{{ 's' if nb_hors_cours > 1 }} rangé{{ 's' if nb_hors_cours > 1 }} à part</span></span><span class="chevron">{{ icone('fleche', 16) }}</span></a>{% endif %}
 </div>
-{% endfor %}
 {% endif %}
 <style>
+  .tete-cours { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .tete-cours h1 { margin: 4px 0; }
+  .tete-cours .bouton { display: inline-flex; align-items: center; gap: 6px; }
   .titre-partages { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 28px; }
   .titre-partages .pastille-vis { font-size: .78rem; }
   .carte-partagee { border-style: dashed; }
-  .petit-texte { font-size: .8rem; }
   .ligne-alerte { display: block; padding: 10px 16px; color: inherit; text-decoration: none; }
-  /* Les auteurs sous le nom, jamais à côté : il garde toute la largeur et n'est plus coupé en plein mot */
-  .tete-matiere { display: grid; gap: 2px; }
-  .tete-matiere > * { min-width: 0; overflow-wrap: anywhere; }
-  /* Public ou privé : en bas à droite de la carte, sur la ligne des types. Le nom de la matière garde toute la
-     largeur (grille à 3-4 colonnes sur PC : la pastille ne le coupe plus en colonne étroite ni ne flotte au milieu) */
-  .grille > .carte { display: flex; flex-direction: column; }
-  .carte > .pastilles { display: flex; flex-wrap: wrap; align-items: center; margin-top: auto; }
-  .vis-matiere { margin: 6px 0 0 auto; }
-  .pastilles a.pastille-notes, .pastilles a.pastille-tags { display: inline-flex; align-items: center; gap: 5px; }
-  .pastille-notes svg { flex: none; }
-  .pastille-vis { display: inline-block; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-doux);
+  .carte.lignes-matieres { padding: 4px 0; overflow: hidden; }
+  .lignes-matieres > a { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 7px 14px 7px 18px; color: var(--texte); text-decoration: none; }
+  .lignes-matieres > a + a { border-top: 1px solid var(--bord); }
+  .lignes-matieres > a:hover { background: var(--fond-doux); }
+  .lignes-matieres .corps { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+  .lignes-matieres .corps strong, .lignes-matieres .corps .doux { display: block; }
+  .lignes-matieres svg { flex: none; color: var(--doux); }
+  .chevron { flex: none; display: inline-flex; color: var(--doux); }
+  .annee-repliee { margin: 0 0 12px; }
+  .annee-repliee > summary { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 14px 6px 18px; list-style: none; border: 1px solid var(--bord);
+    border-radius: 14px; background: var(--carte); color: var(--texte); }
+  .annee-repliee > summary::-webkit-details-marker { display: none; }
+  .annee-repliee > summary .chevron { margin-left: auto; transition: transform .2s; }
+  .annee-repliee[open] > summary .chevron { transform: rotate(90deg); }
+  .annee-repliee[open] > summary { margin-bottom: 8px; }
+  .pied-cours { margin-top: 24px; }
+  .pastille-vis { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--bord); background: var(--fond-doux);
                   color: var(--doux); font-size: .8rem; font-weight: 500; white-space: nowrap; }
-  button.pastille-vis:hover { border-color: var(--accent); color: var(--accent-fonce); }
   .pastille-vis.publique { background: var(--accent-pale); border-color: var(--accent); color: var(--accent-fonce); }
-  .legende-vis .pastille-vis { font-size: .78rem; }
+  .pastille-vis.publique svg { color: inherit; }
 </style>
 {% endblock %}

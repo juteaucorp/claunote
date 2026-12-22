@@ -72,7 +72,7 @@ def test_page_du_cours_montre_et_modifie_les_tags(client, monkeypatch):
     r = client.get("/doc/1")
     assert r.status_code == 200
     assert 'href="/liste?niveau=BTS1&amp;matiere=R%C3%A9seaux&amp;tag=VPN"' in r.text
-    assert "Modifier les tags" in r.text and 'data-tag="Cybersécurité"' in r.text
+    assert 'action="/doc/1/tags"' in r.text and 'data-tag="Cybersécurité"' in r.text
     poses = []
     monkeypatch.setattr(db, "poser_tags", lambda i, t, manuel=True: poses.append((i, t, manuel)) or True)
     r = client.post("/doc/1/tags", data={"tags": "reseau, Wi-Fi ;  "}, follow_redirects=False)
@@ -88,17 +88,17 @@ def test_liste_filtree_par_tag(client, monkeypatch):
                         [{**DOC, "type": "TP", "tags": ["VPN"]}])
     monkeypatch.setattr(db, "tags_matiere", lambda n, m, t="": [{"tag": "VPN", "n": 1}, {"tag": "Routage", "n": 2}])
     monkeypatch.setattr(db, "nb_sans_tags", lambda n, m: 4)
+    monkeypatch.setattr(db, "bibliotheque", lambda: [{"niveau": "BTS2", "matiere": "Réseaux", "type": "TP", "n": 3}])
     r = client.get("/liste", params={"niveau": "BTS2", "matiere": "Réseaux", "tag": "VPN"})
     assert r.status_code == 200 and appels == [("BTS2", "Réseaux", "", "VPN")]
-    assert "Tous les documents" in r.text and 'class="actif"' in r.text and "VPN · 1" in r.text
+    assert "Tous · 3" in r.text and "TP · 3" in r.text and 'class="actif"' in r.text and "VPN · 1" in r.text
     assert "4 cours sans tags" in r.text and "Reproposer les tags par l'IA" in r.text
     assert client.get("/liste", params={"niveau": "BTS2"}, follow_redirects=False).status_code == 303
 
 
-def test_bibliotheque_lien_tags(client, monkeypatch):
-    monkeypatch.setattr(db, "matieres_avec_tags", lambda: {("BTS1", "Réseaux"): 5})
-    r = client.get("/bibliotheque")
-    assert "Tags · 5" in r.text and 'class="pastille-tags" href="/liste?niveau=BTS1&matiere=R%C3%A9seaux"' in r.text
+def test_cours_mene_aux_tags_de_la_matiere(client, monkeypatch):
+    """Les tags sont des filtres dans la matière, que sa ligne ouvre."""
+    assert 'href="/liste?niveau=BTS1&amp;matiere=R%C3%A9seaux"' in client.get("/bibliotheque").text
 
 
 def test_cocher_les_cours_d_un_tag(client, monkeypatch):

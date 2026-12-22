@@ -38,7 +38,7 @@ def test_auteurs_une_seule_fois(client, monkeypatch):  # noqa: F811
         {"niveau": "BTS1", "matiere": "Anglais", "type": t, "n": 1, "auteurs": a}
         for t, a in (("Cours", ["Camille", "admin"]), ("TD", ["admin"]), ("TP", ["Camille"]))])
     page = client.get("/bibliotheque").text
-    assert '<strong>Anglais</strong><span class="doux petit-texte">admin, Camille</span>' in page
+    assert page.count("admin, Camille") == 1 and page.count("<strong>Anglais</strong>") == 1 and "3 documents" in page
 
 
 def test_claunote_et_jamais_l_agent():

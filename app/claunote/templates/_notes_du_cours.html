@@ -4,9 +4,11 @@
 {% if peut('notes') %}
 {% set publiques = notes_publiques_cours | default([]) %}
 {% set a_lier = notes_a_lier | default([]) %}
-<div class="carte notes-du-cours" id="notes-du-cours">
-  <div class="tete-ndc"><strong class="ligne-icone">{{ icone('notes', 18) }} Notes sur ce cours{% if notes_cours or publiques %} <span class="doux">· {{ notes_cours|length + publiques|length }}</span>{% endif %}</strong>
-    <a class="bouton" href="/notes/nouvelle?doc={{ doc.id }}">Prendre une note</a></div>
+{% set replie = ndc_replie | default(false) %}
+{# ndc_replie : une ligne à déplier (page d'un cours, qui a déjà son bouton Note en haut) #}
+<{{ 'details' if replie else 'div' }} class="carte notes-du-cours" id="notes-du-cours">
+  <{{ 'summary' if replie else 'div' }} class="tete-ndc"><strong class="ligne-icone">{{ icone('notes', 18) }} Notes sur ce cours{% if notes_cours or publiques %} <span class="doux">· {{ notes_cours|length + publiques|length }}</span>{% endif %}</strong>
+    {% if replie %}<span class="chevron">{{ icone('fleche', 16) }}</span></summary>{% else %}<a class="bouton" href="/notes/nouvelle?doc={{ doc.id }}">Prendre une note</a></div>{% endif %}
   {% if notes_cours %}
   <ul class="liste-ndc">
     {% for n in notes_cours %}<li><a href="/notes/{{ n.id }}">{% if n.epinglee %}{{ icone('epingle', 14) }} {% endif %}{{ n|titre_note }}</a> <span class="doux">· {{ n.maj_le|date_note }}</span>
@@ -33,9 +35,15 @@
   <details class="aide-repliee pied-ndc"><summary>À quoi ça sert</summary>
     <p class="doux">Ce que le prof a dit à l'oral, tes questions, un résumé à ta façon : lié à ce cours, retrouvé dans <a href="/notes">Notes</a>.
       L'IA lit ces notes quand tu révises ce cours (fiche, quiz, flashcards, épreuve, question).</p></details>
-</div>
+</{{ 'details' if replie else 'div' }}>
 <style>
   .tete-ndc { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  details.notes-du-cours { padding-top: 0; padding-bottom: 0; }
+  details.notes-du-cours[open] { padding-bottom: 14px; }
+  summary.tete-ndc { min-height: 48px; list-style: none; color: var(--texte); flex-wrap: nowrap; }
+  summary.tete-ndc::-webkit-details-marker { display: none; }
+  .tete-ndc .chevron { display: inline-flex; color: var(--doux); transition: transform .2s; }
+  .notes-du-cours[open] > .tete-ndc .chevron { transform: rotate(90deg); }
   .liste-ndc { margin: 8px 0 0; padding-left: 18px; } .liste-ndc li { margin: 4px 0; }
   .notes-du-cours .en-ligne { display: inline; margin: 0; }
   .notes-du-cours .lien { border: 0; background: none; padding: 2px 4px; min-height: 0; color: var(--accent-fonce); font-weight: 600; cursor: pointer; font-size: .9em; }

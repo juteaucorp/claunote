@@ -1,9 +1,9 @@
 {# « Explique-moi ça » : un passage choisi dans un cours (texte `.transcription` qui suit) → « Expliquer » ou « En faire une
-   carte » (static/expliquer.js). Attend `doc`. Inclus par une ligne, juste avant le texte du cours. #}
+   carte » (static/expliquer.js). Attend `doc` ; carte_ailleurs : « Créer une carte » est déjà dans un menu de la page. Inclus par une ligne, juste avant le texte du cours. #}
 {% from "_icones.html" import icone %}
 {% if peut('reviser') and peut('bibliotheque') %}
 <p class="doux aide-passage">Sélectionne un passage pour te le faire expliquer ou en faire une carte.
-  <a href="/cartes/nouvelle?doc={{ doc.id }}">Créer une carte</a></p>
+  {% if not carte_ailleurs|default(false) %}<a href="/cartes/nouvelle?doc={{ doc.id }}">Créer une carte</a>{% endif %}</p>
 <template id="modele-passage">
   <div class="menu-passage" id="menu-passage" role="group" aria-label="Passage sélectionné" hidden>
     <form method="post" action="/demander">

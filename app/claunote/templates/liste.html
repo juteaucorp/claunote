@@ -6,7 +6,8 @@
 {% set base_liste = '/' ~ ('partages/' if lecture_seule else '') ~ 'liste?' %}
 <p class="fil"><a href="/bibliotheque">Cours</a> › {% if lecture_seule %}Partagés › {% endif %}{{ niveau }}</p>
 <h1>{{ matiere }} · {{ niveau }}</h1>
-<p class="doux sous-titre-liste">{{ type|capitalize if type else 'Tous les documents' }}{% if tag %} · tag <strong>{{ tag }}</strong>{% endif %}{% if docs %} · {{ docs|length }} document{{ 's' if docs|length > 1 }}{% endif %}</p>
+{% include "_matiere_tete.html" %}
+{% if tag %}<p class="doux sous-titre-liste">Tag <strong>{{ tag }}</strong> · {{ docs|length }} document{{ 's' if docs|length > 1 }}</p>{% endif %}
 {% if lecture_seule %}<p class="doux ligne-icone">{{ icone('partager', 16) }} Cours partagés par d'autres comptes : <strong>lecture seule</strong>.</p>{% endif %}
 {% if tags_matiere %}
 {# Tags de la matière (tags.py) : un appui filtre, un second appui retire le filtre #}
@@ -26,7 +27,7 @@
 {% else %}
 <div class="carte vide"><span class="vide-icone">{{ icone('document', 24) }}</span><p class="doux">Aucun document ici.</p></div>
 {% endfor %}
-{% if not lecture_seule and (tags_matiere or sans_tags) %}
+{% if not lecture_seule and peut('organiser') and (tags_matiere or sans_tags) %}
 <details class="carte gerer-tags">
   <summary><strong>Tags de {{ matiere }}</strong>{% if sans_tags %} <span class="doux">· {{ sans_tags }} cours sans tags pour l'instant</span>{% endif %}</summary>
   {% if sans_tags %}<p class="doux">{{ "L'IA choisit leurs tags dans les prochaines minutes (titres et résumés, quelques matières à la fois)." if tags_ia else "Ajoute-les à la main sur la page de chaque cours." }}</p>{% endif %}
@@ -51,6 +52,9 @@
 {% endif %}
 <style>
   .filtre-tags { margin: -4px 0 14px; }
+  /* Au téléphone, les tags sur une ligne à faire défiler : les documents arrivent plus haut */
+  @media (max-width: 760px) { .filtre-tags { display: flex; overflow-x: auto; scrollbar-width: none; margin: -4px -12px 12px; padding: 0 12px; }
+    .filtre-tags::-webkit-scrollbar { display: none; } .filtre-tags a { flex: none; } }
   .filtre-tags a.actif { background: var(--accent-plein, var(--accent)); border-color: var(--accent-plein, var(--accent)); color: #fff; }
   .tags-cours { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
   .tags-cours span { font-size: .78rem; padding: 1px 8px; border-radius: 999px; background: var(--fond-doux); border: 1px solid var(--bord); color: var(--texte-doux, inherit); }

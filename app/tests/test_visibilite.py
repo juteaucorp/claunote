@@ -20,12 +20,23 @@ def test_seul_sur_l_environnement_rien_ne_change(client):
 
 def test_matiere_publique_depuis_la_bibliotheque(client, faux_comptes):
     _a_plusieurs(faux_comptes)
-    r = client.get("/bibliotheque")
-    assert "/bibliotheque/visibilite" in r.text and "</svg> Privée" in r.text
+    matiere = "/liste?niveau=BTS1&matiere=R%C3%A9seaux"
+    assert "/bibliotheque/visibilite" not in client.get("/bibliotheque").text   # plus jamais en un appui depuis la liste
+    r = client.get(matiere)
+    form = r.text.split('action="/bibliotheque/visibilite"')[1].split("</form>")[0]
+    assert "data-confirmer=\"Rendre Réseaux publique ?" in form and 'value="public"' in form and "<strong>Privée</strong>" in form
     r = client.post("/bibliotheque/visibilite", data={"niveau": "BTS1", "matiere": "Réseaux", "valeur": "public"},
                     follow_redirects=False)
     assert r.status_code == 303 and faux_comptes.matieres_publiques == {("BTS1", "Réseaux")}
-    assert "</svg> Publique</button>" in client.get("/bibliotheque").text
+    assert "</svg> Publique</span>" in client.get("/bibliotheque").text
+    form = client.get(matiere).text.split('action="/bibliotheque/visibilite"')[1].split("</form>")[0]
+    assert "data-confirmer" not in form and 'value="prive"' in form
+    r = client.post("/bibliotheque/visibilite", data={"niveau": "BTS1", "matiere": "Réseaux", "valeur": "public", "suite": "/liste?niveau=BTS1&matiere=X"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/liste?niveau=BTS1&matiere=X"
+    r = client.post("/bibliotheque/visibilite", data={"niveau": "BTS1", "matiere": "Réseaux", "valeur": "public", "suite": "//pirate.fr"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/"
     # Le cours suit sa matière tant qu'on ne choisit rien pour lui
     r = client.get("/doc/1")
     assert "Qui peut voir ce cours" in r.text and "Comme la matière (publique)" in r.text
@@ -38,6 +49,7 @@ def test_tout_voir_ne_montre_pas_les_boutons_des_matieres(client, faux_comptes):
     _a_plusieurs(faux_comptes)
     faux_comptes.comptes[1]["tout_voir"] = True
     assert "/bibliotheque/visibilite" not in client.get("/bibliotheque").text
+    assert "/bibliotheque/visibilite" not in client.get("/liste?niveau=BTS1&matiere=R%C3%A9seaux").text
 
 
 def test_seul_le_proprietaire_choisit(client, faux_comptes, monkeypatch):
