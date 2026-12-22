@@ -59,7 +59,7 @@ def paquet(compte: dict) -> dict:
             pages.append({"url": url, "v": jour, "titre": titre, "genre": "page"})
     if peut("reviser") and peut("agenda"):   # « Réviser » d'un contrôle proche mène à ses fiches, gardées elles aussi
         for e in db.evenements_a_venir("evaluation", JOURS_CONTROLES, a_faire=True)[:NB_CONTROLES]:
-            pages.append({"url": "/reviser/controle/" + quote(e["id"], safe=":"), "v": f"{jour}:{e.get('revision_id') or ''}",
+            pages.append({"url": "/reviser/controle/" + quote(e["id"], safe=":/"), "v": f"{jour}:{e.get('revision_id') or ''}",
                           "titre": f"Contrôle : {e['matiere']}", "genre": "page"})
     if peut("reviser"):
         for r in db.revisions_hors_ligne():

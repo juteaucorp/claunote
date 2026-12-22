@@ -1150,7 +1150,7 @@ def test_reperes_visibles_etat_et_joindre(site, navigateur):
 def test_onglet_ouvert_visible_et_liens_de_44_px(site, navigateur):
     contexte = navigateur.new_context(**IPHONE)
     page, erreurs = _connecter(contexte, site)
-    for chemin in ("/etat", "/etat/sauvegardes", "/etat/erreurs", "/mise-a-jour", "/organiser", "/hors-cours"):
+    for chemin in ("/etat", "/etat/sauvegardes", "/etat/erreurs", "/reglages/fonctionnalites", "/reglages/memoire", "/supprimes", "/organiser", "/hors-cours"):
         page.goto(site + chemin)
         r = page.evaluate("""() => { const a = document.querySelector('.onglets-page .actif').getBoundingClientRect();
             return {gauche: a.left, droite: a.right, haut: a.height, page: scrollX + scrollY}; }""")

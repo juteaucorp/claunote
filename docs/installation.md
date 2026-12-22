@@ -197,7 +197,7 @@ Schéma des invitations et des droits : [schémas → plusieurs comptes](schemas
 
 ## Mettre à jour
 
-**Depuis le site** : *Plus → Réglages → Serveur → Mise à jour → Tout mettre à jour*. Un badge prévient quand une
+**Depuis le site** : *Plus → Réglages → Mise à jour → Tout mettre à jour*. Un badge prévient quand une
 nouvelle version est sur GitHub (vérifié toutes les 6 h). Le service `maj` fait le `git pull`, reconstruit
 **seulement ce qui a changé** et redémarre les services ; si la construction échoue, l'ancienne version continue
 de tourner. Si la nouvelle version **ne démarre pas** (site muet ou service qui redémarre en boucle), il revient

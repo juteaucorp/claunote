@@ -206,3 +206,12 @@ def test_deux_onglets_ne_perdent_aucune_reponse(telephone, site):  # noqa: F811
     a.reload()
     _attendre(a, "!!window.HorsLigne")
     assert a.evaluate(lire) == [101, 102, 103]
+
+
+def test_onglet_de_scolarite_sans_reseau(telephone, site):  # noqa: F811
+    """La notification ouvre /agenda?vue=… : sans réseau, la page Scolarité gardée répond, sur l'onglet demandé."""
+    page, contexte = telephone
+    page.goto(site + "/agenda")
+    page.wait_for_load_state("networkidle")
+    texte = _sans_reseau(contexte, site + "/agenda?vue=documents")
+    assert "Pas de connexion" not in texte and "Scolarité" in texte and "Hors ligne · version de" in texte

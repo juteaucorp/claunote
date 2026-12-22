@@ -41,7 +41,7 @@ Les tests de lecture locale (OCR) se lancent si Tesseract est installé (`apt in
 
 Sur GitHub, ces suites tournent à chaque PR (`.github/workflows/tests.yml`, avec pip-audit et Bandit dans le job
 `securite`), CodeQL analyse le code (`.github/workflows/codeql.yml`, résultats dans Security → Code scanning), et Dependabot propose chaque mois les mises à jour de dépendances (`.github/dependabot.yml`) : une PR
-verte peut être fusionnée, puis installée par Réglages → Serveur → Mise à jour.
+verte peut être fusionnée, puis installée par Réglages → Mise à jour.
 
 ## Organisation du code
 
@@ -72,6 +72,7 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | `app/claunote/securite.py`, `notifications.py` | Journal de sécurité et alertes, file des notifications push |
 | `app/claunote/pronote.py`, `pronote/` | Client Python et service Node (Pawnote) |
 | `app/claunote/saisie.py`, `simulateur.py` | Contrôles et devoirs ajoutés à la main, fondus avec ceux de Pronote à la lecture ; simulateur de moyenne |
+| `app/claunote/controle_pret.py` | Contrôle qui approche : la fiche, le quiz, les flashcards et les cours déjà prêts pour sa matière |
 | `app/claunote/db.py` | Requêtes (composées avec `psycopg.sql`, jamais de texte fabriqué : `tests/test_requetes_sures.py`) |
 | `app/claunote/migrations/` | Schéma de la base : `00NN_quoi.sql` appliqués une fois, jamais destructifs, `entretien.sql` à chaque démarrage (voir son README) |
 | `app/claunote/maj.py`, `infra/maj/` | Mise à jour depuis le site : le site dépose la demande, le service `maj` l'exécute |

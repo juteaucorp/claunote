@@ -203,6 +203,9 @@
     history.replaceState(history.state, "", a.getAttribute("href"));
     if (!a.closest(".agenda-vues")) document.querySelector(`.agenda-vue[data-vue="${a.dataset.vue}"]`).scrollIntoView({ block: "start" });
   });
+  // Page gardée hors ligne : elle peut venir d'un autre onglet que celui de l'adresse
+  const demandee = new URLSearchParams(location.search).get("vue") || "a-venir";
+  if (document.querySelector('meta[name="claunote-hors-ligne"]') && existe(demandee)) montrer(demandee);
   // Un lien vers un bloc replié ou caché (« Reconnecte-toi », le contrôle qu'on vient d'ajouter, d'anciennes adresses
   // comme /agenda#emploi-du-temps) l'ouvre et y va
   const ouvrirAncre = () => {

@@ -38,7 +38,7 @@ def test_controle_a_la_main_de_bout_en_bout(page, monkeypatch):  # noqa: F811
     page.context.set_offline(False)
     page.evaluate("Object.defineProperty(navigator, 'onLine', {get: () => true})")
     page.locator("form.saisie button").dblclick()
-    page.wait_for_url("**/agenda#a-venir")
+    page.wait_for_url("**/agenda#ev-*")
     ligne = page.locator(".avenir li", has_text="Contrôle sur les suites")
     expect(ligne).to_have_count(1)
     expect(ligne).to_contain_text("Mathématiques")

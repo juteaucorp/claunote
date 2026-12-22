@@ -81,7 +81,9 @@ async function horsLigne(url) {
   const u = new URL(url);
   // Réviser les cartes sans réseau : la page qui sait le faire, gardée sans ?paquet=… (elle le lit dans son adresse)
   const cle = ["/cartes/session", "/cartes/hors-ligne"].includes(u.pathname) ? new URL("/cartes/hors-ligne", u).href : sansAncre(url);
-  const gardee = await pages.match(cle, { ignoreVary: true });
+  // Scolarité : les onglets sont dans la même page (agenda.html lit ?vue=…), n'importe laquelle convient
+  const gardee = (await pages.match(cle, { ignoreVary: true }))
+    || (u.pathname === "/agenda" && (await pages.match(cle, { ignoreVary: true, ignoreSearch: true })));
   if (gardee) return marquer(gardee);
   return (await caches.match("/hors-ligne")) || new Response("Hors ligne", { status: 503 });
 }

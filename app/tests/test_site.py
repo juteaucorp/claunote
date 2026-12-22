@@ -192,7 +192,7 @@ def test_reviser_met_les_controles_proches_en_premier(client, monkeypatch):
         {"id": "eval:1", "genre": "evaluation", "titre": "Contrôle VLAN", "matiere": "RESEAUX", "le": le,
          "revision_id": None, "revision_statut": None}] if genre == "evaluation" else [])
     r = client.get("/reviser")
-    assert "À faire maintenant" in r.text and "Contrôle VLAN" in r.text and 'href="/reviser/controle/eval%3A1"' in r.text
+    assert "À faire maintenant" in r.text and "Contrôle VLAN" in r.text and 'href="/reviser/controle/eval:1"' in r.text
     # Ce qui presse d'abord, puis la demande en une phrase (avec le contrôle en exemple), puis l'historique
     assert r.text.index("À faire maintenant") < r.text.index("Dis-moi ce que tu veux réviser") < r.text.index('id="deja"')
     assert "Une fiche pour le contrôle de Réseaux du" in r.text
