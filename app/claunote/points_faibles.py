@@ -11,6 +11,7 @@ Sans IA pour trouver les points faibles : seulement des comptes en base. L'IA ne
 import json
 
 from claunote import db
+from claunote.agent import NIVEAUX
 
 TAUX_RAPPEL = 0.5       # le rappel du jour n'en parle qu'à partir d'une réponse sur deux ratée
 NOTIONS_QUIZ = 3        # le quiz ciblé porte sur les 3 pires notions
@@ -63,12 +64,28 @@ def pour_rappel(compte_id: int) -> tuple[str, str, str] | None:
             f"{p['reponses']}{ou} ces dernières semaines : un petit quiz ciblé ?", "/reviser#points-faibles")
 
 
+def _cours_des_matieres(pires: list[dict]) -> list[int]:
+    """Cours qui parlent de ces notions, sinon les derniers de leur matière (année la plus récente)."""
+    annees = {}
+    for c in db.niveaux_matieres_comptes():
+        if c["niveau"] in NIVEAUX and NIVEAUX.index(c["niveau"]) >= NIVEAUX.index(annees.get(c["matiere"], c["niveau"])):
+            annees[c["matiere"]] = c["niveau"]
+    ids = [i for p in pires if p["matiere"] in annees
+           for i in db.choisir_documents(annees[p["matiere"]], p["matiere"], p["notion"])
+           or db.choisir_documents(annees[p["matiere"]], p["matiere"])]
+    return list(dict.fromkeys(ids))[:COURS_QUIZ]
+
+
 def creer_quiz(compte_id: int) -> int | None:
     """Un quiz sur les pires notions, avec leurs cours ; None s'il n'y a pas de point faible."""
     pires = liste(compte_id, NOTIONS_QUIZ)
     if not pires:
         return None
     doc_ids = list(dict.fromkeys(d for p in pires for d in p["doc_ids"]))[:COURS_QUIZ]
+    if not doc_ids:   # ratées sur des questions sans cours cité (complément de l'IA, web, note) : ceux de la matière
+        doc_ids = _cours_des_matieres(pires)
+    if not doc_ids:
+        return None
     notions = ", ".join(p["notion"] for p in pires)
     consigne = ("Quiz ciblé sur les points faibles de l'élève (questions qu'il rate le plus souvent) : "
                 + "; ".join(f"« {p['notion']} »" + (f" ({p['matiere']})" if p["matiere"] else "")
