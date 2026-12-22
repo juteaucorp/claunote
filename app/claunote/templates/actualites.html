@@ -216,7 +216,7 @@ href="/actualites/{{ x.id }}/lire"
   </details>
   {% endif %}
 {% endmacro %}
-{% if not groupes %}<div class="ligne-jour"><h2 class="jour">{{ "Tout est lu" if lus }}</h2>{{ choix_sujets() }}</div>{% endif %}
+{% if not groupes and (lus or sujets or categories or tendances) %}<div class="ligne-jour"><h2 class="jour">{{ "Tout est lu" if lus }}</h2>{{ choix_sujets() }}</div>{% endif %}
 
 {% if not flux_liste %}
 <div class="carte vide"><span class="vide-icone">{{ icone('actualites', 24) }}</span>

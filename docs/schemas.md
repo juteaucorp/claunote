@@ -72,6 +72,10 @@ flowchart TD
 - **Heure de la notification du jour** : apprise de tes ouvertures des Actualités sur 28 jours (7 h 30 par défaut),
   ou fixée à la main, ou coupée (*Sources et sujets → Réglages*).
 - Rien ne sonne pendant tes heures de silence.
+- **Page** : quatre onglets (Pour toi, Tout, Favoris, Failles) ; « ••• » pour l'ordre, l'affichage, « Tout marquer comme
+  lu » et les sources ; « Sujets ▾ » pour ce qui monte, les sujets et les catégories. Dans « Pour toi », ce qui était lu
+  à l'ouverture est replié en bas (« Déjà lus »), sauf une alerte, un favori ou l'article d'une notification. Un article
+  lu pendant la visite reste à sa place jusqu'au prochain chargement.
 - **À chaque compte son fil** : ses sources, ses sujets, ses articles lus ou favoris, son « Essentiel » et ses
   alertes, sur ses appareils et selon ses réglages de notification. Un compte sans forfait Claude reprend le
   résumé et l'alerte que l'IA a donnés au même article chez l'admin, rangés dans ses sujets par mots-clés
