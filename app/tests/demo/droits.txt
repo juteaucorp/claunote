@@ -272,6 +272,7 @@ reviser GET /revision/{rev_id}/pdf
 reviser POST /revision/{rev_id}/points
 reviser POST /revision/{rev_id}/relancer
 reviser POST /revision/{rev_id}/renommer
+reviser POST /revision/{rev_id}/schema
 reviser POST /revision/{rev_id}/supprimer
 reviser POST /revision/{rev_id}/visibilite
 admin POST /scan

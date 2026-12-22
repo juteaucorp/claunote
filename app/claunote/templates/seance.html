@@ -119,7 +119,7 @@
 </div>
 {% if bilan.a_revoir %}
 <h2>À revoir</h2>
-<ul class="carte lignes">
+<ul class="carte lignes" hx-disable>
   {% for l in bilan.a_revoir %}<li><div class="corps">{{ l.texte|maths }}<div class="doux">{% if l.lien %}<a href="{{ l.lien }}">{{ l.sujet }}</a>{% else %}{{ l.sujet }}{% endif %}</div></div></li>{% endfor %}
 </ul>
 <p class="doux">{% if bilan.autres %}Et {{ bilan.autres }} autre{{ 's' if bilan.autres > 1 }}. {% endif %}Tout ça reviendra dans une prochaine session, sans rien faire.</p>

@@ -192,7 +192,7 @@
 </div>
 {% endif %}
 <nav class="sommaire" id="sommaire" hidden aria-label="Sommaire"></nav>
-<div class="carte transcription contenu-revision" id="texte-revision" hx-disable>{{ contenu }}</div>
+<div class="carte transcription contenu-revision" id="texte-revision"{% if a_moi_rev and not voir_en_tant_que() %} data-schema-trous="/revision/{{ rev.id }}/schema"{% endif %} hx-disable>{{ contenu }}</div>
 <script>
   // Sommaire : une puce par grande partie (titres ##), dès qu'il y en a au moins quatre
   (() => {

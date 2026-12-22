@@ -977,6 +977,20 @@ def tester_fiche(rev_id: int):
     return RedirectResponse(f"/cartes/session?paquet={rev_id}", status_code=303)
 
 
+@app.post("/revision/{rev_id}/schema")
+def schema_a_trous(rev_id: int, ratees: int = Form(...), total: int = Form(...)):
+    """Schéma à trous (static/schema_trous.js) : légendes ratées et total d'un tour complet → points faibles."""
+    rev = db.revision(rev_id)
+    if rev is None or rev["genre"] not in revision.GENRES_TEXTE:
+        raise HTTPException(404)
+    if rev.get("compte_id") != (moi() or {}).get("id"):
+        raise HTTPException(403, "seulement sur tes supports")
+    if not 1 <= total <= 200 or not 0 <= ratees <= total:
+        raise HTTPException(400, "résultat invalide")
+    points_faibles.noter_schema(moi()["id"], rev, ratees, total)
+    return Response(status_code=204)
+
+
 def _oral_a_moi(rev_id: int) -> dict:
     rev = db.revision(rev_id)
     if rev is None or rev["genre"] != "oral" or rev["statut"] != "pret":

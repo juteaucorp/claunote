@@ -53,6 +53,7 @@ FORMULAIRES = {
     "/revision/{rev_id}/visibilite": {"valeur": "public"}, "/campagne/{campagne_id}/visibilite": {"valeur": "public"},
     "/revision/{rev_id}/renommer": {"titre": "Pirate", "sujet": "Pirate", "nom": "Pirate"},
     "/revision/{rev_id}/modifier": {"demande": "Pirate", "retouche": "Pirate", "texte": "Pirate"},
+    "/revision/{rev_id}/schema": {"ratees": "1", "total": "4"},
     "/revision/{rev_id}/oral/reponse": {"i": "0", "texte": "Pirate"}, "/notes/{note_id}": {"titre": "Pirate", "contenu": "Pirate"},
     "/campagne/{campagne_id}/tache": {"cle": "2026-01-01:0"}, "/cartes/{carte_id}/noter": {"note": "4"},
     "/reviser/seance/repondre": {"seance": "x", "n": "0", "note": "4"}, "/reviser/seance/tache": {"campagne": "1", "cle": "2026-01-01:0"},
