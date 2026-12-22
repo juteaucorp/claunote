@@ -292,6 +292,18 @@ def test_collage_piege_ne_fige_pas_le_site(piege):
     assert time.monotonic() - debut < 5   # « <!-- » : 45 s avant la correction
 
 
+@pytest.mark.parametrize("piege", ["<", "<li>a</li>", "<p style='mso-list:l0 level1'>1. a</p>"])
+def test_long_collage_reste_rapide(piege):
+    import time
+    debut = time.monotonic()
+    collage.html_en_markdown(piege * (1_000_000 // len(piege)))
+    assert time.monotonic() - debut < 10   # « < » : 20 s à 800 Ko, « <li> » : 17 s à 240 Ko avant la correction
+
+
+def test_signe_inferieur_dans_un_texte():
+    assert collage.html_en_markdown("<p>a < b et c <= d <b>x</b> <3</p>").replace("\\", "") == "a < b et c <= d **x** <3"
+
+
 def test_commentaires_et_fragment_retires():
     h = "entête<!--StartFragment--><p>a<!-- b > c -->d</p><![if !x]>e<![endif]><!--EndFragment-->pied"
     assert collage.html_en_markdown(h) == "ad\n\ne"

@@ -134,7 +134,8 @@ def _sans_commentaires(source: str) -> str:
         morceaux.append(source[i:debut])
         i = fin + 3
     morceaux.append(source[i:])
-    return RE_CONDITIONS.sub("", "".join(morceaux))
+    # Un « < » qui n'ouvre aucune balise est du texte : html.parser relit toute la suite à chacun (20 s pour 800 Ko)
+    return re.sub(r"<(?![A-Za-z/!?])", "&lt;", RE_CONDITIONS.sub("", "".join(morceaux)))
 
 
 def _arbre(source: str) -> Noeud:
@@ -554,14 +555,14 @@ RE_LIGNE_PUCE = re.compile(r"^\s*([-*+]|\d+\.) ")
 
 def _coller_listes_word(blocs: list[str]) -> list[str]:
     """Les paragraphes-puces de Word arrivent un par un : réunis en une seule liste (sans ligne vide entre)."""
-    sortie: list[str] = []
+    sortie: list[list[str]] = []   # lignes de chaque bloc : recoller le texte à chaque puce figeait les longues listes
     for b in blocs:
-        if sortie and RE_LIGNE_PUCE.match(b) and RE_LIGNE_PUCE.match(sortie[-1].split("\n")[-1]) \
-                and "\n" not in b and (b.startswith(" ") or _ordonnee(b) == _ordonnee(sortie[-1])):
-            sortie[-1] += "\n" + b
+        if sortie and RE_LIGNE_PUCE.match(b) and RE_LIGNE_PUCE.match(sortie[-1][-1]) \
+                and "\n" not in b and (b.startswith(" ") or _ordonnee(b) == _ordonnee(sortie[-1][0])):
+            sortie[-1].append(b)
         else:
-            sortie.append(b)
-    return [_renumeroter(b) for b in sortie]
+            sortie.append(b.split("\n"))
+    return [_renumeroter("\n".join(lignes)) for lignes in sortie]
 
 
 def _ordonnee(bloc: str) -> bool:

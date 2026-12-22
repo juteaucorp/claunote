@@ -82,7 +82,7 @@
 <div class="carte accent rangee-attente"><span>{{ icone('historique', 16) }} <strong>En attente de l'accord de l'admin.</strong> Ton compte n'utilise pas le forfait Claude :
   {{ 'ta modification' if rev.retouche else 'ta ' ~ genres[rev.genre]|lower }} part dès que l'admin dit oui. Une notification te préviendra.</span>
   {% if rev.retouche and contenu %}<form method="post" action="/revision/{{ rev.id }}/annuler-modification"><button>Annuler</button></form>
-  {% else %}<form method="post" action="/revision/{{ rev.id }}/supprimer" data-confirmer="Annuler cette demande ?"><button>Annuler</button></form>{% endif %}</div>
+  {% else %}<form method="post" action="/revision/{{ rev.id }}/supprimer" data-confirmer="Annuler cette demande ?"><input type="hidden" name="annuler" value="1"><button>Annuler</button></form>{% endif %}</div>
 {% elif rev.statut == 'en_attente' and rev.retouche %}
 <div class="carte accent rangee-attente"><span>Claunote modifie ta {{ genres[rev.genre]|lower }} : « {{ rev.retouche|truncate(140) }} ». La page se met à jour toute seule ; d'ici là, voici la version actuelle.</span>
   <form method="post" action="/revision/{{ rev.id }}/annuler-modification"><button>Annuler</button></form></div>
@@ -102,7 +102,7 @@
 {% if chez_admin and not (rev.retouche and contenu) %}
 {% elif rev.statut == 'en_attente' and not (rev.retouche and contenu) %}
 <div class="carte accent rangee-attente"><span>{% if attente_opus %}Ta {{ genres[rev.genre]|lower }} attend {{ nom_opus }}, en pause (limite du forfait) jusqu'à <strong>{{ attente_opus }}</strong>. Elle se fera toute seule ensuite.{% else %}L'agent prépare ta {{ genres[rev.genre]|lower }}… La page se met à jour toute seule (1 à 3 minutes en général).{% endif %}</span>
-  <form method="post" action="/revision/{{ rev.id }}/supprimer" data-confirmer="Annuler cette demande ?"><button>Annuler</button></form></div>
+  <form method="post" action="/revision/{{ rev.id }}/supprimer" data-confirmer="Annuler cette demande ?"><input type="hidden" name="annuler" value="1"><button>Annuler</button></form></div>
 {% if not attente_opus %}<div class="carte ecriture" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>{% endif %}
 {% elif rev.statut == 'erreur' %}
 <div class="carte"><p class="alerte">Erreur : {{ rev.erreur }}</p>

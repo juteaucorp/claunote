@@ -144,6 +144,39 @@ def test_svg_attributs_de_dessin_seulement():
     assert '<g class="node">' in svg and 'stroke-dasharray="4 2"' in svg and 'style="fill:red; font-size:4px"' in svg
 
 
+def test_contenu_hostile_sans_attribut_actif():
+    """Notes piégées essayées une par une : aucune balise ni attribut qui agit n'arrive dans la page."""
+    from html.parser import HTMLParser
+    from claunote import main
+    hx = 'hx-post="/x" hx-trigger="load"'
+    dessins = ['<rect width="1" onload="a()" ONCLICK="b()" onbegin="c()" data-hx-get="/y" data-confirmer="x"/>',
+               '<rect xmlns:h="http://www.w3.org/1999/xhtml" h:onclick="a()" h:hx-post="/x" width="1"/>',
+               '<use href="https://e/x.svg#a"/><use href="data:image/svg+xml,x"/><use xlink:href="javascript:alert(1)"/>',
+               '<a href="javascript:alert(1)"><rect width="1"/></a><rect width="2"/>',
+               '<rect width="1"><animate attributeName="href" to="javascript:1"/><set attributeName="onclick" to="x"/></rect>',
+               '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml" onclick="x">a</div></foreignObject><rect width="1"/>',
+               '<rect width="1" style="fill:url(https://e/x);position:fixed"/><style>*{display:none}</style>',
+               '<text><![CDATA[</text></svg><img src=x onerror=alert(1)>]]></text>', f'<text>" {hx} "</text>']
+    notes = [f"```svg\n<svg viewBox='0 0 10 10'>{d}</svg>\n```\n\n[x](http://a/SCHEMAJETON0FIN)" for d in dessins] + [
+        "[x](javascript:alert(1)) [z](java\tscript:alert(1)) ![i](javascript:1) [d](data:text/html,x)",
+        f'[x](http://a "t\\" {hx} x=\\"") ![a" {hx} "](http://a/x.png)', f'# T {{: {hx} }}\n\n<div {hx}>a</div>',
+        f'```bash" {hx} x="\nls\n```\n\n~~~html {hx}\n<b {hx}>\n~~~', f'[x](http://a/$" {hx} y="$) $<img src=x onerror=1>$',
+        f'<u {hx}>x</u> - [ ] <b {hx}>', f'- [ ] " {hx}']
+    vus = []
+
+    class Lecteur(HTMLParser):
+        def handle_starttag(self, balise, attributs):
+            vus.append(balise)
+            assert balise not in ("script", "style", "iframe", "foreignobject", "animate", "set", "image", "form"), note
+            for nom, valeur in attributs:
+                assert not re.match(r"on|hx-|data-(?!case)", nom), (note, nom)
+                assert not re.match(r"javascript:|data:", re.sub(r"\s", "", valeur or "").lower()), (note, nom)
+                assert "https://e" not in (valeur or ""), (note, nom)
+    for note in notes:
+        Lecteur().feed(str(main.rendu_note(note, cochables=True)))
+    assert vus.count("svg") >= len(dessins) - 1
+
+
 @avec_graphviz
 def test_dot_garde_son_dessin():
     svg = schemas.dot_en_svg('digraph { a -> b [style=dashed]; subgraph cluster_1 { c } }')
