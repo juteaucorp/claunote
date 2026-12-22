@@ -105,7 +105,8 @@ def test_flashcards_enregistrees(worker, monkeypatch):
     monkeypatch.setattr(db, "pieces_jointes", lambda r=None, c=None, contenu=False: [{"nom": "edt.png", "contenu": b"x"}])
     monkeypatch.setattr(db, "Condenses", dict)
     monkeypatch.setattr(db, "documents", lambda ids: [{"id": 3, "titre": "TP VLAN", "nom": "x.pdf"}])
-    monkeypatch.setattr(db, "creer_cartes", lambda rev_id, k: vu.update(cartes=(rev_id, k)))
+    monkeypatch.setattr(db, "creer_cartes", lambda rev_id, k, reperes=None: vu.update(cartes=(rev_id, k)) or reperes)
+    monkeypatch.setattr(db, "recopier_cartes", lambda rev_id: None)
     monkeypatch.setattr(db, "maj_revision", lambda rev_id, statut, **k: vu.update(statut=statut))
     monkeypatch.setattr(db, "maj_pdf_revision", lambda rev_id, kdrive_id: vu.update(kdrive=kdrive_id))
     monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN",

@@ -68,8 +68,8 @@
       <a href="/revision/{{ rev.id }}/pdf?corrige=0" target="_blank">{{ icone('examen', 18) }} PDF du sujet seul</a>
       <a href="#" data-partager data-pdf="/revision/{{ rev.id }}/pdf?corrige=0" data-nom="{{ nom_pdf[:-4] }} (sujet).pdf" data-titre="{{ rev.sujet }}">{{ icone('partager', 18) }}<span>Partager le sujet seul</span></a>
       {% endif %}
-      {% if rev.genre == 'cartes' %}<a href="/cartes/anki?paquet={{ rev.id }}" download>{{ icone('cartes', 18) }} Exporter vers Anki</a>{% endif %}
-      <form method="post" action="/revision/{{ rev.id }}/relancer" data-confirmer="{{ 'De nouvelles questions du jury ? Tes réponses actuelles seront effacées (tes notes restent).' if rev.genre == 'oral' else "Refaire ce support ? L'actuel sera remplacé." }}" data-bouton="{{ 'Nouvelles questions' if rev.genre == 'oral' else 'Régénérer' }}"><button>{{ icone('relancer', 18) }} {{ 'Nouvelles questions' if rev.genre == 'oral' else 'Régénérer' }}</button></form>
+      {% if rev.genre == 'cartes' and cartes %}<a href="/cartes/anki?paquet={{ rev.id }}" download>{{ icone('cartes', 18) }} Exporter vers Anki</a>{% endif %}
+      {% if not rev.a_la_main %}<form method="post" action="/revision/{{ rev.id }}/relancer" data-confirmer="{{ 'De nouvelles questions du jury ? Tes réponses actuelles seront effacées (tes notes restent).' if rev.genre == 'oral' else "Refaire ce paquet ? Les cartes que tu as écrites ou corrigées restent, les autres sont remplacées." if rev.genre == 'cartes' else "Refaire ce support ? L'actuel sera remplacé." }}" data-bouton="{{ 'Nouvelles questions' if rev.genre == 'oral' else 'Régénérer' }}"><button>{{ icone('relancer', 18) }} {{ 'Nouvelles questions' if rev.genre == 'oral' else 'Régénérer' }}</button></form>{% endif %}
       {% if not rev.archive_le %}<form method="post" action="/revision/{{ rev.id }}/archiver"><button>{{ icone('archive', 18) }} Archiver</button></form>{% endif %}
       <form method="post" action="/revision/{{ rev.id }}/supprimer" data-confirmer="Supprimer ce support ? Tu pourras le remettre pendant 30 jours (Réglages › Récemment supprimés)."><button class="danger">{{ icone('corbeille', 18) }} Supprimer</button></form>
     </div>
@@ -168,18 +168,24 @@
 {% elif rev.genre == 'cartes' %}
 <div class="carte accent actions">
   <strong>{{ cartes|length }} flashcard{{ 's' if cartes|length > 1 }}</strong>
-  <a class="bouton principal" href="/cartes/session?paquet={{ rev.id }}">Réviser</a>
-  <a class="bouton" href="/cartes/anki?paquet={{ rev.id }}" download>Exporter vers Anki</a>
+  {% if cartes %}<a class="bouton principal" href="/cartes/session?paquet={{ rev.id }}">Réviser</a>{% endif %}
+  {% include "_cartes_creer.html" %}
+  {% if cartes %}<a class="bouton" href="/cartes/anki?paquet={{ rev.id }}" download>Exporter vers Anki</a>{% endif %}
 </div>
 {% for k in cartes %}
-<details class="carte" hx-disable>
+<details class="carte" id="carte-{{ k.id }}" hx-disable>
   <summary>{{ k.recto|maths }}</summary>
   <p>{{ k.verso|maths }}
   {% if k.source in reperes %}<a href="{{ reperes[k.source]|lien_source }}">[{{ k.source }}]</a>
   {% elif k.source in web %}<a class="web" href="{{ web[k.source].url }}" target="_blank" rel="noopener noreferrer">[{{ k.source }}]</a>
   {% elif k.source == 'IA' %}{{ HORS_COURS }}{% endif %}</p>
+  {% with carte = k, retour = '/revision/' ~ rev.id ~ '#carte-' ~ k.id %}{% include "_carte_actions.html" %}{% endwith %}
 </details>
 {% endfor %}
+<script>
+  // Retour après une correction (#carte-12) : la carte s'ouvre à sa place
+  (() => { const d = /^#carte-\d+$/.test(location.hash) && document.querySelector(location.hash); if (d) { d.open = true; d.scrollIntoView({ block: "center" }); } })();
+</script>
 {% elif rev.genre == 'oral' %}
 {% include "_oral.html" %}
 {% else %}

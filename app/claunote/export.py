@@ -207,6 +207,8 @@ def conversation_md(conv: dict, messages: list[dict]) -> str:
     for m in messages:
         qui = {"eleve": "Toi", "ia": "Claunote", "local": "Claunote (sur la machine)"}.get(m.get("role"), m.get("role"))
         lignes += [f"## {qui}", "", (m.get("contenu") or "").strip(), ""]
+        if m.get("passage"):   # « Explique-moi ça » : le passage du cours
+            lignes += [f"> {l}".rstrip() for l in str(m["passage"].get("texte") or "").splitlines()] + [""]
     return "\n".join(lignes)
 
 

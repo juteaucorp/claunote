@@ -843,11 +843,13 @@ def _traiter_revision(kd: KDrive, rev: dict):
         log(f"révision {rev['id']} annulée entre-temps : résultat laissé de côté")
         return
     if rev["genre"] == "cartes":
-        db.creer_cartes(rev["id"], json.loads(contenu))
+        reperes = db.creer_cartes(rev["id"], json.loads(contenu), reperes)   # celles écrites à la main restent
     elif rev["genre"] == "copie":   # ses erreurs en flashcards : elles reviennent dans « à revoir » (FSRS)
         contenu, cartes_erreurs = revision.separer_cartes_copie(contenu)
-        db.creer_cartes(rev["id"], cartes_erreurs)
+        reperes = db.creer_cartes(rev["id"], cartes_erreurs, reperes)
     db.maj_revision(rev["id"], "pret", contenu=contenu, reperes=reperes, web=web, controle=controle)
+    if rev["genre"] == "cartes":
+        db.recopier_cartes(rev["id"])   # avec les cartes à la main gardées
     if rev["genre"] == "copie":   # ce qui est à retravailler : sa mémoire le garde pour les prochaines révisions
         memoire_ia.essayer(memoire_ia.apres_copie, rev, contenu)
     sujet = rev.get("sujet") or ""

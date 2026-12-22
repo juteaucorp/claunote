@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}Modifier la carte{% endblock %}
+{% block largeur %}etroite{% endblock %}
+{% block contenu %}
+<p class="fil"><a href="/cartes">Flashcards</a> › <a href="/revision/{{ rev.id }}">{{ rev.sujet|truncate(50) }}</a> › Modifier</p>
+<h1>Modifier la carte</h1>
+<div class="carte">
+  <form class="saisie-carte" method="post" action="/cartes/{{ carte.id }}/modifier">
+    <input type="hidden" name="retour" value="{{ retour }}">
+    <label for="carte-recto">Recto</label>
+    <textarea id="carte-recto" name="recto" rows="3" required maxlength="{{ carte_max }}">{{ '\n' ~ carte.recto }}</textarea>
+    <label for="carte-verso">Verso</label>
+    <textarea id="carte-verso" name="verso" rows="5" required maxlength="{{ carte_max }}">{{ '\n' ~ carte.verso }}</textarea>
+    <div class="actions envoi-carte"><button class="principal">Enregistrer</button><a class="bouton" href="{{ retour }}">Annuler</a></div>
+  </form>
+</div>
+<p class="doux">Ta progression sur cette carte ne change pas{% if carte.origine == 'fiche' %} ; le texte de la fiche non plus{% elif not rev.a_la_main and rev.genre == 'cartes' %}, et ta correction reste même si tu régénères le paquet{% endif %}.</p>
+<form method="post" action="/cartes/{{ carte.id }}/supprimer"><input type="hidden" name="retour" value="{{ retour.split('#')[0] }}">
+  <button class="danger">{{ icone('corbeille', 18) }} Supprimer la carte</button></form>
+<style>
+  .saisie-carte { display: grid; gap: 6px; margin: 0; } .saisie-carte > label { font-weight: 600; margin-top: 6px; }
+  .saisie-carte textarea { width: 100%; resize: vertical; } .envoi-carte { margin-top: 10px; }
+</style>
+{% endblock %}

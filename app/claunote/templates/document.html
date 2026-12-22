@@ -98,6 +98,7 @@
 {% if doc.resume %}<div class="carte"><strong>Résumé</strong><p>{{ doc.resume }}</p></div>{% endif %}
 {% if doc.mots_cles %}<p class="doux">Mots-clés : {{ doc.mots_cles|join(', ') }}</p>{% endif %}
 <h2>Transcription</h2>
+{% if doc.transcription %}{% include "_expliquer.html" %}{% endif %}
 <div class="carte transcription" hx-disable>{{ transcription|safe }}</div>
 <h2>Original</h2>
 {% set url = '/doc/' ~ doc.id ~ '/fichier' ~ ('?variante=1' if variante else '') %}

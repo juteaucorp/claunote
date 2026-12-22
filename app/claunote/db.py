@@ -1270,12 +1270,115 @@ SUIVIE = "(k.origine = 'carte' OR k.vue_le IS NOT NULL)"
 # Paquet archivé : ses cartes ne reviennent plus (ni dans « à revoir », ni dans les rappels)
 ACTIVE = "k.revision_id IN (SELECT id FROM revisions WHERE archive_le IS NULL) AND " + SUIVIE
 
-def creer_cartes(rev_id: int, cartes: list[dict]):
+def _repere_du_cours(reperes: dict, doc_id: int) -> str:
+    """Le repère [Dn] de ce cours dans le paquet ; ajouté à `reperes` s'il n'y est pas encore."""
+    for r, i in reperes.items():
+        if int(i) == doc_id:
+            return r
+    n = 1 + max((int(r[1:]) for r in reperes if r[:1] == "D" and r[1:].isdigit()), default=0)
+    reperes[f"D{n}"] = doc_id
+    return f"D{n}"
+
+
+def creer_cartes(rev_id: int, cartes: list[dict], reperes: dict | None = None) -> dict:
+    """Cartes rendues par l'IA, à la place des anciennes ; celles écrites ou corrigées à la main restent.
+
+    Rend `reperes` (ceux de la nouvelle version), complété par les cours des cartes gardées : leur [D2] d'avant peut
+    désigner un autre cours maintenant."""
+    reperes = dict(reperes or {})
     with connect() as c, c.transaction():
-        c.execute("DELETE FROM cartes WHERE revision_id = %s", (rev_id,))
+        gardees = c.execute("SELECT k.id, k.recto, k.source, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id "
+                            "WHERE k.revision_id = %s AND k.a_la_main ORDER BY k.id", (rev_id,)).fetchall()
+        for k in gardees:
+            vise = (k["reperes"] or {}).get(k["source"])
+            source = _repere_du_cours(reperes, int(vise)) if vise is not None else k["source"] if k["source"] == "IA" else ""
+            c.execute("UPDATE cartes SET source = %s WHERE id = %s", (source, k["id"]))
+        c.execute("DELETE FROM cartes WHERE revision_id = %s AND NOT a_la_main", (rev_id,))
+        deja = {k["recto"] for k in gardees}
         for k in cartes:
-            c.execute("INSERT INTO cartes (revision_id, recto, verso, source) VALUES (%s, %s, %s, %s)",
-                      (rev_id, k["recto"], k["verso"], k.get("source") or ""))
+            if k["recto"] not in deja:
+                c.execute("INSERT INTO cartes (revision_id, recto, verso, source) VALUES (%s, %s, %s, %s)",
+                          (rev_id, k["recto"], k["verso"], k.get("source") or ""))
+    return reperes
+
+
+# --- Flashcards à la main ---
+
+def _recopier_cartes(c, rev_id: int):
+    c.execute("""UPDATE revisions r SET contenu = (
+                     SELECT coalesce(jsonb_agg(jsonb_build_object('recto', k.recto, 'verso', k.verso, 'source', k.source)
+                                               ORDER BY k.id), '[]')::text
+                     FROM cartes k WHERE k.revision_id = r.id AND k.origine = 'carte'),
+                     kdrive_id = NULL, pdf_essais = 0
+                 WHERE r.id = %s AND r.genre = 'cartes' AND r.contenu IS NOT NULL""", (rev_id,))
+
+
+def recopier_cartes(rev_id: int):
+    """Le contenu du paquet suit ses cartes : la recherche, la copie hors ligne et le PDF kDrive le lisent là."""
+    with connect() as c:
+        _recopier_cartes(c, rev_id)
+
+
+class PaquetFerme(Exception):
+    """Ce paquet n'accepte pas de carte maintenant (archivé, en préparation, pas à soi…)."""
+
+
+def ajouter_carte(recto: str, verso: str, niveau: str | None = None, matiere: str | None = None,
+                  doc_id: int | None = None, paquet: int | None = None) -> dict:
+    """Une carte écrite à la main, dans `paquet`, sinon dans celui de la matière (créé à la première carte).
+
+    `doc_id` : cours lié, déjà vérifié lisible par ce compte. La même carte (recto et verso) déjà dans le paquet n'est
+    pas ajoutée deux fois : elle est rendue avec « deja » (double clic, renvoi après une coupure du réseau)."""
+    with connect() as c, c.transaction():
+        # Deux envois au même moment : l'un après l'autre, sinon deux paquets « Mes cartes » ou deux fois la carte
+        c.execute("SELECT pg_advisory_xact_lock(hashtext('cartes_a_la_main'), coalesce(claunote_compte(), 1))")
+        if paquet:
+            r = c.execute("SELECT id, sujet, reperes FROM revisions WHERE id = %s AND genre = 'cartes' AND statut = 'pret' "
+                          "AND archive_le IS NULL AND compte_id = coalesce(claunote_compte(), 1) FOR UPDATE", (paquet,)).fetchone()
+            if r is None:
+                raise PaquetFerme(paquet)
+        else:
+            r = c.execute("SELECT id, sujet, reperes FROM revisions WHERE a_la_main AND genre = 'cartes' AND archive_le IS NULL "
+                          "AND statut = 'pret' AND campagne_id IS NULL AND compte_id = coalesce(claunote_compte(), 1) "
+                          "AND niveau IS NOT DISTINCT FROM %s AND matiere IS NOT DISTINCT FROM %s ORDER BY id LIMIT 1 FOR UPDATE",
+                          (niveau, matiere)).fetchone()
+            if r is None:
+                r = c.execute("INSERT INTO revisions (genre, sujet, doc_ids, niveau, matiere, statut, contenu, a_la_main) "
+                              "VALUES ('cartes', %s, '{}', %s, %s, 'pret', '[]', true) RETURNING id, sujet, reperes",
+                              (f"Mes cartes · {matiere}" if matiere else "Mes cartes", niveau, matiere)).fetchone()
+        deja = c.execute("SELECT * FROM cartes WHERE revision_id = %s AND origine = 'carte' AND recto = %s AND verso = %s "
+                         "ORDER BY id LIMIT 1", (r["id"], recto, verso)).fetchone()
+        if deja:
+            return {**deja, "sujet": r["sujet"], "deja": True}
+        source = ""
+        if doc_id:
+            reperes = dict(r["reperes"] or {})
+            source = _repere_du_cours(reperes, doc_id)
+            c.execute("UPDATE revisions SET reperes = %s, doc_ids = CASE WHEN %s = ANY(doc_ids) THEN doc_ids "
+                      "ELSE array_append(doc_ids, %s) END WHERE id = %s", (Jsonb(reperes), doc_id, doc_id, r["id"]))
+        k = c.execute("INSERT INTO cartes (revision_id, recto, verso, source, a_la_main) VALUES (%s, %s, %s, %s, true) RETURNING *",
+                      (r["id"], recto, verso, source)).fetchone()
+        _recopier_cartes(c, r["id"])
+        return {**k, "sujet": r["sujet"], "deja": False}
+
+
+def corriger_carte(carte_id: int, recto: str, verso: str) -> bool:
+    """Nouveau texte d'une de SES cartes ; sa progression (FSRS) ne bouge pas."""
+    with connect() as c, c.transaction():
+        k = c.execute("UPDATE cartes SET point = CASE WHEN origine = 'fiche' THEN coalesce(point, recto) END, recto = %s, "
+                      "verso = %s, a_la_main = true WHERE id = %s AND compte_id = coalesce(claunote_compte(), 1) "
+                      "RETURNING revision_id", (recto, verso, carte_id)).fetchone()
+        if k:
+            _recopier_cartes(c, k["revision_id"])
+        return k is not None
+
+
+def retirer_point(carte_id: int):
+    """Point de fiche supprimé : il ne revient pas au prochain « Me tester » (synchroniser_points)."""
+    with connect() as c:
+        c.execute("UPDATE revisions r SET points_retires = array_append(r.points_retires, coalesce(k.point, k.recto)) "
+                  "FROM cartes k WHERE k.id = %s AND k.origine = 'fiche' AND r.id = k.revision_id "
+                  "AND NOT coalesce(k.point, k.recto) = ANY(r.points_retires)", (carte_id,))
 
 
 def paquets():
@@ -1357,7 +1460,10 @@ def revisions_hors_ligne():
     with connect() as c:
         return c.execute(
             """SELECT id, genre, sujet, md5(concat_ws('|', statut, md5(coalesce(contenu, '')), sujet, public::text,
-                                                    jsonb_array_length(retouches), retouche, archive_le::text)) AS v
+                                                    jsonb_array_length(retouches), retouche, archive_le::text,
+                                                    -- une copie corrigée montre aussi ses flashcards, corrigeables à part
+                                                    CASE WHEN genre = 'copie' THEN (SELECT md5(string_agg(k.recto || k.verso, '|' ORDER BY k.id))
+                                                      FROM cartes k WHERE k.revision_id = revisions.id AND k.a_la_main) END)) AS v
                FROM revisions WHERE statut = 'pret' AND archive_le IS NULL AND compte_id = claunote_compte()
                ORDER BY cree_le DESC, id DESC""").fetchall()
 
@@ -1419,14 +1525,22 @@ def a_revoir_detail(nouvelles_max: int | None = None) -> dict:
 
 def synchroniser_points(rev_id: int, points: list[dict]) -> int:
     """Points d'une fiche (points.extraire) dans `cartes` : nouveaux ajoutés, disparus retirés, ceux qui restent
-    (même recto) gardent leur progression FSRS. Renvoie le nombre de points de la fiche."""
+    (même recto) gardent leur progression FSRS. Corrigé à la main : il garde son texte ; supprimé : il ne revient pas.
+    Renvoie le nombre de points à tester."""
     with connect() as c, c.transaction():
-        avant = {k["recto"]: k["id"] for k in c.execute(
-            "SELECT id, recto FROM cartes WHERE revision_id = %s AND origine = 'fiche'", (rev_id,)).fetchall()}
+        retires = c.execute("SELECT points_retires FROM revisions WHERE id = %s", (rev_id,)).fetchone()
+        retires = set(retires["points_retires"]) if retires else set()
+        lignes = c.execute("SELECT id, coalesce(point, recto) AS recto, a_la_main FROM cartes WHERE revision_id = %s "
+                           "AND origine = 'fiche'", (rev_id,)).fetchall()
+        avant, corriges = {k["recto"]: k["id"] for k in lignes}, {k["id"] for k in lignes if k["a_la_main"]}
+        points = [p for p in points if p["recto"] in avant or p["recto"] not in retires]   # remis par « Annuler » : il compte
         gardes = set()
         for p in points:
             if p["recto"] in avant:
                 gardes.add(avant[p["recto"]])
+                if avant[p["recto"]] in corriges:
+                    c.execute("UPDATE cartes SET source = %s WHERE id = %s", (p.get("source") or "", avant[p["recto"]]))
+                    continue
                 c.execute("UPDATE cartes SET verso = %s, source = %s WHERE id = %s",
                           (p["verso"], p.get("source") or "", avant[p["recto"]]))
             else:
@@ -2344,7 +2458,7 @@ def revisions_sans_pdf(limite: int = 5):
     with connect() as c:
         return c.execute(
             """SELECT r.*, k.titre AS campagne_titre FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id
-               WHERE r.statut = 'pret' AND r.kdrive_id IS NULL AND r.pdf_essais < 5 AND r.genre <> 'oral'
+               WHERE r.statut = 'pret' AND r.kdrive_id IS NULL AND r.pdf_essais < 5 AND r.genre <> 'oral' AND NOT r.a_la_main
                  AND r.cree_le > now() - interval '30 days' ORDER BY r.id LIMIT %s""", (limite,)).fetchall()
 
 
@@ -2549,13 +2663,15 @@ def conversations(limite: int = 20):
 
 
 def ajouter_message(conv_id: int, role: str, contenu: str = "", statut: str = "pret", reperes=None, web=None,
-                    modele: str | None = None) -> int:
+                    modele: str | None = None, passage: dict | None = None) -> int:
+    """`passage` : extrait d'un cours à expliquer, {"doc", "titre", "texte"} (question.py), à part de la question."""
     with connect() as c, c.transaction():
         c.execute("UPDATE conversations SET maj_le = now() WHERE id = %s", (conv_id,))
         return c.execute(
-            "INSERT INTO messages (conversation_id, role, contenu, statut, reperes, sources_web, modele) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (conv_id, role, contenu, statut, Jsonb(reperes or {}), Jsonb(web or []), modele)).fetchone()["id"]
+            "INSERT INTO messages (conversation_id, role, contenu, statut, reperes, sources_web, modele, passage) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (conv_id, role, contenu, statut, Jsonb(reperes or {}), Jsonb(web or []), modele,
+             Jsonb(passage) if passage else None)).fetchone()["id"]
 
 
 def message(msg_id: int):

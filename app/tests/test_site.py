@@ -1388,7 +1388,7 @@ def chat(client, monkeypatch):
                     "maj_le": None}
         return i
 
-    def ajouter(conv_id, role, contenu="", statut="pret", reperes=None, web=None, modele=None):
+    def ajouter(conv_id, role, contenu="", statut="pret", reperes=None, web=None, modele=None, passage=None):
         i = len(msgs) + 1
         msgs[i] = {"id": i, "conversation_id": conv_id, "role": role, "contenu": contenu, "statut": statut,
                    "reperes": reperes or {}, "sources_web": web or [], "modele": modele, "erreur": None}
@@ -1443,7 +1443,7 @@ def test_demander_ia_dans_une_conversation(chat, monkeypatch):
     chat.post("/demander", data={"question": "vlan ?", "mode": "local"})
     vu = {}
 
-    def repondre(q, historique, passages, portee="", agenda="", brouillon=None):
+    def repondre(q, historique, passages, portee="", agenda="", brouillon=None, passage=None):
         vu.update(q=q, historique=[m["contenu"][:6] for m in historique], docs=[p["document_id"] for p in passages],
                   brouillon=brouillon)
         return "Un trunk transporte plusieurs VLAN [D1].", {"D1": 1}, [], "sonnet", None
@@ -1487,7 +1487,7 @@ def test_demander_reponse_en_attente_puis_prete(chat):
 
 def test_demander_a_l_ia_apres_reponse_locale(chat, monkeypatch):
     chat.post("/demander", data={"question": "vlan", "mode": "local"})
-    monkeypatch.setattr(question, "repondre_ia", lambda q, h, c, p="", a="", b=None: (f"IA : {q}", {}, [], "sonnet", None))
+    monkeypatch.setattr(question, "repondre_ia", lambda q, h, c, p="", a="", b=None, passage=None: (f"IA : {q}", {}, [], "sonnet", None))
     r = chat.post("/demander/message/2/ia")
     assert "IA : vlan" in r.text and chat.msgs[3]["contenu"] == "vlan"
 
@@ -1583,7 +1583,7 @@ def test_actions_de_masse_sur_la_file(client, monkeypatch):
 
 def _local_pret(monkeypatch, reponse, confiance=0.9, aide=False):
     monkeypatch.setattr(main.local, "disponible", lambda: None)
-    monkeypatch.setattr(question, "repondre_local", lambda q, h, p, a="", portee="": {
+    monkeypatch.setattr(question, "repondre_local", lambda q, h, p, a="", portee="", passage=None: {
         "reponse": reponse, "confiance": confiance, "aide": aide, "demande": "", "reperes": {"D1": 1}})
 
 
@@ -1601,7 +1601,7 @@ def test_demander_local_doute_claude_verifie(chat, monkeypatch):
     _local_pret(monkeypatch, "Peut-être 802.11 ?", confiance=0.4, aide=True)
     vu = {}
 
-    def repondre_ia(q, h, p, portee="", agenda="", brouillon=None):
+    def repondre_ia(q, h, p, portee="", agenda="", brouillon=None, passage=None):
         vu["brouillon"] = brouillon
         return "C'est 802.1Q [D1].", {"D1": 1}, [], "sonnet", False
 

@@ -4,7 +4,12 @@
 {% for m in liste %}
 {% set x = contexte_message(m) %}
 {% if m.role == 'eleve' %}
-<div class="msg eleve" id="msg-{{ m.id }}" hx-disable>{{ x.rendu }}</div>
+<div class="msg eleve" id="msg-{{ m.id }}" hx-disable>{{ x.rendu }}
+  {% if m.passage %}{% set p = m.passage %}
+  {% if p.texte|length > 320 %}<details class="passage-cite"><summary>{{ p.texte|replace('\n', ' ')|truncate(160) }} <u>tout voir</u></summary><blockquote>{{ p.texte|maths }}</blockquote></details>
+  {% else %}<blockquote>{{ p.texte|maths }}</blockquote>{% endif %}
+  <a class="passage-source" href="/doc/{{ p.doc }}">{{ icone('trombone', 14) }} {{ p.titre }}</a>{% endif %}
+</div>
 {% elif m.statut == 'en_attente' %}
 <div class="msg reponse attente" id="msg-{{ m.id }}" hx-get="/demander/message/{{ m.id }}" hx-trigger="every 2s" hx-swap="outerHTML">
   <span class="points" aria-hidden="true"><i></i><i></i><i></i></span>

@@ -1,4 +1,4 @@
-"""« Récemment supprimés » : supprimer une note, une fiche, une campagne ou une conversation la met de côté 30 jours.
+"""« Récemment supprimés » : supprimer une note, une fiche, une flashcard, une campagne ou une conversation la met de côté 30 jours.
 
 Juste après, le message « Note supprimée · Annuler » la remet en un toucher ; ensuite, Réglages › Récemment supprimés
 la montre jusqu'à 30 jours (comme l'album du même nom sur iPhone). Rien n'est perdu sur une fausse manip.
@@ -19,11 +19,13 @@ from psycopg.types.json import Jsonb
 from claunote import db
 
 GARDE_JOURS = 30
-GENRES = {"note": "Note", "revision": "Fiche", "campagne": "Campagne", "conversation": "Conversation"}
+GENRES = {"note": "Note", "revision": "Fiche", "campagne": "Campagne", "conversation": "Conversation",
+          "carte": "Flashcard"}
 # Ce qu'on peut retrouver après restauration (lien du message « Restaurée »)
 LIENS = {"note": "/notes/{id}", "revision": "/revision/{id}", "campagne": "/campagne/{id}",
-         "conversation": "/demander/{id}"}
-TABLES = {"note": "notes", "revision": "revisions", "campagne": "campagnes", "conversation": "conversations"}
+         "conversation": "/demander/{id}", "carte": "/cartes/{id}/voir"}
+TABLES = {"note": "notes", "revision": "revisions", "campagne": "campagnes", "conversation": "conversations",
+          "carte": "cartes"}
 
 
 def _cles_etrangeres(c, table: str) -> list[dict]:
@@ -206,8 +208,10 @@ def restaurer(sid: int) -> str:
         if s["kdrive"]:
             c.execute("DELETE FROM kdrive_corbeille WHERE kdrive_id = ANY(%s)", (s["kdrive"],))
         c.execute("DELETE FROM supprimes WHERE id = %s", (sid,))
-        racine = s["lignes"][0]["ligne"].get("id")
-        return LIENS.get(s["genre"], "/").format(id=racine)
+        ligne = s["lignes"][0]["ligne"]
+    if s["genre"] == "carte":   # le paquet la montre de nouveau à la recherche et hors ligne
+        db.recopier_cartes(ligne["revision_id"])
+    return LIENS.get(s["genre"], "/").format(id=ligne.get("id"))
 
 
 def effacer(sid: int) -> bool:

@@ -1,0 +1,6 @@
+{# Cours lié à une carte, facultatif : ceux de la matière choisie #}
+{% if cours_matiere|default([]) %}
+<label><span>Cours <span class="doux">facultatif</span></span>
+  <select name="doc"><option value="">Aucun cours</option>
+    {% for d in cours_matiere %}<option value="{{ d.id }}">{{ d.titre or d.nom }}</option>{% endfor %}</select></label>
+{% endif %}
