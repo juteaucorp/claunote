@@ -11,11 +11,11 @@ from fastapi import File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from starlette.concurrency import run_in_threadpool
-from claunote import collage, comptes, configs, db, notes, pdf, pronote, supprimes
+from claunote import collage, comptes, configs, db, emploi_du_temps, notes, pdf, pronote, supprimes
 from claunote.agent import NIVEAUX
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
-from claunote.main import (EXTRAIT_MAX, NOTES_PAR_GROUPE, _fait, _heure_fr, _instant, _rang_niveau, _suite_sure, _visibilite, apercu_en_cours, app, matiere_lisible, moi, rendu_note, templates)
+from claunote.main import (EXTRAIT_MAX, NOTES_PAR_GROUPE, _fait, _heure_fr, _instant, _rang_niveau, _sans_erreur, _suite_sure, _visibilite, apercu_en_cours, app, matiere_lisible, moi, rendu_note, templates)
 
 
 def _matieres_note() -> list[dict]:
@@ -123,10 +123,37 @@ def _page_note(request: Request, n: dict | None, pre: dict | None = None, statut
         "choisi": cours["id"] if cours else None}, status_code=statut)
 
 
+def _depuis_creneau(nom_pronote: str, jour: dt.date) -> dict:
+    """Matière (celle des cours classés, l'année la plus récente) et titre d'une note prise pendant un cours."""
+    nom = matiere_lisible(nom_pronote)
+    de = "d'" if nom[:1].lower() in "aeéèêiouyh" else "de "
+    pre = {"titre": f"Cours {de}{nom} du {jour:%d/%m}"[:notes.TITRE_MAX]}
+    rangees = db.niveaux_matieres()
+    trouvee = pronote.trouver_matiere(nom_pronote, sorted({r["matiere"] for r in rangees}))
+    if trouvee:
+        pre["niveau"] = max((r["niveau"] for r in rangees if r["matiere"] == trouvee), key=_rang_niveau)
+        pre["matiere"] = trouvee
+    return pre
+
+
+def _cours_en_ce_moment() -> dict | None:
+    """Le cours de l'emploi du temps qui a lieu maintenant (ni annulé, ni en entreprise) ; deux à la fois : le dernier
+    commencé. Droit ou fonctionnalité Scolarité coupés : rien."""
+    if not comptes.peut(moi(), "agenda"):
+        return None
+    maintenant = dt.datetime.now(pronote.PARIS)
+    jours = _sans_erreur(lambda: emploi_du_temps.jours(maintenant.date(), 1)) or []
+    en_cours = [c for j in jours for c in j["creneaux"] if c["debut"] <= maintenant < c["fin"] and c.get("matiere")
+                and not c.get("dispense") and not c.get("annule") and "annul" not in (c.get("statut") or "").lower()
+                and c.get("genre", "lesson") == "lesson"]
+    return max(en_cours, key=lambda c: c["debut"], default=None)
+
+
 @app.get("/notes/nouvelle", response_class=HTMLResponse)
 def nouvelle_note(request: Request, matiere: str = "", doc: int | None = None, pronote_: str = Query("", alias="pronote"),
-                  jour: str = "", titre: str = "", genre: str = ""):
-    """Éditeur vide, prérempli depuis une matière, un cours (doc) ou un créneau de l'Agenda (pronote).
+                  jour: str = "", titre: str = "", genre: str = "", vide: str = ""):
+    """Éditeur vide, prérempli depuis une matière, un cours (doc) ou un créneau de l'Agenda (pronote) ; sans rien de
+    demandé, depuis le cours en ce moment dans l'emploi du temps (`vide=1` : non merci).
     genre=config : une config d'équipement (carnet de configs SISR), avec un modèle à remplacer."""
     pre = {"titre": titre.strip()[:notes.TITRE_MAX], "contenu": ""}
     if genre == "config":
@@ -137,16 +164,13 @@ def nouvelle_note(request: Request, matiere: str = "", doc: int | None = None, p
         if cours:
             pre.update(document_id=cours["id"], niveau=cours["niveau"], matiere=cours["matiere"])
     elif pronote_:
-        rangees = db.niveaux_matieres()
-        trouvee = pronote.trouver_matiere(pronote_, sorted({r["matiere"] for r in rangees}))
-        if trouvee:
-            niveaux = [r["niveau"] for r in rangees if r["matiere"] == trouvee]
-            pre["niveau"], pre["matiere"] = max(niveaux, key=_rang_niveau), trouvee
         try:
             quand = dt.date.fromisoformat(jour) if jour else dt.datetime.now(pronote.PARIS).date()
         except ValueError:
             quand = dt.datetime.now(pronote.PARIS).date()
-        pre["titre"] = pre["titre"] or f"Cours de {matiere_lisible(pronote_)} du {quand:%d/%m}"
+        pre.update({k: v for k, v in _depuis_creneau(pronote_, quand).items() if k != "titre" or not pre["titre"]})
+    elif not (matiere or pre["titre"] or genre or vide) and (cours := _cours_en_ce_moment()):
+        pre.update(_depuis_creneau(cours["matiere"], cours["debut"].date()), du_moment=True)
     return _page_note(request, None, pre)
 
 
