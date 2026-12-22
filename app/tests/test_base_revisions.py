@@ -35,7 +35,7 @@ def cours(demo):  # noqa: F811
 @pytest.fixture
 def ia(monkeypatch):
     """Le worker sans IA ni kDrive : `ia(fonction)` remplace la rédaction."""
-    monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("", [], False))
+    monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("", []))
     monkeypatch.setattr(worker.coherence, "controler", lambda *a: None)
     monkeypatch.setattr(worker.autres_matieres, "chercher", lambda *a: [])
     monkeypatch.setattr(worker, "notes_de_revision", lambda *a: [])

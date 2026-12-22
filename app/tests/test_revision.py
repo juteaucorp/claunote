@@ -80,7 +80,7 @@ def test_pieces_jointes_lues_par_l_agent(monkeypatch, tmp_path):
     assert "Épreuve de maths mardi 8 h" in vu["entree"] and vu["entree"].index("Épreuve") < vu["entree"].index("[D1] VLAN")
     # Sans pièce jointe : pas d'outil Read
     revision.generer("fiche", "VLAN", DOCS)
-    assert vu["outils"] == ["WebSearch", "WebFetch"] and "Read" not in vu["prompt"]
+    assert vu["outils"] == ["WebSearch"] and "Read" not in vu["prompt"]
 
 
 def test_prompt_plan_demande_une_date():
@@ -115,7 +115,7 @@ def test_generer_passe_les_cours_sur_l_entree(monkeypatch):
     assert web == [{"repere": "W1", "titre": "IEEE 802.1Q", "url": "https://fr.wikipedia.org/wiki/IEEE_802.1Q"}]
     assert "[D1] VLAN" in vu["entree"] and "« VLAN »" in vu["prompt"]
     # Le web est permis, l'agent décide ; les cours restent la base
-    assert vu["outils"] == ["WebSearch", "WebFetch"] and "Ses cours d'abord" in vu["prompt"]
+    assert vu["outils"] == ["WebSearch"] and "Ses cours d'abord" in vu["prompt"]
     assert "## Sources web" in vu["prompt"]
     with pytest.raises(ErreurAgent):
         revision.generer("fiche", "VLAN", [])
@@ -347,21 +347,13 @@ def test_copie_corrigee_separe_les_flashcards():
     assert "copie" in revision.prompt("copie", "DS VLAN", fichiers=["copie.jpg"])
 
 
-def test_pas_d_ouverture_de_page_avec_un_texte_d_un_autre_compte(monkeypatch):
-    """Cours ou note d'un autre compte dans l'appel : WebSearch seulement, et le prompt ne parle plus de WebFetch."""
+def test_aucune_page_web_ouverte_avec_les_cours(monkeypatch):
+    """Un cours piégé ne peut faire partir les cours vers aucune adresse : la recherche seule, à la création comme à la retouche."""
     vu = {}
     monkeypatch.setattr(agent, "appeler_claude", lambda prompt, cwd, outils=None, **k: vu.update(
         prompt=prompt, outils=outils) or "# Fiche\n" + "texte " * 40)
-    monkeypatch.setattr(revision.db, "compte_actuel", lambda: 1)
-    a_moi, autre = [{**DOCS[0], "compte_id": 1}], [{**DOCS[0], "compte_id": 2}]
-    revision.generer("fiche", "VLAN", a_moi)
-    assert vu["outils"] == ["WebSearch", "WebFetch"] and "(WebSearch, WebFetch)" in vu["prompt"]
-    for docs, autrui in ((a_moi + autre, False), (a_moi, True)):   # `autrui` : dans les repères (coherence.preparer)
-        revision.generer("fiche", "VLAN", docs, autrui=autrui)
-        assert vu["outils"] == ["WebSearch"] and "WebFetch" not in vu["prompt"] and "WebSearch" in vu["prompt"]
-    monkeypatch.setattr(revision.db, "tous_a_moi", lambda ids: -4 not in list(ids))
     rev = {"genre": "fiche", "sujet": "VLAN", "contenu": "# Fiche", "reperes": {"D1": DOCS[0]["id"]}}
-    revision.retoucher(rev, "plus court", a_moi)
-    assert "WebFetch" in vu["outils"]
-    revision.retoucher({**rev, "reperes": {"D1": -4}}, "plus court", a_moi)   # la note citée n'est plus publique
-    assert vu["outils"] == ["WebSearch"] and "WebFetch" not in vu["prompt"]
+    for passer in (lambda: revision.generer("fiche", "VLAN", DOCS[:1]), lambda: revision.retoucher(rev, "plus court", DOCS[:1])):
+        vu.clear()
+        passer()
+        assert vu["outils"] == ["WebSearch"] and "WebFetch" not in vu["prompt"] and "WebSearch" in vu["prompt"]

@@ -49,7 +49,7 @@ def test_preparer_ne_bloque_jamais(monkeypatch):
         raise RuntimeError("base injoignable")
     monkeypatch.setattr(db, "supports_de_la_matiere", panne)
     monkeypatch.setattr(db, "chercher_passages", panne)
-    assert coherence.preparer({"id": 1, "sujet": "VLAN", "matiere": "Réseaux"}) == ("", [], False)
+    assert coherence.preparer({"id": 1, "sujet": "VLAN", "matiere": "Réseaux"}) == ("", [])
 
 
 def test_autres_cours_sans_ceux_deja_choisis(monkeypatch):

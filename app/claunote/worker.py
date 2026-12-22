@@ -806,7 +806,7 @@ def _traiter_revision(kd: KDrive, rev: dict):
     docs = db.documents(rev["doc_ids"])
     docs += notes_de_revision(rev, docs)   # ses notes (et les publiques des autres) lues comme des cours
     docs += autres_matieres.chercher(rev, docs)   # avant le web : ce qu'il a vu sur le sujet dans d'autres matières
-    perimetre, anciens, autrui = coherence.preparer(rev)   # anciens supports + autres cours : rester dans le sujet
+    perimetre, anciens = coherence.preparer(rev)   # anciens supports + autres cours : rester dans le sujet
 
     def rediger(recentrer: str = ""):
         # Beaucoup de cours : condensés par groupes, gardés en base pour reprendre après une limite
@@ -814,7 +814,7 @@ def _traiter_revision(kd: KDrive, rev: dict):
             rev["genre"], rev["sujet"], docs, rev["date_eval"], rev.get("consigne") or "",
             pieces=kdrive_seul.avec_contenu(db.pieces_jointes(rev["id"], rev.get("campagne_id"), contenu=True)), memoire=db.Condenses(),
             progres=lambda etape: activite(f"{quoi} : {etape}"), strict=bool(rev.get("strict")),
-            reperes_perimetre=perimetre, recentrer=recentrer, autrui=autrui)
+            reperes_perimetre=perimetre, recentrer=recentrer)
     try:
         contenu, reperes, web = rediger()
     except ErreurAgent as e:
