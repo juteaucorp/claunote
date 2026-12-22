@@ -411,8 +411,11 @@ def quiz_points_faibles():
 
 @app.post("/revision/{rev_id}/relancer")
 def relancer_revision(rev_id: int):
-    if db.revision(rev_id) is None:
+    rev = db.revision(rev_id)
+    if rev is None:
         raise HTTPException(404)
+    if rev.get("a_la_main"):
+        raise HTTPException(400, "ce paquet est écrit à la main : il n'y a rien à régénérer")
     db.relancer_revision(rev_id)
     db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
@@ -938,6 +941,140 @@ def page_cartes(request: Request):
     except Exception:
         delaisses = []
     return templates.TemplateResponse(request, "cartes.html", {"paquets": db.paquets(), "delaisses": delaisses})
+
+
+# Flashcards à la main : créer, corriger, supprimer. Seulement les siennes, même pour l'admin en « Tout voir ».
+CARTE_MAX = 4000   # caractères par face
+templates.env.globals["carte_max"] = CARTE_MAX
+
+
+def _face(texte: str, nom: str) -> str:
+    """Une face saisie : texte simple, sans caractère nul (refusé par la base), jamais coupée en silence."""
+    texte = texte.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "").strip()
+    if not texte:
+        raise HTTPException(400, f"écris quelque chose au {nom}")
+    if len(texte) > CARTE_MAX:
+        raise HTTPException(400, f"{nom} trop long : {CARTE_MAX} caractères au plus")
+    return texte
+
+
+def _carte_a_moi(carte_id: int) -> dict:
+    carte = db.carte(carte_id)
+    if carte is None:
+        raise HTTPException(404)
+    if carte["compte_id"] != (moi() or {}).get("id"):
+        raise HTTPException(403, "seulement sur tes cartes")
+    return carte
+
+
+def _cours_a_lier(doc_id: int | None) -> dict | None:
+    """Le cours choisi pour une carte ou un passage : à soi ou public, et seulement avec le droit de lire les cours."""
+    if not doc_id:
+        return None
+    cours = db.cours_lisible(doc_id) if comptes.peut(moi(), "bibliotheque") else None
+    if cours is None:
+        raise HTTPException(404, "cours introuvable")
+    return cours
+
+
+def _contexte_formulaire(matiere: str = "", doc: dict | None = None, paquet: dict | None = None) -> dict:
+    """Ce qu'il faut à _carte_formulaire.html : où ira la carte, et les matières proposées."""
+    from claunote.pages.notes import _matieres_note   # import ici : pages.notes est chargée après
+    matieres = [] if doc or paquet else _matieres_note()
+    if notes.matiere_choisie(matiere)[1] and matiere not in [f"{m['niveau'] or ''}|{m['matiere']}" for m in matieres]:
+        niveau, nom = notes.matiere_choisie(matiere)   # « Autre matière » de la carte d'avant : reste choisie
+        matieres.insert(0, {"niveau": niveau, "matiere": nom})
+    return {"carte_doc": doc, "carte_paquet": paquet, "carte_matieres": matieres, "carte_matiere": matiere}
+
+
+@app.get("/cartes/nouvelle", response_class=HTMLResponse)
+def page_nouvelle_carte(request: Request, matiere: str = "", doc: int | None = None, paquet: int | None = None):
+    rev = db.revision(paquet) if paquet else None
+    if paquet and (rev is None or rev["genre"] != "cartes" or rev.get("compte_id") != (moi() or {}).get("id")):
+        raise HTTPException(404)
+    cours = _cours_a_lier(doc)
+    niveau, nom = notes.matiere_choisie(matiere)
+    return templates.TemplateResponse(request, "carte_nouvelle.html", {
+        "cours_matiere": db.cours_pour_note(niveau, nom) if niveau and nom and not cours and not rev
+        and comptes.peut(moi(), "bibliotheque") else [],
+        **_contexte_formulaire(matiere, cours, rev)})
+
+
+@app.get("/cartes/cours", response_class=HTMLResponse)
+def cours_pour_carte(request: Request, matiere: str = ""):
+    """Les cours de la matière choisie, pour en lier un à la carte (chargés quand la matière change)."""
+    niveau, nom = notes.matiere_choisie(matiere)
+    permis = niveau and nom and comptes.peut(moi(), "bibliotheque")
+    return templates.TemplateResponse(request, "_carte_cours.html", {
+        "cours_matiere": db.cours_pour_note(niveau, nom) if permis else []})
+
+
+@app.post("/cartes/nouvelle")
+def ajouter_carte(request: Request, recto: str = Form(""), verso: str = Form(""), matiere: str = Form(""),
+                  matiere_autre: str = Form(""), doc: str = Form(""), paquet: str = Form("")):
+    """Ajoute une carte. Avec `Accept: application/json` (static/cartes.js) : la carte, pour enchaîner sans recharger."""
+    recto, verso = _face(recto, "recto"), _face(verso, "verso")
+    if (doc and not doc.isdecimal()) or (paquet and not paquet.isdecimal()):
+        raise HTTPException(400, "cours ou paquet invalide")
+    cours = _cours_a_lier(int(doc) if doc else None)
+    if matiere == "__autre__":
+        matiere = "|" + matiere_autre
+    niveau, nom = (cours["niveau"], cours["matiere"]) if cours else notes.matiere_choisie(matiere)
+    try:
+        carte = db.ajouter_carte(recto, verso, niveau if nom else None, nom, cours["id"] if cours else None,
+                                 int(paquet) if paquet else None)
+    except db.PaquetFerme:
+        raise HTTPException(409, "ce paquet est archivé, en préparation ou n'est pas à toi : choisis-en un autre")
+    texte = "Tu avais déjà cette carte" if carte["deja"] else "Carte ajoutée"
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"id": carte["id"], "paquet": carte["revision_id"], "sujet": carte["sujet"], "deja": carte["deja"],
+                             "recto": carte["recto"], "texte": f"{texte} dans « {carte['sujet']} »"})
+    suite = {"paquet": paquet} if paquet else {"doc": doc} if doc else {"matiere": matiere} if nom else {}
+    return _fait(RedirectResponse("/cartes/nouvelle" + (f"?{urlencode(suite)}" if suite else ""), status_code=303), texte)
+
+
+@app.get("/cartes/{carte_id}/modifier", response_class=HTMLResponse)
+def page_modifier_carte(request: Request, carte_id: int, retour: str = ""):
+    carte = _carte_a_moi(carte_id)
+    return templates.TemplateResponse(request, "carte_modifier.html", {
+        "carte": carte, "rev": db.revision(carte["revision_id"]),
+        "retour": _suite_sure(retour) if retour else f"/revision/{carte['revision_id']}#carte-{carte_id}"})
+
+
+@app.post("/cartes/{carte_id}/modifier")
+def modifier_carte(carte_id: int, recto: str = Form(""), verso: str = Form(""), retour: str = Form("")):
+    carte = _carte_a_moi(carte_id)
+    if not db.corriger_carte(carte_id, _face(recto, "recto"), _face(verso, "verso")):
+        raise HTTPException(404)
+    memoire.essayer(memoire.regle, (moi() or {}).get("id"), f"carte:{carte_id}")   # « oublie souvent… » citait l'ancien texte
+    return _fait(RedirectResponse(_suite_sure(retour) if retour else f"/revision/{carte['revision_id']}#carte-{carte_id}",
+                                  status_code=303), "Carte corrigée")
+
+
+@app.post("/cartes/{carte_id}/supprimer")
+def supprimer_carte(request: Request, carte_id: int, retour: str = Form("")):
+    carte = _carte_a_moi(carte_id)
+    db.retirer_point(carte_id)
+    try:
+        sid = supprimes.mettre_de_cote("carte", " ".join(carte["recto"].split()), [("cartes", carte_id)])
+    except LookupError:   # déjà supprimée (double toucher, autre appareil)
+        raise HTTPException(404)
+    db.recopier_cartes(carte["revision_id"])
+    memoire.essayer(memoire.regle, (moi() or {}).get("id"), f"carte:{carte_id}")
+    annuler = f"/supprimes/{sid}/restaurer"
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"annuler": annuler})
+    return _fait(RedirectResponse(_suite_sure(retour) if retour else f"/revision/{carte['revision_id']}", status_code=303),
+                 "Carte supprimée", annuler)
+
+
+@app.get("/cartes/{carte_id}/voir")
+def voir_carte(carte_id: int):
+    """La carte dans son paquet (lien de « Récemment supprimés » une fois remise)."""
+    carte = db.carte(carte_id)
+    if carte is None:
+        raise HTTPException(404)
+    return RedirectResponse(f"/revision/{carte['revision_id']}#carte-{carte_id}", status_code=303)
 
 
 @app.get("/cartes/session", response_class=HTMLResponse)

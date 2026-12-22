@@ -38,6 +38,7 @@
   </form>
   {% endfor %}
 </div>
+{% with retour = '/cartes/session' ~ ('?paquet=' ~ paquet if paquet else '') %}{% include "_carte_actions.html" %}{% endwith %}
 <p class="doux clavier">Raccourcis : espace pour retourner, 1 à 4 pour noter.</p>
 <style>
   .etiquette-point { color: var(--accent-fonce); font-weight: 600; }

@@ -4,13 +4,17 @@
 <p class="fil"><a href="/reviser">Réviser</a> › Flashcards</p>
 <h1>Flashcards</h1>
 {% if not paquets %}
-<div class="carte">Pas encore de flashcards. Va dans <a href="/reviser">Réviser</a>, choisis une matière et « Flashcards » :
-  l'agent en tire une vingtaine de tes cours.</div>
+{% from "_icones.html" import icone %}
+<div class="carte vide"><span class="vide-icone">{{ icone('cartes', 24) }}</span>
+  <p><strong>Pas encore de flashcards</strong></p>
+  <p class="doux">Écris les tiennes, ou demande à Claunote d'en tirer de tes cours : dans <a href="/reviser">Réviser</a>, choisis une matière et « Flashcards ».</p>
+  {% include "_cartes_creer.html" %}</div>
 {% else %}
 {% set total_dues = paquets|sum(attribute='a_revoir') %}
 <div class="carte accent actions">
   <strong>{{ total_dues }} carte{{ 's' if total_dues > 1 }} à revoir aujourd'hui</strong>
   {% if total_dues %}<a class="bouton principal" href="/cartes/session">Tout réviser</a>{% endif %}
+  {% include "_cartes_creer.html" %}
   <a class="bouton" href="/cartes/anki" download>Tout exporter vers Anki</a>
 </div>
 <details class="aide-repliee"><summary>Comment ça marche</summary>

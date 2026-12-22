@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block titre %}Nouvelle carte{% endblock %}
+{% block largeur %}etroite{% endblock %}
+{% block contenu %}
+<p class="fil"><a href="/cartes">Flashcards</a> ›{% if carte_paquet %} <a href="/revision/{{ carte_paquet.id }}">{{ carte_paquet.sujet|truncate(50) }}</a> ›{% elif carte_doc %} <a href="/doc/{{ carte_doc.id }}">{{ (carte_doc.titre or carte_doc.nom)|truncate(50) }}</a> ›{% endif %} Nouvelle carte</p>
+<h1>Nouvelle carte</h1>
+<div class="carte">{% include "_carte_formulaire.html" %}</div>
+<p class="doux">Les cartes d'une même matière vont dans un seul paquet, « Mes cartes », et reviennent au bon moment dans tes révisions.
+  Une formule s'écrit entre deux $ : <code>$u_n = u_0 \times q^n$</code>.</p>
+{% endblock %}

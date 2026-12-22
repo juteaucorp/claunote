@@ -1,0 +1,4 @@
+{# Entrée « Nouvelle carte » (flashcards à la main) : incluse par une ligne, donc facile à déplacer. `rev` : ce paquet-ci #}
+{% from "_icones.html" import icone %}
+{% if not rev|default(none) %}<a class="bouton" href="/cartes/nouvelle">{{ icone('nouveau', 18) }} Nouvelle carte</a>
+{% elif a_moi(rev) and not rev.archive_le and rev.statut == 'pret' %}<a class="bouton" href="/cartes/nouvelle?paquet={{ rev.id }}">{{ icone('nouveau', 18) }} Ajouter une carte</a>{% endif %}
