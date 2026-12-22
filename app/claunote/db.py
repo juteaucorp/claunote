@@ -1287,14 +1287,14 @@ def creer_cartes(rev_id: int, cartes: list[dict], reperes: dict | None = None) -
     désigner un autre cours maintenant."""
     reperes = dict(reperes or {})
     with connect() as c, c.transaction():
-        gardees = c.execute("SELECT k.id, k.recto, k.source, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id "
+        gardees = c.execute("SELECT k.id, k.recto, k.point, k.source, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id "
                             "WHERE k.revision_id = %s AND k.a_la_main ORDER BY k.id", (rev_id,)).fetchall()
         for k in gardees:
             vise = (k["reperes"] or {}).get(k["source"])
             source = _repere_du_cours(reperes, int(vise)) if vise is not None else k["source"] if k["source"] == "IA" else ""
             c.execute("UPDATE cartes SET source = %s WHERE id = %s", (source, k["id"]))
         c.execute("DELETE FROM cartes WHERE revision_id = %s AND NOT a_la_main", (rev_id,))
-        deja = {k["recto"] for k in gardees}
+        deja = {x for k in gardees for x in (k["recto"], k["point"])}   # corrigée : ni l'une, ni son texte d'origine en double
         for k in cartes:
             if k["recto"] not in deja:
                 c.execute("INSERT INTO cartes (revision_id, recto, verso, source) VALUES (%s, %s, %s, %s)",
@@ -1365,7 +1365,7 @@ def ajouter_carte(recto: str, verso: str, niveau: str | None = None, matiere: st
 def corriger_carte(carte_id: int, recto: str, verso: str) -> bool:
     """Nouveau texte d'une de SES cartes ; sa progression (FSRS) ne bouge pas."""
     with connect() as c, c.transaction():
-        k = c.execute("UPDATE cartes SET point = CASE WHEN origine = 'fiche' THEN coalesce(point, recto) END, recto = %s, "
+        k = c.execute("UPDATE cartes SET point = coalesce(point, recto), recto = %s, "
                       "verso = %s, a_la_main = true WHERE id = %s AND compte_id = coalesce(claunote_compte(), 1) "
                       "RETURNING revision_id", (recto, verso, carte_id)).fetchone()
         if k:
@@ -2123,13 +2123,13 @@ def evenements_a_venir(genre: str | None = None, jours: int = 60, *, meme_passes
 
     Encore « à venir » : l'heure n'est pas passée ; sans heure (minuit à Paris : devoir à rendre, évaluation datée du
     jour seulement), jusqu'au soir. Un contrôle de 08h10 ne compte plus à 19h (pastille de Scolarité). Décidé après la
-    fusion : c'est Pronote qui donne l'heure d'un contrôle saisi sans heure."""
+    fusion : c'est Pronote qui donne l'heure d'un contrôle saisi sans heure. Les siens seulement, même en « Tout voir »."""
     from claunote import saisie
     with connect() as c:
         lignes = c.execute(
             """SELECT e.*, r.statut AS revision_statut, r.genre AS revision_genre FROM pronote_evenements e
                LEFT JOIN revisions r ON r.id = e.revision_id
-               WHERE e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
+               WHERE (claunote_compte() IS NULL OR e.compte_id = claunote_compte()) AND e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
                  AND e.le < now() + make_interval(days => %s) AND (%s::text IS NULL OR e.genre = %s)
                ORDER BY e.le""", (jours, genre, genre)).fetchall()
     maintenant = dt.datetime.now(dt.timezone.utc)
@@ -2166,11 +2166,21 @@ def creer_saisie(ev_id: str, champs: dict) -> bool:
 
 
 def maj_saisie(ev_id: str, **champs) -> bool:
-    if not champs or not set(champs) <= {"genre", "matiere", "titre", "description", "le", "fait"}:
+    if not champs or not set(champs) <= {"genre", "matiere", "titre", "description", "le", "fait", "revision_id"}:
         raise ValueError(f"colonnes inattendues : {sorted(champs)}")
     with connect() as c:
         return c.execute(_q("UPDATE pronote_evenements SET {champs} WHERE id = %s AND id LIKE 'main:%%' AND {A_MOI}",
                             champs=_colonnes(champs), A_MOI=sql.SQL(A_MOI)), (*champs.values(), ev_id)).rowcount == 1
+
+
+def partager_fiche(ev_id: str):
+    """Saisie et contrôle de Pronote montrés sur une seule ligne : la fiche est notée des deux côtés. Sinon elle se perdait
+    (et la préparation automatique en refaisait une) quand Pronote retire le sien ou que la saisie est supprimée."""
+    e = evenement(ev_id)
+    if e and e.get("revision_id") and e.get("pronote"):
+        with connect() as c:
+            c.execute(_q("UPDATE pronote_evenements SET revision_id = %s WHERE id = ANY(%s) AND revision_id IS NULL AND {A_MOI}",
+                         A_MOI=sql.SQL(A_MOI)), (e["revision_id"], [e["id"], *(p["id"] for p in e["pronote"])]))
 
 
 def matieres_pronote() -> list[str]:
@@ -2380,10 +2390,10 @@ def evenements_entre(debut, fin):
     """Évaluations et devoirs (Pronote et saisis à la main) entre deux dates incluses, pour le programme d'une campagne."""
     from claunote import saisie as saisies
     with connect() as c:   # jours de Paris : un devoir du 12 est rangé à minuit, soit le 11 à 23 h en UTC
-        lignes = c.execute("""SELECT id, compte_id, genre, matiere, titre, description, le, fait, revision_id
+        lignes = c.execute(_q("""SELECT id, compte_id, genre, matiere, titre, description, le, fait, revision_id
                                 FROM pronote_evenements
                                WHERE le >= %s::date::timestamp AT TIME ZONE 'Europe/Paris'
-                                 AND le < (%s::date + 1)::timestamp AT TIME ZONE 'Europe/Paris' ORDER BY le""",
+                                 AND le < (%s::date + 1)::timestamp AT TIME ZONE 'Europe/Paris' AND {A_MOI} ORDER BY le""", A_MOI=sql.SQL(A_MOI)),
                            (debut, fin)).fetchall()
     return [e for e in _fondre(lignes) if not saisies.finie(e)]
 

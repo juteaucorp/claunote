@@ -16,6 +16,7 @@ import uuid
 from rapidfuzz import fuzz
 
 from claunote import db, pronote
+from claunote import matieres as matieres_
 
 PREFIXE = "main:"
 GENRES = {"evaluation": "Contrôle", "devoir": "Devoir"}
@@ -89,6 +90,15 @@ def _meme_travail(saisi: dict, autre: dict) -> bool:
     return nombres[0] <= nombres[1] and fuzz.token_set_ratio(*t) >= 85
 
 
+def _la_plus_proche(saisi: dict, jumeaux: list[dict]) -> str:
+    """« Maths » saisi, « MATHEMATIQUES » et « MATHS EXPERTES » le même jour chez Pronote : deux contrôles. La saisie n'en
+    prend qu'un, sinon l'autre disparaîtrait de la liste et des rappels."""
+    m = saisi["matiere"]
+    proche = lambda n: (pronote.normaliser(n) == pronote.normaliser(m), matieres_.concept(n) == matieres_.concept(m), fuzz.ratio(  # noqa: E731
+        pronote.normaliser(n), pronote.normaliser(m)))
+    return max(dict.fromkeys(j["matiere"] for j in jumeaux), key=proche)
+
+
 def fondre(lignes: list[dict], matieres=lambda: ()) -> list[dict]:
     """Une ligne par contrôle ou devoir, dans l'ordre des dates. `matieres` : appelée seulement s'il y a un doute."""
     saisies = [e for e in lignes if a_la_main(e)]
@@ -111,13 +121,17 @@ def fondre(lignes: list[dict], matieres=lambda: ()) -> list[dict]:
     for s in saisies:
         jumeaux = pris.get(s["id"])
         if jumeaux:
+            nom = _la_plus_proche(s, jumeaux)
+            sortie += [j for j in jumeaux if j["matiere"] != nom]
+            jumeaux = [j for j in jumeaux if j["matiere"] == nom]
             s = {**s, "pronote": jumeaux}
             s["le"] = min((j["le"] for j in jumeaux if not _sans_heure(j)), default=s["le"])
             fiche = next((j for j in jumeaux if j.get("revision_id")), None)
             if fiche and not s.get("revision_id"):
                 s |= {k: fiche.get(k) for k in ("revision_id", "revision_statut", "revision_genre") if k in fiche}
             if s["genre"] == "devoir":
-                s["fait"] = bool(s.get("fait") or all(j.get("fait") for j in jumeaux))
+                s["fait_pronote"] = all(j.get("fait") for j in jumeaux)   # coché là-bas : rien à décocher ici
+                s["fait"] = bool(s.get("fait") or s["fait_pronote"])
         sortie.append(s)
     return sorted(sortie, key=lambda e: e["le"])
 
@@ -177,10 +191,20 @@ def ajouter(ident: str, champs: dict) -> str:
     if not IDENT.fullmatch(ident or ""):
         ident = nouvel_ident()
     if db.creer_saisie(PREFIXE + ident, champs):
+        db.partager_fiche(PREFIXE + ident)
         return ident
     deja = db.saisie(PREFIXE + ident)
     if deja and all(deja[k] == v for k, v in champs.items()):
         return ident
     ident = nouvel_ident()
     db.creer_saisie(PREFIXE + ident, champs)
+    db.partager_fiche(PREFIXE + ident)
     return ident
+
+
+def modifier(avant: dict, champs: dict):
+    """Autre matière : la fiche déjà préparée n'est plus la bonne, « Préparer » revient."""
+    if avant.get("revision_id") and not meme_matiere(avant["matiere"], champs["matiere"], db.matieres()):
+        champs = {**champs, "revision_id": None}
+    db.maj_saisie(avant["id"], **champs)
+    db.partager_fiche(avant["id"])

@@ -56,7 +56,7 @@ Règles :
 """
 
 BROUILLON = """- Un assistant local, plus petit que toi, a préparé un brouillon de réponse (sur l'entrée, avant
-  les documents){demande}. Vérifie-le avec les documents : garde ce qui est juste, corrige les erreurs,
+  les documents), avec parfois une question pour toi. Vérifie-le avec les documents : garde ce qui est juste, corrige les erreurs,
   complète ce qui manque. L'élève ne voit pas le brouillon : réponds-lui directement.
   Ta toute dernière ligne doit être exactement « BROUILLON: juste » si le brouillon était juste pour
   l'essentiel, sinon « BROUILLON: corrigé ».
@@ -88,10 +88,14 @@ CONSIGNE_PASSAGE = f"""- L'élève a sélectionné un passage dans un de ses cou
 """
 
 
+def _sans_balise(texte) -> str:
+    return re.sub(r"<(\s*/?\s*" + BALISE + ")", r"‹\1", str(texte or ""), flags=re.I)
+
+
 def encadrer(passage: dict) -> str:
     """Le passage entre ses balises ; une balise écrite dans le cours ne peut pas en sortir."""
-    net = lambda t: re.sub(r"<(\s*/?\s*" + BALISE + ")", r"‹\1", str(t or ""), flags=re.I)   # noqa: E731
-    return f"Cours : {' '.join(net(passage.get('titre')).split())}\n<{BALISE}>\n{net(passage.get('texte'))}\n</{BALISE}>"
+    return (f"Cours : {' '.join(_sans_balise(passage.get('titre')).split())}\n<{BALISE}>\n"
+            f"{_sans_balise(passage.get('texte'))}\n</{BALISE}>")
 
 
 def a_chercher(question: str, passage: dict | None) -> str:
@@ -200,6 +204,8 @@ def entree(question: str, historique: list[dict], passages: list[dict], agenda: 
         corps = "\n\n…\n\n".join(p["texte"] for p in d["passages"])[:reste]
         blocs.append(f"{_entete(d)}\n{corps}")
         reste -= len(corps)
+    if passage:   # un cours ne peut pas glisser un deuxième « passage à expliquer »
+        blocs = [_sans_balise(b) for b in blocs]
     texte = "Discussion :\n" + "\n\n".join(fil)
     if passage:
         texte += f"\n\n=====\n\nPassage à expliquer :\n{encadrer(passage)}"
@@ -249,11 +255,13 @@ def repondre_ia(question: str, historique: list[dict], passages: list[dict], por
                 brouillon: dict | None = None, passage: dict | None = None) -> tuple[str, dict, list, str, bool | None]:
     """Réponse de Claude : (Markdown, repères, sources web, modèle, brouillon local jugé juste ou None).
 
-    `brouillon` : la réponse du modèle local (repondre_local), que Claude vérifie et complète.
+    `brouillon` : la réponse du modèle local (repondre_local), que Claude vérifie et complète. Ce qu'il demande va sur
+    l'entrée, pas dans la consigne : un cours piégé peut le lui souffler.
     Lève LimiteAtteinte, ClaudeIndisponible… comme tout appel à Claude.
     """
+    aide = f"\n\nCe qu'il te demande : {brouillon['demande']}" if brouillon and brouillon.get("demande") else ""
     texte, reperes = entree(question, historique, passages, agenda,
-                            brouillon=brouillon["reponse"] if brouillon else "", passage=passage)
+                            brouillon=brouillon["reponse"] + aide if brouillon else "", passage=passage)
 
     def lire(reponse: str):
         reponse = reponse.strip()
@@ -269,8 +277,7 @@ def repondre_ia(question: str, historique: list[dict], passages: list[dict], por
 
     consigne = CONSIGNE_PASSAGE if _un_passage(historique, passage) else ""
     if brouillon:
-        demande = f" et te demande : « {brouillon['demande']} »" if brouillon.get("demande") else ""
-        consigne += BROUILLON.format(demande=demande)
+        consigne += BROUILLON
     prompt = PROMPT.format(portee=f"\nL'élève a choisi de parler de : {portee}." if portee else "",
                            brouillon=consigne, web_md=revision.WEB_MD, outils_web=revision.NOM_OUTILS_WEB)
     with tempfile.TemporaryDirectory() as vide:

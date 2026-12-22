@@ -1085,8 +1085,12 @@ def page_modifier_carte(request: Request, carte_id: int, retour: str = ""):
         "retour": _suite_sure(retour) if retour else f"/revision/{carte['revision_id']}#carte-{carte_id}"})
 
 
-@app.post("/cartes/{carte_id}/modifier")
-def modifier_carte(carte_id: int, recto: str = Form(""), verso: str = Form(""), retour: str = Form("")):
+@app.post("/cartes/{carte_id}/modifier", response_class=HTMLResponse)
+def modifier_carte(request: Request, carte_id: int, recto: str = Form(""), verso: str = Form(""), retour: str = Form("")):
+    if db.carte(carte_id) is None:   # supprimée entre-temps (autre onglet) : le texte écrit reste, prêt à être ajouté
+        return templates.TemplateResponse(request, "carte_nouvelle.html", {
+            "recto": recto, "verso": verso, "souci": "Cette carte a été supprimée entre-temps. « Ajouter la carte » en crée une avec ce texte.",
+            "cours_matiere": [], **_contexte_formulaire()}, status_code=404)
     carte = _carte_a_moi(carte_id)
     if not db.corriger_carte(carte_id, _face(recto, "recto"), _face(verso, "verso")):
         raise HTTPException(404)
@@ -1243,13 +1247,15 @@ def _noter_une_carte(carte: dict, note: int, vue: str):
 @app.post("/cartes/{carte_id}/noter")
 def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(None), vue: str = Form("")):
     """`vue` : quand la carte affichée avait été vue. Notée depuis (double toucher, autre appareil) : pas comptée deux fois."""
-    carte = db.carte(carte_id)
-    if carte is None or note not in revision.NOTES:
-        raise HTTPException(400, "carte ou note invalide")
+    carte, suite = db.carte(carte_id), "/cartes/session" + (f"?paquet={paquet}" if paquet else "")
+    if note not in revision.NOTES:
+        raise HTTPException(400, "note invalide")
+    if carte is None:   # supprimée pendant la révision (autre onglet, autre appareil) : on continue avec la suivante
+        return _fait(RedirectResponse(suite, status_code=303), "Cette carte a été supprimée, voici la suite")
     if carte.get("compte_id") not in (None, (moi() or {}).get("id")):   # « Tout voir » : le calendrier de l'élève reste le sien
         raise HTTPException(403, "seulement sur tes cartes")
     _noter_une_carte(carte, note, vue)
-    return RedirectResponse("/cartes/session" + (f"?paquet={paquet}" if paquet else ""), status_code=303)
+    return RedirectResponse(suite, status_code=303)
 
 
 # --- Session de 10 minutes (seance.py) ------------------------------------------

@@ -725,7 +725,7 @@ def test_session_et_notation(cartes):
     _, cid, note, m = cartes.appels[-1]
     assert (cid, note, m["repetitions"]) == (31, 4, 1) and m["fsrs"]["state"] == 1   # en apprentissage
     assert cartes.post("/cartes/31/noter", data={"note": "2"}).status_code == 400
-    assert cartes.post("/cartes/99/noter", data={"note": "4"}).status_code == 400
+    assert cartes.post("/cartes/99/noter", data={"note": "4"}).status_code == 200   # supprimée entre-temps : la suite, pas une erreur
 
 
 def test_export_anki(cartes):

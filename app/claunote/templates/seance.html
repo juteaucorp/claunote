@@ -38,7 +38,7 @@
 {% set q = etape.question %}
 <h1 class="sr-seulement">Question : {{ etape.rev.sujet }}</h1>
 <form class="quiz" method="post" action="/reviser/seance/repondre" data-reponse-seance hx-disable>
-  <input type="hidden" name="seance" value="{{ s.id }}"><input type="hidden" name="n" value="{{ etape.n }}">
+  <input type="hidden" name="seance" value="{{ s.id }}"><input type="hidden" name="n" value="{{ etape.n }}"><input type="hidden" name="vue" value="{{ etape.vue }}">
   <fieldset class="carte question{% if correction %} {{ 'reussie' if correction.juste else 'ratee' }}{% endif %}">
     <legend><span class="num-q" aria-hidden="true">?</span> <span>{{ q.question|maths }}</span></legend>
     {% if q.schema %}{{ q.schema|schema }}{% endif %}

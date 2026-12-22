@@ -104,7 +104,7 @@ def test_claude_verifie_le_brouillon_local(monkeypatch):
     brouillon = {"reponse": "Le trunk relie deux routeurs.", "demande": "Est-ce bien entre switchs ?"}
     contenu, _, _, _, verdict = question.repondre_ia("Et le trunk ?", [], [P1], brouillon=brouillon)
     assert contenu == "Le trunk transporte plusieurs VLAN [D1]." and verdict is False
-    assert "Est-ce bien entre switchs ?" in vu["prompt"] and "Le trunk relie deux routeurs." in vu["entree"]
+    assert "Est-ce bien entre switchs ?" in vu["entree"] and "Est-ce bien" not in vu["prompt"] and "Le trunk relie deux routeurs." in vu["entree"]
 
 
 def test_passages_d_autres_matieres_en_plus_et_marques():

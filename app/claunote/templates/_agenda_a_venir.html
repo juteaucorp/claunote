@@ -33,8 +33,9 @@
         </div>
         {% if main %}
         <div class="avenir-gestes">
-          <form method="post" action="{{ adresse }}/fait" data-reseau><input type="hidden" name="fait" value="{{ 'false' if e.fait else 'true' }}">
-            <button aria-label="{{ 'Remettre à faire' if e.fait else 'Marquer fait' }} : {{ e.titre }}">{{ 'Remettre à faire' if e.fait else 'Fait' }}</button></form>
+          {% if e.fait_pronote %}<span class="doux avenir-coche">Coché sur Pronote</span>
+          {% else %}<form method="post" action="{{ adresse }}/fait" data-reseau><input type="hidden" name="fait" value="{{ 'false' if e.fait else 'true' }}">
+            <button aria-label="{{ 'Remettre à faire' if e.fait else 'Marquer fait' }} : {{ e.titre }}">{{ 'Remettre à faire' if e.fait else 'Fait' }}</button></form>{% endif %}
           <a class="bouton" href="{{ adresse }}" aria-label="Modifier : {{ e.titre }}">Modifier</a>
           <form method="post" action="{{ adresse }}/supprimer" data-reseau>
             <button class="avenir-icone" aria-label="Supprimer : {{ e.titre }}" title="Supprimer">{{ icone('corbeille', 18) }}</button></form>
@@ -70,6 +71,7 @@
   .avenir-pronote { margin-top: 4px; }
   .avenir-gestes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .avenir-gestes form { margin: 0; }
+  .avenir-coche { align-self: center; font-size: .9rem; }
   .avenir-gestes button, .avenir-gestes .bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
     padding: 6px 14px; font-size: .9rem; white-space: nowrap; }
   .avenir-gestes .avenir-icone { padding: 6px; }

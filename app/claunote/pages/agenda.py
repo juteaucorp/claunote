@@ -249,11 +249,15 @@ def _matieres_connues() -> list[str]:
     return sorted({matiere_lisible(m) for m in [*db.matieres(), *db.matieres_pronote()] if m}, key=pronote.normaliser)
 
 
-def _saisie_ou_404(ident: str) -> dict:
-    e = db.saisie(saisie.PREFIXE + ident) if saisie.IDENT.fullmatch(ident) else None
-    if e is None:
-        raise HTTPException(404, "Ce contrôle ou ce devoir n'existe plus.")
-    return e
+def _saisie(ident: str) -> dict | None:
+    return db.saisie(saisie.PREFIXE + ident) if saisie.IDENT.fullmatch(ident) else None
+
+
+def _disparue(request: Request):
+    """Supprimée dans un autre onglet ou sur un autre appareil : la page Scolarité à jour, qui le dit."""
+    reponse = _agenda(request, message="Ce contrôle ou ce devoir n'existe plus : il a été supprimé entre-temps.")
+    reponse.status_code = 404
+    return reponse
 
 
 def _lire_saisie(genre, matiere, date, titre, description) -> dict:
@@ -282,35 +286,47 @@ def ajouter_saisie(request: Request, genre: str = Form(""), matiere: str = Form(
 
 @app.get("/agenda/saisie/{ident}", response_class=HTMLResponse)
 def modifier_saisie(request: Request, ident: str):
-    e = _saisie_ou_404(ident)
+    e = _saisie(ident)
+    if e is None:
+        return _disparue(request)
     return _formulaire_saisie(request, {**e, "date": saisie.jour(e).isoformat()}, ident, True)
 
 
 @app.post("/agenda/saisie/{ident}", response_class=HTMLResponse)
 def enregistrer_saisie(request: Request, ident: str, genre: str = Form(""), matiere: str = Form(""), date: str = Form(""),
                        titre: str = Form(""), description: str = Form("")):
-    _saisie_ou_404(ident)
+    avant = _saisie(ident)
+    if avant is None:   # supprimée entre-temps : le texte écrit reste, prêt à être ajouté de nouveau
+        reponse = _formulaire_saisie(request, {"genre": genre, "matiere": matiere, "date": date, "titre": titre, "description": description},
+                                     saisie.nouvel_ident(), False, saisie.SaisieInvalide(
+                                         "Il a été supprimé entre-temps : « Ajouter » le remet avec ce texte.", ""))
+        reponse.status_code = 404
+        return reponse
     try:
         champs = _lire_saisie(genre, matiere, date, titre, description)
     except saisie.SaisieInvalide as e:
         return _formulaire_saisie(request, {"genre": genre, "matiere": matiere, "date": date, "titre": titre,
                                             "description": description}, ident, True, e)
-    db.maj_saisie(saisie.PREFIXE + ident, **champs)
+    saisie.modifier(avant, champs)
     return _fait(RedirectResponse("/agenda#a-venir", status_code=303), f"{saisie.GENRES[genre]} modifié")
 
 
-@app.post("/agenda/saisie/{ident}/fait")
-def saisie_faite(ident: str, fait: bool = Form(True)):
+@app.post("/agenda/saisie/{ident}/fait", response_class=HTMLResponse)
+def saisie_faite(request: Request, ident: str, fait: bool = Form(True)):
     """`fait` : l'état voulu, pas une bascule (deux touchers ne s'annulent pas)."""
-    _saisie_ou_404(ident)
+    if _saisie(ident) is None:
+        return _disparue(request)
     db.maj_saisie(saisie.PREFIXE + ident, fait=fait)
     return _fait(RedirectResponse("/agenda#a-venir", status_code=303), "Marqué comme fait" if fait else "Remis à faire")
 
 
-@app.post("/agenda/saisie/{ident}/supprimer")
-def supprimer_saisie(ident: str):
-    e = _saisie_ou_404(ident)
+@app.post("/agenda/saisie/{ident}/supprimer", response_class=HTMLResponse)
+def supprimer_saisie(request: Request, ident: str):
+    e = _saisie(ident)
+    if e is None:
+        return _disparue(request)
     chez_pronote = bool((db.evenement(e["id"]) or {}).get("pronote"))
+    db.partager_fiche(e["id"])
     sid = supprimes.mettre_de_cote("saisie", f"{e['titre']} ({matiere_lisible(e['matiere'])})", [("pronote_evenements", e["id"])])
     return _fait(RedirectResponse("/agenda#a-venir", status_code=303),
                  "Ta saisie est supprimée, celui de Pronote reste" if chez_pronote else f"{saisie.GENRES[e['genre']]} supprimé",

@@ -7,7 +7,7 @@
 {% block contenu %}
 <p class="fil"><a href="/agenda">Scolarité</a> › {{ 'Modifier' if existe else 'Ajouter' }}</p>
 <h1>{{ 'Modifier' if existe else 'Ajouter un contrôle ou un devoir' }}</h1>
-{% if erreur %}<div class="carte accent" role="alert">{{ erreur }}{% if champ != 'genre' %} Le reste de ta saisie est gardé.{% endif %}</div>{% endif %}
+{% if erreur %}<div class="carte accent" role="alert">{{ erreur }}{% if champ and champ != 'genre' %} Le reste de ta saisie est gardé.{% endif %}</div>{% endif %}
 <form method="post" action="/agenda/saisie{{ '/' ~ ident if existe }}" class="carte saisie" data-reseau>
   {% if not existe %}<input type="hidden" name="ident" value="{{ ident }}">{% endif %}
   <fieldset><legend>C'est</legend>

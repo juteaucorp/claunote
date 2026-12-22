@@ -8,10 +8,10 @@
   {% elif carte_doc %}<input type="hidden" name="doc" value="{{ carte_doc.id }}">
   <p class="doux ou-va-la-carte">{{ icone('trombone', 14) }} Liée au cours « {{ carte_doc.titre or carte_doc.nom }} »</p>{% endif %}
   <label for="carte-recto">Recto <span class="doux">la question ou le mot</span></label>
-  <textarea id="carte-recto" name="recto" rows="2" required maxlength="{{ carte_max }}" placeholder="ex. Quel port utilise SSH ?"></textarea>
+  <textarea id="carte-recto" name="recto" rows="2" required maxlength="{{ carte_max }}" placeholder="ex. Quel port utilise SSH ?">{{ '\n' ~ recto if recto|default('') }}</textarea>
   <button type="button" class="petit inverser-carte" data-inverser hidden>{{ icone('scan', 16) }} Inverser recto et verso</button>
   <label for="carte-verso">Verso <span class="doux">la réponse</span></label>
-  <textarea id="carte-verso" name="verso" rows="3" required maxlength="{{ carte_max }}" placeholder="ex. Le port 22"></textarea>
+  <textarea id="carte-verso" name="verso" rows="3" required maxlength="{{ carte_max }}" placeholder="ex. Le port 22">{{ '\n' ~ verso if verso|default('') }}</textarea>
   {% if not carte_doc and not carte_paquet %}
   <div class="choix-carte">
     <label><span>Matière <span class="doux">facultatif</span></span>
@@ -30,7 +30,7 @@
     {% if carte_dialogue|default(false) %}<button type="button" data-fermer-carte>Fermer</button>{% endif %}
     <span class="doux clavier-carte"><kbd>Ctrl</kbd> ou <kbd>⌘</kbd> + <kbd>Entrée</kbd></span>
   </div>
-  <p class="etat-carte" role="status" aria-live="polite"></p>
+  <p class="etat-carte{{ ' alerte' if souci|default('') }}" role="status" aria-live="polite">{{ souci|default('') }}</p>
   <div class="cartes-ajoutees" hidden><strong>Ajoutées à l'instant</strong><ul class="lignes"></ul></div>
 </form>
 <style>

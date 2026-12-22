@@ -11,6 +11,7 @@ Quitter ne perd rien : chaque réponse est enregistrée tout de suite, et la ses
 Tout est lu pour le compte lui-même, jamais en « Tout voir ».
 """
 import datetime as dt
+import hashlib
 import json
 import secrets
 
@@ -163,6 +164,11 @@ def _question(rev: dict | None, i: int) -> dict | None:
     return q if isinstance(q, dict) and q.get("choix") else None
 
 
+def empreinte(q: dict) -> str:
+    """La question affichée : si l'IA refait le quiz pendant qu'on répond, le même numéro désigne une autre question."""
+    return hashlib.sha256(json.dumps([q.get("question"), q.get("choix")]).encode()).hexdigest()[:16]
+
+
 def etape(compte_id: int, s: dict) -> dict | None:
     """L'étape à montrer : {"n", "carte"} ou {"n", "question", "rev"}, plus "reste". Ce qui n'est plus à revoir
     (supprimé, archivé, revu ailleurs) est sauté. None : tout est fait."""
@@ -178,7 +184,8 @@ def etape(compte_id: int, s: dict) -> dict | None:
         vue = {"n": n, "partie": PARTIES[e["p"]], "reste": len(valables), "encore": bool(e.get("e"))}
         if e["g"] == "carte":
             return {**vue, "carte": db.carte_en_session(e["id"])}
-        return {**vue, "rev": revs[e["rev"]], "question": _question(revs[e["rev"]], e["i"])}
+        q = _question(revs[e["rev"]], e["i"])
+        return {**vue, "rev": revs[e["rev"]], "question": q, "vue": empreinte(q)}
 
 
 def correction(compte_id: int, s: dict, n: int) -> dict | None:
@@ -210,7 +217,7 @@ def repondre(compte_id: int, jeton: str, n: int, *, note: int | None = None, cho
         else:
             rev = db.revision(e["rev"])
             q = _question(rev, e["i"])
-            if q is None or choix is None or not 0 <= choix < len(q["choix"]):
+            if q is None or (vue and vue != empreinte(q)) or choix is None or not 0 <= choix < len(q["choix"]):
                 return False
             fait = {"j": choix == q.get("reponse"), "c": choix}
         maintenant, appliquee = _maintenant(), []
