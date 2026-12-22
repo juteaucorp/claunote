@@ -670,7 +670,9 @@ def test_bilan_compte_tous_les_echecs_de_connexion(base):
     assert db.securite_bilan()["echecs_7j"] == len(db.TYPES_ECHEC)
 
 
-def test_compte_supprime_son_contenu_public_redevient_prive(base):
+@pytest.mark.parametrize("deja_supprime", [False, True])
+def test_compte_supprime_son_contenu_public_redevient_prive(base, deja_supprime):
+    """À la suppression ; et au démarrage suivant pour un compte supprimé avant cette règle (entretien.sql)."""
     invite, autre = (db.creer_compte(n, "h", "invite", []) for n in ("camille", "dominique"))
     publics = {}
     for k in (invite, autre):
@@ -681,12 +683,16 @@ def test_compte_supprime_son_contenu_public_redevient_prive(base):
             db.rendre_matiere("BTS2", "Réseaux", True)
             db.creer_note("Trunk", "x", "BTS2", "Réseaux")
             db.creer_revision("fiche", "VLAN", [])
+            with db.connect() as c:
+                c.execute("INSERT INTO campagnes (titre, debut, fin) VALUES ('Bac blanc', now(), now())")
     with db.connect() as c:
-        c.execute("UPDATE notes SET public = true; UPDATE revisions SET public = true; UPDATE documents SET public = true WHERE nom = 'a.pdf'")
-
-    db.fermer_compte(invite)
+        c.execute("UPDATE notes SET public = true; UPDATE revisions SET public = true; UPDATE campagnes SET public = true; "
+                  "UPDATE documents SET public = true WHERE nom = 'a.pdf'")
+        if deja_supprime:
+            c.execute("UPDATE comptes SET actif = false, supprime_le = now() WHERE id = %s", (invite,))
+    db.init() if deja_supprime else db.fermer_compte(invite)
     with db.connect() as c:
-        for t in ("documents", "notes", "revisions"):
+        for t in ("documents", "notes", "revisions", "campagnes"):
             assert {x["compte_id"] for x in c.execute(f"SELECT compte_id FROM {t} WHERE public").fetchall()} == {autre}, t  # noqa: S608
         assert [x["compte_id"] for x in c.execute("SELECT compte_id FROM matieres_publiques").fetchall()] == [autre]
         assert c.execute("SELECT count(*) AS n FROM documents WHERE compte_id = %s", (invite,)).fetchone()["n"] == 2

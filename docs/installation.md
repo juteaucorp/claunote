@@ -186,7 +186,7 @@ Schéma des invitations et des droits : [schémas → plusieurs comptes](schemas
   **« Forfait Claude de l'admin »**. Sans ce dernier, le compte ne consomme jamais ton abonnement : ses scans sont
   lus par les modèles locaux, et les fiches ou quiz (qui demandent Claude) lui sont refusés.
 - L'admin désactive, déconnecte, limite dans le temps ou supprime un compte. Supprimé, il ne se connecte plus mais ses
-  données restent (ce qu'il a rendu public aussi) ; si la personne le demande, **Effacer ses données** les retire du
+  données restent, et ce qu'il avait rendu public redevient privé ; si la personne le demande, **Effacer ses données** les retire du
   site et met ses fichiers à la corbeille (stockage « Les deux » : la copie sur kDrive, sous
   `Etudes/comptes/<identifiant>/`, reste à effacer à la main). Un mot de passe oublié se refait avec un
   lien de 15 min : l'admin ne connaît jamais le mot de passe.
