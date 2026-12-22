@@ -5,7 +5,9 @@ import os
 import shutil
 import subprocess
 
+import psycopg
 import pytest
+from psycopg import sql
 
 from claunote import db, reglages, restauration, securite
 from tests.test_base_comptes import URL, base  # noqa: F401  (fixture : base vide à chaque test)
@@ -67,3 +69,50 @@ def test_mesures_de_sante_en_base(base):
     with db.pour_compte(1), pytest.raises(Exception):
         with db.connect() as c:
             c.execute("SELECT * FROM sante_mesures").fetchall()
+
+
+@pytest.mark.parametrize("chiffree", [False, True])
+def test_remettre_une_sauvegarde_plus_ancienne_que_la_base(base, tmp_path, monkeypatch, chiffree):
+    """Retour à la copie d'avant une mise à jour : tout revient (même les tables liées à une table ajoutée depuis),
+    les droits des comptes aussi, et la base abîmée reste à côté."""
+    monkeypatch.setattr(reglages, "CLE", tmp_path / "claunote.key")
+    nom = URL.rsplit("/", 1)[1].split("?")[0]
+    invite = db.creer_compte("camille", "h", "invite", ["notes"])
+    with db.pour_compte(invite):
+        db.creer_note("AVANT", "trunk", "BTS2", "Réseaux")
+    dump = tmp_path / "avant.dump"
+    subprocess.run(["pg_dump", "--format=custom", "--file", str(dump), URL], check=True)
+    if chiffree:
+        reglages.chiffrer_fichier(dump, tmp_path / "avant.dump.chiffre")
+        dump = tmp_path / "avant.dump.chiffre"
+    with db.connect() as c:
+        c.execute("CREATE TABLE ajoutee_depuis (compte_id INT REFERENCES comptes(id), note_id INT REFERENCES notes(id))")
+        c.execute("UPDATE comptes SET nom = 'ABIME'; UPDATE notes SET titre = 'ABIME'")
+    try:
+        with pytest.raises(RuntimeError, match="arrête d'abord"), psycopg.connect(URL):
+            restauration.remettre(dump)
+        r = restauration.remettre(dump)
+        db._pool = None
+        assert r["ancienne"] == f"{nom}_avant_restauration" and r["lignes"]["comptes"] == 2
+        assert db.init() == [] and db.compte(invite)["nom"] is None
+        with db.pour_compte(invite):
+            assert [n["titre"] for n in db.notes()] == ["AVANT"]
+        with db.connect() as c:
+            assert c.execute("SELECT to_regclass('ajoutee_depuis') AS t").fetchone()["t"] is None
+        assert f"{nom}_avant_restauration" in _bases() and f"{nom}_restauree" not in _bases()
+    finally:
+        with psycopg.connect(URL, autocommit=True) as c:
+            c.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(f"{nom}_avant_restauration")))
+
+
+def test_remettre_un_fichier_abime_ne_change_rien(base, tmp_path):
+    db.creer_compte("camille", "h", "invite", [])
+    entier = tmp_path / "b.dump"
+    subprocess.run(["pg_dump", "--format=custom", "--file", str(entier), URL], check=True)
+    for contenu in (b"n'importe quoi", entier.read_bytes()[:-20000]):   # illisible, puis coupé avant la fin
+        (tmp_path / "abime.dump").write_bytes(contenu)
+        with pytest.raises((subprocess.CalledProcessError, RuntimeError)):
+            restauration.remettre(tmp_path / "abime.dump")
+        db._pool = None
+        assert len(db.comptes()) == 2 and not any(b.endswith(("_restauree", "_avant_restauration")) for b in _bases())
+        db.fermer()

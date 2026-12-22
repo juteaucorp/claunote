@@ -15,15 +15,23 @@ qu'elle marche le jour où il en faudra une.
 Quand : le 1er essai après 4 h (Paris, la sauvegarde part à 3 h), si le dernier test réussi a plus de 30 jours ;
 raté : nouvel essai le lendemain. Bouton « Tester maintenant » sur État → Sauvegardes. Seulement en stockage
 « kDrive seul » : c'est le seul mode qui sauvegarde la base (kdrive_seul.sauvegarder_base).
+
+Restaurer pour de vrai (site et worker arrêtés, voir docs/installation.md) : python -m claunote.restauration < sauvegarde
+(remettre, plus bas).
 """
 import datetime as dt
 import json
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
 import time
+from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
+import psycopg
 from psycopg import sql
 
 from claunote import db, disque, kdrive_seul, reglages
@@ -80,16 +88,18 @@ def _sql_base_test(requete: sql.Composable):
         c.execute(requete)
 
 
+def _connexion(base: str):
+    """Connexion directe (hors du pool) à une autre base du même serveur."""
+    return psycopg.connect(urlparse(os.environ["DATABASE_URL"])._replace(path="/" + base).geturl(), autocommit=True,
+                           row_factory=psycopg.rows.dict_row, options="-c jit=off")
+
+
 def _compter(base: str | None) -> dict:
     """Tables du schéma public et lignes des tables clés, dans la vraie base (None) ou la base jetable."""
-    import psycopg
-    from urllib.parse import urlparse
     if base is None:
         ctx = db.connect()
     else:
-        u = urlparse(os.environ["DATABASE_URL"])
-        ctx = psycopg.connect(u._replace(path="/" + base).geturl(), autocommit=True,
-                              row_factory=psycopg.rows.dict_row, options="-c jit=off")
+        ctx = _connexion(base)
     with db.sans_compte(), ctx as c:
         tables = {r["table_name"] for r in c.execute(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
@@ -242,3 +252,75 @@ def entretien(kd, etudes_id: int, log=print, arret=None) -> None:
     log("test de restauration de la dernière sauvegarde…")
     e = tester(kd, etudes_id)
     log(f"test de restauration : {'réussi' if e['ok'] else 'raté (' + str(e['erreur']) + ')'} en {e['duree']} s")
+
+
+# --- Restaurer pour de vrai -------------------------------------------------------------------------------------
+
+def remettre(source: Path) -> dict:
+    """Remplace la vraie base par cette sauvegarde (.dump ou .dump.chiffre). Site et worker arrêtés.
+
+        sauvegarde ──► base neuve <base>_restauree ──► vérifiée ──► échange des noms, en une fois
+                                                                     └─► l'ancienne reste : <base>_avant_restauration
+
+    Jamais « pg_restore --clean » sur la vraie base : il n'efface que ce que la sauvegarde contient. Une table ajoutée
+    depuis retient les anciennes par ses liens, et leurs données restaient mélangées à celles de la sauvegarde.
+    Un échec avant l'échange ne change rien. Le site refait ensuite les migrations manquantes à son démarrage."""
+    nom = urlparse(os.environ["DATABASE_URL"]).path.lstrip("/")
+    neuve, ancienne = f"{nom}_restauree", f"{nom}_avant_restauration"
+    effacer = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)")
+    db.fermer()   # nos propres connexions (réglages lus au chargement) empêcheraient l'échange
+    with tempfile.TemporaryDirectory(dir=source.parent) as dossier, _connexion("postgres") as c:
+        dump = source
+        with open(source, "rb") as f:
+            chiffree = f.read(len(reglages.ENTETE_CHIFFRE)) == reglages.ENTETE_CHIFFRE
+        if chiffree:
+            dump = Path(dossier) / "sauvegarde.dump"
+            reglages.dechiffrer_fichier(source, dump)
+        subprocess.run(["pg_restore", "--list", str(dump)], check=True, capture_output=True, timeout=600)
+        if c.execute("SELECT 1 FROM pg_stat_activity WHERE datname = %s AND backend_type = 'client backend'",
+                     (nom,)).fetchone():
+            raise RuntimeError("la base sert encore : arrête d'abord le site et le worker (docker compose stop web worker)")
+        # Rôle des comptes : commun au serveur, donc absent de la sauvegarde ; ses droits, eux, y sont
+        c.execute("DO $$ BEGIN CREATE ROLE claunote_compte NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$")
+        c.execute("GRANT claunote_compte TO CURRENT_USER")
+        c.execute(effacer.format(sql.Identifier(neuve)))
+        c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(neuve)))
+        try:
+            p = subprocess.run(["pg_restore", "--no-owner", "--dbname", neuve, str(dump)], env=_env(neuve),
+                               capture_output=True, timeout=3600)
+            sortie = p.stderr.decode(errors="replace")
+            erreurs = erreurs_restauration(sortie)
+            if p.returncode and (erreurs or not sortie.strip()):
+                raise RuntimeError(f"pg_restore : {erreurs[0] if erreurs else f'code {p.returncode}'}"[:300])
+            bilan = _compter(neuve)
+            if not bilan["lignes"].get("comptes"):
+                raise RuntimeError("aucun compte dans la sauvegarde")
+            c.execute(effacer.format(sql.Identifier(ancienne)))
+            with c.transaction():
+                renommer = sql.SQL("ALTER DATABASE {} RENAME TO {}")
+                c.execute(renommer.format(sql.Identifier(nom), sql.Identifier(ancienne)))
+                c.execute(renommer.format(sql.Identifier(neuve), sql.Identifier(nom)))
+        except BaseException:
+            c.execute(effacer.format(sql.Identifier(neuve)))
+            raise
+    return {"ancienne": ancienne, "lignes": bilan["lignes"]}
+
+
+def _commande():
+    dossier = kdrive_seul.cache_dir().parent
+    dossier.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dossier) as d:
+        source = Path(d) / "sauvegarde"
+        with open(source, "wb") as f:
+            shutil.copyfileobj(sys.stdin.buffer, f)
+        try:
+            r = remettre(source)
+        except subprocess.CalledProcessError as e:
+            sys.exit(f"Sauvegarde illisible, rien n'a changé : {(e.stderr or b'').decode(errors='replace').strip()[:300]}")
+        except (RuntimeError, ValueError, OSError, psycopg.Error, subprocess.TimeoutExpired) as e:
+            sys.exit(f"Rien n'a changé : {e}")
+    print(f"Sauvegarde restaurée : {r['lignes']}. L'ancienne base est gardée sous le nom {r['ancienne']}.")
+
+
+if __name__ == "__main__":
+    _commande()
