@@ -22,7 +22,7 @@ def kd(monkeypatch):
             return {"id": 4242}
 
     monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: FauxKD()))
-    monkeypatch.setattr(main.db, "noter_depot", lambda kid, compte_id: faits.append(("depot", kid, compte_id)))
+    monkeypatch.setattr(main.db, "noter_depot", lambda kid, compte_id, nom=None: faits.append(("depot", kid, compte_id)))
     return faits
 
 

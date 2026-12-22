@@ -30,7 +30,7 @@ TABLES = {"documents": "id", "revisions": "id", "notes": "id", "articles": "id",
           "conversations": "id", "messages": "id", "notes_versions": "id", "supprimes": "id", "souvenirs": "id", "flux": "id",
           "sujets": "id", "pieces_jointes": "id", "cles_acces": "id", "import_fichiers": "kdrive_id"}
 # Lues hors d'un compte (connexion, envoi des notifications, corbeille du worker, compteurs), toujours filtrées par le code
-HORS_REGLES = {"abonnements_push", "appels_ia", "depots", "erreurs", "incidents_suivis", "invitations", "notifications",
+HORS_REGLES = {"abonnements_push", "appels_ia", "erreurs", "incidents_suivis", "invitations", "notifications",
                "sens_articles", "totp_admin"}
 SECRETS = {"documents": "titre", "revisions": "sujet", "notes": "titre", "campagnes": "titre", "conversations": "titre",
            "articles": "titre", "flux": "titre", "sujets": "nom", "souvenirs": "texte", "supprimes": "titre",

@@ -301,14 +301,6 @@ def tags_matiere(niveau: str | None, matiere: str, type_: str = "") -> list[dict
             {"niveau": niveau, "matiere": matiere, "type": type_ or ""}).fetchall()
 
 
-def matieres_avec_tags() -> dict[tuple, int]:
-    """(année, matière) → nombre de tags différents, pour le lien « Tags » de la page Cours."""
-    with connect() as c:
-        return {(r["niveau"], r["matiere"]): r["n"] for r in c.execute(
-            """SELECT niveau, matiere, count(DISTINCT t) AS n FROM documents, unnest(tags) AS t
-               WHERE statut = 'classe' GROUP BY niveau, matiere""").fetchall()}
-
-
 def tags_du_compte() -> list[str]:
     """Tous les tags du compte, pour les reconnaître dans une question posée sans matière."""
     with connect() as c:
@@ -3908,13 +3900,39 @@ def annuler_invitation(invitation_id: int):
         c.execute("UPDATE invitations SET expire_le = now() WHERE id = %s AND utilise_le IS NULL", (invitation_id,))
 
 
-def noter_depot(kdrive_id: int, compte_id: int | None):
-    """Fichier envoyé dans l'inbox par ce compte : le worker lui donnera le document."""
+def noter_depot(kdrive_id: int, compte_id: int | None, nom: str | None = None):
+    """Fichier envoyé dans l'inbox par ce compte : le worker lui donnera le document. `nom` : déposé par la personne
+    elle-même, suivi dans « Mes derniers dépôts »."""
     if compte_id is None:
         return
     with sans_compte(), connect() as c:
-        c.execute("INSERT INTO depots (kdrive_id, compte_id) VALUES (%s, %s) ON CONFLICT (kdrive_id) DO UPDATE "
-                  "SET compte_id = EXCLUDED.compte_id", (kdrive_id, compte_id))
+        c.execute("INSERT INTO depots (kdrive_id, compte_id, nom) VALUES (%s, %s, %s) ON CONFLICT (kdrive_id) DO UPDATE "
+                  "SET compte_id = EXCLUDED.compte_id", (kdrive_id, compte_id, nom))
+
+
+def depots_recents(limite: int) -> list[dict]:
+    """Dépôts suivis du compte, du dernier mois, avec leur tri et leur document (depots.py). Une page fusionnée ou un
+    autre format (PDF + Word) suit le document gardé ; un fichier supprimé depuis n'y est plus."""
+    with connect() as c:
+        return c.execute(
+            _q("""SELECT p.kdrive_id, p.nom, p.le, d.id AS doc, d.statut, d.titre, d.niveau, d.matiere, d.type, d.relire,
+                      f.decision, f.sur, f.groupe,
+                      EXISTS (SELECT 1 FROM sensibles s WHERE s.kdrive_id = p.kdrive_id AND s.decision = 'corbeille') AS personnel
+               FROM (SELECT * FROM depots WHERE {A_MOI} AND nom IS NOT NULL AND le > now() - interval '30 days') p
+               LEFT JOIN import_fichiers f ON f.kdrive_id = p.kdrive_id
+               LEFT JOIN documents d ON d.kdrive_id = CASE
+                    WHEN f.decision = 'fusionne' THEN (SELECT g.kdrive_id FROM import_fichiers g WHERE g.groupe = f.groupe
+                         AND g.compte_id = f.compte_id AND g.decision <> 'fusionne' ORDER BY g.cree_le DESC LIMIT 1)
+                    ELSE coalesce(f.principal, p.kdrive_id) END
+               WHERE (d.id IS NULL AND f.decision = 'fait' AND f.categorie = 'document') IS NOT TRUE
+                 AND NOT EXISTS (SELECT 1 FROM kdrive_corbeille k WHERE k.kdrive_id = p.kdrive_id)
+               ORDER BY p.le DESC, p.kdrive_id DESC LIMIT %s""", A_MOI=sql.SQL(A_MOI)), (limite,)).fetchall()
+
+
+def depot_supprime(kdrive_id: int):
+    """Fichier inutile supprimé après son accord : il sort de « Mes derniers dépôts »."""
+    with sans_compte(), connect() as c:
+        c.execute("UPDATE depots SET nom = NULL WHERE kdrive_id = %s", (kdrive_id,))
 
 
 def proprietaires(kdrive_ids: list[int]) -> dict[int, int]:
@@ -4261,13 +4279,14 @@ def bibliotheque_partagee():
                 GROUP BY d.niveau, d.matiere, d.type ORDER BY d.niveau, d.matiere, d.type""", _DOC_PUBLIC=sql.SQL(_DOC_PUBLIC))).fetchall()
 
 
-def liste_partagee(niveau: str, matiere: str, type_: str):
+def liste_partagee(niveau: str, matiere: str, type_: str = ""):
     with partages(), connect() as c:
         return c.execute(
-            _q("""SELECT d.id, d.titre, d.nom, d.chapitre, d.date_doc, d.resume, d.tags, {_AUTEUR}
+            _q("""SELECT d.id, d.titre, d.nom, d.type, d.chapitre, d.date_doc, d.resume, d.tags, {_AUTEUR}
                 FROM documents d JOIN comptes a ON a.id = d.compte_id
-                WHERE {_DOC_PUBLIC} AND d.niveau = %s AND d.matiere = %s AND d.type = %s
-                ORDER BY d.date_doc DESC NULLS LAST, d.id DESC""", _AUTEUR=sql.SQL(_AUTEUR), _DOC_PUBLIC=sql.SQL(_DOC_PUBLIC)), (niveau, matiere, type_)).fetchall()
+                WHERE {_DOC_PUBLIC} AND d.niveau = %(niveau)s AND d.matiere = %(matiere)s AND (%(type)s = '' OR d.type = %(type)s)
+                ORDER BY d.date_doc DESC NULLS LAST, d.id DESC""", _AUTEUR=sql.SQL(_AUTEUR), _DOC_PUBLIC=sql.SQL(_DOC_PUBLIC)),
+            {"niveau": niveau, "matiere": matiere, "type": type_ or ""}).fetchall()
 
 
 def titres_documents_tous(ids: list[int]) -> dict[int, str]:

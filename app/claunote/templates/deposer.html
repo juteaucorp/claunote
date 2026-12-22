@@ -2,14 +2,14 @@
 {% from "_icones.html" import icone %}
 {% block titre %}Ajouter des documents{% endblock %}
 {% block contenu %}
-{% from "_onglets.html" import onglets %}
-{{ onglets('ajouter', 'deposer') }}
-<h1>Ajouter des documents</h1>
+<h1>Ajouter</h1>
+{# Import de dossiers : montré quand il attend un avis ; sinon son lien reste dans « Comment ça marche » #}
+{% set a_importer = nb_import_a_confirmer() if peut('organiser') else 0 %}
+{% if a_importer %}<a class="carte accent ligne-import" href="/import"><strong>{{ a_importer }} fichier{{ 's' if a_importer > 1 }} attend{{ 'ent' if a_importer > 1 }} ton avis</strong> dans Import de dossiers ›</a>{% endif %}
 {% if envoyes %}
 <div class="carte accent">
   <strong>{{ envoyes|length }} fichier{{ 's' if envoyes|length > 1 }} envoyé{{ 's' if envoyes|length > 1 }}, en attente d'analyse.</strong>
-  L'analyse démarre dans quelques secondes ; les documents apparaîtront dans Cours
-  ou dans « À vérifier ».
+  Suis-les juste en dessous, dans « Mes derniers dépôts ».
   <details><summary>Voir la liste</summary><ul>{% for e in envoyes %}<li>{{ e }}</li>{% endfor %}</ul></details>
 </div>
 {% endif %}
@@ -27,7 +27,7 @@
   </label>
   <p class="boutons">
     {# Sans « capture » : iOS ouvre son propre menu (Photothèque, Prendre une photo, Choisir un fichier) #}
-    <button type="button" class="photo" onclick="document.getElementById('photo').click()">{{ icone('deposer', 20) }} Photo ou scan</button>
+    <button type="button" class="photo principal" onclick="document.getElementById('photo').click()">{{ icone('deposer', 20) }} Photo ou scan</button>
     <input type="file" id="photo" accept="image/*,application/pdf" multiple hidden>
     <button type="button" onclick="document.getElementById('fichiers').click()">Choisir des fichiers</button>
     <button type="button" class="dossier-seul" onclick="document.getElementById('dossier').click()">Choisir un dossier</button>
@@ -46,17 +46,20 @@
       if (astuce) astuce.hidden = false;
     })();
   </script>
-  <p><label>Année d'étude (facultatif)<br>
+  <details class="ou-ranger">
+  <summary>Année, matière <span class="doux" id="ou-choisi">facultatif</span></summary>
+  <p><label>Année d'étude<br>
     <select name="niveau">
       <option value="">Trouver tout seul</option>
       {% for n in niveaux %}<option>{{ n }}</option>{% endfor %}
     </select></label></p>
-  <p id="choix-matiere" hidden><label>Matière (facultatif)<br>
+  <p id="choix-matiere" hidden><label>Matière<br>
     <select name="matiere">
       <option value="">Trouver tout seul</option>
       {% for n, noms in matieres_depot.items() %}{% for m in noms %}<option data-niveau="{{ n }}" hidden>{{ m }}</option>{% endfor %}{% endfor %}
     </select></label>
-    <br><span class="doux">Les matières de ta formation (<a href="/organiser/matieres">Ranger → Matières</a>) et celles déjà rangées.</span></p>
+    <br><span class="doux">Les matières de ta formation ({% if peut('organiser') %}<a href="/organiser/matieres">Ranger → Matières</a>{% else %}Ranger → Matières{% endif %}) et celles déjà rangées.</span></p>
+  </details>
   <div id="selection" class="selection" hidden>
     <p><strong id="nb-envoi"></strong> <span class="doux" id="taille"></span></p>
     <p class="doux" id="apercu"></p>
@@ -68,33 +71,38 @@
   </div>
   <button class="principal" id="envoyer">Envoyer</button>
 </form>
+{% include "_depots.html" %}
 
 <details class="aide-repliee">
   <summary>Comment ça marche</summary>
   <p class="doux"><strong>Dépose un dossier entier, même mal rangé.</strong> Je lis les noms des dossiers (« {{ niveaux[-1] if niveaux else 'Terminale' }} », « 2022-2023 », « Maths », « TP »…) pour comprendre ton ancienne
   organisation. Un PDF et son Word ne sont analysés qu'une fois, les scans d'une page par fichier sont regroupés en un PDF.
-  Ce qui semble inutile ou incertain t'attend sur la page <a href="/import">Import</a> : rien n'est supprimé sans ton accord.</p>
+  Ce qui semble inutile ou incertain t'attend sur la page {% if peut('organiser') %}<a href="/import">Import de dossiers</a>{% else %}Import de dossiers{% endif %} : rien n'est supprimé sans ton accord.</p>
 </details>
 
 <style>
+  .ligne-import { display: block; color: inherit; text-decoration: none; }
+  .ou-ranger { margin: 4px 0 0; }
+  #envoyer { margin-top: 12px; }
+  .ou-ranger > summary { padding: 11px 0; }
+  #envoyer[hidden] { display: none; }
   .zone { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding: 36px 16px;
           border: 2px dashed var(--bord); border-radius: 14px; background: var(--fond-doux); cursor: pointer; }
   .zone.survol { border-color: var(--accent); background: var(--accent-pale); }
   .zone input { display: none; }
   .boutons { display: flex; flex-wrap: wrap; gap: 8px; }
-  .photo, .scan-apple { display: none; }
+  .boutons .photo, .scan-apple { display: none; }
   .selection { border-top: 1px solid var(--bord); padding-top: 4px; margin-bottom: 12px; }
   .selection p { margin: 6px 0; overflow-wrap: anywhere; }
   .selection ul { max-height: 30vh; overflow-y: auto; margin: 6px 0; padding-left: 18px; overflow-wrap: anywhere; }
   #progression { margin-bottom: 12px; }
   progress { width: 100%; height: 10px; accent-color: var(--accent); }
   @media (max-width: 760px), (pointer: coarse) {
-    /* Photo ou scan : bouton secondaire à côté de « Choisir des fichiers » (« Envoyer » reste le seul orange) */
-    .photo { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-    .boutons > button { flex: 1 1 140px; }
+    /* Au doigt, rien à glisser : la photo en grand, puis les fichiers. « Envoyer » n'apparaît qu'avec des fichiers choisis */
+    .boutons .photo { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 60px !important; font-size: 1.05rem; }
+    .boutons { flex-direction: column; margin-top: 0; }
     .scan-apple:not([hidden]) { display: block; margin-top: 0; }
-    .zone { padding: 16px 12px; }
-    .zone img, .dossier-seul { display: none; }
+    .zone, .dossier-seul { display: none; }
     #envoyer { width: 100%; }
   }
 </style>
@@ -116,11 +124,23 @@
     });
     if (form.matiere.selectedOptions[0]?.hidden) form.matiere.value = '';
     choix.hidden = !niveau || !n;
+    document.getElementById('ou-choisi').textContent = [niveau, form.matiere.value].filter(Boolean).join(', ') || 'facultatif';
   }
   form.niveau.addEventListener('change', matieresDeLAnnee);
+  form.matiere.addEventListener('change', matieresDeLAnnee);
   matieresDeLAnnee();
   const choixFichiers = document.getElementById('fichiers'), choixDossier = document.getElementById('dossier');
   let selection = [];
+  const envoyer = document.getElementById('envoyer'), boutons = document.querySelectorAll('.boutons button');
+  envoyer.hidden = true;   // rien de choisi : rien à envoyer
+  // « Mes derniers dépôts » tout de suite après l'envoi (ensuite, site.js le tient à jour)
+  async function relireDepots() {
+    try {
+      const r = await fetch(location.href, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Rafraichir': '1' } });
+      const neuf = r.ok && new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('maj-depots');
+      if (neuf) document.getElementById('maj-depots').replaceWith(neuf);
+    } catch (_) { /* réseau coupé : au prochain passage de site.js */ }
+  }
 
   function raisonEcart(chemin) {
     const parts = chemin.split('/'), nom = parts[parts.length - 1];
@@ -136,6 +156,8 @@
     selection = liste.filter(s => { const r = raisonEcart(s.chemin); if (r) ecartes.push(s.chemin + ' · ' + r); return !r; });
     const bloc = document.getElementById('selection');
     bloc.hidden = !liste.length;
+    document.getElementById('progression').hidden = true;
+    envoyer.hidden = !selection.length; envoyer.disabled = false; envoyer.textContent = 'Envoyer';
     const n = selection.length, octets = selection.reduce((t, s) => t + s.fichier.size, 0);
     document.getElementById('nb-envoi').textContent = n + ' fichier' + (n > 1 ? 's' : '') + ' à envoyer';
     document.getElementById('taille').textContent = n ? '(' + mo(octets) + ')' : '';
@@ -216,7 +238,6 @@
     }
   }
 
-  let reprise = 0;
   form.addEventListener('submit', async e => {
     if (!selection.length) return;  // sans sélection JS, envoi classique du formulaire
     e.preventDefault();
@@ -225,25 +246,29 @@
     const total = selection.length;
     document.getElementById('progression').hidden = false;
     bouton.disabled = true; bouton.textContent = 'Envoi en cours…';
-    let faits = liste.slice(0, reprise).reduce((t, p) => t + p.length, 0);
-    for (let i = reprise; i < liste.length; i++) {
+    boutons.forEach(b => { b.disabled = true; });   // une autre photo maintenant renverrait aussi celles-ci
+    let faits = 0;
+    for (let i = 0; i < liste.length; i++) {
       etat.textContent = `Envoi ${faits}/${total}… garde la page ouverte.`;
       barre.value = faits / total;
       try {
         await envoyerPaquet(liste[i], form.niveau.value);
       } catch (err) {
-        reprise = i;
+        selection = liste.slice(i).flat();   // ce qui est parti l'est : la reprise (ou une photo de plus) n'envoie que le reste
         etat.textContent = `Envoi interrompu à ${faits}/${total} (${err.message}). Les fichiers déjà envoyés sont en attente d'analyse.`;
         bouton.disabled = false; bouton.textContent = 'Reprendre l\'envoi';
+        boutons.forEach(b => { b.disabled = false; });
         return;
       }
       faits += liste[i].length;
-      reprise = i + 1;
     }
     barre.value = 1;
-    etat.innerHTML = `<strong>${total} fichier${total > 1 ? 's' : ''} envoyé${total > 1 ? 's' : ''} ✓</strong> Le tri démarre d'ici 2 minutes, `
-      + `puis l'analyse document par document. Ce qui demande ton avis sera sur la page <a href="/import">Import</a>.`;
-    bouton.textContent = 'Envoyé'; selection = []; reprise = 0;
+    etat.innerHTML = `<strong>${total} fichier${total > 1 ? 's' : ''} envoyé${total > 1 ? 's' : ''}.</strong> Le tri démarre d'ici 2 minutes, puis chaque document est lu et rangé : suis-les ci-dessous.`;
+    selection = [];
+    document.getElementById('selection').hidden = true;
+    bouton.hidden = true; boutons.forEach(b => { b.disabled = false; });
+    [choixFichiers, choixDossier].forEach(c => { c.value = ''; });
+    relireDepots();
   });
 </script>
 {% endblock %}

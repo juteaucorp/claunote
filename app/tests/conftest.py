@@ -72,7 +72,9 @@ class FauxComptes:
         m(db, "annuler_invitation", lambda i: self.invitations[i].update(expire_le=dt.datetime.now(dt.timezone.utc)))
         m(db, "proprietaires", lambda ids: {i: self.depots.get(i, 1) for i in ids})
         m(db, "compte_du_fichier", lambda kdrive_id: self.depots.get(kdrive_id, 1))
-        m(db, "noter_depot", lambda kdrive_id, compte_id: self.depots.update({kdrive_id: compte_id}))
+        m(db, "noter_depot", lambda kdrive_id, compte_id, nom=None: self.depots.update({kdrive_id: compte_id}))
+        m(db, "depots_recents", lambda limite: [])   # « Mes derniers dépôts » : test_base_depots.py
+        m(db, "depot_supprime", lambda kdrive_id: None)
         m(db, "abonnements_de", lambda compte_id: db.abonnements())
         m(db, "nb_appareils_par_compte", lambda: {})
         # Public ou privé : le partage ne s'affiche qu'à plusieurs comptes
@@ -81,7 +83,6 @@ class FauxComptes:
         m(db, "matieres_publiques", lambda: set(self.matieres_publiques))
         m(db, "bibliotheque_partagee", lambda: [])
         # Tags des cours (tags.py) : aucun par défaut, testés sur une vraie base dans test_base_tags.py
-        m(db, "matieres_avec_tags", lambda: {})
         m(db, "tags_matiere", lambda niveau, matiere, type_="": [])
         m(db, "tags_du_compte", lambda: [])
         m(db, "nb_sans_tags", lambda niveau, matiere: 0)
