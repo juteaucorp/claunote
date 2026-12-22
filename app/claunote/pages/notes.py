@@ -69,7 +69,7 @@ def _groupes_notes(liste: list[dict]) -> list[dict]:
         if not n["epinglee"]:
             par_matiere[(n["niveau"], n["matiere"])].append(n)
     cles = sorted((k for k in par_matiere if k[1]), key=lambda k: (-_rang_niveau(k[0] or ""), k[1].lower()))
-    groupes = [{"titre": "📌 Épinglées", "notes": epinglees, "cle": "epinglees"}] if epinglees else []
+    groupes = [{"titre": "Épinglées", "notes": epinglees, "cle": "epinglees"}] if epinglees else []
     groupes += [{"titre": k[1], "niveau": k[0], "notes": par_matiere[k], "cle": f"{k[0] or ''}|{k[1]}"} for k in cles]
     if par_matiere.get((None, None)):
         groupes.append({"titre": "Sans matière", "notes": par_matiere[(None, None)], "cle": "libres"})

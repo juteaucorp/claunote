@@ -101,7 +101,7 @@
 <style>.rangee-attente { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; } .rangee-attente form { margin: 0; }</style>
 {% if chez_admin and not (rev.retouche and contenu) %}
 {% elif rev.statut == 'en_attente' and not (rev.retouche and contenu) %}
-<div class="carte accent rangee-attente"><span>{% if attente_opus %}Ta {{ genres[rev.genre]|lower }} attend {{ nom_opus }}, en pause (limite du forfait) jusqu'à <strong>{{ attente_opus }}</strong>. Elle se fera toute seule ensuite.{% else %}L'agent prépare ta {{ genres[rev.genre]|lower }}… La page se met à jour toute seule (1 à 3 minutes en général).{% endif %}</span>
+<div class="carte accent rangee-attente"><span>{% if attente_opus %}Ta {{ genres[rev.genre]|lower }} attend {{ nom_opus }}, en pause (limite du forfait) jusqu'à <strong>{{ attente_opus }}</strong>. Elle se fera toute seule ensuite.{% else %}Claunote prépare ta {{ genres[rev.genre]|lower }}… La page se met à jour toute seule (1 à 3 minutes en général).{% endif %}</span>
   <form method="post" action="/revision/{{ rev.id }}/supprimer" data-confirmer="Annuler cette demande ?"><input type="hidden" name="annuler" value="1"><button>Annuler</button></form></div>
 {% if not attente_opus %}<div class="carte ecriture" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>{% endif %}
 {% elif rev.statut == 'erreur' %}
@@ -273,7 +273,7 @@
   <ul class="lignes">{% for repere, d in cours[12:] %}{{ ligne_source(repere, d) }}{% endfor %}</ul>
 </details>
 {% endif %}
-{% if web or ajout_ia or notes_lues or ailleurs %}<p class="doux">[D…] = tes cours{% if notes_lues %} et tes notes{% endif %}, la base de ce support.{% if ailleurs %} Ceux d'autres matières ont été lus avant le web.{% endif %}{% if web %} [W…] = pages web consultées par l'agent pour compléter ou vérifier.{% endif %}{% if ajout_ia %} « pas dans tes cours » = ajouté par l'IA.{% endif %}</p>{% endif %}
+{% if web or ajout_ia or notes_lues or ailleurs %}<p class="doux">[D…] = tes cours{% if notes_lues %} et tes notes{% endif %}, la base de ce support.{% if ailleurs %} Ceux d'autres matières ont été lus avant le web.{% endif %}{% if web %} [W…] = pages web consultées par Claunote pour compléter ou vérifier.{% endif %}{% if ajout_ia %} « pas dans tes cours » = ajouté par l'IA.{% endif %}</p>{% endif %}
 {% endif %}
 {% include "_revision_style.html" %}
 {% endblock %}

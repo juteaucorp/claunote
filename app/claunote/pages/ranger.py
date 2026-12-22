@@ -223,7 +223,7 @@ def choix_import(ids: list[int] = Form([]), action: str = Form(...)):
     if decision is None:
         raise HTTPException(400, "action inconnue")
     fichiers = db.import_fichiers("inutile", ids)
-    if decision == "analyser":  # seuls les formats lisibles par l'agent
+    if decision == "analyser":  # seuls les formats que Claunote sait lire
         fichiers = [f for f in fichiers if not f["dossier"] and PurePosixPath(f["nom"]).suffix.lower() in EXTENSIONS]
     n = db.import_marquer([f["kdrive_id"] for f in fichiers], decision)
     if n:
@@ -233,7 +233,7 @@ def choix_import(ids: list[int] = Form([]), action: str = Form(...)):
                "garder": f"{n} fichier{pluriel} rangé{pluriel} à part dans Etudes/autres.",
                "analyser": f"{n} fichier{pluriel} ajouté{pluriel} à l'analyse."}[decision]
     if decision == "analyser" and n < len(ids):
-        message += f" {len(ids) - n} ignoré{'s' if len(ids) - n > 1 else ''} : format que l'agent ne sait pas lire."
+        message += f" {len(ids) - n} ignoré{'s' if len(ids) - n > 1 else ''} : format que Claunote ne sait pas lire."
     return RedirectResponse(f"/import?{urlencode({'message': message})}", status_code=303)
 
 

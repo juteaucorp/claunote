@@ -190,7 +190,7 @@ Schéma des invitations et des droits : [schémas → plusieurs comptes](schemas
   site et met ses fichiers à la corbeille (stockage « Les deux » : la copie sur kDrive, sous
   `Etudes/comptes/<identifiant>/`, reste à effacer à la main). Un mot de passe oublié se refait avec un
   lien de 15 min : l'admin ne connaît jamais le mot de passe.
-- Pages publiques **Conditions d'utilisation** (`/conditions`) et **Tes données** (`/tes-donnees`, RGPD) :
+- Pages publiques **Conditions d'utilisation** (`/conditions`) et **Mes données** (`/tes-donnees`, RGPD) :
   acceptées à la création du compte et redemandées quand elles changent. Elles ne sont pas un conseil juridique.
 - Installation d'avant les comptes : rien à faire. Ton identifiant et ton mot de passe deviennent le compte admin,
   tes données restent les tiennes, et tu n'es pas déconnecté.

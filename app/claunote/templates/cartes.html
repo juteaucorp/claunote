@@ -5,7 +5,7 @@
 <h1>Flashcards</h1>
 {% if not paquets %}
 <div class="carte">Pas encore de flashcards. Va dans <a href="/reviser">Réviser</a>, choisis une matière et « Flashcards » :
-  l'agent en tire une vingtaine de tes cours.</div>
+  Claunote en tire une vingtaine de tes cours.</div>
 {% else %}
 {% set total_dues = paquets|sum(attribute='a_revoir') %}
 <div class="carte accent actions">

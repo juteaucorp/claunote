@@ -533,3 +533,12 @@ if (DONNEES.nav && navigator.setAppBadge) {
   (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 })();
+
+// Rangées d'onglets qui défilent de côté (Serveur, Ranger…) : l'onglet ouvert est amené à l'écran, au milieu si possible.
+// Seule la rangée défile (scrollIntoView ferait aussi bouger la page).
+document.querySelectorAll(".onglets-page").forEach((rangee) => {
+  const actif = rangee.querySelector(".actif");
+  if (!actif || rangee.scrollWidth <= rangee.clientWidth) return;
+  const r = rangee.getBoundingClientRect(), a = actif.getBoundingClientRect();
+  rangee.scrollLeft += a.left - r.left - (r.width - a.width) / 2;
+});

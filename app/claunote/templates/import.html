@@ -81,7 +81,7 @@
 {% for lot, fichiers in inutiles.items() %}
 <form method="post" action="/import/choix" class="carte tri" data-tri>
   <div class="entete-section">
-    <h2>Inutiles dans « {{ lot or 'inbox' }} » <span class="compteur">{{ fichiers.n }}</span></h2>
+    <h2>Inutiles dans « {{ lot or 'Fichiers déposés' }} » <span class="compteur">{{ fichiers.n }}</span></h2>
   </div>
   <p class="doux">Rien n'est supprimé sans toi. Les fichiers supprimés vont dans la corbeille kDrive (30 jours).</p>
   <label class="tout-cocher"><input type="checkbox" data-tout checked> Tout cocher</label>
@@ -141,7 +141,7 @@
 
 {% for lot in lots %}
 <section class="carte bilan">
-  <div class="entete-section"><h2>« {{ lot.lot or 'inbox' }} »</h2><span class="doux">{{ lot.le|paris }}</span></div>
+  <div class="entete-section"><h2>« {{ lot.lot or 'Fichiers déposés' }} »</h2><span class="doux">{{ lot.le|paris }}</span></div>
   <ul class="chiffres">
     <li><strong>{{ lot.documents }}</strong> document{{ 's' if lot.documents > 1 }}{% if lot.en_attente %} <span class="doux">({{ lot.en_attente }} en analyse)</span>{% endif %}</li>
     {% if lot.fusions %}<li><strong>{{ lot.pages_fusionnees }}</strong> pages → <strong>{{ lot.fusions }}</strong> PDF</li>{% endif %}
@@ -181,7 +181,7 @@
     </div></li>
     {% endfor %}
   </ul>
-  <p class="doux">Une erreur ? Restaure le fichier depuis la corbeille kDrive (30 jours) et remets-le dans l'inbox
+  <p class="doux">Une erreur ? Restaure le fichier depuis la corbeille kDrive (30 jours) et dépose-le à nouveau
     sous un autre nom : s'il est encore repéré, il attendra ton avis ici.</p>
 </details>
 {% endif %}

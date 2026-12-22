@@ -39,6 +39,10 @@
     :where(button, a.bouton, select, input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden])) { min-height: 44px; }
     .bouton-icone, .icone-entete { width: 44px; height: 44px; }
     .pastilles a { padding: 6px 12px; }
+    {# Liens et dépliants en texte seul : la zone à toucher fait 44 px, le texte ne grossit pas #}
+    .actions > a:not(.bouton, [hidden]), .edt-note { display: inline-flex; align-items: center; min-height: 44px; }
+    details.aide-repliee > summary, .modifier-tags > summary { padding: 11px 0; margin: 0; }
+    .onglets-page a { min-height: 44px; }
     .pop-alerte-fermer { width: 44px; height: 44px; top: 4px; right: 4px; }
     :root { --haut-entete: calc(61px + env(safe-area-inset-top, 0px)); }
   }

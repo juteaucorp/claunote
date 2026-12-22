@@ -4048,7 +4048,7 @@ def bibliotheque_partagee():
     """Cours que les autres comptes ont rendus publics, comptés par niveau, matière, type (lecture seule)."""
     with partages(), connect() as c:
         return c.execute(
-            _q("""SELECT d.niveau, d.matiere, d.type, count(*) AS n, string_agg(DISTINCT coalesce(nullif(a.nom, ''), a.identifiant), ', ') AS auteurs
+            _q("""SELECT d.niveau, d.matiere, d.type, count(*) AS n, array_agg(DISTINCT coalesce(nullif(a.nom, ''), a.identifiant)) AS auteurs
                 FROM documents d JOIN comptes a ON a.id = d.compte_id WHERE {_DOC_PUBLIC}
                 GROUP BY d.niveau, d.matiere, d.type ORDER BY d.niveau, d.matiere, d.type""", _DOC_PUBLIC=sql.SQL(_DOC_PUBLIC))).fetchall()
 

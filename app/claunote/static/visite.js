@@ -11,20 +11,23 @@
   // Onglets du bas sur téléphone, menu du haut sur ordinateur : on prend celui qui est visible
   const visible = (...sel) => sel.map((s) => document.querySelector(s)).find((el) => el && el.getClientRects().length);
   const ETAPES = [
-    [["#maj-o-actus", "#maj-h-actus"], "Actualités", "L'info tech du jour, triée pour ton BTS. Un appui sur un article l'ouvre sans pub."],
+    [["#maj-o-actus", "#maj-h-actus"], "Actualités", "L'info tech du jour, triée selon tes sujets. Un appui sur un article l'ouvre sans pub."],
     [["#maj-o-cours", "#maj-h-cours"], "Cours", "Tous les cours rangés par année et par matière, avec la transcription des scans."],
     [["#maj-o-reviser", "#maj-h-reviser"], "Réviser", "Fiches, quiz, flashcards et épreuves blanches faites à partir de tes cours."],
     [["#maj-o-notes", "#maj-h-notes"], "Notes", "Tes notes par matière ou par cours. Elles servent aussi aux révisions."],
     [["#maj-o-agenda", "#maj-h-agenda"], "Scolarité", "Emploi du temps, devoirs et évaluations à venir."],
     [["header a[href='/deposer']", "#maj-o-plus"], "Ajouter", "Dépose une photo ou un scan de cours : il est lu et rangé tout seul."],
-    [["#maj-o-plus", "#maj-h-plus"], "Plus", "Ranger, Réglages (apparence, notifications, ton profil) et la visite à revoir."],
+    [["#maj-o-plus", "#maj-h-plus"], "Plus", "Réglages (apparence, notifications, ton profil) et la visite à revoir."],
   ];
 
   const lancer = async () => {
     // « Ajouter » montre le menu Plus sur téléphone : seulement si le menu propose bien d'ajouter (Cours coupés : non)
     const ajout = !!document.querySelector("a[href='/deposer']");
+    // « Ranger » n'est annoncé qu'à ceux qui l'ont dans leur menu Plus
+    const ranger = !!document.querySelector(".feuille a[href='/a-verifier'], .feuille-haut a[href='/a-verifier']");
     const etapes = ETAPES.map(([sel, titre, texte]) => ({ el: visible(...sel), titre, texte }))
       .filter((e) => e.el && (e.titre !== "Ajouter" || ajout))
+      .map((e) => (e.titre === "Plus" && ranger ? { ...e, texte: "Ranger, " + e.texte } : e))
       .map((e) => ({ element: e.el, popover: { title: e.titre, description: e.texte } }));
     if (!etapes.length) return;
     etapes.unshift({ popover: { title: "Bienvenue sur Claunote 👋", description: "Petit tour en 30 secondes des rubriques. Tu peux passer à tout moment." } });

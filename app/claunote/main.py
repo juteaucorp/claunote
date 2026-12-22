@@ -480,7 +480,7 @@ COOKIE_FAIT = "claunote_fait"
 # Action (dernier morceau de l'adresse) → message par défaut. Les routes qui disent mieux posent le leur (_fait).
 MESSAGES_FAIT = {
     "archiver": "Archivé", "restaurer": "Restauré", "epingler": "Épinglé", "detacher": "Détaché",
-    "dupliquer": "Copie créée", "renommer": "Renommé", "visibilite": "Visibilité changée", "deplacer": "Déplacé",
+    "dupliquer": "Copie créée", "renommer": "Renommé", "deplacer": "Déplacé",
     "fusionner": "Fusionné", "reglages": "Enregistré", "options": "Enregistré", "profil": "Enregistré",
     "apparence": "Enregistré", "alertes": "Enregistré", "navigation": "Enregistré", "retirer": "Retiré",
     "supprimer": "Supprimé", "tout-lu": "Tout est marqué comme lu", "fait": "Marqué comme fait",
@@ -1418,12 +1418,24 @@ EXTRAIT_MAX = 5000
 VALEURS_VISIBILITE = {"public": True, "prive": False, "matiere": None}
 
 
+ELEMENTS_VISIBILITE = {"documents": ("Ce cours", False), "notes": ("Cette note", True), "revisions": ("Cette révision", True),
+                       "campagnes": ("Cette campagne", True)}   # (nom, féminin)
+
+
+def message_visibilite(nom: str, public: bool, feminin: bool = True) -> str:
+    """« Anglais est maintenant publique » : dit ce qui a changé et dans quel sens."""
+    return f"{nom} est maintenant {('publique' if feminin else 'public') if public else ('privée' if feminin else 'privé')}"
+
+
 def _visibilite(table: str, element_id: int, valeur: str, suite: str) -> RedirectResponse:
     if valeur not in VALEURS_VISIBILITE or (valeur == "matiere" and table != "documents"):
         raise HTTPException(400)
     if not db.changer_visibilite(table, element_id, VALEURS_VISIBILITE[valeur]):
         raise HTTPException(404)   # pas à ce compte (ou n'existe pas)
-    return RedirectResponse(_suite_sure(suite), status_code=303)
+    nom, feminin = ELEMENTS_VISIBILITE[table]
+    texte = (f"{nom} suit maintenant sa matière" if valeur == "matiere"
+             else message_visibilite(nom, valeur == "public", feminin))
+    return _fait(RedirectResponse(_suite_sure(suite), status_code=303), texte)
 
 
 # Les pages, par onglet (A2) : importées ici pour enregistrer leurs routes sur `app`. En dernier : elles

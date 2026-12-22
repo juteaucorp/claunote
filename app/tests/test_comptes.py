@@ -321,7 +321,7 @@ def test_chacun_relie_son_pronote(client, monkeypatch):
 def test_invite_voit_les_cours_publics_en_lecture_seule(client, monkeypatch):
     invite, _ = _creer(_inviter(client, ["bibliotheque"]))
     monkeypatch.setattr(db, "bibliotheque_partagee", lambda: [
-        {"niveau": "BTS1", "matiere": "Réseau", "type": "cours", "n": 3, "auteurs": "admin"}])
+        {"niveau": "BTS1", "matiere": "Réseau", "type": "cours", "n": 3, "auteurs": ["admin"]}])
     monkeypatch.setattr(db, "liste_partagee", lambda n, m, t: [
         {"id": 9, "titre": "VLAN", "nom": "vlan.pdf", "chapitre": None, "date_doc": None, "auteur": "admin"}])
     page = invite.get("/bibliotheque").text
