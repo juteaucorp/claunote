@@ -44,7 +44,7 @@ FORFAIT_DROIT = {"autonomie": "claude", "demande": "claude_demande", "aucun": No
 DROITS_CASES = [d for d in DROITS if d not in ("claude", "claude_demande")]   # les autres : des cases à cocher
 DROITS_INVITE = ["bibliotheque", "deposer", "organiser", "reviser", "notes", "agenda", "actualites", "essentiel", "claude_demande"]   # par défaut
 FORFAIT_INVITE = "demande"
-# Ce que devient le contenu public d'un compte supprimé, dit partout avec les mêmes mots (Tes données, Comptes, fiche).
+# Ce que devient le contenu public d'un compte supprimé, dit partout avec les mêmes mots (Mes données, Comptes, fiche).
 # À changer en même temps que le comportement : db.fermer_compte.
 PUBLIC_APRES_SUPPRESSION = "redevient privé : les autres comptes ne le voient plus"
 ROLES = {"admin": "Admin", "invite": "Invité"}

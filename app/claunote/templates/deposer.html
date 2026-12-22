@@ -7,7 +7,7 @@
 <h1>Ajouter des documents</h1>
 {% if envoyes %}
 <div class="carte accent">
-  <strong>{{ envoyes|length }} fichier{{ 's' if envoyes|length > 1 }} envoyé{{ 's' if envoyes|length > 1 }} dans l'inbox.</strong>
+  <strong>{{ envoyes|length }} fichier{{ 's' if envoyes|length > 1 }} envoyé{{ 's' if envoyes|length > 1 }}, en attente d'analyse.</strong>
   L'analyse démarre dans quelques secondes ; les documents apparaîtront dans Cours
   ou dans « À vérifier ».
   <details><summary>Voir la liste</summary><ul>{% for e in envoyes %}<li>{{ e }}</li>{% endfor %}</ul></details>
@@ -48,12 +48,12 @@
   </script>
   <p><label>Année d'étude (facultatif)<br>
     <select name="niveau">
-      <option value="">Laisser l'agent deviner ou lire le nom du dossier</option>
+      <option value="">Trouver tout seul</option>
       {% for n in niveaux %}<option>{{ n }}</option>{% endfor %}
     </select></label></p>
   <p id="choix-matiere" hidden><label>Matière (facultatif)<br>
     <select name="matiere">
-      <option value="">Laisser l'agent la trouver</option>
+      <option value="">Trouver tout seul</option>
       {% for n, noms in matieres_depot.items() %}{% for m in noms %}<option data-niveau="{{ n }}" hidden>{{ m }}</option>{% endfor %}{% endfor %}
     </select></label>
     <br><span class="doux">Les matières de ta formation (<a href="/organiser/matieres">Ranger → Matières</a>) et celles déjà rangées.</span></p>
@@ -233,7 +233,7 @@
         await envoyerPaquet(liste[i], form.niveau.value);
       } catch (err) {
         reprise = i;
-        etat.textContent = `Envoi interrompu à ${faits}/${total} (${err.message}). Les fichiers déjà envoyés sont dans l'inbox.`;
+        etat.textContent = `Envoi interrompu à ${faits}/${total} (${err.message}). Les fichiers déjà envoyés sont en attente d'analyse.`;
         bouton.disabled = false; bouton.textContent = 'Reprendre l\'envoi';
         return;
       }

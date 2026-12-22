@@ -74,7 +74,7 @@
 
 <h2>Programme</h2>
 {% if campagne.statut == 'en_attente' %}
-<div class="carte doux">L'agent prépare ton programme jour par jour…</div>
+<div class="carte doux">Claunote prépare ton programme jour par jour…</div>
 {% elif campagne.statut == 'erreur' %}
 <div class="carte"><span class="alerte">Le programme n'a pas pu être généré :</span> {{ campagne.erreur }}
   <form method="post" action="/campagne/{{ campagne.id }}/relancer"><button>Réessayer</button></form></div>

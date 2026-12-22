@@ -220,7 +220,7 @@
   .puces label { position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--bord);
     background: var(--carte); font-size: .9rem; font-weight: 500; cursor: pointer; color: var(--texte); }
   .puces label svg { color: var(--g, var(--doux)); }
-  .puces label:has(input:checked) { border-color: var(--g, var(--accent)); color: var(--g, var(--accent-fonce));
+  .puces label:has(input:checked) { border-color: var(--g, var(--accent)); color: color-mix(in srgb, var(--g, var(--accent-fonce)) 75%, var(--texte));
     background: color-mix(in srgb, var(--g, var(--accent)) 12%, var(--carte)); }
   .puces input { position: absolute; opacity: 0; pointer-events: none; }
   .cherche { display: flex; gap: 8px; }
@@ -229,7 +229,7 @@
   .histo .fin { align-self: center; }
   .histo .meta a { color: var(--doux); display: inline-flex; align-items: center; gap: 3px; }
   .pagination { justify-content: center; }
-  @media (max-width: 760px) { .puces label { min-height: 40px; } .puces { margin: 0 -12px; padding-left: 12px; padding-right: 12px; } }
+  @media (max-width: 760px) { .puces label { min-height: 44px; } .puces { margin: 0 -12px; padding-left: 12px; padding-right: 12px; } }
 </style>
 
 

@@ -15,7 +15,7 @@ from claunote import agent, anki, comptes, db, kdrive_seul, main, notes, notions
 from claunote.agent import NIVEAUX, TYPES
 from claunote.kdrive import KDrive, ou_disparu
 
-from claunote.main import (NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_citees, _page_carte_mentale, _pdf, _servir, _suite_sure, _supprimer, _visibilite, app, avec_sources, genre_apercu, moi, rendu_markdown, rendu_note, templates)
+from claunote.main import (NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_citees, _page_carte_mentale, _pdf, _servir, _suite_sure, _supprimer, _visibilite, app, avec_sources, genre_apercu, message_visibilite, moi, rendu_markdown, rendu_note, templates)
 
 
 @app.get("/bibliotheque/carte", response_class=HTMLResponse)
@@ -346,7 +346,8 @@ def visibilite_matiere(niveau: str = Form(...), matiere: str = Form(...), valeur
     if valeur not in ("public", "prive"):
         raise HTTPException(400)
     db.rendre_matiere(niveau, matiere, valeur == "public")
-    return RedirectResponse("/bibliotheque", status_code=303)
+    return _fait(RedirectResponse("/bibliotheque", status_code=303),
+                 message_visibilite(matiere.strip()[:80], valeur == "public"))
 
 
 @app.get("/partages", response_class=HTMLResponse)

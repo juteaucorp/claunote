@@ -208,7 +208,7 @@ async def enregistrer_fonctionnalites(request: Request):
                             status_code=303)
 
 
-# --- Conditions d'utilisation, mentions légales, « Tes données » (pages publiques) -------
+# --- Conditions d'utilisation, mentions légales, « Mes données » (pages publiques) -------
 
 @app.get("/conditions", response_class=HTMLResponse)
 def page_conditions(request: Request):

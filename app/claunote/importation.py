@@ -196,7 +196,7 @@ def categorie(f: Fichier, projets: set[tuple]) -> tuple[str, str | None]:
     if ext in CODE or (not ext and nom.startswith(".")):
         return "code", "code source ou fichier de configuration"
     if ext not in DOCUMENTS:
-        return "autre", f"format {ext or 'sans extension'} non lu par l'agent"
+        return "autre", f"format {ext or 'sans extension'} non lu par Claunote"
     if dans_projet and ext in IMAGES | TEXTES:
         return "projet", "image ou texte d'un projet de code (icône, README…)"
     if ext in IMAGES and 0 < f.taille < 15_000:

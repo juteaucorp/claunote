@@ -715,10 +715,10 @@ def statut_et_note(a, note: str | None) -> tuple[str, str | None]:
     sur = a.confiance >= rangement.SEUIL_CONFIANCE
     if a.hors_cours:
         return ("hors_cours", None) if sur else (
-            "a_verifier", note or "L'agent pense que ce document est hors cours (administratif…), sans en être sûr.")
+            "a_verifier", note or "Claunote pense que ce document est hors cours (administratif…), sans en être sûr.")
     if rangement.est_classe(a):
         return "classe", None
-    return "a_verifier", note or f"L'agent n'est pas sûr du classement (confiance {a.confiance:.0%})."
+    return "a_verifier", note or f"Claunote n'est pas sûr du classement (confiance {a.confiance:.0%})."
 
 
 def reclasser(doc: dict, matieres: list[str]):

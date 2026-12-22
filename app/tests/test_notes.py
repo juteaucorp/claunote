@@ -182,7 +182,7 @@ def test_conflit_rien_n_est_ecrase(client, carnet):
 def test_epingler_archiver_restaurer_supprimer_telecharger(client, carnet):
     client.post("/notes", data={"titre": "Suites", "contenu": "raison q", "matiere": "BTS1|Maths"}, headers=AUTO)
     client.post("/notes/1/epingler")
-    assert carnet.notes[1]["epinglee"] and "📌 Épinglées" in client.get("/notes").text
+    assert carnet.notes[1]["epinglee"] and "Épinglées" in client.get("/notes").text and "📌" not in client.get("/notes").text
     r = client.get("/notes/1/telecharger")
     assert r.status_code == 200 and r.text.startswith("# Suites") and "Maths" in r.text
     assert "Suites.md" in r.headers["content-disposition"]

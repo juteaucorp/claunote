@@ -1145,3 +1145,35 @@ def test_reperes_visibles_etat_et_joindre(site, navigateur):
     assert page.evaluate("getComputedStyle(document.activeElement.parentElement).outlineStyle") == "solid"
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+def test_onglet_ouvert_visible_et_liens_de_44_px(site, navigateur):
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    for chemin in ("/etat", "/etat/sauvegardes", "/etat/erreurs", "/mise-a-jour", "/organiser", "/hors-cours"):
+        page.goto(site + chemin)
+        r = page.evaluate("""() => { const a = document.querySelector('.onglets-page .actif').getBoundingClientRect();
+            return {gauche: a.left, droite: a.right, haut: a.height, page: scrollX + scrollY}; }""")
+        assert r["gauche"] >= 0 and r["droite"] <= 390 and r["haut"] >= 44 and r["page"] == 0, f"{chemin} : {r}"
+    page.goto(site + "/deposer")
+    assert page.locator(".aide-repliee summary").first.bounding_box()["height"] >= 44
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_visite_annonce_ranger_seulement_s_il_est_au_menu(site, navigateur):
+    contexte = navigateur.new_context(**IPHONE)
+    page, _ = _connecter(contexte, site)
+    for avec in (True, False):
+        page.goto(site + "/reglages")
+        page.wait_for_load_state("networkidle")
+        if not avec:   # compte sans le droit de ranger : l'entrée n'est pas dans son menu Plus
+            page.evaluate("document.querySelectorAll(\"a[href='/a-verifier']\").forEach((a) => a.remove())")
+        page.locator("[data-visite]").click()
+        while page.locator(".driver-popover-title").inner_text() != "Plus":
+            avant = page.locator(".driver-popover-title").inner_text()
+            assert "BTS" not in page.locator(".driver-popover-description").inner_text()
+            page.locator(".driver-popover-next-btn").click()
+            _attendre(page, f"document.querySelector('.driver-popover-title')?.textContent !== {avant!r}")
+        assert ("Ranger" in page.locator(".driver-popover-description").inner_text()) is avec
+    contexte.close()

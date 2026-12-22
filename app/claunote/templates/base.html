@@ -409,6 +409,9 @@
     main { padding-top: 16px; padding-left: 12px; padding-right: 12px; }
     .carte { padding: 14px 16px; border-radius: 16px; }
     .carte.lignes { padding: 2px 16px; }
+    /* Bouton large (« En préparation… ») : il passe sous le texte au lieu de couper les mots (« Probabilit és ») */
+    .lignes > li:has(> .corps):has(> .fin) { flex-wrap: wrap; }
+    .lignes > li:has(> .fin) > .corps { flex-basis: 7.5em; }
     .grille { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
     .grille.large { grid-template-columns: 1fr; }  /* cartes avec boutons ou listes : une par ligne */
     .grille .carte { padding: 12px 14px; }

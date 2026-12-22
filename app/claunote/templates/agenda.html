@@ -211,8 +211,8 @@
     background: var(--accent-pale); }
   .edt-bloc-entreprise > svg { flex: none; color: var(--accent-fonce); margin-top: 1px; }
   .edt-heures { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--accent-fonce); margin-left: 4px; }
-  .edt-creneau.passe { opacity: .55; }
-  .edt-note { display: inline-flex; align-items: center; gap: 5px; }
+  /* Cours passé : gris, jamais transparent (la salle, le prof et « Prendre des notes » restent lisibles) */
+  .edt-creneau.passe .edt-heure, .edt-creneau.passe strong { color: var(--doux); }
   .edt-badge.devoir { background: var(--fond-doux, #eee); color: var(--texte); border: 1px solid var(--bord); margin-left: 0; }
   .avenir li .edt-badge:first-child { margin-left: 0; }
   .avenir li.fait { opacity: .55; }
@@ -232,8 +232,8 @@
   .edt-creneau { align-items: flex-start; }
   .edt-heure { flex: none; width: 48px; font-variant-numeric: tabular-nums; font-weight: 600; }
   .edt-creneau.dispense .edt-heure, .edt-creneau.dispense strong { color: var(--doux); }
-  .edt-creneau.en-cours { opacity: 1; box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
-  .edt-note { display: inline-block; margin-top: 4px; font-size: .88rem; font-weight: 600; text-decoration: none; color: var(--accent-fonce); }
+  .edt-creneau.en-cours { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+  .edt-note { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: .88rem; font-weight: 600; text-decoration: none; color: var(--accent-fonce); }
   .edt-badge { display: inline-block; font-size: .75em; padding: 1px 8px; border-radius: 999px; margin-left: 6px;
     background: var(--accent-plein); color: var(--sur-accent, #fff); vertical-align: middle; }
   .edt-badge.maintenant { background: #34c759; }
