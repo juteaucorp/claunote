@@ -114,6 +114,7 @@ def test_images_sans_root():
     assert "umask 002 && exec uvicorn" in app
     assert [l for l in app.splitlines() if l.startswith("USER ")][-1] == "USER claunote"
     assert "/root/.local" not in app
+    assert "ENV DISABLE_AUTOUPDATER=1" in app   # Claude Code ne change pas de version tout seul en marche
     lecture = (RACINE / "lecture" / "Dockerfile").read_text()
     assert "useradd --uid 10002 --gid 0" in lecture
     assert [l for l in lecture.splitlines() if l.startswith("USER ")][-1] == "USER lecture"

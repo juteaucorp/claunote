@@ -125,6 +125,29 @@ def contexte_compte() -> tuple:
     return _compte.get(), _partages.get()
 
 
+def d_un_autre(lignes: list[dict]) -> bool:
+    """Un de ces contenus (cours, note, passage, support) vient-il d'un autre compte que celui en cours ?"""
+    moi = compte_actuel() or 1
+    return any(l.get("compte_id") not in (None, moi) for l in lignes)
+
+
+def tous_a_moi(ids) -> bool:
+    """Sources déjà citées (cours, ou notes en négatif) : toutes à ce compte ? Faux si l'une n'existe plus, n'est
+    plus partagée ou si la base ne répond pas : dans le doute, elle vient d'un autre."""
+    ids = {int(i) for i in ids}
+    if not ids:
+        return True
+    moi = compte_actuel() or 1
+    try:
+        with connect() as c:
+            n = c.execute("SELECT (SELECT count(*) FROM documents WHERE id = ANY(%(d)s) AND compte_id = %(moi)s) + "
+                          "(SELECT count(*) FROM notes WHERE id = ANY(%(n)s) AND compte_id = %(moi)s) AS n",
+                          {"d": [i for i in ids if i > 0], "n": [-i for i in ids if i < 0], "moi": moi}).fetchone()["n"]
+    except Exception:
+        return False
+    return n == len(ids)
+
+
 @contextmanager
 def partages():
     """Le temps du bloc, la base montre en plus, en lecture seule, ce que les autres comptes ont rendu public."""
@@ -248,13 +271,19 @@ def creer(kdrive_id: int, nom: str) -> int:
             (kdrive_id, nom)).fetchone()["id"]
 
 
-def maj(doc_id: int, **champs):
+# Écriture seulement si le document attend toujours ce travail : pendant l'appel à l'IA, l'élève l'a peut-être classé
+ATTEND = {"relire": sql.SQL(" AND relire"), "reclasser": sql.SQL(" AND statut = 'reclasser'"), None: sql.SQL("")}
+
+
+def maj(doc_id: int, si: str | None = None, **champs) -> bool:
+    """`si` (ATTEND) : n'écrit que si le document attend toujours ce travail. Faux si rien n'a été écrit."""
     inconnus = set(champs) - CHAMPS
     if inconnus:
         raise ValueError(f"champs inconnus : {inconnus}")
     cols = _colonnes(champs)
     with connect() as c:
-        c.execute(_q("UPDATE documents SET {cols}, maj_le = now() WHERE id = %s", cols=cols), (*champs.values(), doc_id))
+        return c.execute(_q("UPDATE documents SET {cols}, maj_le = now() WHERE id = %s{si}", cols=cols, si=ATTEND[si]),
+                         (*champs.values(), doc_id)).rowcount > 0
 
 
 def document(doc_id: int):
@@ -577,7 +606,7 @@ def corbeille_faite(kdrive_id: int):
 
 def a_reclasser(limite: int):
     with connect() as c:
-        return c.execute("SELECT * FROM documents WHERE statut = 'reclasser' ORDER BY maj_le LIMIT %s",
+        return c.execute("SELECT * FROM documents WHERE statut = 'reclasser' ORDER BY essais, maj_le LIMIT %s",
                          (limite,)).fetchall()
 
 
@@ -1035,7 +1064,7 @@ def supports_de_la_matiere(matiere: str | None, sauf: int | None, genres=("fiche
     """Supports prêts de la matière (tous si elle est inconnue), les plus récents d'abord : repères d'une nouvelle fiche."""
     with connect() as c:
         return c.execute(
-            """SELECT id, genre, sujet, left(contenu, 20000) AS contenu, cree_le, niveau, matiere FROM revisions
+            """SELECT id, genre, sujet, left(contenu, 20000) AS contenu, cree_le, niveau, matiere, compte_id FROM revisions
                WHERE statut = 'pret' AND genre = ANY(%(g)s) AND id <> %(sauf)s AND contenu IS NOT NULL
                  AND (%(m)s::text IS NULL OR matiere = %(m)s)
                ORDER BY cree_le DESC LIMIT %(n)s""",
@@ -2467,7 +2496,7 @@ def cours_pour_question(requete: str, niveau: str | None = None, matiere: str | 
     texte = sql.SQL(", transcription" if avec_texte else "")
     with connect() as c:
         return c.execute(
-            _q("""SELECT id, nom, titre, niveau, matiere, type, statut, resume{texte},
+            _q("""SELECT id, nom, titre, niveau, matiere, type, statut, compte_id, resume{texte},
                        ts_headline('french', coalesce(transcription, ''), requete,
                                    'StartSel=**, StopSel=**, MaxFragments=2, MaxWords=35, MinWords=12, '
                                    'FragmentDelimiter=" … "') AS extrait
@@ -2577,11 +2606,13 @@ def import_choix(ids: list[int]) -> tuple[set[int], dict[int, str]]:
             {r["kdrive_id"]: r["moteur"] for r in rows if r["moteur"]})
 
 
-def a_relire(limite: int = 10):
-    """Documents analysés sans Claude, à relire par Claude quand il est disponible."""
+def a_relire(limite: int = 10, sauf=()):
+    """Documents analysés sans Claude, à relire par Claude quand il est disponible ; ceux qui l'ont déjà fait planter
+    en dernier. `sauf` : comptes au plafond du jour (leurs relectures attendent demain sans boucher la file)."""
     with connect() as c:
         return c.execute("SELECT * FROM documents WHERE relire AND statut NOT IN ('nouveau', 'reclasser') "
-                         "ORDER BY maj_le LIMIT %s", (limite,)).fetchall()
+                         "AND NOT (compte_id = ANY(%s)) ORDER BY essais, maj_le LIMIT %s",
+                         (list(sauf), limite)).fetchall()
 
 
 def nb_a_relire() -> int:

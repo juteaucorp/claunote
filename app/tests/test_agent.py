@@ -1,11 +1,12 @@
 import contextvars
 import json
 import subprocess
+import datetime as dt
 from datetime import date
 
 import pytest
 
-from claunote import agent
+from claunote import agent, modeles
 from claunote.agent import ErreurAgent, LimiteAtteinte, parse_reponse
 
 REPONSE = {
@@ -403,6 +404,7 @@ def test_interrompre_une_analyse(monkeypatch, tmp_path):
     assert agent.interrompre({"fiche"}) == 0  # une révision n'est pas visée
     assert agent.interrompre() == 1
     fil.join(5)
+    agent.reprendre()
     assert not fil.is_alive() and erreurs and not agent._processus
 
 
@@ -508,3 +510,51 @@ def test_sonnet_et_haiku_par_leur_dernier_identifiant(claude, tmp_path):
     reponses += [refus, ok("c")]
     assert agent.demander("scan", "p", tmp_path) == ("c", "sonnet")
     assert claude.ids[-2:] == ["claude-sonnet-5-6", "sonnet"]
+
+
+def test_arret_ne_laisse_pas_partir_les_morceaux_suivants(monkeypatch, tmp_path):
+    """« Arrêter maintenant » pendant un long scan : les morceaux qui attendaient leur place ne partent plus."""
+    import threading
+    import time as t
+    faux, trace = tmp_path / "claude", tmp_path / "trace"
+    faux.write_text(f'#!/bin/sh\necho d >> {trace}\nsleep 2\necho \'{{"result":"texte lu"}}\'\n')
+    faux.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{agent.os.environ['PATH']}")
+    monkeypatch.setattr(agent, "ENV_FORFAIT", dict(agent.os.environ))
+    monkeypatch.setattr(agent, "consigne_lecture", lambda c: ("Lis", None))
+    scan = _pdf(tmp_path / "s.pdf", ["p"] * 64)   # 8 morceaux, PARALLELE à la fois
+    erreurs = []
+    ctx = contextvars.copy_context()
+    fil = threading.Thread(target=lambda: ctx.run(lambda: erreurs.append(pytest.raises(
+        agent.Interrompu, agent.transcrire_par_morceaux, scan, tmp_path / "m"))))
+    fil.start()
+    try:
+        for _ in range(200):
+            if len(agent._processus) == agent.PARALLELE and trace.exists() \
+                    and len(trace.read_text().split()) == agent.PARALLELE:
+                break
+            t.sleep(0.05)
+        assert agent.interrompre() == agent.PARALLELE
+        fil.join(20)
+        assert not fil.is_alive() and erreurs and len(trace.read_text().split()) == agent.PARALLELE
+    finally:
+        agent.reprendre()
+    assert agent.appeler_claude("x", tmp_path, tache="scan") == "texte lu"   # « Reprendre » : ça repart
+
+
+def test_verification_du_modele_local_arretee_aussi():
+    assert "controle" in agent.TACHES_ANALYSE
+
+
+def test_demande_trop_longue_n_est_pas_la_limite_du_forfait():
+    e = agent._classer_echec("Context limit reached · /compact or /clear to continue", 1, "opus")
+    assert isinstance(e, agent.ErreurAgent)
+    assert isinstance(agent._classer_echec("5-hour limit reached ∙ resets 7pm", 1, "opus"), agent.LimiteAtteinte)
+
+
+def test_messages_avec_le_nom_du_modele_utilise(monkeypatch, tmp_path):
+    monkeypatch.setitem(modeles.NOMS, "opus", "Opus 7")
+    monkeypatch.setattr(modeles, "attente_opus", lambda: dt.datetime.now(dt.timezone.utc))
+    monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)
+    with pytest.raises(agent.OpusEnPause, match="Opus 7 est en pause"):
+        agent.demander("fiche", "x", tmp_path)

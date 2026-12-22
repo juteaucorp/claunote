@@ -106,8 +106,8 @@ def bloc_reperes(anciens: list[dict], extraits: list[dict]) -> str:
     return f"\n\n{MARQUE}\n\n" + "\n\n".join(morceaux)[:REPERES_MAX]
 
 
-def preparer(rev: dict) -> tuple[str, list[dict]]:
-    """(bloc de repères pour Opus, anciens supports utilisés). Une erreur ici ne bloque jamais la fiche."""
+def preparer(rev: dict) -> tuple[str, list[dict], bool]:
+    """(bloc de repères pour Opus, anciens supports utilisés, vrai si une partie vient d'un autre compte). Une erreur ici ne bloque jamais la fiche."""
     try:
         anciens = anciens_supports(rev)
     except Exception:
@@ -116,7 +116,7 @@ def preparer(rev: dict) -> tuple[str, list[dict]]:
         extraits = autres_cours(rev)
     except Exception:
         extraits = []
-    return bloc_reperes(anciens, extraits), anciens
+    return bloc_reperes(anciens, extraits), anciens, db.d_un_autre(anciens + extraits)
 
 
 CONSIGNE_REPERES = f"""- À la fin de l'entrée, sous « {MARQUE} », il y a d'anciens supports faits pour

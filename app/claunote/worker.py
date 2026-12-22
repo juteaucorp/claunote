@@ -27,6 +27,7 @@ import signal
 import sys
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
@@ -61,7 +62,8 @@ SYNCHRO_PRONOTE_CREUSE = int(os.environ.get("PRONOTE_INTERVALLE_CREUX_H", "8") o
 REESSAI_PRONOTE = 15 * 60  # synchro Pronote ratée : nouvel essai dans 15 min, pas dans 3 h
 NETTOYAGE = 10 * 60        # dossiers vides de l'inbox : vérifiés toutes les 10 min
 ESSAIS_MAX = 3             # Claude plante 3 fois sur le même document : il passe en erreur
-ARRET = threading.Event()  # SIGTERM reçu : finir le travail en cours puis quitter
+ARRET = threading.Event()  # finir le travail en cours puis quitter (SIGTERM, ou redémarrage pour les réglages)
+ARRET_DOCKER = threading.Event()   # SIGTERM reçu : quitter pour de bon, même pendant un redémarrage pour les réglages
 KDRIVE_VERROU = threading.Lock()  # rangements des analyses parallèles : un dossier n'est pas créé deux fois
 PAUSE = threading.Event()  # analyses en pause (page Analyses du site) : révisions et rangements continuent
 STOP = threading.Event()   # « Arrêter maintenant » : les analyses en cours abandonnent (elles restent dans la file)
@@ -154,6 +156,7 @@ def surveiller():
                 publier()
             elif not pause:
                 STOP.clear()
+                agent.reprendre()
         except Exception as e:
             log(f"surveillance des demandes du site impossible : {e}")
         ARRET.wait(3)
@@ -229,11 +232,14 @@ def panne_sur(table: str, ligne_id: int, e: ClaudeIndisponible) -> bool:
     Une vraie panne de Claude ne doit pas mettre tout en erreur : 3 échecs comptent seulement si
     Claude répondait juste avant (le reste passe), et les autres travaux sont essayés d'abord
     (tri par nombre d'essais). Au-delà de 6 échecs, le fichier est mis de côté quoi qu'il arrive,
-    pour ne pas bloquer l'IA indéfiniment.
+    pour ne pas bloquer l'IA indéfiniment. Un compte sans forfait ou au plafond du jour n'est pas une panne.
     """
-    if isinstance(e, ClaudeDeconnecte):
+    if isinstance(e, (ClaudeDeconnecte, SansForfait)):
         return False
-    n = db.compter_essai(table, ligne_id)
+    return trop_d_essais(db.compter_essai(table, ligne_id))
+
+
+def trop_d_essais(n: int) -> bool:
     return (n >= ESSAIS_MAX and CLAUDE.echecs == 0) or n >= 2 * ESSAIS_MAX
 
 
@@ -304,6 +310,12 @@ def claude_peut_aider() -> bool:
     return CLAUDE.disponible() and reglages_analyse()["mode"] != "toujours" and agent.forfait_autorise()
 
 
+def sans_claude_si_local():
+    """« Local uniquement » : le temps du bloc, aucun appel à Claude ne peut partir (forfait fermé), quel que soit
+    le chemin (gros scan à découper, reclassement, noms de dossiers)."""
+    return agent.forfait(False) if reglages_analyse()["mode"] == "toujours" else nullcontext()
+
+
 def etape_echec(e: Exception):
     """Claude est tombé pendant qu'il aidait le modèle local : on ouvre son disjoncteur, le local continue."""
     if isinstance(e, SansForfait):   # un compte sans droit au forfait : pas une panne de Claude
@@ -338,7 +350,7 @@ def matieres_admin() -> list[str]:
 def traiter(kd: KDrive, item: dict, matieres: list[str] | None = None, cache_dossiers: dict | None = None):
     """Pour le compte du fichier : ses données seulement, et le forfait Claude selon son droit."""
     compte_id = proprietaire(item)
-    with comptes.pour(compte_id), journal.contexte(tache="analyse", fichier=item.get("name")):
+    with comptes.pour(compte_id), sans_claude_si_local(), journal.contexte(tache="analyse", fichier=item.get("name")):
         if compte_id != 1:   # les matières de ce compte, pas celles des autres (lot : celles de l'admin)
             matieres = db.matieres()
         return _traiter(kd, {**item, "compte_id": compte_id}, matieres, cache_dossiers)
@@ -376,7 +388,8 @@ def _traiter(kd: KDrive, item: dict, matieres: list[str] | None = None, cache_do
             log(f"illisible sans Claude, attend Claude : {item['name']} : {e}")
             return
         if relecture:
-            db.maj(doc_id, relire=False, note=f"Relecture par Claude impossible ({e}) : classement local gardé.")
+            db.maj(doc_id, si="relire", relire=False,
+                   note=f"Relecture par Claude impossible ({e}) : classement local gardé.")
             log(f"relecture impossible : {item['name']} : {e}")
             return
         variantes = db.variantes_de(item["id"])
@@ -388,6 +401,11 @@ def _traiter(kd: KDrive, item: dict, matieres: list[str] | None = None, cache_do
         db.maj(doc_id, statut="erreur", erreur=str(e))
         log(f"erreur d'analyse : {item['name']} : {e}")
         return
+    except agent.PlafondAtteint as e:   # ce compte attend demain : document gardé dans la file, relecture encore prévue
+        if not relecture:   # « relire » : a_traiter ne le retélécharge pas avant demain
+            db.maj(doc_id, relire=True, note="Plafond Claude du jour atteint : lu demain.")
+        log(f"{item['name']} : {e}")
+        return
     except SansForfait:   # le modèle local n'y arrive pas et ce compte n'a pas accès à Claude : à classer à la main
         db.maj(doc_id, statut="a_verifier", relire=False,
                note="Pas lisible par les modèles locaux, et ce compte n'utilise pas le forfait Claude : "
@@ -395,7 +413,12 @@ def _traiter(kd: KDrive, item: dict, matieres: list[str] | None = None, cache_do
         log(f"illisible sans Claude (compte sans forfait) : {item['name']}")
         return
     except ClaudeIndisponible as e:
-        if not relecture and panne_sur("documents", doc_id, e):
+        if panne_sur("documents", doc_id, e):
+            if relecture:
+                db.maj(doc_id, si="relire", relire=False, essais=0,
+                       note=f"Relecture par Claude impossible ({e}) : classement local gardé.")
+                log(f"relecture abandonnée : {item['name']} : Claude plante à chaque essai")
+                return
             db.maj(doc_id, statut="erreur", erreur=f"Claude Code s'arrête à chaque essai sur ce fichier : {e}")
             log(f"erreur d'analyse : {item['name']} : Claude plante à chaque essai")
             return
@@ -411,11 +434,16 @@ def _traiter(kd: KDrive, item: dict, matieres: list[str] | None = None, cache_do
         note = f"{note} {a.avis}"
     # L'analyse est enregistrée avant de toucher à kDrive : si le worker s'arrête ou si kDrive
     # tombe maintenant, le rangement est repris au tour suivant (a_ranger) sans rappeler Claude.
-    db.maj(doc_id, statut=statut, titre=a.titre, niveau=a.niveau, matiere=a.matiere, type=a.type,
-           chapitre=a.chapitre, date_doc=a.date, mots_cles=a.mots_cles, resume=a.resume,
-           transcription=a.transcription, confiance=a.confiance, erreur=None, origine="/".join(dossiers) or None,
-           note=note, essais=0, modele=a.modele or None, avis=a.avis or None,
-           relire=a_relire(a))
+    ecrit = db.maj(
+        doc_id, si="relire" if relecture else None,
+        statut=statut, titre=a.titre, niveau=a.niveau, matiere=a.matiere, type=a.type,
+        chapitre=a.chapitre, date_doc=a.date, mots_cles=a.mots_cles, resume=a.resume,
+        transcription=a.transcription, confiance=a.confiance, erreur=None, origine="/".join(dossiers) or None,
+        note=note, essais=0, modele=a.modele or None, avis=a.avis or None,
+        relire=a_relire(a))
+    if ecrit is False:   # classé à la main ou supprimé pendant la lecture : le choix de l'élève reste
+        log(f"{item['name']} : modifié sur le site pendant la lecture, résultat de l'IA laissé de côté")
+        return
     db.marquer_a_ranger([doc_id])
     db.import_marquer([item["id"]], "fait")
     shutil.rmtree(memoire(item), ignore_errors=True)
@@ -504,7 +532,9 @@ def decouper(kd: KDrive, item: dict, chemin: Path, doc_id: int):
     if plan is None:
         plan = planifier_decoupage(item, chemin, etat)
         if plan is None:
-            return  # arrêt demandé : la suite au prochain démarrage
+            if not ARRET.is_set():   # Claude en pause : comme un manuscrit, il attend sans être retéléchargé à chaque tour
+                db.maj(doc_id, relire=True, note="Gros scan à découper : en attente de Claude.")
+            return  # la suite au retour de Claude, ou au prochain démarrage
     envoyer_decoupage(kd, item, chemin, plan)
     # L'original : gardé à part (les documents produits en viennent), ou à la corbeille s'il contient
     # des pages personnelles sûres, pour qu'elles ne restent pas dans tes cours.
@@ -543,11 +573,13 @@ def planifier_decoupage(item: dict, chemin: Path, etat: dict) -> dict | None:
         paquet = pages[i:i + decoupage.PAQUET]
         cle = str(paquet[0]["page"])
         if cle not in coupes:
-            if ARRET.is_set() or not CLAUDE.disponible():
+            forfait = agent.forfait_autorise()   # « local uniquement », compte sans forfait : indices locaux seulement
+            if ARRET.is_set() or (forfait and not CLAUDE.disponible()):
                 return None
             activite(f"Découpage de « {nom} » : pages {paquet[0]['page']} à {paquet[-1]['page']} sur {len(pages)}")
             try:
-                reponse = decoupage.demander_coupes(paquet, miniatures, precedente)
+                reponse = (decoupage.demander_coupes(paquet, miniatures, precedente) if forfait
+                           else decoupage.coupes_locales(paquet))
             except ErreurAgent as e:
                 log(f"découpage de {nom}, pages {cle}+ : réponse de Claude inutilisable ({e}), indices locaux seulement")
                 reponse = decoupage.coupes_locales(paquet)
@@ -692,7 +724,8 @@ def statut_et_note(a, note: str | None) -> tuple[str, str | None]:
 def reclasser(doc: dict, matieres: list[str]):
     """Reclassement demandé depuis la page Organiser : relit la transcription, pas le scan."""
     regles, refs, texte_formations = reglages_matieres()
-    with formations.contexte_pour(texte_formations), journal.contexte(tache="reclasser", doc=doc.get("id")):
+    with formations.contexte_pour(texte_formations), sans_claude_si_local(), \
+            journal.contexte(tache="reclasser", doc=doc.get("id")):
         _reclasser(doc, matieres, regles, refs)
 
 
@@ -702,25 +735,37 @@ def _reclasser(doc: dict, matieres: list[str], regles: dict, refs: dict):
         if reglages_analyse()["mode"] != "jamais":  # le modèle local d'abord
             a = local.reclasser(doc, matieres, claude=claude_peut_aider(), claude_echec=etape_echec)
         if a is None:
-            if not agent.forfait_autorise():   # compte sans forfait Claude : il classe à la main
-                db.maj(doc["id"], statut="a_verifier",
-                       note="Le modèle local n'a pas su le reclasser (compte sans forfait Claude) : classe-le à la main.")
+            if not agent.forfait_autorise():   # compte sans forfait, ou « local uniquement » : il classe à la main
+                pourquoi = "réglage « Local uniquement »" if reglages_analyse()["mode"] == "toujours" \
+                    else "compte sans forfait Claude"
+                db.maj(doc["id"], si="reclasser", statut="a_verifier",
+                       note=f"Le modèle local n'a pas su le reclasser ({pourquoi}) : classe-le à la main.")
                 return
             if not CLAUDE.disponible():
                 return  # ni local ni Claude : il attend
             a = agent.reclasser(doc, matieres)
         a.matiere = ranger_matiere(a, matieres, regles, refs)
-    except ErreurAgent as e:
-        db.maj(doc["id"], statut="a_verifier", note=f"Reclassement impossible : {e}")
-        db.marquer_a_ranger([doc["id"]])
+    except agent.PlafondAtteint as e:   # reste « à reclasser » ; la date change : il passe derrière les autres comptes
+        db.maj(doc["id"], si="reclasser", note="Plafond Claude du jour atteint : reclassé demain.")
+        log(f"reclassement de {doc['nom']} : {e}")
+        return
+    except (ErreurAgent, ClaudeIndisponible) as e:
+        if isinstance(e, ClaudeIndisponible) and not panne_sur("documents", doc["id"], e):
+            raise
+        if db.maj(doc["id"], si="reclasser", statut="a_verifier", essais=0,
+                  note=f"Reclassement impossible : {e}") is not False:
+            db.marquer_a_ranger([doc["id"]])
         log(f"reclassement impossible : {doc['nom']} : {e}")
         return
     statut, note = statut_et_note(a, None)
     if statut == "a_verifier" and a.avis:
         note = f"{note} {a.avis}"
-    db.maj(doc["id"], statut=statut, niveau=a.niveau, matiere=a.matiere, type=a.type,
-           chapitre=a.chapitre or doc["chapitre"], titre=a.titre or doc["titre"], confiance=a.confiance, note=note,
-           modele=a.modele or None, avis=a.avis or None)
+    ecrit = db.maj(
+        doc["id"], si="reclasser", essais=0, statut=statut, niveau=a.niveau, matiere=a.matiere, type=a.type,
+        chapitre=a.chapitre or doc["chapitre"], titre=a.titre or doc["titre"], confiance=a.confiance, note=note,
+        modele=a.modele or None, avis=a.avis or None)
+    if ecrit is False:   # classé à la main pendant l'appel à l'IA : le choix de l'élève reste
+        return
     db.marquer_a_ranger([doc["id"]])
     log(f"reclassé : {doc['nom']} → {statut} {a.niveau} / {a.matiere} / {a.type}")
 
@@ -761,7 +806,7 @@ def _traiter_revision(kd: KDrive, rev: dict):
     docs = db.documents(rev["doc_ids"])
     docs += notes_de_revision(rev, docs)   # ses notes (et les publiques des autres) lues comme des cours
     docs += autres_matieres.chercher(rev, docs)   # avant le web : ce qu'il a vu sur le sujet dans d'autres matières
-    perimetre, anciens = coherence.preparer(rev)   # anciens supports + autres cours : rester dans le sujet
+    perimetre, anciens, autrui = coherence.preparer(rev)   # anciens supports + autres cours : rester dans le sujet
 
     def rediger(recentrer: str = ""):
         # Beaucoup de cours : condensés par groupes, gardés en base pour reprendre après une limite
@@ -769,7 +814,7 @@ def _traiter_revision(kd: KDrive, rev: dict):
             rev["genre"], rev["sujet"], docs, rev["date_eval"], rev.get("consigne") or "",
             pieces=kdrive_seul.avec_contenu(db.pieces_jointes(rev["id"], rev.get("campagne_id"), contenu=True)), memoire=db.Condenses(),
             progres=lambda etape: activite(f"{quoi} : {etape}"), strict=bool(rev.get("strict")),
-            reperes_perimetre=perimetre, recentrer=recentrer)
+            reperes_perimetre=perimetre, recentrer=recentrer, autrui=autrui)
     try:
         contenu, reperes, web = rediger()
     except ErreurAgent as e:
@@ -953,6 +998,11 @@ def _traiter_campagne(campagne: dict):
         db.maj_campagne(campagne["id"], "erreur", erreur=str(e))
         log(f"erreur de programme pour la campagne {campagne['id']} : {e}")
         return
+    except ClaudeIndisponible as e:
+        if panne_sur("campagnes", campagne["id"], e):
+            db.maj_campagne(campagne["id"], "erreur", erreur=f"Claude Code s'arrête à chaque essai : {e}")
+            return
+        raise
     db.maj_campagne(campagne["id"], "pret", programme)
     log(f"programme prêt : « {campagne['titre']} »")
     try:
@@ -982,7 +1032,7 @@ def a_traiter(kd: KDrive, items: list[dict] | None = None, sans_claude: bool = F
     Les documents des profs passent en premier ; un fichier qui a déjà fait planter Claude, en dernier.
     Un fichier suspendu sur la page Analyses est sauté ; `moteur` : local ou claude, si choisi à la main.
     `sans_claude` : Claude est indisponible, rien n'attend la passe IA sur les noms de dossiers, et un fichier
-    déjà illisible pour le modèle local attend Claude.
+    déjà illisible pour le modèle local attend Claude. Pareil pour un compte au plafond du jour, jusqu'à demain.
     """
     if items is None:
         items = list(parcourir(kd, INBOX_ID, []))
@@ -990,7 +1040,11 @@ def a_traiter(kd: KDrive, items: list[dict] | None = None, sans_claude: bool = F
     decisions, docs = db.import_connus(ids), db.statuts_kdrive(ids)
     suspendus, moteurs = db.import_choix(ids)
     # l'IA lit d'abord les noms de dossiers ; un lot est celui d'un compte (deux comptes peuvent avoir le même nom)
-    en_attente = set() if sans_claude else {(r["compte_id"], r["lot"]) for r in db.lots_a_comprendre()}
+    en_attente = set() if sans_claude else {(r["compte_id"], r["lot"]) for r in db.lots_a_comprendre()
+                                            if not plafond.atteint(r["compte_id"])}
+
+    def attend(doc) -> bool:   # déjà illisible sans Claude : on n'essaie pas de nouveau en local
+        return bool(doc.get("relire")) and (sans_claude or plafond.atteint(doc.get("compte_id")))
     attendent = db.proprietaires(ids) if en_attente else {}
     retenus = []
     for item in items:
@@ -999,15 +1053,14 @@ def a_traiter(kd: KDrive, items: list[dict] | None = None, sans_claude: bool = F
         item = {**item, "moteur": moteurs.get(item["id"])}
         doc = docs.get(item["id"])
         if doc is not None:
-            # déjà illisible sans Claude : on n'essaie pas de nouveau en local, il attend Claude
-            if doc["statut"] == "nouveau" and not (sans_claude and doc.get("relire")):
+            if doc["statut"] == "nouveau" and not attend(doc):
                 retenus.append((doc["essais"], item))
         elif (decisions.get(item["id"]) == "analyser" and item["type"] == "file"
               and (attendent.get(item["id"], 1), lot_de(item)) not in en_attente):
             retenus.append((0, item))
     if len(retenus) < LOT:
         retenus += [(doc["essais"], {**item, "moteur": None}) for doc, item in orphelins(kd, ids)
-                    if not (sans_claude and doc.get("relire"))]
+                    if not attend(doc)]
     retenus.sort(key=lambda r: (r[0], "Pronote" not in r[1]["dossiers"]))
     proprios = db.proprietaires([item["id"] for _, item in retenus])
     sortie = []
@@ -1032,8 +1085,13 @@ def orphelins(kd: KDrive, dans_inbox: list[int]):
                 db.supprimer(doc["id"])
                 log(f"document oublié : {doc['nom']} n'existe plus dans kDrive")
             continue
-        yield doc, {"id": doc["kdrive_id"], "name": info.get("name") or doc["nom"], "type": "file",
-                    "dossiers": (doc["origine"] or "").split("/") if doc.get("origine") else []}
+        yield doc, fichier_de(doc, info)
+
+
+def fichier_de(doc: dict, info: dict) -> dict:
+    """Un document connu, au format des fichiers de l'inbox (parcourir)."""
+    return {"id": doc["kdrive_id"], "name": info.get("name") or doc["nom"], "type": "file",
+            "dossiers": (doc["origine"] or "").split("/") if doc.get("origine") else []}
 
 
 # --- Tri des dossiers importés --------------------------------------------------------
@@ -1107,11 +1165,16 @@ def comprendre_en_attente():
     """
     for r in db.lots_a_comprendre():
         compte_id, lot = r["compte_id"], r["lot"]
+        if plafond.atteint(compte_id):
+            continue   # demain ; ses fichiers n'attendent pas (a_traiter)
         activite(f"Organisation des dossiers de « {lot or 'inbox'} »")
-        with comptes.pour(compte_id):   # ses dossiers et ses matières à lui, sur son droit au forfait
+        with comptes.pour(compte_id), sans_claude_si_local():   # ses dossiers et ses matières, sur son droit au forfait
             try:
                 essai_local = local.essayer_json if reglages_analyse()["mode"] != "jamais" else None
                 resume, compris = agent.interpreter_arborescence(db.import_dossiers(lot), db.matieres(), essai_local)
+            except agent.PlafondAtteint as e:
+                log(f"organisation de « {lot} » : {e}")
+                continue
             except (ErreurAgent, SansForfait) as e:
                 log(f"organisation de « {lot} » non interprétée par l'IA ({e}) : indices des noms de dossiers seulement")
             else:
@@ -1516,6 +1579,14 @@ def repartir(items: list[dict], mode: str, claude_ok: bool) -> tuple[list[dict],
     return pour_local, (choisis_claude + debordement)[:LOT]
 
 
+def peut_avancer(item: dict, claude_ok: bool) -> bool:
+    """Ce fichier sera-t-il pris à un prochain tour, les réglages restant ce qu'ils sont ? Sinon il attend, sans faire
+    tourner le worker toutes les 5 s (confié à Claude en « Local uniquement », modèles locaux éteints…)."""
+    if ressources.locaux_eteints():
+        return claude_ok and not item.get("sans_forfait")
+    return claude_ok or item.get("moteur") != "claude"
+
+
 def analyser_inbox(kd: KDrive, items: list[dict], mode: str | None = None, claude_ok: bool | None = None):
     """Analyse un lot : le modèle local et Claude travaillent en même temps, chacun sur sa part (repartir)."""
     mode = mode or reglages_analyse()["mode"]
@@ -1541,11 +1612,14 @@ def analyser_inbox(kd: KDrive, items: list[dict], mode: str | None = None, claud
                 erreurs.append(e)
         fil = threading.Thread(target=fil_claude, name="analyses-claude")
         fil.start()
-    if pour_local:
-        analyser_sans_claude(kd, pour_local, matieres, dossiers)
-    if fil:
-        fil.join()
-    ETAT["reste"] = len(items) > len(pour_local) + len(pour_claude)  # encore du travail : pas d'attente d'1 min
+    try:
+        if pour_local:
+            analyser_sans_claude(kd, pour_local, matieres, dossiers)
+    finally:   # même si le local s'arrête sur une limite ou une panne : sinon ses documents seraient repris en double
+        if fil:
+            fil.join()
+    # encore du travail : pas d'attente d'1 min
+    ETAT["reste"] = sum(peut_avancer(i, claude_ok) for i in items) > len(pour_local) + len(pour_claude)
     if erreurs:
         raise erreurs[0]
 
@@ -1566,8 +1640,12 @@ def analyser_sans_claude(kd: KDrive, items: list[dict], matieres: list[str] | No
 
 def relire_avec_claude(kd: KDrive):
     """Documents analysés sans Claude : relus par Claude quand il est là et que la file est vide."""
-    items = []
-    for doc in db.a_relire(PARALLELE * 2):
+    items, au_plafond = [], set()
+    docs = db.a_relire(PARALLELE * 2)
+    while bloques := {d["compte_id"] for d in docs if plafond.atteint(d.get("compte_id"))}:
+        au_plafond |= bloques   # relus demain ; ils ne prennent pas la place des autres comptes
+        docs = db.a_relire(PARALLELE * 2, au_plafond)
+    for doc in docs:
         if not comptes.peut_claude(doc.get("compte_id")):
             db.marquer_relire([doc["id"]], False)
             continue
@@ -1576,8 +1654,7 @@ def relire_avec_claude(kd: KDrive):
         except httpx.HTTPStatusError:
             db.marquer_relire([doc["id"]], False)
             continue
-        items.append({"id": doc["kdrive_id"], "name": info.get("name") or doc["nom"], "type": "file", "relire": True,
-                      "dossiers": (doc["origine"] or "").split("/") if doc.get("origine") else []})
+        items.append({**fichier_de(doc, info), "relire": True})
     if items:
         matieres, dossiers = matieres_admin(), {}
         en_parallele(items, lambda item: traiter(kd, item, matieres, dossiers),
@@ -1586,9 +1663,17 @@ def relire_avec_claude(kd: KDrive):
 
 
 def revisions_en_attente(kd: KDrive):
-    # Le programme d'une campagne d'abord : il est court et tu vois tout de suite ta semaine.
-    for campagne in db.campagnes_en_attente():
-        if ARRET.is_set():
+    # Le programme d'une campagne d'abord : il est court et tu vois tout de suite ta semaine. Sauf s'il a déjà fait
+    # planter Claude : il passe après les fiches, sinon chaque essai mettait Claude en pause avant elles.
+    campagnes = db.campagnes_en_attente()
+    programmes_en_attente([k for k in campagnes if not k.get("essais")])
+    supports_en_attente(kd)
+    programmes_en_attente([k for k in campagnes if k.get("essais")])
+
+
+def programmes_en_attente(campagnes: list[dict]):
+    for campagne in campagnes:
+        if ARRET.is_set() or not CLAUDE.disponible():
             return
         with comptes.pour(campagne.get("compte_id")):
             if not agent.forfait_autorise() and not demandes_ia.accordee(campagne):
@@ -1617,11 +1702,15 @@ def revisions_en_attente(kd: KDrive):
                 if db.compter_essai("campagnes", campagne["id"]) >= ESSAIS_MAX:
                     db.maj_campagne(campagne["id"], "erreur", erreur=(
                         f"Erreur inattendue pendant le programme : {e.__class__.__name__} : {str(e)[:200]}"))
+
+
+def supports_en_attente(kd: KDrive):
+    """Fiches, quiz, épreuves… demandés, et leurs modifications."""
     for rev in db.revisions_en_attente():
         if ARRET.is_set() or not CLAUDE.disponible():
             return
         if attend_opus(rev["genre"]):
-            continue  # création de contenu : elle attend Opus 5.6, le reste du worker continue
+            continue  # création de contenu : elle attend Opus, le reste du worker continue
         with comptes.pour(rev.get("compte_id")):
             if not agent.forfait_autorise() and not demandes_ia.accordee(rev):
                 if not comptes.peut_demander_claude(rev.get("compte_id")):   # forfait « Aucun »
@@ -1694,8 +1783,14 @@ def corriger_oraux():
             except ErreurAgent as e:
                 db.maj_oral(rev["id"], {**oral, "statut": "erreur", "erreur": f"Le jury n'a pas pu noter : {e}"})
                 continue
-            except (LimiteAtteinte, ClaudeIndisponible, Interrompu):
+            except (LimiteAtteinte, Interrompu):
                 raise
+            except ClaudeIndisponible as e:
+                if not panne_sur("revisions", rev["id"], e):
+                    raise
+                db.maj_oral(rev["id"], {**oral, "statut": "erreur",
+                                        "erreur": f"Le jury n'a pas pu noter : Claude Code s'arrête à chaque essai ({e})"})
+                continue
             except Exception as e:
                 log(f"oral {rev['id']} : {e.__class__.__name__} : {e}")
                 if db.compter_essai("revisions", rev["id"]) >= ESSAIS_MAX:
@@ -1722,7 +1817,7 @@ def partages_du_compte(compte_id: int | None):
 
 
 def attend_opus(tache: str) -> bool:
-    """Vrai si cette création doit attendre Opus 5.6, en pause jusqu'à son heure de reprise."""
+    """Vrai si cette création doit attendre Opus, en pause jusqu'à son heure de reprise."""
     return modeles.obligatoire(tache) and modeles.attente_opus() is not None
 
 
@@ -1732,7 +1827,10 @@ def opus_en_pause(e):
     if reprise is None or reprise <= modeles._maintenant():
         reprise = modeles._maintenant() + dt.timedelta(hours=1)
     modeles.marquer_indisponible("opus", reprise, "limite d'usage atteinte")
-    log(f"Opus 5.6 en pause jusqu'à {reprise.astimezone():%H:%M} : les fiches attendent, le reste continue")
+    log(f"{modeles.NOMS['opus']} en pause jusqu'à {reprise.astimezone():%H:%M} : les fiches attendent, le reste continue")
+
+
+_essais_referentiel: Counter = Counter()   # (compte, année) → pannes de Claude de suite (comme `essais` en base)
 
 
 def referentiels_en_attente():
@@ -1756,9 +1854,17 @@ def referentiels_en_attente():
                 db.maj_formation(compte_id, niveau, statut="a_chercher")
                 log(f"référentiel {niveau} : {e}")
                 continue
-            except (LimiteAtteinte, ClaudeIndisponible):
+            except (LimiteAtteinte, ClaudeIndisponible) as e:
+                if isinstance(e, ClaudeIndisponible) and not isinstance(e, ClaudeDeconnecte):
+                    _essais_referentiel[compte_id, niveau] += 1
+                    if trop_d_essais(_essais_referentiel[compte_id, niveau]):
+                        del _essais_referentiel[compte_id, niveau]
+                        db.maj_formation(compte_id, niveau, statut="erreur",
+                                         erreur=f"Claude Code s'arrête à chaque essai : {e}")
+                        continue
                 db.maj_formation(compte_id, niveau, statut="a_chercher")   # repris au retour de Claude
                 raise
+            _essais_referentiel.pop((compte_id, niveau), None)
             db.maj_formation(compte_id, niveau, statut="pret", referentiel=ref, modele=modele, erreur=None)
         log(f"référentiel prêt : {niveau} ({len(ref['matieres'])} matières)")
 
@@ -1985,7 +2091,7 @@ def tour(kd: KDrive, dernier_nettoyage: float) -> float:
     inbox = etape("inbox", lire_inbox, kd)
     if inbox is not None:
         ETAT["inbox"] = frozenset(i["id"] for i in inbox)
-    if (CLAUDE.disponible() or not local.disponible()) and not ARRET.is_set():
+    if (CLAUDE.disponible() or not local.disponible()) and not ARRET.is_set() and not STOP.is_set():
         etape("organisation des imports", comprendre_en_attente)
     ETAT["reste"] = False
     r = reglages_analyse()
@@ -2068,7 +2174,11 @@ def fil_prioritaire(kd: KDrive):
     while not ARRET.is_set():
         if ecoute is None:
             ecoute = ecouter_demandes()
-        tour_prioritaire(kd)
+        try:
+            tour_prioritaire(kd)
+        except Exception as e:   # base coupée : ce fil doit survivre, personne d'autre ne fait les fiches
+            log(f"fil prioritaire : {e.__class__.__name__} : {e}")
+            erreurs.noter(e, "worker", "fil prioritaire")
         ecoute = attendre_demande(ecoute)
     if ecoute is not None:
         ecoute.close()
@@ -2250,25 +2360,36 @@ def _calme(maintenant: dt.datetime, compte_id: int = 1) -> bool:
 def cloudflare_boucle():
     """Supervision Cloudflare : une relève toutes les 15 min (2 requêtes HTTP, pas d'IA), seulement avec un jeton."""
     while not ARRET.is_set():
-        if cloudflare.due(cloudflare.etat()):
-            try:
+        try:
+            if cloudflare.due(cloudflare.etat()):   # lit la base : une coupure ne doit pas arrêter ce fil
                 cloudflare.tour()
-            except Exception as e:
-                log(f"cloudflare : relève impossible : {e}")
-                erreurs.noter(e, "worker", "relève Cloudflare")
+        except Exception as e:
+            log(f"cloudflare : relève impossible : {e}")
+            erreurs.noter(e, "worker", "relève Cloudflare")
         ARRET.wait(60)
 
 
 def arreter(signum, _frame):
     if not ARRET.is_set():
         log("arrêt demandé : je termine le travail en cours, puis je m'arrête")
+    ARRET_DOCKER.set()
     ARRET.set()
 
 
-def relancer(pourquoi: str):
-    """Réglages changés sur le site : le worker redémarre de lui-même pour les prendre (jeton, dossiers…)."""
-    log(f"{pourquoi} : redémarrage du worker pour les appliquer")
-    publier()
+def relancer(pourquoi: str, prioritaire: threading.Thread):
+    """Réglages changés sur le site : le worker redémarre de lui-même pour les prendre (jeton, dossiers…).
+    La fiche en cours est finie d'abord (sinon elle est perdue et refaite, sur le forfait). Ne redémarre pas si
+    Docker demande l'arrêt pendant ce temps."""
+    log(f"{pourquoi} : redémarrage du worker pour les appliquer, après le travail en cours")
+    ARRET.set()
+    prioritaire.join()
+    if ARRET_DOCKER.is_set():
+        return
+    agent.interrompre(set(modeles.TACHES))   # tri des actualités en cours : refait au retour, pas fini dans le vide
+    try:
+        publier()
+    except Exception as e:
+        log(f"état non publié : {e}")
     db.fermer()
     os.execve(sys.executable, [sys.executable, "-m", "claunote.worker"], reglages.env_d_origine())
 
@@ -2333,14 +2454,20 @@ def main():
     prochaine_synchro, dernier_nettoyage = 0.0, float("-inf")
     dernier_changement, inbox_vue = time.monotonic(), None
     while not ARRET.is_set():
-        if db.etat_valeur("reglages_version") != version_reglages:
-            relancer("réglages changés sur le site")
-        etape("test de Claude", sonder_claude)
-        prochaine_synchro = synchro_pronote(prochaine_synchro)
-        dernier_nettoyage = tour(kd, dernier_nettoyage)
-        if ETAT["reste"] or ETAT.get("index_en_retard") or ETAT.get("inbox") != inbox_vue:
-            dernier_changement, inbox_vue = time.monotonic(), ETAT.get("inbox")
-        attendre(delai(ETAT["reste"] and CLAUDE.disponible(), time.monotonic() - dernier_changement))
+        try:
+            if db.etat_valeur("reglages_version") != version_reglages:
+                relancer("réglages changés sur le site", prioritaire)
+                continue
+            etape("test de Claude", sonder_claude)
+            prochaine_synchro = synchro_pronote(prochaine_synchro)
+            dernier_nettoyage = tour(kd, dernier_nettoyage)
+            if ETAT["reste"] or ETAT.get("index_en_retard") or ETAT.get("inbox") != inbox_vue:
+                dernier_changement, inbox_vue = time.monotonic(), ETAT.get("inbox")
+            attendre(delai(ETAT["reste"] and CLAUDE.disponible(), time.monotonic() - dernier_changement))
+        except Exception as e:   # base coupée : sans ça ce fil mourait, et les autres faisaient croire que tout allait bien
+            log(f"tour interrompu ({e.__class__.__name__}), nouvel essai dans 5 s : {e}")
+            erreurs.noter(e, "worker", "tour de fond")
+            ARRET.wait(5)
     prioritaire.join()
     publier()
     log("worker arrêté proprement")

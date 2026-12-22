@@ -85,7 +85,8 @@ le fichier `{nom}` contient les pages {debut} à {fin} (sur {total}) de « {docu
 Réponds UNIQUEMENT avec la transcription en Markdown de ces pages, sans aucun texte autour.
 """ + REGLE_TRANSCRIPTION + "\n"
 
-LIMITE = re.compile(r"usage limit|limit reached|hit your .{0,40}limit|(session|weekly|5-hour) limit|"
+# « Context limit reached » : demande trop longue pour le modèle, pas la limite du forfait
+LIMITE = re.compile(r"usage limit|(?<!context )limit reached|hit your .{0,40}limit|(session|weekly|5-hour) limit|"
                     r"out of (extra )?usage|rate.?limit|too many requests|\b429\b", re.I)
 CONNEXION = re.compile(r"invalid api key|oauth|authenticat|unauthori[sz]ed|\b401\b|/login|not logged in|"
                        r"token (has )?expired|invalid.{0,20}credentials", re.I)
@@ -220,20 +221,29 @@ class Interrompu(Exception):
 
 
 # Analyses en cours : processus `claude -p` → tâche, pour pouvoir les arrêter depuis le site
-TACHES_ANALYSE = {"scan", "texte", "classement", "dossiers", "decoupage"}
+TACHES_ANALYSE = {"scan", "texte", "classement", "dossiers", "decoupage", "controle"}
 _processus: dict[subprocess.Popen, str] = {}
 _arretes: set[subprocess.Popen] = set()
+_taches_arretees: set[str] = set()   # aucun nouvel appel pour ces tâches jusqu'à reprendre()
 _verrou_processus = threading.Lock()
 
 
 def interrompre(taches: set[str] = TACHES_ANALYSE) -> int:
-    """Arrête tout de suite les appels à Claude de ces tâches ; renvoie combien ont été arrêtés."""
+    """Arrête tout de suite les appels à Claude de ces tâches ; renvoie combien ont été arrêtés.
+    Ceux qui attendaient leur place (morceaux d'un long scan) ne partent plus, jusqu'à reprendre()."""
     with _verrou_processus:
+        _taches_arretees.update(taches)
         cibles = [p for p, t in _processus.items() if t in taches]
         for p in cibles:
             _arretes.add(p)
             _tuer(p)
     return len(cibles)
+
+
+def reprendre():
+    """Les analyses arrêtées par interrompre() peuvent de nouveau appeler Claude."""
+    with _verrou_processus:
+        _taches_arretees.clear()
 
 
 def _tuer(p: subprocess.Popen):
@@ -422,10 +432,12 @@ def _appeler(cmd: list[str], cwd: Path, entree: str | None, timeout: int, modele
 
 def _lancer(cmd: list[str], cwd: Path, entree: str | None, timeout: int, tache: str) -> subprocess.CompletedProcess:
     """subprocess.run, mais le processus est connu de interrompre() le temps de l'appel."""
-    proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if entree is not None else subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=ENV_FORFAIT,
-                            start_new_session=True)
-    with _verrou_processus:
+    with _verrou_processus:   # lancé et connu d'un seul coup : un arrêt demandé au même moment ne le rate pas
+        if tache in _taches_arretees:
+            raise Interrompu("analyse arrêtée depuis le site")
+        proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if entree is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=ENV_FORFAIT,
+                                start_new_session=True)
         _processus[proc] = tache
     try:
         try:
@@ -473,7 +485,7 @@ def demander(tache: str, prompt: str, cwd: Path, lire=lambda texte: texte, outil
     obligatoire = modele is None and modeles.obligatoire(tache)
     modele = modele or modeles.choisir(tache)
     if obligatoire and (reprise := modeles.attente_opus()):
-        raise OpusEnPause("Opus 5.6 est en pause (limite d'usage)", reprise)
+        raise OpusEnPause(f"{modeles.NOMS['opus']} est en pause (limite d'usage)", reprise)
     deja_monte = False
     while True:
         try:
@@ -482,7 +494,7 @@ def demander(tache: str, prompt: str, cwd: Path, lire=lambda texte: texte, outil
             if modeles.identifiant_refuse(modele):  # Claude Code trop ancien pour l'identifiant exact : alias
                 continue
             if obligatoire:
-                raise ErreurAgent(f"Opus 5.6 refusé par le forfait ou par Claude Code : {e}") from e
+                raise ErreurAgent(f"{modeles.NOMS['opus']} refusé par le forfait ou par Claude Code : {e}") from e
             modeles.marquer_indisponible(modele, None, "refusé par le forfait")
             modele = modeles.plus_faible(modele)
             if modele is None:

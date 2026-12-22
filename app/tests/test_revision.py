@@ -345,3 +345,23 @@ def test_copie_corrigee_separe_les_flashcards():
     assert cartes == [{"recto": "VLAN natif ?", "verso": "Non étiqueté", "source": "D1"}]
     assert revision.separer_cartes_copie("# Sans cartes\nrien")[1] == []
     assert "copie" in revision.prompt("copie", "DS VLAN", fichiers=["copie.jpg"])
+
+
+def test_pas_d_ouverture_de_page_avec_un_texte_d_un_autre_compte(monkeypatch):
+    """Cours ou note d'un autre compte dans l'appel : WebSearch seulement, et le prompt ne parle plus de WebFetch."""
+    vu = {}
+    monkeypatch.setattr(agent, "appeler_claude", lambda prompt, cwd, outils=None, **k: vu.update(
+        prompt=prompt, outils=outils) or "# Fiche\n" + "texte " * 40)
+    monkeypatch.setattr(revision.db, "compte_actuel", lambda: 1)
+    a_moi, autre = [{**DOCS[0], "compte_id": 1}], [{**DOCS[0], "compte_id": 2}]
+    revision.generer("fiche", "VLAN", a_moi)
+    assert vu["outils"] == ["WebSearch", "WebFetch"] and "(WebSearch, WebFetch)" in vu["prompt"]
+    for docs, autrui in ((a_moi + autre, False), (a_moi, True)):   # `autrui` : dans les repères (coherence.preparer)
+        revision.generer("fiche", "VLAN", docs, autrui=autrui)
+        assert vu["outils"] == ["WebSearch"] and "WebFetch" not in vu["prompt"] and "WebSearch" in vu["prompt"]
+    monkeypatch.setattr(revision.db, "tous_a_moi", lambda ids: -4 not in list(ids))
+    rev = {"genre": "fiche", "sujet": "VLAN", "contenu": "# Fiche", "reperes": {"D1": DOCS[0]["id"]}}
+    revision.retoucher(rev, "plus court", a_moi)
+    assert "WebFetch" in vu["outils"]
+    revision.retoucher({**rev, "reperes": {"D1": -4}}, "plus court", a_moi)   # la note citée n'est plus publique
+    assert vu["outils"] == ["WebSearch"] and "WebFetch" not in vu["prompt"]

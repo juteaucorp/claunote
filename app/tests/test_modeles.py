@@ -64,6 +64,10 @@ def test_creation_toujours_sur_opus_5_5(monkeypatch):
     ("Weekly limit reached ∙ resets Oct 27, 9am (Europe/Paris)", dt.datetime(2026, 10, 27, 8, 0, tzinfo=UTC)),
     ("Claude usage limit reached. Your limit will reset at 11pm (UTC).", dt.datetime(2026, 10, 23, 23, 0, tzinfo=UTC)),
     ("usage limit reached", None),
+    # Reçu juste après l'heure annoncée : dans 1 min, pas demain (ni l'an prochain)
+    ("You've hit your limit · resets 3:55pm (Europe/Paris)", dt.datetime(2026, 10, 23, 14, 1, tzinfo=UTC)),
+    ("5-hour limit reached ∙ resets 4pm (Europe/Paris)", dt.datetime(2026, 10, 23, 14, 1, tzinfo=UTC)),
+    ("limit reached ∙ resets 3pm (Europe/Paris)", dt.datetime(2026, 10, 24, 13, 0, tzinfo=UTC)),
 ])
 def test_heure_de_reprise(message, attendu):
     maintenant = dt.datetime(2026, 10, 23, 14, 0, tzinfo=UTC)  # 16 h à Paris

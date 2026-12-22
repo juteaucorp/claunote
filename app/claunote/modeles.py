@@ -202,6 +202,7 @@ def tableau() -> list[dict]:
 
 MOIS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
                                    start=1)}
+RETARD_REPRISE = dt.timedelta(minutes=10)   # message reçu juste après l'heure annoncée
 _EPOCH = re.compile(r"\|(\d{10})\b")
 _RESET = re.compile(
     r"resets?\s+(?:at\s+|on\s+)?(?:(?P<mois>[A-Za-z]{3})[a-z]*\.?\s+(?P<jour>\d{1,2}),?\s+(?:at\s+)?)?"
@@ -239,6 +240,8 @@ def reprise(message: str, maintenant: dt.datetime | None = None) -> dt.datetime 
         if jour < maintenant.date() - dt.timedelta(days=1):
             jour = jour.replace(year=jour.year + 1)
     quand = dt.datetime.combine(jour, dt.time(heure, int(m.group("min") or 0)), maintenant.tzinfo)
-    if quand <= maintenant and not m.group("mois"):
+    if maintenant - RETARD_REPRISE < quand <= maintenant:
+        quand = maintenant + dt.timedelta(minutes=1)   # l'heure vient de passer : la limite se lève, pas demain
+    elif quand <= maintenant and not m.group("mois"):
         quand += dt.timedelta(days=1)
     return quand.astimezone(dt.timezone.utc)

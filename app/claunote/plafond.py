@@ -47,6 +47,18 @@ def debut_du_jour(maintenant: dt.datetime | None = None) -> dt.datetime:
     return maintenant.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def atteint(compte_id: int | None) -> bool:
+    """Ce compte a-t-il fait ses appels du jour ? Sans alerte : le worker laisse ses travaux dans la file."""
+    from claunote import comptes, db
+    if compte_id in (None, 1) or plafond() <= 0:   # 1 : l'admin d'origine, jamais compté
+        return False
+    try:
+        return (not comptes.est_admin(comptes.trouver(compte_id))
+                and db.appels_ia_depuis(compte_id, debut_du_jour()) >= plafond())
+    except Exception:
+        return False
+
+
 def verifier():
     """Lève agent.PlafondAtteint si le compte en cours a fait ses appels du jour."""
     from claunote import agent, comptes, db   # import tardif : agent importe ce module à l'appel

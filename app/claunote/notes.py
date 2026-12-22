@@ -169,7 +169,7 @@ def comme_passage(note: dict, compte_id: int | None = None) -> dict:
     titre = (f"Note de {note.get('auteur') or 'un autre élève'} : " if autre else "Ta note : ") + titre_affiche(note)
     return {"document_id": -int(note["id"]), "titre": titre, "nom": titre_affiche(note),
             "niveau": note.get("niveau"), "matiere": note.get("matiere"), "type": "note personnelle",
-            "statut": "note", "texte": texte or titre_affiche(note), "extrait": extrait(texte, 300)}
+            "statut": "note", "compte_id": note.get("compte_id"), "texte": texte or titre_affiche(note), "extrait": extrait(texte, 300)}
 
 
 def comme_source(note: dict, compte_id: int | None = None) -> dict:
@@ -181,7 +181,7 @@ def comme_source(note: dict, compte_id: int | None = None) -> dict:
     return {"id": -int(note["id"]), "note_id": int(note["id"]), "titre": titre, "nom": titre,
             "niveau": note.get("niveau"), "matiere": note.get("matiere"),
             "type": "note publique d'un autre élève" if autre else "note personnelle",
-            "transcription": (note.get("contenu") or "").strip(), "statut": "note"}
+            "transcription": (note.get("contenu") or "").strip(), "statut": "note", "compte_id": note.get("compte_id")}
 
 
 def sujet_precis(sujet: str | None, matieres: list[str]) -> str | None:

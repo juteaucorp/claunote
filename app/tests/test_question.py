@@ -116,3 +116,23 @@ def test_passages_d_autres_matieres_en_plus_et_marques():
     assert [d["id"] for d in docs] == [1, 2, 3, 4, 5, 6, 50]      # le 7e cours de la matière non, l'autre matière oui
     assert question._entete(docs[-1]) == "[D7] Numération (BTS1, Maths, autre matière)"
     assert "autre matière" in question.REGLES
+
+
+def test_pas_d_ouverture_de_page_avec_un_texte_d_un_autre_compte(monkeypatch):
+    """Une note publique piégée ne doit pas pouvoir faire ouvrir une adresse avec les cours de l'élève dedans."""
+    vu = {}
+
+    def faux_demander(tache, prompt, cwd, lire, outils, entree, timeout):
+        vu.update(prompt=prompt, outils=outils)
+        return lire("Réponse [D1]."), "sonnet"
+
+    monkeypatch.setattr(question, "demander", faux_demander)
+    monkeypatch.setattr(question.db, "compte_actuel", lambda: 1)
+    question.repondre_ia("Et le trunk ?", [], [{**P1, "compte_id": 1}])
+    assert vu["outils"] == ["WebSearch", "WebFetch"] and "(WebSearch, WebFetch)" in vu["prompt"]
+    question.repondre_ia("Et le trunk ?", [], [{**P1, "compte_id": 1}, {**P2, "compte_id": 2}])
+    assert vu["outils"] == ["WebSearch"] and "WebFetch" not in vu["prompt"] and "WebSearch" in vu["prompt"]
+    # Une réponse précédente de la discussion citait la note d'un autre
+    monkeypatch.setattr(question.db, "tous_a_moi", lambda ids: -4 not in list(ids))
+    question.repondre_ia("Et après ?", [{"role": "ia", "contenu": "x", "reperes": {"D1": -4}}], [{**P1, "compte_id": 1}])
+    assert vu["outils"] == ["WebSearch"]
