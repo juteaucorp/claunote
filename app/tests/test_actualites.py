@@ -36,6 +36,34 @@ def test_lire_flux_refuse_une_page_html():
         ac.lire_flux(b"<html><body>Bonjour</body></html>")
 
 
+def test_reponse_d_un_site_jamais_prise_pour_un_fichier(tmp_path):
+    """feedparser ouvre un fichier du serveur quand on lui donne son chemin : un site ne doit pas pouvoir le demander."""
+    fichier = tmp_path / "prive.xml"
+    fichier.write_text(RSS)
+    with pytest.raises(ac.FluxIllisible):
+        ac.lire_flux(str(fichier).encode())
+
+
+def test_liens_mal_formes_ignores():
+    assert ac.lien_sur("http://[ex.fr/1") == "" and ac.lien_sur("https://ex.fr/1") == "https://ex.fr/1"
+    mauvais = RSS.replace("https://ex.fr/a?id=3", "http://[ex.fr/3").replace(
+        "&lt;p&gt;Une", "&lt;img src='http://[ex.fr/i.png'&gt;&lt;img src='/ok.png'&gt;Une")
+    _, items = ac.lire_flux(mauvais.encode())
+    assert [i["lien"] for i in items] == ["https://www.ex.fr/a/?utm_source=rss&id=3#haut", "", ""]   # les autres restent
+    assert items[0]["image"] == "https://www.ex.fr/ok.png"
+
+
+def test_texte_simple_balises_non_refermees():
+    import time
+    assert ac.texte_simple("Avant <script>x() <b>suite") == "Avant"
+    assert ac.texte_simple("<style>a{}</style>Un <b>texte</b>") == "Un texte"
+    debut = time.monotonic()
+    for piege in ("<script" * 40_000, "<" * 400_000, "<style>" * 40_000):
+        ac.texte_simple(piege)
+        ac.IMG.findall(piege.replace("script", "img "))
+    assert time.monotonic() - debut < 5   # avant : plus d'une minute
+
+
 def test_mots_cles_sans_accents_ni_casse():
     assert ac.correspond(["vulnérabilité"], "Deux VULNERABILITES corrigées")
     assert ac.correspond(["CVE"], "La CVE-2026-1234")
@@ -240,6 +268,61 @@ def test_releve_premier_passage_sans_notification(monkeypatch):
     client_http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))
     assert ac.relever_un({**flux, "releve_le": MAINTENANT}, SUJETS, client_http) == 0
     assert maj["erreur"] == "le site répond 404" and maj["echecs"] == 1
+
+
+def test_flux_sans_fin_borne(monkeypatch):
+    lus = []
+
+    class SansFin(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(200):
+                lus.append(1)
+                yield b"x" * 1_000_000
+    c = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=SansFin())))
+    with pytest.raises(ac.FluxIllisible, match="trop lourde"):
+        ac.decouvrir("https://ex.fr/", c)
+    maj = {}
+    monkeypatch.setattr(db, "flux_maj", lambda i, **k: maj.update(k))
+    flux = {"id": 3, "url": "https://ex.fr/feed", "etag": None, "modifie": None, "releve_le": None, "echecs": 1,
+            "titre": "", "site": ""}
+    assert ac.relever_un(flux, SUJETS, c) == 0 and "trop lourde" in maj["erreur"]
+    assert len(lus) < 50
+
+
+@pytest.mark.parametrize("adresse", ["http://[x", "http://a..b/", "http://" + "a" * 70 + ".fr/", "https://ex.fr:abc/x"])
+def test_adresse_mal_formee_jamais_une_erreur_500(client, monkeypatch, adresse):
+    monkeypatch.setattr(db, "sujets", lambda **k: [])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    r = client.post("/actualites/flux", data={"url": adresse})
+    assert r.status_code == 200 and "Flux non ajouté" in r.text
+    from claunote import article_complet
+    assert article_complet.telecharger(adresse) is None and ac.telecharger_image(adresse) is None
+    # Dans la liste : notée sur le flux (page Sources), sans arrêter le relevé des autres
+    maj = {}
+    monkeypatch.setattr(db, "flux_maj", lambda i, **k: maj.update(k))
+    flux = {"id": 3, "url": adresse, "etag": None, "modifie": None, "releve_le": None, "echecs": 0, "titre": "", "site": ""}
+    with ac._client() as c:
+        assert ac.relever_un(flux, SUJETS, c) == 0 and maj["echecs"] == 1 and maj["erreur"]
+
+
+def test_valeurs_inattendues_sans_erreur_500(client, monkeypatch):
+    vues = []
+    monkeypatch.setattr(db, "alertes_vues", lambda ids=None: vues.append(ids) or 0)
+    assert client.post("/actualites/alertes/vues", data={"ids": "²,4"}).status_code == 200 and vues == [[4]]
+    pages = []
+    monkeypatch.setattr(db, "articles", lambda vue, s, f, limite, decalage, **k: pages.append(decalage) or ([], 0))
+    monkeypatch.setattr(db, "sujets", lambda **k: [])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    assert client.get("/actualites?vue=tout&page=99999999999999999999").status_code == 200
+    assert pages[0] < 2 ** 31   # un décalage que PostgreSQL accepte
+
+
+def test_renommer_un_sujet_avec_un_nom_deja_pris(client, monkeypatch):
+    monkeypatch.setattr(db, "sujets", lambda **k: [{**s, "n": 1, "recherche_id": None, "recherche_erreur": None} for s in SUJETS])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    monkeypatch.setattr(db, "sujet_maj", lambda *a, **k: pytest.fail("nom déjà pris"))
+    r = client.post("/actualites/sujets/9", data={"nom": "Cybersécurité"})
+    assert r.status_code == 200 and "Le sujet « Cybersécurité » existe déjà." in r.text
 
 
 def test_page_actualites(client, monkeypatch):
@@ -477,7 +560,11 @@ def test_point_du_jour_illisible_garde_l_ancien(monkeypatch):
     p = Point(monkeypatch, [carte(1), carte(2)], {"actualites_point": ancien})
     monkeypatch.setattr(agent, "demander", lambda *a, **k: (k["lire"]("pas de JSON"), "opus"))
     assert not ac.faire_point(lambda: True, 50_000)
-    assert ac.point()["points"][0]["texte"] == "Hier" and ac.point()["le"] == 50_000   # pas de nouvel essai à chaque tour
+    assert ac.point()["points"][0]["texte"] == "Hier" and ac.point()["le"] == 1   # son heure à lui : pas rajeuni
+    essais = []
+    monkeypatch.setattr(agent, "demander", lambda *a, **k: essais.append(1) or (k["lire"]("pas de JSON"), "opus"))
+    assert not ac.faire_point(lambda: True, 50_060) and essais == []   # pas de nouvel essai à chaque tour
+    assert not ac.faire_point(lambda: True, 50_000 + ac.POINT_TOUTES) and essais == [1]
 
 
 def _png(cote=100):
@@ -625,6 +712,16 @@ def test_notification_du_jour(monkeypatch):
                          "Faille FortiOS exploitée. · Fuite chez X.", "/actualites")]
     assert not ac.quotidien(paris(20, 9))                            # une seule par jour
     assert not ac.quotidien(paris(21, 11)) and len(q.notifs) == 1    # worker arrêté à l'heure prévue : pas le soir
+
+
+def test_notification_du_jour_jamais_avec_un_point_perime(monkeypatch):
+    """Claude en échec ce matin : l'essentiel d'il y a 30 h n'est pas annoncé comme celui du jour."""
+    p = Point(monkeypatch, [carte(1), carte(2)], {"actualites_point": json.dumps(
+        {"le": paris(19, 2).timestamp(), "ids": [9], "points": [{"texte": "Info d'avant-hier", "ids": [9]}]})})
+    monkeypatch.setattr(agent, "demander", lambda *a, **k: (k["lire"]("pas de JSON"), "opus"))
+    assert not ac.faire_point(lambda: True, paris(20, 7, 45).timestamp())
+    q = Quotidien(monkeypatch, p.etat, nouvelles=4)
+    assert ac.quotidien(paris(20, 8)) and q.notifs[0][1] == "📰 4 articles pour toi"
 
 
 def test_notification_du_jour_sans_point(monkeypatch):
@@ -1000,7 +1097,7 @@ def test_page_coup_d_oeil(client, monkeypatch):
     t = r.text
     assert "<strong>+5</strong> depuis ta visite" in t and 'id="depuis"' not in t   # dans l'en-tête de L'essentiel
     assert "30 s de lecture" not in t and 'class="recherche-actu" method="get" action="/actualites" role="search" hidden' in t
-    assert "Sujets et catégories" not in t or "panneau-filtres" in t
+    assert 'class="panneau-filtres"' not in t   # ni sujet ni catégorie : pas de bloc vide
     assert "Grosse fuite chez X." in t and "<strong>Fuite X</strong>" in t and '<p class="texte-point">2 M de comptes.</p>' in t
     # Forme : icône de genre (fuite) au lieu du numéro, point repliable au toucher, « En bref » avec temps de lecture
     assert 'class="genre-point fuite" title="Fuite ou cyberattaque' in t and 'class="titre-point" aria-expanded="false"' in t
@@ -1091,6 +1188,19 @@ def test_cache_des_vignettes_borne(tmp_path, monkeypatch):
     assert ac.elaguer_vignettes(1000) == 0
     assert ac.elaguer_vignettes(300) == 3     # les plus anciennes, jusqu'à 80 % de la limite
     assert sorted(p.name for p in tmp_path.iterdir()) == ["3.jpg", "4.jpg"]
+
+
+def test_image_ratee_retentee_au_bout_d_une_heure(tmp_path, monkeypatch):
+    import os
+    import time
+    monkeypatch.setattr(ac, "VIGNETTES", tmp_path)
+    reponses = [None, b"\xff\xd8jpeg"]   # coupure passagère, puis site revenu
+    monkeypatch.setattr(ac, "telecharger_image", lambda url: reponses.pop(0))
+    url = "https://img.fr/coupure.jpg"
+    assert ac.vignette(url) is None and ac.vignette(url) is None and len(reponses) == 1   # pas à chaque affichage
+    avant = time.time() - ac.VIGNETTE_ECHEC - 1
+    os.utime(ac._fichier_vignette(url), (avant, avant))
+    assert ac.vignette(url) == b"\xff\xd8jpeg"
 
 
 def test_vignettes_preparees_apres_le_releve(tmp_path, monkeypatch):

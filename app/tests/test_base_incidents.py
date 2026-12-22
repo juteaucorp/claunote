@@ -46,6 +46,21 @@ def test_pannes_du_fil_rattachees_a_un_seul_incident(base):  # noqa: F811
         c.execute("SELECT * FROM incidents").fetchall()
 
 
+def test_panne_finie_pas_rouverte_apres_un_redemarrage(base):  # noqa: F811
+    incidents._RATTACHES.clear()
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.connect() as c:
+        _article(c, flux_id, "m1", "Panne Microsoft 365 : Outlook perturbé", "panne-microsoft-365", heures=20)
+    assert incidents.detecter() == 1
+    (inc,) = db.incidents_ouverts()
+    db.incident_maj(inc["id"], statut="clos", clos_le=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=8))
+    incidents._RATTACHES.clear()   # mise à jour du site : le worker redémarre
+    assert incidents.detecter() == 0 and not db.incidents_ouverts()
+    with db.connect() as c:        # une nouvelle panne du même service s'ouvre toujours
+        _article(c, flux_id, "m2", "Microsoft 365 de nouveau en panne", "panne-microsoft-365", heures=0)
+    assert incidents.detecter() == 1
+
+
 def test_suivre_clore_et_rouvrir(base):  # noqa: F811
     maintenant = dt.datetime.now(dt.timezone.utc)
     i, neuf = db.incident_rattacher("github", "GitHub", "g1", "panne-github", maintenant - dt.timedelta(hours=1))
@@ -53,16 +68,12 @@ def test_suivre_clore_et_rouvrir(base):  # noqa: F811
     db.incident_maj(i, journal=[{"le": "", "genre": "officiel", "texte": "x", "source": ""}])
     assert db.incident_suivre(i, 1) and db.incident_suivi_par(i, 1)
     assert db.incident_suiveurs(i)[0]["vu"] == 1   # ce qui était déjà dit n'est pas renvoyé
-    assert [x["nom"] for x in db.incidents_suivis_de(1)] == ["GitHub"]
     db.incident_maj(i, statut="clos", clos_le=maintenant)
     # Un article en retard (publié avant la clôture) reste sur l'incident clos ; une nouvelle panne en ouvre un autre
     assert db.incident_rattacher("github", "GitHub", "g3", None, maintenant - dt.timedelta(minutes=5)) == (i, False)
     j, neuf = db.incident_rattacher("github", "GitHub", "g4", None, maintenant + dt.timedelta(minutes=5))
     assert neuf and j != i
     assert not db.incident_suivre(i, 1, False) and not db.incident_suivi_par(i, 1)
-    with db.connect() as c:
-        c.execute("UPDATE incidents SET clos_le = now() - interval '100 days' WHERE id = %s", (i,))
-    assert db.incidents_nettoyer() == 1
 
 
 def test_releve_ecrit_en_base_et_previent(base, monkeypatch):  # noqa: F811

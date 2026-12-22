@@ -2843,11 +2843,6 @@ def flux_supprimer(flux_id: int):
         c.execute("DELETE FROM flux WHERE id = %s", (flux_id,))
 
 
-def flux_un(flux_id: int):
-    with connect() as c:
-        return c.execute("SELECT * FROM flux WHERE id = %s", (flux_id,)).fetchone()
-
-
 def articles_ajouter(flux_id: int, items: list[dict], annonce: bool) -> int:
     """Ajoute les nouveaux articles d'un flux (ceux déjà vus, même dans un autre flux, sont ignorés)."""
     n = 0
@@ -2907,17 +2902,21 @@ def articles_a_annoncer(jours_alertes: int = 2):
                ORDER BY a.publie_le""", compte=_du_compte()), (jours_alertes,)).fetchall()
 
 
-def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte_id: int | None = None) -> bool:
+def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte_id: int | None = None,
+                        sonnees: bool = False) -> bool:
     """Une de ces clés a déjà servi, ou une alerte des derniers jours pour ce compte (None : les admins)
-    citait déjà une de ces CVE. Chaque compte a la sienne : l'alerte d'un autre ne l'empêche pas de sonner."""
+    citait déjà une de ces CVE. Chaque compte a la sienne : l'alerte d'un autre ne l'empêche pas de sonner.
+    `sonnees` : une alerte d'article notée sans sonner (statut « ignore ») ne compte pas."""
     with connect() as c, _proprietaire(c):
         return c.execute(
-            """SELECT 1 FROM notifications WHERE cle = ANY(%(cles)s)
+            """SELECT 1 FROM notifications WHERE NOT (%(sonnees)s AND statut = 'ignore' AND cle LIKE 'actu-alerte:%%')
+                  AND (cle = ANY(%(cles)s)
                   OR (cle LIKE 'actu-alerte:%%' AND cree_le > now() - make_interval(days => %(jours)s)
                       AND compte_id IS NOT DISTINCT FROM %(compte)s::int
                       AND EXISTS (SELECT 1 FROM unnest(%(cves)s::text[]) v
-                                  WHERE notifications.titre || ' ' || notifications.corps ILIKE '%%' || v || '%%'))
-               LIMIT 1""", {"cles": cles, "cves": cves, "jours": jours, "compte": compte_id}).fetchone() is not None
+                                  WHERE notifications.titre || ' ' || notifications.corps ILIKE '%%' || v || '%%')))
+               LIMIT 1""", {"cles": cles, "cves": cves, "jours": jours, "compte": compte_id,
+                            "sonnees": sonnees}).fetchone() is not None
 
 
 def notifications_recentes(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
@@ -3035,6 +3034,13 @@ def articles_miroir(compte_id: int, depuis, jours: int = 14) -> int:
                    RETURNING id)
                SELECT (SELECT count(*) FROM changes) + (SELECT count(*) FROM nouveaux) AS n""",
             {"moi": compte_id, "depuis": depuis, "jours": jours}).fetchone()["n"]
+
+
+def miroir_attente_depuis() -> dt.datetime | None:
+    """Arrivée du plus ancien article de l'admin ni trié ni annoncé (None : aucun), voir actualites.miroir."""
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT min(cree_le) AS le FROM articles WHERE compte_id = 1 AND tri = 'attente' "
+                         "AND NOT annonce").fetchone()["le"]
 
 
 def cles_articles(ids: list[int]) -> dict[int, str]:
@@ -4956,13 +4962,6 @@ def incident_suiveur_maj(incident_id: int, compte_id: int, vu: int, notifie: boo
                   "WHERE incident_id = %s AND compte_id = %s", (vu, notifie, incident_id, compte_id))
 
 
-def incidents_suivis_de(compte_id: int):
-    with sans_compte(), connect() as c:
-        return c.execute("""SELECT i.id, i.nom, i.statut FROM incidents i JOIN incidents_suivis s ON s.incident_id = i.id
-                            WHERE s.compte_id = %s AND (i.statut <> 'clos' OR i.clos_le > now() - interval '1 day')
-                            ORDER BY i.debut DESC""", (compte_id,)).fetchall()
-
-
 def page_statut_connue(service: str):
     with sans_compte(), connect() as c:
         return c.execute("SELECT * FROM pages_statut WHERE service = %s", (service,)).fetchone()
@@ -4973,12 +4972,6 @@ def page_statut_noter(service: str, pages: list):
         c.execute("""INSERT INTO pages_statut (service, pages) VALUES (%s, %s)
                      ON CONFLICT (service) DO UPDATE SET pages = excluded.pages, cherche_le = now()""",
                   (service, Jsonb(pages)))
-
-
-def incidents_nettoyer(jours: int = 90) -> int:
-    with sans_compte(), connect() as c:
-        return c.execute("DELETE FROM incidents WHERE statut = 'clos' AND clos_le < now() - make_interval(days => %s)",
-                         (jours,)).rowcount
 
 
 # --- Fiches des failles (cve.py) : table commune, hors règles de ligne --------------------

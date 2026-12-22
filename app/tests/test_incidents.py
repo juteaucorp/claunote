@@ -331,6 +331,14 @@ def test_un_suiveur_prevenu_au_plus_toutes_les_30_min(monkeypatch):
     assert envois[1][0] == 5 and "Rétabli" in envois[1][3]
 
 
+def test_page_de_statut_jamais_prise_pour_un_fichier(tmp_path):
+    fichier = tmp_path / "prive.xml"
+    fichier.write_text('<rss version="2.0"><channel><title>S</title><item><title>lu sur le disque</title></item></channel></rss>')
+    c = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=str(fichier).encode())))
+    with pytest.raises(ValueError):
+        incidents.lire_rss("https://statut.fr/rss", c)
+
+
 # --- Pages du site ------------------------------------------------------------------------------------------
 
 from claunote import db  # noqa: E402

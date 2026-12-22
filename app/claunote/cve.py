@@ -247,9 +247,9 @@ def enrichir(maintenant: dt.datetime | None = None, client: httpx.Client | None 
     try:
         dernier = float(db.etat_valeur("cve_kev_le") or 0)
         if maintenant.timestamp() - dernier >= KEV_TOUTES:
-            db.etat_ecrire("cve_kev_le", str(maintenant.timestamp()))
             n = relever_kev(client)
-            if n:
+            if n:   # échec : l'heure n'est pas notée, nouvel essai au relevé suivant (30 min) et pas 6 h après
+                db.etat_ecrire("cve_kev_le", str(maintenant.timestamp()))
                 log(f"catalogue KEV : {n} failles exploitées connues")
         citees: dict[str, None] = {}
         for t in db.textes_avec_cve(CITEES_JOURS):
@@ -563,7 +563,7 @@ def annoncer_parc(maintenant: dt.datetime | None = None) -> int:
             continue
         base = f"actu-alerte:{f['cve'].lower()}"
         if db.alerte_deja_envoyee([actualites._cle_notif(base), actualites._cle_notif(f"actu-parc:{f['cve'].lower()}")],
-                                  [f["cve"]], compte_id=actualites.destinataire()):
+                                  [f["cve"]], compte_id=actualites.destinataire(), sonnees=True):
             continue
         candidates.append(f)
     n = 0
