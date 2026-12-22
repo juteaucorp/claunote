@@ -81,7 +81,8 @@
   .avenir-gestes button, .avenir-gestes .bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
     padding: 6px 14px; font-size: .9rem; white-space: nowrap; }
   .avenir-gestes .avenir-icone { padding: 6px; }
-  /* Téléphone : « Réviser » passe dessous, sinon le texte et les trois gestes tiennent dans une demi-largeur */
-  @media (max-width: 560px) { .avenir li:has(.avenir-gestes) { flex-wrap: wrap; } .avenir li:has(.avenir-gestes) > .corps { flex: 1 0 100%; } }
+  /* Téléphone : « Réviser » passe dessous, sinon le texte tient dans une demi-largeur */
+  @media (max-width: 560px) { .avenir li:has(> .fin) { flex-wrap: wrap; } .avenir li:has(> .fin) > .corps { flex: 1 0 100%; }
+    .avenir li > .fin { margin: 0; } }
 </style>
 {% include "_hors_ligne_formulaire.html" %}

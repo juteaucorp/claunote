@@ -956,13 +956,13 @@ def demander_restauration(request: Request):
 def nettoyer_disque(request: Request):
     """« Libérer de la place » : images Docker inutilisées, cache de construction (1 Go gardé), anciens modèles Ollama."""
     if not maj.present():
-        return HTMLResponse("Le service maj ne tourne pas sur la VM : voir l'onglet Mise à jour.")
+        return HTMLResponse("Le service maj ne tourne pas sur la VM : voir Réglages › Mise à jour.")
     try:
         maj.demander("nettoyer")
         securite.noter("mise_a_jour", request, "nettoyer")
     except RuntimeError as e:
         return HTMLResponse(html.escape(str(e)))
-    return HTMLResponse("Nettoyage lancé : le suivi est dans l'onglet <a href=\"/mise-a-jour\">Mise à jour</a>.")
+    return HTMLResponse("Nettoyage lancé : le suivi est sur la page <a href=\"/mise-a-jour\">Mise à jour</a>.")
 
 
 @app.get("/health")

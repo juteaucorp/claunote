@@ -24,7 +24,7 @@ RUBRIQUES = {
     "actualites": ("Actualités", "/actualites", "actualites", "actualites", "ton fil, les alertes"),
     "cours": ("Cours", "/bibliotheque", "bibliotheque", "cours", "tes cours classés"),
     "reviser": ("Réviser", "/reviser", "reviser", "reviser", "fiches, quiz, flashcards"),
-    "agenda": ("Scolarité", "/agenda", "agenda", "scolarite", "emploi du temps, contrôles, notes"),
+    "agenda": ("Scolarité", "/agenda", "agenda", "scolarite", "contrôles, emploi du temps, résultats"),
     "notes": ("Notes", "/notes", "notes", "notes", "tes notes par matière"),
 }
 ORDRE = list(RUBRIQUES)

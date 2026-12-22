@@ -3,7 +3,7 @@
 {% from "_icones.html" import icone %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reglages">Réglages</a> › Ma mémoire IA</p>
+{% from "_onglets.html" import onglets %}{{ onglets('ia', 'memoire') }}
 <h1>Ma mémoire IA</h1>
 <p class="doux">Ce que Claunote retient de toi <strong>d'une révision à l'autre</strong> : les flashcards que tu oublies, les questions de quiz ratées, ce que le jury de l'oral et tes copies corrigées disent de revoir, ce que tu lui demandes de retenir. <strong>L'IA le lit avant chaque fiche, quiz, flashcard, épreuve et question</strong> pour insister là où tu bloques. Ce qui est réglé s'efface tout seul.</p>
 {% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
@@ -23,7 +23,7 @@
     <select name="genre" aria-label="Genre">{% for cle, nom in genres.items() %}<option value="{{ cle }}" {{ 'selected' if cle == 'difficulte' }}>{{ nom }}</option>{% endfor %}</select>
     <button class="principal">Retenir</button>
   </div>
-  <p class="doux">Astuce : dans « Une question », commence par <em>« retiens que… »</em>.</p>
+  <p class="doux">Astuce : dans « Question », commence par <em>« retiens que… »</em>.</p>
 </form>
 {% endif %}
 

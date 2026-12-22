@@ -3,7 +3,7 @@
 {% block titre %}{% if etape %}Installation · {{ noms[etape] }}{% else %}Configuration du site{% endif %}{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-{% if not etape %}{% from "_onglets.html" import onglets %}{{ onglets('reglages', 'installation') }}{% endif %}
+{% if not etape %}{% from "_onglets.html" import onglets %}{{ onglets('site', 'installation') }}{% endif %}
 
 {# Un réglage secret : jamais réaffiché, seulement « enregistré le … » #}
 {% macro secret(cle, nom_champ) -%}

@@ -1,6 +1,6 @@
 """Fonctionnalités du site, allumées ou coupées par l'admin pour toute l'installation.
 
-    Réglages › Administration › Fonctionnalités ──► etat « fonctions_coupees » (liste JSON, vide = tout allumé)
+    Réglages › Configuration du site › Fonctionnalités ──► etat « fonctions_coupees » (liste JSON, vide = tout allumé)
                                                         │
     comptes.peut(compte, droit) ◄───────────────────────┘  un droit d'une fonction coupée : refusé à TOUS, admin compris
         └─► onglets, menus, recherche, pastilles, notifications, IA, hors ligne, page d'accueil… (tout passe par peut)

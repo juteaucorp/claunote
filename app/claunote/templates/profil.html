@@ -2,7 +2,7 @@
 {% block titre %}Mon profil{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reglages">Réglages</a> › Mon profil</p>
+{% from "_onglets.html" import onglets %}{{ onglets('ia', 'profil') }}
 <h1>Mon profil</h1>
 <p class="doux">Ce que Claunote sait de toi. <strong>L'IA le lit à chaque fiche, quiz, flashcard, campagne et question</strong> pour s'adapter à toi, et tes révisions suivent tes choix. Rien n'est obligatoire.</p>
 {% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}

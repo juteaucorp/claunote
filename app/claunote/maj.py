@@ -1,4 +1,4 @@
-"""Mise à jour de Claunote depuis le site (Réglages → Serveur → Mise à jour).
+"""Mise à jour de Claunote depuis le site (Réglages → Mise à jour).
 
 Le site ne touche ni à git ni à Docker : il dépose une demande dans le volume partagé /maj,
 que le service `maj` (infra/maj) exécute, puis lit l'état et le journal que ce service y écrit.

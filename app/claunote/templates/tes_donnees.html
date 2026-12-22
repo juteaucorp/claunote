@@ -2,7 +2,7 @@
 {% block titre %}Mes données{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-{% if compte and not sans_nav %}{% from "_onglets.html" import onglets %}{{ onglets('reglages', 'donnees') }}{% endif %}
+{% if compte and not sans_nav %}{% from "_onglets.html" import onglets %}{{ onglets('donnees', 'donnees') }}{% endif %}
 <article class="juridique">
 <h1>Mes données</h1>
 <p class="doux">Ce que Claunote garde sur toi, où, pour combien de temps, et qui peut le voir. Version {{ version }}.</p>

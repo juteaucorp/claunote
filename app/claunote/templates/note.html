@@ -160,7 +160,7 @@
         {% else %}
         <form method="post" action="/notes/{{ n.id }}/archiver"><button title="Sortie de la liste, de la recherche et des révisions, sans être supprimée">{{ icone('archive', 18) }} Archiver</button></form>
         {% endif %}
-        <form method="post" action="/notes/{{ n.id }}/supprimer" data-confirmer="Supprimer cette note ? Tu pourras la remettre pendant 30 jours, avec ses versions (Réglages › Récemment supprimés)."><button class="danger">{{ icone('corbeille', 18) }} Supprimer</button></form>
+        <form method="post" action="/notes/{{ n.id }}/supprimer" data-confirmer="Supprimer cette note ? Tu pourras la remettre pendant 30 jours, avec ses versions (Réglages › Mes données › Récemment supprimés)."><button class="danger">{{ icone('corbeille', 18) }} Supprimer</button></form>
       </div>
     </details>
   </div>

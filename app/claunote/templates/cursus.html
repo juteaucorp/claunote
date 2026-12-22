@@ -3,7 +3,7 @@
 {% block titre %}Cursus{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reglages">Réglages</a> › Cursus</p>
+{% from "_onglets.html" import onglets %}{{ onglets('site', 'cursus') }}
 <h1>Cursus</h1>
 <p class="doux">Les <strong>formations, années et options</strong> suivies sur ce Claunote : collège, lycée, BTS, BUT,
   licence, master, école… Chaque cours est rangé dans l'une de ces années, chaque compte y choisit sa formation

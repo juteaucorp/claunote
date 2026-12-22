@@ -55,7 +55,7 @@ def test_page_recemment_supprimes_et_restauration(client, monkeypatch):  # noqa:
     page = client.get("/supprimes").text
     assert "VLAN" in page and "part demain" in page and "encore 30 j" in page
     assert 'action="/supprimes/4/restaurer"' in page and 'data-confirmer="Supprimer « VLAN » pour de bon ?' in page
-    assert "Réglages</a> › Récemment supprimés" in page
+    assert "Réglages</a> › Mes données" in page and '<a href="/supprimes" class="actif" aria-current=page>' in page
     monkeypatch.setattr(supprimes, "restaurer", lambda sid: "/notes/12")
     r = client.post("/supprimes/4/restaurer", follow_redirects=False)
     assert r.headers["location"] == "/notes/12" and _fait(r)["t"].startswith("Restauré")
@@ -72,7 +72,8 @@ def test_page_recemment_supprimes_et_restauration(client, monkeypatch):  # noqa:
 def test_reglages_mene_aux_elements_supprimes(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(supprimes, "nombre", lambda: 2)
     page = client.get("/reglages").text
-    assert 'href="/supprimes"' in page and "2 éléments à remettre pendant 30 jours" in page
+    assert 'href="/tes-donnees"' in page and "2 supprimés à remettre" in page
+    assert 'href="/supprimes"' in client.get("/tes-donnees").text
 
 
 def test_conversation_supprimee_se_remet(client, monkeypatch):  # noqa: F811

@@ -261,8 +261,10 @@ admin POST /reglages/installation/pronote-rythme
 - POST /reglages/navigation
 - GET /reglages/profil
 - POST /reglages/profil
+- GET /reglages/telephone
 reviser GET /reviser
 reviser POST /reviser
+reviser GET /reviser/controle/{ev_id:path}
 reviser POST /reviser/demande
 reviser GET /reviser/documents
 reviser POST /reviser/lancer

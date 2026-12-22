@@ -236,7 +236,7 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
             if ical:
                 c["cle"] += MARQUE_ICAL
             if _deja_signale(c, deja, ical):
-                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda", statut="ignore")
+                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda?vue=emploi-du-temps", statut="ignore")
                 log(f"déjà signalé par {'Pronote' if ical else 'le lien iCal'} : {c['titre']}")
             else:
                 a_dire.append(c)
@@ -244,7 +244,7 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
             du_jour = [c for c in a_dire if c["jour"] == jour]
             if len(du_jour) < GROUPER:
                 for c in du_jour:
-                    db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda")
+                    db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda?vue=emploi-du-temps")
                 continue
             empreinte = hashlib.sha1("".join(c["cle"] for c in du_jour).encode(), usedforsecurity=False).hexdigest()[:10]
             quand = _quand(du_jour[0]["debut"], maintenant.astimezone(PARIS)).rsplit(" ", 1)[0]
@@ -254,9 +254,9 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
             corps = " · ".join(f"{c['debut']:%H:%M} {c['matiere']} : {c['quoi'].lower()}" for c in du_jour)
             repere = f"edt:{jour}:groupe:"
             corps = _dater_si_repete(titre, corps[:300], repere, deja, maintenant)
-            db.notifier(_du_compte(repere + empreinte), titre, corps, "/agenda")
+            db.notifier(_du_compte(repere + empreinte), titre, corps, "/agenda?vue=emploi-du-temps")
             for c in du_jour:   # chaque changement est connu : l'autre source ne le redira pas seul
-                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda", statut="ignore")
+                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda?vue=emploi-du-temps", statut="ignore")
     return trouves
 
 
@@ -339,14 +339,14 @@ def suivre_notes(notes: dict | None) -> list[dict]:
     nouvelles = _vraiment_nouvelles(liste, inconnues)
     for cle, n in inconnues:
         if not any(cle == c for c, _ in nouvelles):   # corrigée par le prof : connue désormais, sans sonner
-            db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda", statut="ignore")
+            db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda/resultats", statut="ignore")
     if premiere_fois:
         db.etat_ecrire(suivies, "1")
     if not nouvelles:
         return []
     if not actif:   # premier passage, ou notifications Pronote coupées : on note sans annoncer
         for cle, n in nouvelles:
-            db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda", statut="ignore")
+            db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda/resultats", statut="ignore")
         return [n for _, n in nouvelles]
     if len(nouvelles) == 1:
         cle, n = nouvelles[0]
@@ -358,11 +358,11 @@ def suivre_notes(notes: dict | None) -> list[dict]:
             details.append(f"coef {round(n['coefficient'], 2):g}")
         if n.get("commentaire"):
             details.append(n["commentaire"])
-        db.notifier(cle, f"Nouvelle note en {n.get('matiere')}", " · ".join(details)[:300], "/agenda")
+        db.notifier(cle, f"Nouvelle note en {n.get('matiere')}", " · ".join(details)[:300], "/agenda/resultats")
         return [n]
     corps = " · ".join(f"{n.get('matiere')} {_libelle(n)}" for _, n in nouvelles)
     empreinte = hashlib.sha1("".join(cle for cle, _ in nouvelles).encode(), usedforsecurity=False).hexdigest()[:16]
-    db.notifier(_du_compte(f"note:groupe:{empreinte}"), f"{len(nouvelles)} nouvelles notes", corps[:300], "/agenda")
+    db.notifier(_du_compte(f"note:groupe:{empreinte}"), f"{len(nouvelles)} nouvelles notes", corps[:300], "/agenda/resultats")
     for cle, n in nouvelles:   # chaque note est connue : pas ré-annoncée seule ensuite
-        db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda", statut="ignore")
+        db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda/resultats", statut="ignore")
     return [n for _, n in nouvelles]
