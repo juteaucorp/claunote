@@ -1,0 +1,35 @@
+#!/bin/bash
+# Faux « docker » du banc d'essai de infra/maj/action.sh (tests/test_action_maj.py) : aucun vrai conteneur.
+#   $BANC/docker.log        chaque commande reçue
+#   $BANC/images/<nom>      identifiant de l'image qui porte ce nom
+#   $BANC/conteneurs/<svc>  identifiant de l'image avec laquelle le service tourne
+# Pannes demandées par un test : $BANC/build_ko, $BANC/pg_dump_ko (la commande échoue), $BANC/web_ko (le site ne répond
+# jamais), $BANC/neuve_ko (il ne répond pas avec une image neuve). $BANC/pendant : script joué pendant une construction.
+echo "docker $*${COMPOSE_PROFILES:+   [profils : $COMPOSE_PROFILES]}" >> "$BANC/docker.log"
+image() { echo "$BANC/images/$(echo "$1" | tr '/:' '__')"; }
+dernier="${*: -1}"
+case "$*" in
+  "compose config --services")
+    printf '%s\n' db web worker lecture pronote caddy ollama maj
+    case ",$COMPOSE_PROFILES," in *,tunnel,*) printf '%s\n' relais cloudflared ;; esac ;;
+  "compose config --format json")
+    echo '{"services": {"db": {"image": "x"}, "caddy": {"image": "x"}, "ollama": {"image": "x"}, "web": {"build": "x"},
+      "worker": {"build": "x"}, "lecture": {"build": "x"}, "pronote": {"build": "x"}, "maj": {"build": "x"}}}' ;;
+  "compose ps "*relais) ;;
+  "compose ps "*) echo "c_$dernier" ;;
+  "compose build "*)
+    [ -f "$BANC/pendant" ] && sh "$BANC/pendant"
+    [ -f "$BANC/build_ko" ] && { echo "ECHEC DE CONSTRUCTION"; exit 1; }
+    echo "neuve-$dernier" > "$(image "img-$dernier")" ;;
+  "compose up "*)
+    for c in "$BANC"/conteneurs/*; do cp "$(image "img-$(basename "$c")")" "$c"; done ;;
+  "compose exec -T db "*) [ -f "$BANC/pg_dump_ko" ] && exit 1; echo "COPIE DE LA BASE" ;;
+  "compose exec -T web "*)
+    [ -f "$BANC/web_ko" ] && exit 1
+    if [ -f "$BANC/neuve_ko" ] && grep -q neuve "$BANC/conteneurs/web"; then exit 1; fi ;;
+  "inspect -f {{.State.Status}}"*) echo "running 0" ;;
+  "inspect -f {{.Config.Image}}"*) echo "img-${dernier#c_}" ;;
+  "inspect -f {{.Image}}"*) cat "$BANC/conteneurs/${dernier#c_}" ;;
+  "image inspect "*) cat "$(image "$dernier")" ;;
+  "tag "*) if [ -f "$(image "$2")" ]; then cat "$(image "$2")"; else echo "$2"; fi > "$BANC/tmp" && mv "$BANC/tmp" "$(image "$3")" ;;
+esac
