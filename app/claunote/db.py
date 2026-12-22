@@ -126,29 +126,6 @@ def contexte_compte() -> tuple:
     return _compte.get(), _partages.get()
 
 
-def d_un_autre(lignes: list[dict]) -> bool:
-    """Un de ces contenus (cours, note, passage, support) vient-il d'un autre compte que celui en cours ?"""
-    moi = compte_actuel() or 1
-    return any(l.get("compte_id") not in (None, moi) for l in lignes)
-
-
-def tous_a_moi(ids) -> bool:
-    """Sources déjà citées (cours, ou notes en négatif) : toutes à ce compte ? Faux si l'une n'existe plus, n'est
-    plus partagée ou si la base ne répond pas : dans le doute, elle vient d'un autre."""
-    ids = {int(i) for i in ids}
-    if not ids:
-        return True
-    moi = compte_actuel() or 1
-    try:
-        with connect() as c:
-            n = c.execute("SELECT (SELECT count(*) FROM documents WHERE id = ANY(%(d)s) AND compte_id = %(moi)s) + "
-                          "(SELECT count(*) FROM notes WHERE id = ANY(%(n)s) AND compte_id = %(moi)s) AS n",
-                          {"d": [i for i in ids if i > 0], "n": [-i for i in ids if i < 0], "moi": moi}).fetchone()["n"]
-    except Exception:
-        return False
-    return n == len(ids)
-
-
 @contextmanager
 def partages():
     """Le temps du bloc, la base montre en plus, en lecture seule, ce que les autres comptes ont rendu public."""
