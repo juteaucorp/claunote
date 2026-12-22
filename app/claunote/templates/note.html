@@ -553,7 +553,8 @@
     const morceaux = v.split(/(```[\s\S]*?(?:```|$))/);
     let vus = 0;
     for (let i = 0; i < morceaux.length; i += 2) {
-      const re = /^([ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(\])/gm;   // aussi dans une citation
+      // aussi dans une citation ; (^|\n) et pas /m : pour /m, un U+2028 collé depuis un PDF commence une ligne, pas pour Python
+      const re = /((?:^|\n)[ \t]*(?:>[ \t]*)*(?:[-*+]|[0-9]+[.)])[ \t]+\[)([ xX])(\])/g;
       let m;
       while ((m = re.exec(morceaux[i]))) {
         if (vus++ === rang) {

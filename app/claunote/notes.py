@@ -60,6 +60,9 @@ def titre_affiche(note: dict) -> str:
 def extrait(texte: str | None, n: int = 160) -> str:
     """Début du texte sur une ligne, sans la mise en forme Markdown (tableaux, liens, code, formules gardées)."""
     t = re.sub(r"```.*?(```|$)", " ", texte or "", flags=re.S)
+    # Aucune suite de blancs plus longue qu'un caractère : les expressions ci-dessous les relisaient au cube (une note de
+    # 600 lignes vides prenait 3 s par carte, 3 000 dans le chat : des minutes, site figé)
+    t = re.sub(r"\s+", lambda m: "\n" if "\n" in m.group(0) else " ", t)
     t = re.sub(r"(?m)^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", " ", t)   # ligne | --- | --- | d'un tableau
     t = re.sub(r"(?m)^\s*([-*_]\s*){3,}$", " ", t)                                   # séparateur ---
     t = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", t)                                     # image
@@ -100,8 +103,9 @@ def requete_prefixe(q: str) -> str | None:
 
 CASE = re.compile("<li>(\\s*<p>)?\\s*\\[([ xX])\\]([\ufdd0-\ufdd9]*)\\s*")
 RANG = re.compile("[\ufdd0-\ufdd9]+")   # rang d'une case, un caractère invisible (jamais dans un texte) par chiffre
-# « > - [ ] » (case dans une citation) compte aussi : l'aperçu en fait une case, son rang doit être le même ici
-CASE_SOURCE = re.compile(r"^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]", re.M)
+# « > - [ ] » (case dans une citation) compte aussi : l'aperçu en fait une case, son rang doit être le même ici.
+# Mêmes lignes et mêmes chiffres que cocherTexte (note.html) : en JavaScript, \d est 0-9 et ^ s'arrête aussi à U+2028
+CASE_SOURCE = re.compile(r"^[ \t]*(?:>[ \t]*)*(?:[-*+]|[0-9]+[.)])[ \t]+\[([ xX])\]", re.M)
 
 
 def marquer_cases(contenu: str | None) -> str:

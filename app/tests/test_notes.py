@@ -1,6 +1,10 @@
 """Prise de notes : pages, enregistrement automatique, droit « notes », intégration aux cours, à la recherche,
 au chat et aux fiches. La séparation par compte elle-même est testée sur une vraie base : test_base_notes.py."""
 import datetime as dt
+import json
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -615,3 +619,28 @@ def test_mille_espaces_dans_une_note_ne_bloquent_pas_le_site():
     assert notes.marquer_cases(" " * 20_000 + "x") == " " * 20_000 + "x"
     assert time.perf_counter() - debut < 1
     assert notes.cocher(">  > - [ ] citée deux fois", 0, True) == ">  > - [x] citée deux fois"
+
+
+def test_lignes_vides_d_une_note_ne_figent_ni_la_liste_ni_le_chat():
+    """600 lignes vides (le début lu pour chaque carte) : 3 s ; 3 000 (le chat) : des minutes."""
+    import time
+    debut = time.perf_counter()
+    assert notes.extrait("Titre" + "\n" * 2990 + "fin", 300) == "Titre fin"
+    assert notes.extrait_carte({"titre": "T", "debut": "a" + "\n" * 595 + "b"}) == "a b"
+    assert notes.extrait("x" + " " * 20_000 + "y") == "x y"
+    assert time.perf_counter() - debut < 1
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node absent")
+@pytest.mark.parametrize("texte", [
+    "avant\u2028- [ ] collée d'un PDF\n- [ ] deux\n- [ ] trois", "\u0661. [ ] chiffre arabe\n- [ ] deux\n1. [ ] trois",
+    ">  > - [ ] citée\n```\n- [ ] code\n```\n\t* [X] trois\n12) [ ] quatre", "a\u2029- [ ] b\n- [ ] c"])
+def test_page_et_serveur_cochent_la_meme_case(texte):
+    """cocherTexte (note.html) et notes.cocher : l'appui sur une case doit cocher celle-là, pas la voisine."""
+    page = (Path(notes.__file__).parent / "templates" / "note.html").read_text()
+    debut = page.index("function cocherTexte")
+    js = page[debut:page.index("\n  }\n", debut) + 5]
+    for rang in range(4):
+        appel = f"{js}\nprocess.stdout.write(JSON.stringify(cocherTexte({json.dumps(texte)}, {rang}, true)))"
+        vu = json.loads(subprocess.run(["node", "-e", appel], check=True, capture_output=True, text=True).stdout)
+        assert vu == notes.cocher(texte, rang, True), rang
