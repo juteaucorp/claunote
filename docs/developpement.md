@@ -77,30 +77,6 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | `app/claunote/static/gestes.js` | Gestes au doigt : flashcards à glisser, article glissé (lu/favori), À vérifier rangé par glisser-déposer, tirer pour actualiser (Actualités, Scolarité) ; marchent aussi sans animations |
 | `infra/` | Caddy (HTTPS local), service de mise à jour et guide d'installation |
 
-<details>
-<summary><strong>Historique des étapes</strong></summary>
-
-- [x] VM, accès kDrive par API, Docker Compose
-- [x] Pipeline d'ingestion : transcription et classement par Claude Code
-- [x] Site : bibliothèque, recherche, documents « à vérifier »
-- [x] Agent de révision : fiches, quiz, plans, sources citées
-- [x] Pronote : agenda, devoirs, notes, documents des profs, préparation en un clic
-- [x] Flashcards (répétition espacée), export Anki, appli installable
-- [x] Organiser : reclassement, actions de masse, espace « Hors cours »
-- [x] Appli iPhone (HTTPS local, style Liquid Glass), notifications push
-- [x] Imports de dossiers entiers, garde-fou des documents personnels, découpage des très gros scans
-- [x] Campagnes multi-matières, épreuves blanches, PDF à partager, fichiers joints au contexte
-- [x] Archivage proposé des révisions, flashcards et campagnes délaissées
-- [x] « Une question » : chat avec l'IA ou sans IA
-- [x] Actualités : flux RSS, sujets suivis triés par l'IA, notifications
-- [x] Matières en double : détection, fusion, prévention
-- [x] Analyse sans Claude sur CPU (Tesseract + Ollama), pause et arrêt des analyses, file d'analyse
-- [x] Local d'abord : Claude n'aide que si besoin et vérifie ; saturation surveillée ; index par passages et par le sens ;
-  code des TP lu comme un cours ; menus regroupés (Ajouter, Ranger, Activité, Réglages)
-
-</details>
-
-
 ## Historique des étapes
 
 - [x] VM, accès kDrive par API, Docker Compose
@@ -109,11 +85,13 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 - [x] Agent de révision : fiches, quiz, plans, sources citées
 - [x] Pronote : agenda, devoirs, notes, documents des profs, préparation en un clic
 - [x] Flashcards (répétition espacée), export Anki, appli installable
+- [x] Organiser : reclassement, actions de masse, espace « Hors cours »
 - [x] Appli iPhone (HTTPS local, style Liquid Glass), notifications push, Face ID
 - [x] Imports de dossiers entiers, garde-fou des documents personnels, découpage des très gros scans
 - [x] Campagnes multi-matières, épreuves blanches, PDF à partager, fichiers joints au contexte
 - [x] « Une question » : chat avec l'IA ou sans IA
-- [x] Analyse sans Claude sur CPU (Tesseract + Ollama), local d'abord, index par passages et par le sens
+- [x] Analyse sans Claude sur CPU (Tesseract + Ollama), local d'abord, index par passages et par le sens,
+  pause et arrêt des analyses, file d'analyse, code des TP lu comme un cours
 - [x] Accès par Internet (Cloudflare Tunnel, appareils approuvés), journal de sécurité
 - [x] Fiches synthèse denses sur trois colonnes, modifiables par une demande, « Réviser en une phrase »
 - [x] Plusieurs comptes, invitations, droits ; assistant d'installation ; stockage kDrive, VM ou les deux
@@ -122,4 +100,4 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 - [x] Archivage proposé des révisions, flashcards et campagnes délaissées
 - [x] Actualités : flux RSS, sujets suivis triés par l'IA, L'essentiel du jour, notification du jour au bon moment
 - [x] Navigation simplifiée : Actualités · Cours · Réviser · Agenda · Plus, une seule page Réglages
-- [x] Matières : formation par année, référentiel officiel, règles de rangement
+- [x] Matières : doublons détectés et fusionnés, formation par année, référentiel officiel, règles de rangement

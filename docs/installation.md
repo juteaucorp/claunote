@@ -105,7 +105,7 @@ Les 6 étapes en schéma : [schémas → installation](schemas.md#installation-�
 **1. La VM** (en tant qu'utilisateur du groupe `docker`, pas en `sudo`) :
 
 ```bash
-sudo apt install -y docker.io docker-compose-v2 git curl
+sudo apt install -y docker.io docker-compose-v2 git curl   # Ubuntu ; Debian 12 : voir infra/SETUP.md, section 1
 git clone https://github.com/juteaucorp/claunote && cd claunote
 cp .env.example .env
 ```

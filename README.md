@@ -209,7 +209,7 @@ Found a vulnerability? See **[SECURITY.md](SECURITY.md)**.
 [pgvector](https://github.com/pgvector/pgvector) · [Claude Code](https://claude.com/claude-code) ·
 [Ollama](https://ollama.com) · [Docling](https://github.com/docling-project/docling) ·
 [Tesseract](https://github.com/tesseract-ocr/tesseract) · [WeasyPrint](https://weasyprint.org) ·
-[FSRS](https://github.com/open-spaced-repetition) · [Pawnote](https://github.com/LiterateInk/Pawnote.js) ·
+[FSRS](https://github.com/open-spaced-repetition) · [Pawnote](https://www.npmjs.com/package/@blockshub/pawnote-lts) ·
 [KaTeX](https://katex.org) · [Anime.js](https://animejs.com) · [Caddy](https://caddyserver.com) ·
 [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)
 
