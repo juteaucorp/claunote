@@ -111,3 +111,12 @@ def test_total_de_l_historique(demo):  # noqa: F811
                 lignes, n = db.historique(limite=limite, decalage=decalage)
                 assert n == total and lignes == tout[decalage:decalage + limite], (limite, decalage)
         assert db.historique(matiere="aucune de ce nom") == ([], 0)
+
+
+def test_demandes_d_arret_lues_a_l_instant(demo):  # noqa: F811
+    assert "analyses_pause" not in db.demandes_analyses()
+    db.etat_valeur("analyses_pause")   # le cache de 2 s de l'état ne retarde pas l'arrêt
+    db.etat_ecrire("analyses_pause", "oui")
+    db.etat_ecrire("analyses_arreter", "oui")
+    assert db.demandes_analyses() == {"analyses_pause": "oui", "analyses_arreter": "oui"}
+    assert db.etat_consommer("analyses_arreter") and "analyses_arreter" not in db.demandes_analyses()

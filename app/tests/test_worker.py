@@ -770,7 +770,7 @@ def test_illisible_sans_claude_attend_claude(worker, monkeypatch):
 def test_arreter_puis_reprendre_aussitot_ne_bloque_pas(worker, monkeypatch):
     etat = {"analyses_arreter": "oui"}
     monkeypatch.setattr(worker.db, "etat_consommer", lambda k: etat.pop(k, None) is not None)
-    monkeypatch.setattr(worker.db, "etat_valeur", lambda k: etat.get(k))
+    monkeypatch.setattr(worker.db, "demandes_analyses", lambda: dict(etat))
     monkeypatch.setattr(worker.ARRET, "wait", lambda s: worker.ARRET.set())
     worker.ARRET.clear()
     worker.agent.interrompre()
@@ -787,6 +787,29 @@ def test_arreter_puis_reprendre_aussitot_ne_bloque_pas(worker, monkeypatch):
     assert worker.STOP.is_set() and worker.PAUSE.is_set() and tues == [1]
     worker.STOP.clear()
     worker.PAUSE.clear()
+
+
+def test_etat_publie_seulement_s_il_change(worker, monkeypatch):
+    import json
+    ecrits = []
+    monkeypatch.setattr(worker.db, "etat_ecrire", lambda c, v: ecrits.append(json.loads(v)))
+    monkeypatch.setattr(worker, "_publie", {"le": float("-inf"), "etat": None})
+    monkeypatch.setattr(worker, "ETAT", {**worker.ETAT, "activite": None})
+    for _ in range(20):   # une vingtaine d'étapes qui n'ont rien à faire
+        worker.activite(None)
+    assert len(ecrits) == 1
+    worker.activite("lit cours.pdf")
+    worker.activite(None)
+    assert [e["activite"] for e in ecrits] == [None, "lit cours.pdf", None]   # chaque changement, tout de suite
+    worker.CLAUDE.echec("panne", "529")
+    worker.activite(None)
+    assert ecrits[-1]["claude"]["etat"] == "panne"
+    worker.publier()   # le battement écrit toujours : le site voit que le worker vit
+    assert len(ecrits) == 5
+    worker._publie["le"] -= worker.PUBLIER_APRES + 1
+    worker.activite(None)
+    assert len(ecrits) == 6
+    worker.CLAUDE.ok()
 
 
 def test_lot_mixte_claude_et_local(worker, monkeypatch):

@@ -2057,6 +2057,13 @@ def etat_frais(cle: str):
     return r["valeur"] if r else None
 
 
+def demandes_analyses() -> dict[str, str]:
+    """Pause et arrêt des analyses demandés depuis le site, lus à l'instant (worker : toutes les 3 s)."""
+    with connect() as c, _proprietaire(c):
+        return {r["cle"]: r["valeur"] for r in c.execute(
+            "SELECT cle, valeur FROM etat WHERE cle IN ('analyses_pause', 'analyses_arreter')").fetchall()}
+
+
 def etat_consommer(cle: str) -> bool:
     """Vrai si la clé était posée ; la retire (demande ponctuelle du site au worker)."""
     _etat_perime()
