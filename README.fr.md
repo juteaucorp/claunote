@@ -14,7 +14,7 @@ plus ta veille d'actualités triée pour toi. Sur ton propre serveur.**
 [![Python 3.15](https://img.shields.io/badge/python-3.15-3776ab?logo=python&logoColor=white)](app/Dockerfile)
 [![Node 26 LTS](https://img.shields.io/badge/node-26_LTS-5fa04e?logo=nodedotjs&logoColor=white)](pronote/Dockerfile)
 [![Docker Compose](https://img.shields.io/badge/docker-compose-2496ed?logo=docker&logoColor=white)](docker-compose.yml)
-[![Claude](https://img.shields.io/badge/IA-Claude_Opus_5.5-d97757)](https://claude.ai)
+[![Claude](https://img.shields.io/badge/IA-Claude_Opus_5.6-d97757)](https://claude.ai)
 [![Auto-hébergé](https://img.shields.io/badge/auto--h%C3%A9berg%C3%A9-oui-111)](docs/installation.md)
 
 [English](README.md) · **Français**
@@ -70,7 +70,7 @@ seulement ce qui compte.
 
 | | |
 | --- | --- |
-| 🗞️ **L'essentiel du jour** | **Les 3 à 5 infos du moment en une phrase chacune**, avec leurs sources, une explication courte de chaque sujet et des liens vers tes cours. Écrit par **Claude Opus 5.5**. |
+| 🗞️ **L'essentiel du jour** | **Les 3 à 5 infos du moment en une phrase chacune**, avec leurs sources, une explication courte de chaque sujet et des liens vers tes cours. Écrit par **Claude Opus 5.6**. |
 | 🔔 **Notification du jour** | Une fois par jour, **à l'heure où tu lis d'habitude** (apprise sur 4 semaines). Heure fixe ou désactivation possibles. |
 | 🚨 **Alertes rares** | Seules les infos **graves** sonnent tout de suite : fuite de données confirmée, faille critique exploitée, panne majeure. **Une seule fois par événement**. |
 | 🧩 **Une info = une carte** | Le même événement repris par 3 sites devient **une seule carte**. Lecture sans pub, recherche plein texte, filtres. |
@@ -142,7 +142,7 @@ flowchart LR
 ```
 
 **Le local d'abord** : lecture, rangement et chat tournent sur le processeur du serveur. Claude intervient quand le
-modèle local doute, pour créer le contenu (Opus 5.5) et pour vérifier 1 fichier sur 10. Tous les schémas :
+modèle local doute, pour créer le contenu (Opus 5.6) et pour vérifier 1 fichier sur 10. Tous les schémas :
 **[docs/schemas.md](docs/schemas.md)**.
 
 ## Captures

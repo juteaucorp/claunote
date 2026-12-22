@@ -138,11 +138,13 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
             p = {**p, "points": [x for x in p["points"] if (frais and not x.get("garde")) or (
                 x.get("garde") and maintenant - float(x.get("ajoute_le") or 0) < actualites.GARDE_MAX)]}
         if p and p.get("points"):
+            if not frais:   # seuls des points gardés restent : la phrase et la notion du jour, elles, sont périmées
+                p = {**p, "en_bref": "", "a_retenir": None}
             sources = {a["id"]: a for a in db.articles_par_ids(sorted({i for x in p["points"] for i in x["ids"]}))}
             essentiel = {**p, "le_txt": dt.datetime.fromtimestamp(float(p["le"]), pronote.PARIS).strftime("%H:%M"),
                          "points": [{**x, "articles": [sources[i] for i in x["ids"] if i in sources]}
                                     for x in p["points"]]}
-            essentiel["points"] = [{**x, "lu": all(a["lu"] for a in x["articles"]),
+            essentiel["points"] = [{**x, "lu": (any if x.get("garde") else all)(a["lu"] for a in x["articles"]),
                                     # Un lien par site (le même nom répété quatre fois n'apprenait rien)
                                     "liens": _un_par_source(x["articles"]),
                                     "sources": len({a["source"] for a in x["articles"]}),

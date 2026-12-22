@@ -1,4 +1,4 @@
-fastapi==0.168.3
+fastapi==0.168.4
 uvicorn[standard]==0.58.0
 httpx==0.29.0
 psycopg[binary]==3.3.10
@@ -23,7 +23,7 @@ docling-slim[format-office]==2.159.1
 pillow==13.0.0
 pillow-heif==1.9.0
 # Noms presque identiques : matières en double, matière d'une phrase ou de Pronote, même info dans Actualités
-rapidfuzz==3.14.7
+rapidfuzz==4.0.1
 # « Lire ici » dans Actualités : texte complet d'un article sans pub ni menus (voir article_complet.py)
 trafilatura==2.4.0
 # Journaux lisibles et filtrables par compte et par tâche (voir journal.py)

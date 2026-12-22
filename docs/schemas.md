@@ -97,14 +97,14 @@ flowchart LR
     subgraph Claude["Forfait Claude Pro"]
         H["Haiku : classement de texte, contrôles,<br/>tri des actualités"]
         S["Sonnet : scans manuscrits, découpage,<br/>« Une question »"]
-        O["Opus 5.5 : fiches, quiz, flashcards, plans,<br/>épreuves blanches, référentiels, L'essentiel"]
+        O["Opus 5.6 : fiches, quiz, flashcards, plans,<br/>épreuves blanches, référentiels, L'essentiel"]
     end
     L1 -->|doute, 1 contrôle sur 10, VM saturée| H
     L1 -->|manuscrit illisible| S
     L2 -->|doute| S
 ```
 
-Toute **création de contenu** passe par **Opus 5.5**. S'il est à sa limite, la création attend sa reprise
+Toute **création de contenu** passe par **Opus 5.6**. S'il est à sa limite, la création attend sa reprise
 (`CLAUDE_REPLI_CREATION=1` pour repasser sur Sonnet).
 
 ## Installation à la main

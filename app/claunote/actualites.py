@@ -1250,7 +1250,7 @@ def garder_non_lus(ancien: dict, nouveaux: list[dict], maintenant: float) -> lis
         return []
     lus = {a["id"]: a["lu"] for a in db.articles_par_ids(sorted({i for x in vieux for i in x["ids"]}))}
     return [{**x, "ajoute_le": float(x.get("ajoute_le") or debut), "garde": True, "suite": False}
-            for x in vieux if any(i in lus for i in x["ids"]) and not all(lus.get(i, True) for i in x["ids"])]
+            for x in vieux if any(i in lus for i in x["ids"]) and not any(lus.get(i) for i in x["ids"])]
 
 
 def _dater(points: list[dict], maintenant: float) -> list[dict]:
@@ -1722,8 +1722,9 @@ def quotidien(maintenant: dt.datetime | None = None) -> bool:
     p = point() or {}
     frais = p.get("points") and m.timestamp() - float(p.get("le") or 0) < 20 * 3600
     if frais:
-        titre = f"📰 L'essentiel : {len(p['points'])} info{'s' if len(p['points']) > 1 else ''} du jour"
-        corps = p.get("en_bref") or " · ".join(x["texte"] for x in p["points"][:2])
+        neufs = [x for x in p["points"] if not x.get("garde")] or p["points"]   # les points gardés datent d'hier
+        titre = f"📰 L'essentiel : {len(neufs)} info{'s' if len(neufs) > 1 else ''} du jour"
+        corps = p.get("en_bref") or " · ".join(x["texte"] for x in neufs[:2])
     else:
         n = db.nb_actualites_nouvelles()
         if not n:

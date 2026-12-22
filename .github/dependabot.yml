@@ -16,7 +16,7 @@ updates:
     directory: /pronote
     schedule: {interval: monthly}
   - package-ecosystem: docker
-    directories: [/app, /lecture, /pronote]
+    directories: [/app, /lecture, /pronote, /infra/maj]
     schedule: {interval: monthly}
     ignore:
       # Python : on change de version à la main (les bibliothèques de lecture locale suivent avec du retard)

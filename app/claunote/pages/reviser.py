@@ -320,7 +320,7 @@ def voir_revision(request: Request, rev_id: int):
 
 
 def _attente_opus(rev: dict) -> str | None:
-    """« 19 h 05 » si cette révision attend la reprise d'Opus 5.5 (limite d'usage), sinon None."""
+    """« 19 h 05 » si cette révision attend la reprise d'Opus 5.6 (limite d'usage), sinon None."""
     if rev["statut"] != "en_attente" or not modeles.obligatoire(rev["genre"]):
         return None
     jusqu_a = _instant(((etat_service().get("modeles") or {}).get("opus") or {}).get("jusqu_a"))

@@ -14,7 +14,7 @@ from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVE
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 from claunote.kdrive import KDrive
 
-from claunote.main import (AUTRE, EXTENSIONS, GARDER, INBOX_ID, _claude_en_pause, _envoyer_inbox, _propositions_matieres, _servir, _supprimer, app, moi, templates)
+from claunote.main import (AUTRE, EXTENSIONS, GARDER, _claude_en_pause, _envoyer_inbox, _propositions_matieres, _servir, _supprimer, app, moi, templates)
 
 
 @app.get("/deposer", response_class=HTMLResponse)
@@ -436,7 +436,3 @@ def scan():
     return "Scan demandé : le worker vérifie l'inbox dans les 5 secondes."
 
 
-@app.get("/inbox")
-def inbox():
-    items = KDrive.from_env().list_dir(INBOX_ID)
-    return {"fichiers": sorted(i["name"] for i in items if i["type"] == "file")}

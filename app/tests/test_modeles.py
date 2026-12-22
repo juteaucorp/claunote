@@ -25,7 +25,7 @@ def test_un_modele_par_tache_et_escalade():
 def test_reglages_du_env(monkeypatch):
     monkeypatch.setenv("CLAUDE_MODELES", "examen=sonnet, scan = OPUS,inconnu=opus,fiche=gpt")
     assert modeles.choisir("examen") == "sonnet" and modeles.choisir("scan") == "opus"
-    assert modeles.choisir("fiche") == "opus"  # « gpt » ignoré : création de contenu, Opus 5.5
+    assert modeles.choisir("fiche") == "opus"  # « gpt » ignoré : création de contenu, Opus 5.6
     monkeypatch.setenv("CLAUDE_MODELE_MAX", "sonnet")  # jamais Opus
     assert modeles.choisir("scan") == "sonnet" and modeles.plus_fort("sonnet") is None
 
@@ -45,7 +45,7 @@ def test_creation_toujours_sur_opus_5_5(monkeypatch):
         monkeypatch.delenv(v, raising=False)
     assert all(modeles.choisir(t) == "opus" and modeles.obligatoire(t) for t in modeles.CREATION)
     assert not modeles.obligatoire("scan") and not modeles.obligatoire("question")
-    assert modeles.identifiant("opus") == "claude-opus-5-5" and modeles.identifiant("sonnet") == "claude-sonnet-5-5"
+    assert modeles.identifiant("opus") == "claude-opus-5-6" and modeles.identifiant("sonnet") == "claude-sonnet-5-6"
     assert modeles.identifiant("haiku") == "claude-haiku-5-5"
     reprise = dt.datetime.now(UTC) + dt.timedelta(hours=2)
     modeles.marquer_indisponible("opus", reprise, "limite")
@@ -68,3 +68,14 @@ def test_creation_toujours_sur_opus_5_5(monkeypatch):
 def test_heure_de_reprise(message, attendu):
     maintenant = dt.datetime(2026, 10, 23, 14, 0, tzinfo=UTC)  # 16 h à Paris
     assert modeles.reprise(message, maintenant) == attendu
+
+
+def test_nom_suit_l_identifiant(monkeypatch):
+    """Un .env qui fige l'ancien Opus : le site affiche la version réellement utilisée, pas celle du code."""
+    assert modeles._nom("opus") == "Opus 5.6" and modeles._nom("haiku") == "Haiku 5.5"
+    monkeypatch.setenv("CLAUDE_ID_OPUS", "claude-opus-5-5")
+    assert modeles._nom("opus") == "Opus 5.5"
+    monkeypatch.setenv("CLAUDE_ID_OPUS", "claude-opus-6-20270101")
+    assert modeles._nom("opus") == "Opus 6"
+    monkeypatch.setenv("CLAUDE_ID_OPUS", "opus")
+    assert modeles._nom("opus") == "Opus"

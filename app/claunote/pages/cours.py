@@ -11,11 +11,11 @@ from urllib.parse import quote, urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
-from claunote import agent, anki, apercu, comptes, db, kdrive_seul, notes, notions, pdf, question, rangement, recherche as recherche_globale, resultats, revision, tags
+from claunote import agent, anki, apercu, comptes, db, kdrive_seul, main, notes, notions, pdf, question, rangement, recherche as recherche_globale, resultats, revision, tags
 from claunote.agent import NIVEAUX, TYPES
 from claunote.kdrive import KDrive
 
-from claunote.main import (INBOX_ID, NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_citees, _page_carte_mentale, _pdf, _servir, _suite_sure, _supprimer, _visibilite, app, avec_sources, genre_apercu, moi, rendu_markdown, rendu_note, templates)
+from claunote.main import (NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_citees, _page_carte_mentale, _pdf, _servir, _suite_sure, _supprimer, _visibilite, app, avec_sources, genre_apercu, moi, rendu_markdown, rendu_note, templates)
 
 
 @app.get("/bibliotheque/carte", response_class=HTMLResponse)
@@ -293,7 +293,7 @@ def reessayer(doc_id: int, retour: str = Form("/a-verifier")):
     if doc is None:
         raise HTTPException(404)
     if doc["statut"] != "erreur":  # déjà rangé ailleurs : on le remet dans l'inbox
-        KDrive.from_env().move(doc["kdrive_id"], INBOX_ID)
+        KDrive.from_env().move(doc["kdrive_id"], main.INBOX_ID)
     db.maj(doc_id, statut="nouveau", erreur=None)
     db.demander_scan()
     return RedirectResponse(_suite_sure(retour), status_code=303)

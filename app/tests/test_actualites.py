@@ -460,7 +460,8 @@ def test_point_pas_encore_lu_garde_au_suivant(monkeypatch):
     par le nouveau point ou arrivé il y a 48 h ou plus."""
     ancien = json.dumps({"le": 1_000, "ids": [7, 8, 9], "points": [
         {"titre": "Pas lu", "texte": "a", "ids": [7]}, {"titre": "Lu", "texte": "b", "ids": [8]},
-        {"titre": "Repris", "texte": "c", "ids": [3]}, {"titre": "Trop vieux", "texte": "d", "ids": [9], "garde": True,
+        {"titre": "Repris", "texte": "c", "ids": [3]}, {"titre": "Un des deux ouvert", "texte": "e", "ids": [7, 8]},
+        {"titre": "Trop vieux", "texte": "d", "ids": [9], "garde": True,
                                                          "ajoute_le": 1_000 - ac.GARDE_MAX}]})
     Point(monkeypatch, [carte(1, alerte=True), carte(3)], {"actualites_point": ancien})
     monkeypatch.setattr(db, "articles_par_ids", lambda ids: [{"id": i, "lu": i == 8} for i in ids])

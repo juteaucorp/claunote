@@ -10,8 +10,8 @@ le modèle au-dessus, avant de te demander de vérifier. Repli : un modèle refu
 ou dont la limite propre est atteinte (Opus), est remplacé par celui du dessous jusqu'à la reprise.
 
 Création de contenu (fiches, quiz, flashcards, plans, programmes, épreuves, et leurs modifications) :
-toujours Opus 5.5. Chaque modèle est désigné par son identifiant exact (CLAUDE_ID_OPUS, CLAUDE_ID_SONNET,
-CLAUDE_ID_HAIKU, par défaut claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5). Si
+toujours Opus 5.6. Chaque modèle est désigné par son identifiant exact (CLAUDE_ID_OPUS, CLAUDE_ID_SONNET,
+CLAUDE_ID_HAIKU, par défaut claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5). Si
 Opus atteint sa limite, ces tâches ATTENDENT sa reprise au lieu d'être faites par Sonnet (le reste,
 classement et lecture, continue). CLAUDE_REPLI_CREATION=1 rétablit le repli sur Sonnet.
 
@@ -32,7 +32,7 @@ TACHES = {
     "dossiers": "haiku",     # comprendre les noms de dossiers d'un import
     "condense": "haiku",     # condenser un groupe de cours quand il y en a trop pour une seule lecture
     "decoupage": "sonnet",   # où commence chaque document dans un gros scan (pages en petites images)
-    # Création de contenu : Opus 5.5 (voir CREATION)
+    # Création de contenu : Opus 5.6 (voir CREATION)
     "fiche": "opus",
     "quiz": "opus",
     "cartes": "opus",
@@ -73,8 +73,7 @@ LIBELLES = {
     "actualites_point": "Point du jour des actualités",
     "sonde": "Test de Claude (bouton Réessayer)",
 }
-NOMS = {"haiku": "Haiku 5.5", "sonnet": "Sonnet 5.5", "opus": "Opus 5.5",
-        "local": "Local, sans Claude", "ollama": "Ollama (local)"}  # analyse sur la VM (local.py)
+NOMS = {"local": "Local, sans Claude", "ollama": "Ollama (local)"}  # analyse sur la VM (local.py) ; Claude : plus bas
 
 INDISPONIBLE_MODELE = dt.timedelta(hours=24)  # modèle refusé par le forfait : on réessaie le lendemain
 
@@ -82,11 +81,21 @@ INDISPONIBLE_MODELE = dt.timedelta(hours=24)  # modèle refusé par le forfait :
 _indisponibles: dict[str, tuple[dt.datetime, str]] = {}
 
 
-ID_OPUS = "claude-opus-5-5"
-ID_SONNET = "claude-sonnet-5-5"
+ID_OPUS = "claude-opus-5-6"
+ID_SONNET = "claude-sonnet-5-6"
 ID_HAIKU = "claude-haiku-5-5"
 IDS = {"opus": ("CLAUDE_ID_OPUS", ID_OPUS), "sonnet": ("CLAUDE_ID_SONNET", ID_SONNET),
        "haiku": ("CLAUDE_ID_HAIKU", ID_HAIKU)}
+
+
+def _nom(modele: str) -> str:
+    """« Opus 5.6 », d'après l'identifiant réellement utilisé : un CLAUDE_ID_* resté sur une ancienne version se voit."""
+    variable, defaut = IDS[modele]
+    version = re.search(r"-(\d{1,2})(?:-(\d{1,2}))?(?!\d)", os.environ.get(variable) or defaut)
+    return modele.capitalize() + (" " + ".".join(filter(None, version.groups())) if version else "")
+
+
+NOMS.update({m: _nom(m) for m in IDS})
 _alias_seul: set[str] = set()  # identifiant exact refusé par Claude Code (trop ancien) : alias (« opus »…) à la place
 
 

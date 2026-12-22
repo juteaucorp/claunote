@@ -52,7 +52,9 @@ jobs:
           cache-dependency-path: app/requirements-dev.txt
       - run: pip install pip-audit bandit -c requirements-dev.txt
         working-directory: app
-      - run: pip-audit -r requirements.txt --progress-spinner off
+      # CVE-2026-137940 (Pillow, 22/12/2026) : plantage dans ImageMath, sans version corrigée. Claunote et ses bibliothèques
+      # n'appellent jamais ImageMath (tests/test_dependances.py). À retirer dès qu'un Pillow corrigé sort.
+      - run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
         working-directory: app
       - run: bandit -r claunote -q -ll -b bandit-base.json
         working-directory: app

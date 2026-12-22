@@ -24,7 +24,7 @@ cd ../pronote && npm ci && npm test   # service Pronote
 ### Copie de démonstration et mesures
 
 Vraies pages, vraie base, données fictives (`tests/demo/graine.py`), **aucun envoi vers l'extérieur** : le worker ne tourne pas.
-La base visée est effacée ; son nom doit contenir `demo` ou `test`.
+La base visée est effacée ; son nom doit finir par `_demo` ou `_test`.
 
 ```bash
 cd app && createdb claunote_demo
@@ -64,7 +64,7 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | `app/claunote/actualites.py` | Flux RSS (relevé, dédup), tri par sujets (IA ou mots-clés), regroupement d'une même information, L'essentiel du jour, notification du jour, alertes |
 | `app/claunote/matieres.py`, `formations.py`, `rangement.py` | Matières en double, formation par année et référentiel officiel, règles de rangement, chemins et noms |
 | `app/claunote/comptes.py`, `auth.py`, `cles.py` | Comptes, invitations, droits par fonctionnalité, sessions, Face ID (clés d'accès) |
-| `app/claunote/modeles.py`, `coherence.py` | Modèle Claude par tâche (création = Opus 5.5), garde-fou hors sujet avec les anciennes fiches |
+| `app/claunote/modeles.py`, `coherence.py` | Modèle Claude par tâche (création = Opus 5.6), garde-fou hors sujet avec les anciennes fiches |
 | `app/claunote/demande.py` | « Réviser en une phrase » : matière, support et date trouvés sans IA |
 | `app/claunote/installation.py`, `stockage_local.py`, `disque.py` | Assistant d'installation (jetons chiffrés), stockage sur la VM, espace disque |
 | `app/claunote/securite.py`, `notifications.py` | Journal de sécurité et alertes, file des notifications push |
@@ -118,7 +118,7 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 - [x] Fiches synthèse denses sur trois colonnes, modifiables par une demande, « Réviser en une phrase »
 - [x] Plusieurs comptes, invitations, droits ; assistant d'installation ; stockage kDrive, VM ou les deux
 - [x] Public ou privé par élément, page Partagés
-- [x] Toute création de contenu par Opus 5.5, garde-fou hors sujet
+- [x] Toute création de contenu par Opus 5.6, garde-fou hors sujet
 - [x] Archivage proposé des révisions, flashcards et campagnes délaissées
 - [x] Actualités : flux RSS, sujets suivis triés par l'IA, L'essentiel du jour, notification du jour au bon moment
 - [x] Navigation simplifiée : Actualités · Cours · Réviser · Agenda · Plus, une seule page Réglages

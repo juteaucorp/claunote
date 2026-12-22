@@ -218,7 +218,7 @@ def test_creation_de_contenu_par_opus_5_5(claude, tmp_path):
     for genre in ("fiche", "quiz", "cartes", "plan", "programme", "examen"):
         reponses.append(ok("x"))
         assert agent.demander(genre, "p", tmp_path) == ("x", "opus")
-    assert set(claude.ids) == {"claude-opus-5-5"}  # identifiant exact, pas l'alias
+    assert set(claude.ids) == {"claude-opus-5-6"}  # identifiant exact, pas l'alias
     assert all("--fallback-model" not in c for c in claude.options)  # pas de Sonnet en douce si Opus est surchargé
 
 
@@ -268,9 +268,9 @@ def test_modele_refuse_par_le_forfait(claude, tmp_path, monkeypatch):
     refus = (1, {"is_error": True, "result": "model: claude-opus is not available on your plan"})
     # Identifiant exact inconnu (Claude Code ancien) : l'alias « opus » d'abord ; refusé aussi : pas de Sonnet
     reponses += [refus, refus]
-    with pytest.raises(agent.ErreurAgent, match="Opus 5.5"):
+    with pytest.raises(agent.ErreurAgent, match="Opus 5.6"):
         agent.demander("examen", "p", tmp_path)
-    assert claude.ids == ["claude-opus-5-5", "opus"]
+    assert claude.ids == ["claude-opus-5-6", "opus"]
     reponses += [refus, ok("x")]   # seconde avis d'un classement : Sonnet prend le relais
     assert agent.demander("scan", "p", tmp_path, modele="opus") == ("x", "sonnet")
 
@@ -500,11 +500,11 @@ def test_sonnet_et_haiku_par_leur_dernier_identifiant(claude, tmp_path):
     reponses += [ok("a"), ok("b")]
     assert agent.demander("scan", "p", tmp_path) == ("a", "sonnet")
     assert agent.demander("dossiers", "p", tmp_path) == ("b", "haiku")
-    assert claude.ids == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+    assert claude.ids == ["claude-sonnet-5-6", "claude-haiku-5-5"]
     # Claude Code trop ancien pour l'identifiant exact : l'alias « sonnet », sans descendre à Haiku
-    refus = (1, {"is_error": True, "result": "model: claude-sonnet-5-5 not found"})
+    refus = (1, {"is_error": True, "result": "model: claude-sonnet-5-6 not found"})
     from claunote import modeles
     modeles._alias_seul.clear()
     reponses += [refus, ok("c")]
     assert agent.demander("scan", "p", tmp_path) == ("c", "sonnet")
-    assert claude.ids[-2:] == ["claude-sonnet-5-5", "sonnet"]
+    assert claude.ids[-2:] == ["claude-sonnet-5-6", "sonnet"]

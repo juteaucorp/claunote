@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # PyTorch sans CUDA : ~200 Mo au lieu de plusieurs Go
 # Cache de téléchargement gardé entre deux constructions : PyTorch n'est téléchargé qu'une fois
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install torch==2.14.1 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+    pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
 WORKDIR /srv
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt

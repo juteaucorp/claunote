@@ -428,19 +428,22 @@ def page_notifications(request: Request, message: str = ""):
 
 @app.post("/notifications/abonnement")
 async def abonner(request: Request):
-    d = await request.json()
     try:
+        d = await request.json()
         db.enregistrer_abonnement(d["endpoint"], d["keys"]["p256dh"], d["keys"]["auth"],
                                   str(d.get("appareil") or "")[:80])
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, ValueError):   # ValueError : corps qui n'est pas du JSON
         raise HTTPException(400, "abonnement incomplet")
     return {"ok": True}
 
 
 @app.post("/notifications/desabonnement")
 async def desabonner(request: Request):
-    d = await request.json()
-    db.retirer_abonnement(str(d.get("endpoint") or ""))
+    try:
+        endpoint = str((await request.json()).get("endpoint") or "")
+    except (AttributeError, ValueError):
+        raise HTTPException(400, "abonnement incomplet")
+    db.retirer_abonnement(endpoint)
     return {"ok": True}
 
 

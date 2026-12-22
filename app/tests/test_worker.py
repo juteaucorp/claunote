@@ -1030,7 +1030,7 @@ def test_recentrage_rate_garde_la_premiere_version(worker, monkeypatch):
 
 
 def test_les_fiches_attendent_opus(worker, monkeypatch):
-    """Opus 5.5 en limite : les créations restent en attente (pas de Sonnet), sans mettre Claude en pause."""
+    """Opus 5.6 en limite : les créations restent en attente (pas de Sonnet), sans mettre Claude en pause."""
     from claunote import modeles
     modeles._indisponibles.clear()
     monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)

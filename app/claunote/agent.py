@@ -473,7 +473,7 @@ def demander(tache: str, prompt: str, cwd: Path, lire=lambda texte: texte, outil
     obligatoire = modele is None and modeles.obligatoire(tache)
     modele = modele or modeles.choisir(tache)
     if obligatoire and (reprise := modeles.attente_opus()):
-        raise OpusEnPause("Opus 5.5 est en pause (limite d'usage)", reprise)
+        raise OpusEnPause("Opus 5.6 est en pause (limite d'usage)", reprise)
     deja_monte = False
     while True:
         try:
@@ -482,7 +482,7 @@ def demander(tache: str, prompt: str, cwd: Path, lire=lambda texte: texte, outil
             if modeles.identifiant_refuse(modele):  # Claude Code trop ancien pour l'identifiant exact : alias
                 continue
             if obligatoire:
-                raise ErreurAgent(f"Opus 5.5 refusé par le forfait ou par Claude Code : {e}") from e
+                raise ErreurAgent(f"Opus 5.6 refusé par le forfait ou par Claude Code : {e}") from e
             modeles.marquer_indisponible(modele, None, "refusé par le forfait")
             modele = modeles.plus_faible(modele)
             if modele is None:

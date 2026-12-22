@@ -274,12 +274,12 @@ def test_revision_controle_hors_sujet_et_attente_opus(client, monkeypatch):
     r = client.get("/revision/5").text
     assert "Peut-être hors sujet" in r and "partie OSPF : routage" in r
     assert "Recentrée automatiquement" in client.get("/revision/6").text and "partie NAT" in client.get("/revision/6").text
-    assert "attend Opus 5.5" not in client.get("/revision/7").text
+    assert "attend Opus 5.6" not in client.get("/revision/7").text
     reprise = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2)).isoformat()
     monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)
     monkeypatch.setattr(db, "etat_valeur", lambda cle: json.dumps({"modeles": {"opus": {"jusqu_a": reprise}}})
                         if cle == "service" else None)
-    assert "attend Opus 5.5" in client.get("/revision/7").text
+    assert "attend Opus 5.6" in client.get("/revision/7").text
     assert modeles.obligatoire("fiche")
 
 
@@ -989,6 +989,10 @@ def test_documents_en_erreur(client, monkeypatch):
     assert moves == [] and client.appels[-2] == ("maj", 3, {"statut": "nouveau", "erreur": None})
     client.post("/doc/1/reessayer")  # déjà rangé : remis dans l'inbox
     assert moves == [(77, main.INBOX_ID)]
+    # Dossier Inbox choisi dans l'assistant (base, pas .env), donc connu après le démarrage : c'est lui qui sert
+    monkeypatch.setattr(main, "INBOX_ID", 502)
+    client.post("/doc/1/reessayer")
+    assert moves[-1] == (77, 502)
     monkeypatch.setattr(db, "reessayer_erreurs", lambda: 2)
     assert client.post("/a-verifier/reessayer-tout", follow_redirects=False).status_code == 303
 

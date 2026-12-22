@@ -4,15 +4,17 @@
                                                          · alix (compte désactivé, cours publics)
 
 Rien ici ne vient d'une vraie installation. Tirages figés (GRAINE) : deux copies ont les mêmes données, donc deux
-mesures se comparent. La base visée est EFFACÉE : son nom doit contenir « demo » ou « test ».
+mesures se comparent. La base visée est EFFACÉE : son nom doit finir par « _demo » ou « _test ».
 """
 import datetime as dt
 import json
 import random
+import re
 
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
-from claunote import auth, comptes, db
+from claunote import appareils, auth, comptes, db
 
 GRAINE = 20261222
 MOT_DE_PASSE = "papillon-orange-42"
@@ -26,11 +28,16 @@ NOTIONS = ["VLAN", "OSPF", "Active Directory", "DHCP", "DNS", "RGPD", "Le contra
 VOLUMES = {"documents": 600, "revisions": 160, "notes": 220, "articles": 6000, "evenements": 60, "notes_pronote": 90}
 
 
+def verifier(url: str):
+    """Refuse une base dont le nom n'annonce pas qu'elle est jetable : …_demo ou …_test (…_gw0 : pytest-xdist)."""
+    nom = conninfo_to_dict(url).get("dbname") or ""   # comme PostgreSQL le lira (« ?dbname= » compris)
+    if not re.fullmatch(r".+_(demo|test)\d*(_gw\d+)?", nom):
+        raise SystemExit(f"Base « {nom} » refusée : la démonstration efface tout, son nom doit finir par _demo ou _test.")
+
+
 def vider(url: str):
-    """Repart d'un schéma vide. Refuse une base dont le nom n'annonce pas qu'elle est jetable."""
-    nom = url.partition("?")[0].rpartition("/")[2]
-    if "demo" not in nom and "test" not in nom:
-        raise SystemExit(f"Base « {nom} » refusée : la démonstration efface tout, son nom doit contenir demo ou test.")
+    """Repart d'un schéma vide, dans une base jetable seulement."""
+    verifier(url)
     db.fermer()
     db._pool = None
     with db.connect() as c:
@@ -70,6 +77,40 @@ def _comptes() -> dict[str, int]:
     return ids
 
 
+def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant: dt.datetime):
+    """Un élément de chaque sorte pour ce compte : campagne, chat, duel, note avec son historique, corbeille…"""
+    def creer(requete: str, *valeurs) -> int:
+        return c.execute(requete + " RETURNING id", valeurs).fetchone()["id"]
+
+    jour = maintenant.date()
+    programme = {"jours": [{"date": jour.isoformat(), "titre": "Réseaux", "minutes": 60,
+                            "taches": [{"quoi": "Relire la fiche VLAN", "minutes": 30, "matiere": "Réseaux"}]}]}
+    for public in (False, True):
+        creer("INSERT INTO campagnes (titre, debut, fin, statut, programme, compte_id, public) VALUES (%s, %s, %s, 'pret', %s, %s, %s)",
+              "Semaine de BTS blanc", jour, jour + dt.timedelta(days=6), Jsonb(programme), qui, public)
+    chat = creer("INSERT INTO conversations (titre, matiere, compte_id) VALUES ('Qu’est-ce qu’un VLAN ?', 'Réseaux', %s)", qui)
+    creer("INSERT INTO messages (conversation_id, role, contenu, compte_id) VALUES (%s, 'eleve', 'Qu’est-ce qu’un VLAN ?', %s)", chat, qui)
+    creer("INSERT INTO messages (conversation_id, role, contenu, compte_id) VALUES (%s, 'ia', 'Un réseau logique.', %s)", chat, qui)
+    creer("""INSERT INTO revisions (genre, sujet, doc_ids, statut, contenu, compte_id, public)
+             VALUES ('fiche', 'Fiche partagée', %s, 'pret', '# VLAN', %s, true)""", [doc], qui)
+    question = {"question": "Un VLAN ?", "choix": ["Réseau logique", "Câble"], "reponse": 0, "explication": "Réseau logique."}
+    creer("INSERT INTO duels (createur_id, adversaire_id, revision_id, sujet, questions, duree) VALUES (%s, %s, %s, 'VLAN', %s, 20)",
+          qui, adversaire, fiche, Jsonb([question] * 5))
+    note = creer("INSERT INTO notes (compte_id, titre, contenu) VALUES (%s, 'Avec historique', 'Version 2')", qui)
+    creer("INSERT INTO notes_versions (note_id, compte_id, titre, contenu, le) VALUES (%s, %s, 'Avec historique', 'Version 1', %s)",
+          note, qui, maintenant)
+    creer("INSERT INTO supprimes (compte_id, genre, titre, lignes) VALUES (%s, 'note', 'Note jetée', '[]')", qui)
+    creer("INSERT INTO souvenirs (compte_id, cle, genre, texte, source) VALUES (%s, 'demo', 'difficulte', 'Confond VLAN et VPN', 'quiz')", qui)
+    creer("INSERT INTO pieces_jointes (revision_id, nom, contenu, taille, compte_id) VALUES (%s, 'dates.txt', 'lundi', 5, %s)", fiche, qui)
+    creer("""INSERT INTO revisions (genre, sujet, doc_ids, statut, contenu, oral, compte_id)
+             VALUES ('oral', 'Oral blanc', %s, 'pret', %s, %s, %s)""",
+          [doc], json.dumps({"accueil": "Bonjour.", "questions": [{"question": "Un VLAN ?", "attendu": ["logique"], "relance": "",
+                                                                   "source": "D1"}]}), Jsonb({}), qui)
+    c.execute("INSERT INTO cles_acces (id, cle_publique, rp_id, compte_id) VALUES (%s, '', 'localhost', %s)", (f"cle-demo-{qui}", qui))
+    c.execute("""INSERT INTO import_fichiers (kdrive_id, lot, chemin, nom, categorie, decision, compte_id)
+                 VALUES (%s, %s, 'a/cours.pdf', 'cours.pdf', 'document', 'analyser', %s)""", (900000 + qui, f"lot-{qui}", qui))
+
+
 def semer(echelle: float = 1.0) -> dict[str, int]:
     """Remplit la base (déjà vidée) ; `echelle` réduit les volumes pour les tests. Renvoie {identifiant: id}."""
     h = random.Random(GRAINE)
@@ -106,7 +147,7 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
                                           public, score) VALUES (%s, %s, %s, 'pret', %s, %s, %s, 'BTS2', %s, %s, %s, %s)
                    RETURNING id""",
                 (genre, f"{notion} n° {i}", [source], contenu, Jsonb({"D1": source}),
-                 maintenant - dt.timedelta(days=h.randrange(120)), h.choice(MATIERES), qui, i % 7 == 0,
+                 maintenant - dt.timedelta(days=h.randrange(120)), h.choice(MATIERES), qui, i % 7 == 0 or i == 2,
                  Jsonb({"bonnes": 6, "total": 10}) if genre == "quiz" else None)).fetchone()["id"]
             if genre == "cartes":
                 with c.cursor() as cur:
@@ -148,5 +189,17 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
                                                        compte_id) VALUES (%s, %s, %s, %s, '20', %s, 1, %s, 'Semestre 1', %s)""",
                           (f"demo:{qui}:{i}", h.choice(MATIERES).upper(), maintenant - dt.timedelta(days=h.randrange(100)),
                            Jsonb(h.randrange(6, 20)), Jsonb(h.randrange(8, 14)), h.choice(NOTIONS), qui))
+        for nom in ("admin", "camille", "alix"):
+            qui = ids[nom]
+            fiche = c.execute("SELECT id FROM revisions WHERE compte_id = %s AND genre = 'fiche' ORDER BY id LIMIT 1", (qui,)).fetchone()
+            fiche = fiche["id"] if fiche else c.execute(
+                "INSERT INTO revisions (genre, sujet, doc_ids, statut, contenu, compte_id) VALUES ('fiche', 'VLAN', %s, 'pret', %s, %s) RETURNING id",
+                ([docs[qui][0]], _fiche(h, "VLAN"), qui)).fetchone()["id"]
+            # Le duel oppose l'admin et alix, ou camille et dominique : jamais admin contre camille (test des droits)
+            _un_de_chaque(c, qui, ids["dominique" if nom == "camille" else "alix" if nom == "admin" else "dominique"],
+                          docs[qui][0], fiche, maintenant)
+        c.execute("INSERT INTO incidents (service, nom, statut) VALUES ('exemple', 'Exemple', 'en_cours')")
         c.execute("ANALYZE")
+    for nom in ("admin", "camille"):
+        appareils.approuver_par_invitation(f"Téléphone de {nom}", ids[nom])
     return ids

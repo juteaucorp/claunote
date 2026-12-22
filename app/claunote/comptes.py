@@ -60,7 +60,7 @@ COURANTS = {"motdepasse", "password", "azerty", "qwerty", "soleil", "bonjour", "
 # « admin » : réservé aux admins. Premier préfixe qui correspond (du plus précis au plus large).
 PAGES = [
     ("/comptes", "admin"), ("/demandes", "admin"), ("/securite", "admin"), ("/mise-a-jour", "admin"),
-    ("/analyses", "admin"), ("/inbox", "admin"), ("/scan", "admin"),
+    ("/analyses", "admin"), ("/scan", "admin"),
     ("/health", "admin"),   # état de kDrive avec le texte d'erreur : rien à montrer aux invités
     # Serveur (État, Ressources, Sauvegardes…) et le bouton « Réessayer » de Claude : admin seulement (avant : la page État
     # était ouverte à tous et le bandeau de panne y menait chaque compte)

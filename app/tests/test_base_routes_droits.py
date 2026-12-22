@@ -10,12 +10,22 @@ demander si c'est voulu).
 """
 import pytest
 
-from claunote import comptes, db
+from claunote import appareils, comptes, db
 from tests.demo import graine, parcours
 from tests.test_base_comptes import URL, base  # noqa: F401  (fixture : base vide à chaque test)
 
 pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
 
+# Réservées à l'admin, écrites ICI et pas lues dans comptes.PAGES : une ligne affaiblie là-bas doit faire échouer le test
+ADMIN = ("/comptes", "/demandes", "/securite", "/mise-a-jour", "/analyses", "/scan", "/health", "/claude/reessayer",
+         "/etat", "/cursus", "/installation", "/reglages/installation", "/reglages/fonctionnalites", "/actualites/defaut")
+# Gérées dans la route elle-même (l'admin n'y a pas plus de droits par l'adresse) : elles répondent sans rien changer
+SANS_EFFET = {"/actualites/{article_id}/lu", "/actualites/{article_id}/histoire-lue"}
+# Pannes suivies : communes à tous les comptes, chacun choisit de les suivre ou non
+COMMUNES = {"/actualites/incident/{incident_id}", "/actualites/incident/{incident_id}/suivre"}
+TABLES = {"documents": "id", "revisions": "id", "notes": "id", "articles": "id", "cartes": "id", "campagnes": "id",
+          "conversations": "id", "messages": "id", "notes_versions": "id", "supprimes": "id", "souvenirs": "id", "flux": "id",
+          "sujets": "id", "pieces_jointes": "id", "cles_acces": "id", "import_fichiers": "kdrive_id"}
 REFUS = {302, 303, 401, 403, 404}
 # Ouvertes à tout compte connecté, volontairement (aucun droit demandé par comptes.PAGES)
 OUVERTES = {
@@ -43,10 +53,16 @@ def demo(base, monkeypatch):  # noqa: F811
     return graine.semer(echelle=0.06)
 
 
-def _adresse(chemin: str, compte_id: int) -> str:
-    """L'adresse avec un élément de ce compte, sinon avec des numéros inventés (le refus vient avant la recherche)."""
-    import re
-    return parcours.remplir(chemin, compte_id) or re.sub(r"\{[^}]+\}", "1", chemin)
+def _adresse(chemin: str, compte_id: int, prives: bool = False) -> str:
+    """L'adresse avec un vrai élément de ce compte : une route sans élément de démonstration fait échouer le test."""
+    adresse = parcours.remplir(chemin, compte_id, prives)
+    assert adresse, f"{chemin} : ajouter un élément à tests/demo (graine.py, parcours.ELEMENTS)"
+    return adresse
+
+
+def _envoyer(c, methode: str, chemin: str, compte_id: int, prives: bool = False):
+    return c.request(methode, _adresse(chemin, compte_id, prives), headers={"origin": "http://localhost"},
+                     data=parcours.FORMULAIRES.get(chemin) if methode == "POST" else None)
 
 
 def _publiques() -> set[str]:
@@ -61,12 +77,18 @@ def test_chaque_route_demande_un_droit_ou_est_declaree_ouverte():
                                     f"disparues : {sorted(OUVERTES - sans_droit)}")
 
 
+def test_pages_admin_reservees_a_l_admin():
+    faibles = {f"{m} {c}" for m, c in parcours.routes()
+               if any(c == p or c.startswith(p + "/") for p in ADMIN) and comptes.droit_requis(c, m) != "admin"}
+    assert not faibles, f"pages d'administration ouvertes à d'autres : {sorted(faibles)}"
+
+
 def test_sans_connexion_rien_ne_s_ouvre(demo):
     with parcours.client(None) as c:
         for methode, chemin in parcours.routes():
             if chemin in _publiques() or chemin.startswith("/static"):
                 continue
-            r = c.request(methode, _adresse(chemin, demo["admin"]), headers={"origin": "http://localhost"})
+            r = _envoyer(c, methode, chemin, demo["admin"])
             assert r.status_code in REFUS | {411, 413}, f"{methode} {chemin} sans connexion : {r.status_code}"
             assert r.status_code != 303 or "/connexion" in r.headers["location"], f"{methode} {chemin} → {r.headers['location']}"
 
@@ -79,7 +101,7 @@ def test_compte_sans_le_droit_refuse_en_lecture_comme_en_ecriture(demo):
             requis = comptes.droit_requis(chemin, methode)
             if chemin in _publiques() or requis is None or requis in droits:
                 continue
-            r = c.request(methode, _adresse(chemin, demo["admin"]), headers={"origin": "http://localhost"})
+            r = _envoyer(c, methode, chemin, demo["admin"])
             assert r.status_code in {403, 404}, f"{methode} {chemin} ({requis}) ouvert à dominique : {r.status_code}"
             essayees += 1
         assert essayees > 100
@@ -88,29 +110,34 @@ def test_compte_sans_le_droit_refuse_en_lecture_comme_en_ecriture(demo):
 def test_element_d_un_autre_compte_introuvable(demo):
     """Avec le droit de la page, mais l'identifiant exact d'un élément privé de l'admin."""
     with db.connect() as c:
-        for table in ("documents", "revisions", "notes"):
+        for table in ("documents", "revisions", "notes", "campagnes"):
             c.execute(f"UPDATE {table} SET public = false WHERE compte_id = %s", (demo["admin"],))  # noqa: S608
-    avant = _empreintes(demo["admin"])
+    # Les adresses « Partagés » visent un élément privé, comme les autres
+    avant, ouvertes, sans_formulaire = _empreintes(demo["admin"]), [], []
     with parcours.client("camille") as c:
         for methode, chemin in parcours.routes():
-            if "{" not in chemin or comptes.droit_requis(chemin, methode) == "admin":
+            if "{" not in chemin or comptes.droit_requis(chemin, methode) == "admin" or chemin in COMMUNES:
                 continue
-            adresse = parcours.remplir(chemin, demo["admin"])
-            if not adresse:
-                continue
-            r = c.request(methode, adresse, headers={"origin": "http://localhost"})
-            if methode == "POST" and chemin in ("/actualites/{article_id}/lu", "/actualites/{article_id}/histoire-lue"):   # répond « ok » sans rien toucher (0 ligne)
-                assert r.status_code == 200
-                continue
-            # 400, 422 : formulaire incomplet, refusé avant de toucher à l'élément (vérifié par les empreintes)
-            assert r.status_code in {303, 400, 403, 404, 409, 422}, f"{methode} {adresse} : {r.status_code} pour l'élément d'un autre"
-    assert _empreintes(demo["admin"]) == avant, "un élément de l'admin a été modifié par un autre compte"
+            r = _envoyer(c, methode, chemin, demo["admin"], prives=True)
+            if r.status_code == 422:
+                sans_formulaire.append(f"{methode} {chemin}")
+            elif r.status_code not in {303, 400, 403, 404, 409} and chemin not in SANS_EFFET:
+                ouvertes.append(f"{methode} {chemin} : {r.status_code}")
+    apres = _empreintes(demo["admin"])
+    assert not [t for t in avant if avant[t] != apres[t]], "éléments de l'admin modifiés par un autre compte"
+    assert not ouvertes, ouvertes
+    assert not sans_formulaire, f"jamais vérifiées, ajouter un formulaire à parcours.FORMULAIRES : {sans_formulaire}"
 
 
 def _empreintes(compte_id: int) -> dict:
     with db.connect() as c:
-        return {t: c.execute(f"SELECT md5(string_agg(t::text, '|' ORDER BY id)) AS e FROM {t} t WHERE compte_id = %s",  # noqa: S608
-                             (compte_id,)).fetchone()["e"] for t in ("documents", "revisions", "notes", "articles", "cartes")}
+        lignes = {t: c.execute(f"SELECT md5(string_agg(t::text, '|' ORDER BY {cle})) AS e FROM {t} t WHERE compte_id = %s",  # noqa: S608
+                               (compte_id,)).fetchone()["e"] for t, cle in TABLES.items()}
+        lignes["duels"] = c.execute("SELECT md5(string_agg(d::text, '|' ORDER BY id)) AS e FROM duels d WHERE createur_id = %s",
+                                    (compte_id,)).fetchone()["e"]
+    assert all(lignes.values()), f"rien à protéger dans : {[t for t, e in lignes.items() if not e]}"
+    lignes["appareils"] = [a["id"] for a in appareils.du_compte(compte_id)]
+    return lignes
 
 
 @pytest.mark.parametrize("identifiant", ["admin", "camille", "dominique"])
@@ -122,7 +149,10 @@ def test_aucune_page_ne_plante(demo, identifiant):
         for methode, chemin in parcours.routes():
             if methode != "GET" or chemin.startswith(A_PART):
                 continue
-            adresse = parcours.remplir(chemin, parcours.proprietaire(chemin, moi, autre))
-            if adresse and c.get(adresse).status_code >= 500:
+            requis = comptes.droit_requis(chemin, methode)
+            if identifiant == "dominique" and requis not in {None, *db.compte(moi)["droits"]}:
+                continue
+            adresse = _adresse(chemin, autre if identifiant == "dominique" else parcours.proprietaire(chemin, moi, autre))
+            if c.get(adresse).status_code >= 500:
                 plantees.append(adresse)
     assert not plantees, plantees

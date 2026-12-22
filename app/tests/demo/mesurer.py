@@ -2,7 +2,7 @@
 
     DATABASE_URL=postgresql://…/claunote_demo python -m tests.demo.mesurer sortie.json [--garder] [--contre avant.json]
 
-`--contre` compare avec une mesure précédente et sort en erreur si une page a ralenti de plus de 30 % (et de 15 ms).
+`--contre` compare avec une mesure précédente et sort en erreur si une page s'est dégradée (réponse, temps, requêtes, poids).
 """
 import argparse
 import gzip
@@ -14,7 +14,7 @@ import time
 
 from tests.demo import lancer
 
-EXCLUES = ("/evenements", "/raccourci/jour", "/certificat.crt", "/inbox", "/deconnexion", "/openapi.json", "/docs", "/redoc")
+EXCLUES = ("/evenements", "/raccourci/jour", "/certificat.crt", "/deconnexion", "/openapi.json", "/docs", "/redoc")
 FOIS = 5
 
 
@@ -40,14 +40,16 @@ def mesurer() -> dict[str, dict]:
                 adresse = parcours.remplir(chemin, parcours.proprietaire(chemin, 1, 2))
                 if not adresse:
                     continue
-                durees = []
+                durees, comptees = [], []
                 premiere = c.get(adresse)   # caches chauds : on mesure une visite ordinaire
                 for _ in range(FOIS):
                     requetes, debut = 0, time.perf_counter()
                     r = c.get(adresse)
                     durees.append((time.perf_counter() - debut) * 1000)
+                    comptees.append(requetes)
                 resultats[chemin] = {"statut": premiere.status_code, "ms": round(statistics.median(durees), 1),
-                                     "requetes": requetes, "octets": len(r.content),
+                                     "requetes": min(comptees),  # sans les caches qui expirent en route
+                                     "octets": len(r.content),
                                      "compresse": len(gzip.compress(r.content, 5))}
     finally:
         psycopg.Cursor.execute = origine
@@ -55,8 +57,19 @@ def mesurer() -> dict[str, dict]:
 
 
 def comparer(avant: dict, apres: dict) -> list[str]:
-    return [f"{k} : {avant[k]['ms']} → {v['ms']} ms" for k, v in apres.items()
-            if k in avant and v["ms"] > avant[k]["ms"] * 1.3 and v["ms"] - avant[k]["ms"] > 15]
+    """Ce qui s'est dégradé : page disparue ou en erreur, plus lente, plus de requêtes, plus lourde."""
+    pires = [f"{k} : disparue" for k in avant.keys() - apres.keys()]
+    for k in sorted(avant.keys() & apres.keys()):
+        a, b = avant[k], apres[k]
+        if b["statut"] != a["statut"]:
+            pires.append(f"{k} : réponse {a['statut']} → {b['statut']}")
+        if b["ms"] > a["ms"] * 1.3 and b["ms"] - a["ms"] > 15:
+            pires.append(f"{k} : {a['ms']} → {b['ms']} ms")
+        if b["requetes"] > a["requetes"] + 3:
+            pires.append(f"{k} : {a['requetes']} → {b['requetes']} requêtes")
+        if b["compresse"] > a["compresse"] * 1.1 + 1024:
+            pires.append(f"{k} : {a['compresse'] // 1024} → {b['compresse'] // 1024} Ko compressés")
+    return pires
 
 
 if __name__ == "__main__":
@@ -79,6 +92,6 @@ if __name__ == "__main__":
               f"{v['statut']}  {chemin}")
     if a.contre:
         with open(a.contre) as f:
-            lentes = comparer(json.load(f), r)
-        print("\n".join(lentes) or "Aucune page plus lente.")
-        sys.exit(bool(lentes))
+            pires = comparer(json.load(f), r)
+        print("\n".join(pires) or "Aucune page dégradée.")
+        sys.exit(bool(pires))

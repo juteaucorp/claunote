@@ -37,7 +37,7 @@ from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_cou
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
                       stockage_local, tags, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
-from claunote.kdrive import KDrive, KDriveIndisponible
+from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
 
 INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID", "0"))
@@ -239,7 +239,7 @@ def _sous_verrou(request: Request, compte: dict) -> bool:
     if not verrou.ACTIF or not comptes.est_admin(compte):
         return False
     # Toute route réservée à l'admin (droit « admin » dans comptes.PAGES) passe aussi sous cadenas, même hors des
-    # pages listées dans verrou.py : avant, « Réessayer » (/claude/reessayer), /scan, /inbox ou /actualites/defaut
+    # pages listées dans verrou.py : avant, « Réessayer » (/claude/reessayer), /scan ou /actualites/defaut
     # passaient cadenas fermé
     if not verrou.protege(chemin) and comptes.droit_requis(chemin, request.method) != "admin":
         return False
@@ -554,12 +554,10 @@ def kdrive_indisponible(request: Request, e: KDriveIndisponible):
                         status_code=503)
 
 
-@app.exception_handler(httpx.HTTPStatusError)
-def fichier_introuvable(request: Request, e: httpx.HTTPStatusError):
+@app.exception_handler(FichierDisparu)
+def fichier_disparu(request: Request, e: FichierDisparu):
     """Fichier supprimé ou déplacé à la main (kDrive ou VM) alors que Claunote le connaît encore : on le dit, au lieu
-    d'une erreur du serveur. Toute autre réponse inattendue reste une vraie erreur (page Serveur › Erreurs)."""
-    if e.response.status_code not in (404, 410):
-        raise e
+    d'une erreur du serveur. Levée seulement en ouvrant un document (_servir) : un dossier introuvable reste une panne."""
     texte = "Ce fichier n'est plus à sa place : il a été supprimé ou déplacé en dehors de Claunote."
     if request.headers.get("HX-Request") or request.query_params.get("paquet"):
         return JSONResponse({"erreur": texte}, status_code=404)
@@ -1086,6 +1084,15 @@ def genre_apercu(nom: str | None) -> str | None:
 
 def _servir(kdrive_id: int, nom: str) -> FileResponse:
     """Affiché dans le navigateur s'il sait le lire ; sinon téléchargé (jamais ouvert de force dans la page)."""
+    try:
+        return _reponse_fichier(kdrive_id, nom)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code in (404, 410):
+            raise FichierDisparu(nom) from e
+        raise
+
+
+def _reponse_fichier(kdrive_id: int, nom: str) -> FileResponse:
     kd = KDrive.from_env()
     media = mimetypes.guess_type(nom)[0] or "application/octet-stream"
     if genre_apercu(nom) == "texte":
@@ -1096,7 +1103,11 @@ def _servir(kdrive_id: int, nom: str) -> FileResponse:
         # « kDrive seul » : un cours déjà ouvert est relu sur la VM (kDrive vérifie seulement qu'il n'a pas changé)
         return FileResponse(kdrive_seul.en_cache(kd, kdrive_id, nom), **disposition)
     tmp = Path(tempfile.mkdtemp())
-    chemin = kd.download(kdrive_id, tmp / PurePosixPath(nom).name)
+    try:
+        chemin = kd.download(kdrive_id, tmp / PurePosixPath(nom).name)
+    except BaseException:   # rien à servir : le dossier temporaire ne doit pas s'accumuler
+        _nettoyer(tmp)
+        raise
     return FileResponse(chemin, **disposition, background=BackgroundTask(lambda: _nettoyer(tmp)))
 
 

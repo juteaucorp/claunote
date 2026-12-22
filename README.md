@@ -14,7 +14,7 @@ plus a news feed sorted for you. Self-hosted on your own server.**
 [![Python 3.15](https://img.shields.io/badge/python-3.15-3776ab?logo=python&logoColor=white)](app/Dockerfile)
 [![Node 26 LTS](https://img.shields.io/badge/node-26_LTS-5fa04e?logo=nodedotjs&logoColor=white)](pronote/Dockerfile)
 [![Docker Compose](https://img.shields.io/badge/docker-compose-2496ed?logo=docker&logoColor=white)](docker-compose.yml)
-[![Claude](https://img.shields.io/badge/AI-Claude_Opus_5.5-d97757)](https://claude.ai)
+[![Claude](https://img.shields.io/badge/AI-Claude_Opus_5.6-d97757)](https://claude.ai)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-yes-111)](docs/installation.md)
 
 **English** · [Français](README.fr.md)
@@ -75,7 +75,7 @@ read what matters.
 
 | | |
 | --- | --- |
-| 🗞️ **Today's essentials** | **The 3 to 5 stories of the moment, one sentence each**, with sources, "to do" items and links to your classes. Written by **Claude Opus 5.5**. |
+| 🗞️ **Today's essentials** | **The 3 to 5 stories of the moment, one sentence each**, with sources, "to do" items and links to your classes. Written by **Claude Opus 5.6**. |
 | 🔔 **Daily notification** | Once a day, **at the time you usually read** (learned over 4 weeks). Fixed time or off, if you prefer. |
 | 🚨 **Rare alerts** | Only **serious** events ring right away: confirmed data leak, actively exploited critical flaw, major outage. **Once per event**. |
 | 🧩 **One story = one card** | The same event covered by 3 sites becomes **a single card**. Ad-free reader mode, full-text search, filters. |
@@ -147,7 +147,7 @@ flowchart LR
 ```
 
 **Local first**: reading, filing and chat run on the server's CPU. Claude steps in when the local model is
-unsure, for content creation (Opus 5.5) and to spot-check 1 file in 10. More diagrams:
+unsure, for content creation (Opus 5.6) and to spot-check 1 file in 10. More diagrams:
 **[docs/schemas.md](docs/schemas.md)** (French).
 
 ## Screenshots

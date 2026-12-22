@@ -64,7 +64,7 @@ def test_admin_reessayer_demande_le_cadenas(verrouille, en_pause):
     assert r.status_code == 200 and db.etat_valeur("claude_sonde") == "oui"
 
 
-@pytest.mark.parametrize("methode, chemin", [("post", "/scan"), ("get", "/inbox"), ("post", "/actualites/defaut")])
+@pytest.mark.parametrize("methode, chemin", [("post", "/scan"), ("post", "/actualites/defaut")])
 def test_admin_actions_hors_pages_sous_cadenas(verrouille, methode, chemin):
     r = getattr(verrouille, methode)(chemin, headers={"HX-Request": "true"})
     assert r.status_code == 403 and r.headers["HX-Redirect"].startswith("/verrou?suite=")

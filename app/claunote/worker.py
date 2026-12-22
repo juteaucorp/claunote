@@ -1615,7 +1615,7 @@ def revisions_en_attente(kd: KDrive):
         if ARRET.is_set() or not CLAUDE.disponible():
             return
         if attend_opus(rev["genre"]):
-            continue  # création de contenu : elle attend Opus 5.5, le reste du worker continue
+            continue  # création de contenu : elle attend Opus 5.6, le reste du worker continue
         with comptes.pour(rev.get("compte_id")):
             if not agent.forfait_autorise() and not demandes_ia.accordee(rev):
                 if not comptes.peut_demander_claude(rev.get("compte_id")):   # forfait « Aucun »
@@ -1716,7 +1716,7 @@ def partages_du_compte(compte_id: int | None):
 
 
 def attend_opus(tache: str) -> bool:
-    """Vrai si cette création doit attendre Opus 5.5, en pause jusqu'à son heure de reprise."""
+    """Vrai si cette création doit attendre Opus 5.6, en pause jusqu'à son heure de reprise."""
     return modeles.obligatoire(tache) and modeles.attente_opus() is not None
 
 
@@ -1726,7 +1726,7 @@ def opus_en_pause(e):
     if reprise is None or reprise <= modeles._maintenant():
         reprise = modeles._maintenant() + dt.timedelta(hours=1)
     modeles.marquer_indisponible("opus", reprise, "limite d'usage atteinte")
-    log(f"Opus 5.5 en pause jusqu'à {reprise.astimezone():%H:%M} : les fiches attendent, le reste continue")
+    log(f"Opus 5.6 en pause jusqu'à {reprise.astimezone():%H:%M} : les fiches attendent, le reste continue")
 
 
 def referentiels_en_attente():

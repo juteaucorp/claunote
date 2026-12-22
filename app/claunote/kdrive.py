@@ -23,6 +23,10 @@ PAS_PARTIES = {429, 503}            # refusées avant traitement : sans risque d
 ATTENTES = (2, 8, 30)               # secondes entre deux essais
 
 
+class FichierDisparu(RuntimeError):
+    """Un fichier que Claunote connaît n'est plus dans le stockage (supprimé ou déplacé à la main)."""
+
+
 class KDriveIndisponible(Exception):
     """kDrive ne répond pas (réseau, panne Infomaniak, jeton refusé) : réessayer plus tard."""
 
