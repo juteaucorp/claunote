@@ -3942,21 +3942,23 @@ def depots_recents(limite: int) -> list[dict]:
     with connect() as c:
         return c.execute(
             _q("""SELECT p.kdrive_id, p.nom, p.le, d.id AS doc, d.statut, d.titre, d.niveau, d.matiere, d.type, d.relire,
-                      f.decision, f.sur, f.groupe,
+                      coalesce(g.decision, f.decision) AS decision, coalesce(g.sur, f.sur) AS sur, f.groupe, f.decision = 'fusionne' AS reunie,
                       EXISTS (SELECT 1 FROM sensibles s WHERE s.kdrive_id = p.kdrive_id AND s.decision = 'corbeille') AS personnel
                FROM (SELECT * FROM depots WHERE {A_MOI} AND nom IS NOT NULL AND le > now() - interval '30 days') p
                LEFT JOIN import_fichiers f ON f.kdrive_id = p.kdrive_id
-               LEFT JOIN documents d ON d.kdrive_id = CASE
-                    WHEN f.decision = 'fusionne' THEN (SELECT g.kdrive_id FROM import_fichiers g WHERE g.groupe = f.groupe
-                         AND g.compte_id = f.compte_id AND g.decision <> 'fusionne' ORDER BY g.cree_le DESC LIMIT 1)
-                    ELSE coalesce(f.principal, p.kdrive_id) END
-               WHERE (d.id IS NULL AND f.decision = 'fait' AND f.categorie = 'document') IS NOT TRUE
+               -- g : le fichier gardé à sa place (PDF réuni, autre format) ; c'est son état qui compte
+               LEFT JOIN LATERAL (SELECT x.* FROM import_fichiers x WHERE x.compte_id = f.compte_id AND CASE
+                    WHEN f.decision = 'fusionne' THEN x.groupe = f.groupe AND x.decision <> 'fusionne'
+                    ELSE x.kdrive_id = f.principal END ORDER BY x.cree_le DESC LIMIT 1) g ON true
+               LEFT JOIN documents d ON d.kdrive_id = coalesce(g.kdrive_id, f.principal, p.kdrive_id)
+               WHERE (d.id IS NULL AND ((coalesce(g.decision, f.decision) = 'fait' AND f.categorie = 'document')
+                                        OR (f.decision = 'fusionne' AND g.kdrive_id IS NULL))) IS NOT TRUE
                  AND NOT EXISTS (SELECT 1 FROM kdrive_corbeille k WHERE k.kdrive_id = p.kdrive_id)
                ORDER BY p.le DESC, p.kdrive_id DESC LIMIT %s""", A_MOI=sql.SQL(A_MOI)), (limite,)).fetchall()
 
 
 def depot_supprime(kdrive_id: int):
-    """Fichier inutile supprimé après son accord : il sort de « Mes derniers dépôts »."""
+    """Fichier supprimé (inutile, document effacé) : il sort de « Mes derniers dépôts »."""
     with sans_compte(), connect() as c:
         c.execute("UPDATE depots SET nom = NULL WHERE kdrive_id = %s", (kdrive_id,))
 

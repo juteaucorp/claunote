@@ -59,7 +59,7 @@
     <li>
       <input type="checkbox" name="ids" value="{{ d.id }}" aria-label="Sélectionner {{ d.titre or d.nom }}">
       <div class="corps">
-        <a href="/doc/{{ d.id }}" class="titre">{{ d.titre or d.nom }}</a>
+        {% if peut('bibliotheque') %}<a href="/doc/{{ d.id }}" class="titre">{{ d.titre or d.nom }}</a>{% else %}<span class="titre">{{ d.titre or d.nom }}</span>{% endif %}
         {% if d.statut != 'classe' %}<span class="pastille-etat etat-{{ d.statut }}">{{ statuts.get(d.statut, d.statut) }}</span>{% endif %}
         <div class="doux meta">
           {% if d.niveau or d.matiere or d.type %}{{ d.niveau or '?' }} · {{ d.matiere or '?' }} · {{ d.type or '?' }}{% else %}non classé{% endif %}

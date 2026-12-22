@@ -126,7 +126,7 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                   "le_txt": _quand_actu(precedente), "absent": time.time() - precedente.timestamp() > 20 * 3600}
     tendances = db.tendances() if accueil else []
     avec_cours = actualites.cours_permis()   # sans le droit « Cours » : ni « Pour tes cours », ni notions de cours
-    cours = actualites.cours_lies([a.get("notion") for a in liste]) if avec_cours else {}
+    cours = actualites.cours_lies([a.get("notion") for a in liste]) if avec_cours and comptes.peut(moi(), "bibliotheque") else {}
     aujourdhui = dt.datetime.now(pronote.PARIS).date()
     # « L'essentiel » : en haut de « Pour toi », première page seulement
     essentiel = None
@@ -167,7 +167,7 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                                               for x in essentiel["du_jour"]])
             r = essentiel.pop("a_retenir", None)
             if avec_cours and isinstance(r, dict) and r.get("notion") and r.get("texte"):
-                essentiel["a_retenir"] = {**r, "cours": actualites.cours_lies([r["notion"]]).get(r["notion"])}
+                essentiel["a_retenir"] = {**r, "cours": actualites.cours_lies([r["notion"]]).get(r["notion"]) if comptes.peut(moi(), "bibliotheque") else None}
     if depuis and essentiel:   # « Pendant ton absence » : seulement ce que « L'essentiel » ne dit pas déjà
         vus = {a["id"] for x in essentiel["points"] for a in x["articles"]}
         vus_ev = {a.get("evenement") for x in essentiel["points"] for a in x["articles"]} - {None}

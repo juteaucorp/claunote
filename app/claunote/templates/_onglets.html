@@ -2,10 +2,11 @@
 {% macro onglets(groupe, actif) -%}
 {% if groupe == 'ajouter' %}
   {% set a_importer = nb_import_a_confirmer() %}
-  {% set liste = [('deposer', '/deposer', 'Déposer', 0), ('import', '/import', 'Import de dossiers', a_importer)] %}
+  {% set liste = [('deposer', '/deposer', 'Ajouter', 0), ('import', '/import', 'Import de dossiers', a_importer)] %}
 {% elif groupe == 'ranger' %}
   {% set liste = [('verifier', '/a-verifier', 'À vérifier', nb_a_verifier()), ('organiser', '/organiser', 'Tous les documents', 0),
                   ('matieres', '/organiser/matieres', 'Matières', nb_matieres_en_double()), ('hors', '/hors-cours', 'Hors cours', 0)] %}
+  {% if not peut('bibliotheque') %}{% set liste = liste[:-1] %}{% endif %}
 {% elif groupe == 'comptes' %}
   {% set liste = [('comptes', '/comptes', 'Comptes', 0), ('demandes', '/demandes', 'Demandes IA', nb_demandes_ia())] %}
 {% elif groupe == 'serveur' %}

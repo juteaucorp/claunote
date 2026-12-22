@@ -6,7 +6,7 @@
 {% block contenu %}
 <div class="tete-cours"><h1>Cours</h1>
   {% if peut('deposer') %}<a class="bouton principal" href="/deposer">{{ icone('deposer', 18) }} Ajouter</a>{% endif %}</div>
-{% set attente = nb_a_verifier() %}
+{% set attente = nb_a_verifier() if peut('organiser') else 0 %}
 {% if attente %}
 <a class="carte accent ligne-alerte" href="/a-verifier"><strong>{{ attente }} document{{ 's' if attente > 1 }} à vérifier</strong> ›</a>
 {% endif %}
