@@ -220,8 +220,13 @@
   addEventListener("hashchange", ouvrirAncre); ouvrirAncre();
   // Onglets de l'emploi du temps : un jour à la fois (sans JavaScript, le premier jour seulement)
   for (const b of document.querySelectorAll(".edt-onglet")) {
+    b.addEventListener("keydown", (e) => {   // au clavier : ← → d'un jour à l'autre, Tab entre dans la journée
+      const tous = [...document.querySelectorAll(".edt-onglet")], i = tous.indexOf(b);
+      const vers = { ArrowLeft: tous[i - 1], ArrowRight: tous[i + 1], Home: tous[0], End: tous[tous.length - 1] }[e.key];
+      if (vers) { e.preventDefault(); vers.focus(); vers.click(); }
+    });
     b.addEventListener("click", () => {
-      for (const o of document.querySelectorAll(".edt-onglet")) o.setAttribute("aria-selected", o === b ? "true" : "false");
+      for (const o of document.querySelectorAll(".edt-onglet")) { o.setAttribute("aria-selected", o === b ? "true" : "false"); o.tabIndex = o === b ? 0 : -1; }
       for (const j of document.querySelectorAll(".edt-jour")) j.hidden = j.dataset.jour !== b.dataset.jour;
     });
   }

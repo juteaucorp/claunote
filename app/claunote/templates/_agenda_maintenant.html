@@ -19,7 +19,8 @@
           <div class="doux">{{ debut.strftime('%H:%M') }} → {{ fin.strftime('%H:%M') }}</div></div></div>
     {% elif j0 %}
       {% set cours = j0.creneaux|rejectattr('dispense')|list %}
-      {% set en_cours = (cours|selectattr('maintenant')|list or [none])[0] %}
+      {# Deux à la fois : le dernier commencé, comme « Nouvelle note » (pages/notes.py) #}
+      {% set en_cours = (cours|selectattr('maintenant')|sort(attribute='debut', reverse=true)|list or [none])[0] %}
       {% set apres = cours|selectattr('debut', 'gt', maintenant)|list %}
       {% if en_cours %}
       <div class="edt-gros">{{ icone('cours', 26) }}

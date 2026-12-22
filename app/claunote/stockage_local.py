@@ -154,11 +154,35 @@ class Local:
             with os.fdopen(fd, "wb") as f:
                 remplir(f)
             os.chmod(tmp, 0o644)
-            os.replace(tmp, cible)   # d'un coup : le worker ne lit jamais un fichier à moitié écrit
+            # D'un coup : le worker ne lit jamais un fichier à moitié écrit
+            if conflict == "version":
+                os.replace(tmp, cible)
+            else:
+                cible = self._poser_sans_ecraser(tmp, d, nom_sur(name), cible)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
         return self._info(cible)
+
+    def _poser_sans_ecraser(self, tmp: str, d: Path, nom: str, cible: Path) -> Path:
+        """Deux comptes envoient « image.jpg » au même instant : le nom libre pour l'un est pris par l'autre entre-temps.
+        Le nom est réservé par le système de fichiers (échec s'il existe), jamais remplacé."""
+        while True:
+            try:
+                os.link(tmp, cible)
+            except FileExistsError:
+                cible = self._libre(d, nom)
+                continue
+            except OSError:   # disque sans liens (partage réseau) : réservé par un fichier vide, aussitôt remplacé
+                try:
+                    os.close(os.open(cible, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+                except FileExistsError:
+                    cible = self._libre(d, nom)
+                    continue
+                os.replace(tmp, cible)
+                return cible
+            os.unlink(tmp)
+            return cible
 
     def upload(self, dir_id: int, name: str, content: bytes, conflict: str = "version") -> dict:
         return self._ecrire(dir_id, name, conflict, lambda f: f.write(content))

@@ -145,13 +145,16 @@
     a.carte:active, .grille > a:active, .lignes > li > a:active { transform: none; }
   }
 
+  {# ── L'en-tête reste collé en haut : une ancre (/agenda#ical, « Corriger ») ou un élément atteint au clavier arrive dessous, pas derrière ── #}
+  :where(main) :where([id], a, button, summary, input, select) { scroll-margin-top: calc(var(--haut-entete, 64px) + 12px); }
+
   {# ── Au doigt : 44 px à toucher partout, sans changer le dessin (la zone déborde, invisible, autour du lien) ── #}
   @media (max-width: 760px), (pointer: coarse) {
     .marque { min-height: 44px; }
     :is(.fil, .lien-archives, .titre-rubrique, .puces, .vues-notes, .resultat, .pastilles, .sommaire, .choix-systeme, .lignes .corps, .lignes .corps > strong, p.mini, p.retour) > :is(a, button),
-    .ajout-matiere { position: relative; }
+    .ajout-matiere, .poignee, main .bouton-icone, .zone-44 { position: relative; }
     :is(.fil, .lien-archives, .titre-rubrique, .puces, .vues-notes, .resultat, .pastilles, .sommaire, .choix-systeme, .lignes .corps, .lignes .corps > strong, p.mini, p.retour) > :is(a, button)::after,
-    .ajout-matiere::after { content: ""; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 100%; min-height: 44px; transform: translate(-50%, -50%); }
+    :is(.ajout-matiere, .poignee, main .bouton-icone, .zone-44)::after { content: ""; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 100%; min-height: 44px; transform: translate(-50%, -50%); }
     main summary:not(.bouton, .bouton-icone) { min-height: 44px; box-sizing: border-box; }
     main details > summary:not([class]) { padding-block: 9px; }
   }
