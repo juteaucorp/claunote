@@ -153,10 +153,23 @@ try { screen.orientation?.lock?.("portrait").catch(() => {}); } catch (e) {}
 })();
 
 // Menus « Plus » : se ferment en touchant ailleurs
+const fermerMenu = (m) => (window.fermerMenu || ((x) => { x.open = false; }))(m);   // en douceur : static/finitions.js
 document.addEventListener("click", (e) => {
   document.querySelectorAll("details[data-menu][open]").forEach((m) => {
-    if (!m.contains(e.target)) (window.fermerMenu || ((x) => { x.open = false; }))(m);   // fermerMenu : static/finitions.js
+    if (!m.contains(e.target)) fermerMenu(m);
   });
+});
+// … avec Échap (le focus revient au bouton « ••• ») et quand le focus en sort (touche Tab)
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+  document.querySelectorAll("details[data-menu][open]").forEach((m) => {
+    if (m.contains(document.activeElement)) m.querySelector("summary").focus();
+    fermerMenu(m);
+  });
+});
+document.addEventListener("focusout", (e) => {
+  const m = e.target.closest && e.target.closest("details[data-menu][open]");
+  if (m && e.relatedTarget && !m.contains(e.relatedTarget)) fermerMenu(m);
 });
 // Appli installable (PWA) : le navigateur n'accepte le service worker qu'en HTTPS ou sur localhost
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -181,6 +194,8 @@ if (DONNEES.nav) (() => {
   // Page ouverte mais personne devant (onglet oublié) : on espace, sans rien perdre au retour
   const PERIODE = 20000, LENT = 60000, TRES_LENT = 300000;
   let derniere = Date.now(), geste = Date.now(), attente = PERIODE, minuteur = null, en_cours = false;
+  let voulue = Infinity;   // relecture demandée pendant qu'une autre tourne : faite juste après, jamais oubliée
+  let manquee = false;     // relecture tombée pendant que la page était cachée : faite au retour
   // Temps réel (B8, temps_reel.py) : la base prévient quand une fiche, un quiz, une analyse… du compte change d'état ;
   // la page se met à jour tout de suite. Flux ouvert : la relecture régulière passe à 1 min (compteurs, Actualités) ;
   // flux coupé (proxy, réseau) : elle reprend toute seule son rythme de 20 s. EventSource se reconnecte seul.
@@ -222,13 +237,17 @@ if (DONNEES.nav) (() => {
                                              : c.selectedIndex !== choixParDefaut(c))
       : c.type !== "hidden" && c.type !== "file" ? c.value !== c.defaultValue : c.files && c.files.length > 0);
   };
-  const planifier = (ms) => { clearTimeout(minuteur); minuteur = setTimeout(rafraichir, ms); };
+  const planifier = (ms) => {
+    if (en_cours) { voulue = Math.min(voulue, ms); return; }
+    clearTimeout(minuteur); minuteur = setTimeout(rafraichir, ms);
+  };
   // Rechargement invisible : la page revient telle quelle, sans l'animation d'arrivée
   const sansEntree = () => { try { sessionStorage.setItem("claunote-sans-entree", "1"); } catch (_) {} };
   async function rafraichir() {
-    if (document.hidden || en_cours) return;
+    if (document.hidden) { manquee = true; return; }
+    if (en_cours) return;
     if (Date.now() - geste < 4000) { planifier(5000); return; }  // tu es en train de toucher la page
-    en_cours = true; derniere = Date.now();
+    en_cours = true; manquee = false; voulue = Infinity; derniere = Date.now();
     try {
       const r = await fetch(location.href, { credentials: "same-origin", cache: "no-store", headers: { "X-Rafraichir": "1" } });
       const type = r.headers.get("content-type") || "";
@@ -258,7 +277,8 @@ if (DONNEES.nav) (() => {
         if (mode === "recharger" || nouvelle.dataset.vivant !== mode) { sansEntree(); location.reload(); return; }
         const ouverts = [...zone.querySelectorAll("details")].map((d) => d.open);
         const y = window.scrollY;
-        if (morph) morph(zone, nouvelle, "innerHTML"); else zone.innerHTML = nouvelle.innerHTML;
+        // childNodes : avec l'élément lui-même, Idiomorph mettait le nouveau #contenu DANS l'ancien et recréait tout
+        if (morph) morph(zone, nouvelle.childNodes, "innerHTML"); else zone.innerHTML = nouvelle.innerHTML;
         zone.dataset.empreinte = nouvelle.dataset.empreinte;
         const details = zone.querySelectorAll("details");
         if (details.length === ouverts.length) details.forEach((d, i) => { d.open = ouverts[i]; });
@@ -272,10 +292,10 @@ if (DONNEES.nav) (() => {
       attente = Math.min(attente * 2, 120000);  // réseau coupé (VPN) : on espace les essais
     } finally {
       en_cours = false;
-      planifier(attente);
+      planifier(Math.min(attente, voulue));
     }
   }
-  const retour = () => { if (!document.hidden && Date.now() - derniere > 5000) planifier(300); };
+  const retour = () => { if (!document.hidden && (manquee || Date.now() - derniere > 5000)) planifier(300); };
   document.addEventListener("visibilitychange", retour);
   window.addEventListener("pageshow", (e) => { if (e.persisted) planifier(300); });
   window.addEventListener("online", () => planifier(300));
@@ -379,7 +399,7 @@ if (DONNEES.nav) (() => {
   // Suivies : en cours au dernier coup d'œil, sur cette page ou la précédente (une fin pendant un changement de page
   // garde sa coche)
   let suivies = [...new Set([...avant, ...actuelles])];
-  let minuteur = null, fin = null, en_cours = false;
+  let minuteur = null, fin = null, en_cours = false, voulue = Infinity;   // voulue : comme plus haut
   // Ce qui est en cours, en mots (« Création de la fiche « VLAN » ») : info-bulle et lecteur d'écran
   let quoi = {};
   try { quoi = JSON.parse(logo.dataset.quoi || "{}") || {}; } catch (_) {}
@@ -457,10 +477,13 @@ if (DONNEES.nav) (() => {
   lien.addEventListener("contextmenu", (e) => { if (lignes.length) e.preventDefault(); });
   lien.addEventListener("click", (e) => { if (long) { e.preventDefault(); long = false; } });
   addEventListener("scroll", () => { if (montree) placer(); }, { passive: true });
-  const planifier = (ms) => { clearTimeout(minuteur); minuteur = setTimeout(regarder, ms); };
+  const planifier = (ms) => {
+    if (en_cours) { voulue = Math.min(voulue, ms); return; }
+    clearTimeout(minuteur); minuteur = setTimeout(regarder, ms);
+  };
   async function regarder() {
     if (document.hidden || en_cours) return;
-    en_cours = true;
+    en_cours = true; voulue = Infinity;
     let attente = suivies.length ? VITE : CALME;
     try {
       const r = await fetch("/generations?suivies=" + encodeURIComponent(suivies.join(",")),
@@ -475,7 +498,7 @@ if (DONNEES.nav) (() => {
       attente = suivies.length ? VITE * 3 : CALME * 2;   // réseau coupé : on espace
     } finally {
       en_cours = false;
-      planifier(attente);
+      planifier(Math.min(attente, voulue));
     }
   }
   // Une demande vient de partir (formulaire, bouton htmx) : on regarde tout de suite après

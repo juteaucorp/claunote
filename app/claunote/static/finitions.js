@@ -199,17 +199,20 @@
     maj();
   }
 
-  // ── 10. Changement de thème (Réglages → Apparence) : le nouveau thème s'ouvre en cercle depuis le bouton ──
+  // ── 10. Changement de thème (Réglages → Apparence) : le nouveau thème s'ouvre en cercle depuis le choix ──
   const CLE_THEME = "claunote-theme-bascule";
-  document.addEventListener("submit", (e) => {
-    const f = e.target;
-    if (e.defaultPrevented || !f.matches("form[action='/reglages/apparence']")) return;
-    const b = e.submitter || f.querySelector("button");
+  // Appelée aussi par Réglages → Apparence, qui enregistre sans envoyer le formulaire (fetch, donc pas de « submit »)
+  window.retenirTheme = (b) => {
     const r = b ? b.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
     try {
       sessionStorage.setItem(CLE_THEME, JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2,
         fond: getComputedStyle(html).backgroundColor, theme: html.dataset.theme, style: html.dataset.style, saison: html.dataset.saison || "", t: Date.now() }));
     } catch (_) {}
+  };
+  document.addEventListener("submit", (e) => {
+    const f = e.target;
+    if (e.defaultPrevented || !f.matches("form[action='/reglages/apparence']")) return;
+    window.retenirTheme(e.submitter || f.querySelector("button"));
   });
   function revelerTheme() {
     let d = null;
