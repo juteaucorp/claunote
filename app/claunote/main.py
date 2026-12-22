@@ -669,6 +669,20 @@ templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 # (ChainMap) recopiée en Python à chaque include et chaque import, donc 30 fois sur une liste de 30 articles.
 _globales_jinja = templates.env.make_globals
 templates.env.make_globals = lambda d: _globales_jinja(d) if d else templates.env.globals
+_attribut_jinja = templates.env.getattr
+_METHODES_DICT = frozenset(dir(dict))
+
+
+def _attribut(obj, nom: str):
+    """`a.titre` sur une ligne de la base (dict) : la clé directement. Jinja essaie d'abord un attribut, attrape
+    l'erreur, puis lit la clé : la moitié du temps d'une longue liste. Même résultat (`.get`, `.items` restent des
+    méthodes, une clé absente reste « undefined »)."""
+    if type(obj) is dict and nom in obj and nom not in _METHODES_DICT:
+        return obj[nom]
+    return _attribut_jinja(obj, nom)
+
+
+templates.env.getattr = _attribut
 # Les modèles ne changent pas sous un site en marche (image refaite, puis redémarrage) : inutile de regarder la date du
 # fichier à chaque include. CLAUNOTE_DEV=1 : relus dès qu'ils changent (poste de développement).
 templates.env.auto_reload = os.environ.get("CLAUNOTE_DEV", "") == "1"

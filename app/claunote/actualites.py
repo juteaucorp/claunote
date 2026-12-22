@@ -1737,6 +1737,7 @@ def noter_lecture(maintenant: dt.datetime | None = None):
 
 
 VISITE_PAUSE = 20 * 60   # secondes sans venir : la visite suivante est une nouvelle visite
+VISITE_NOTEE = 30        # la même visite n'est pas réécrite en base à chaque page ouverte (à 30 s près sur 20 min)
 
 
 def visite(noter: bool = True, maintenant: float | None = None) -> dt.datetime | None:
@@ -1752,6 +1753,8 @@ def visite(noter: bool = True, maintenant: float | None = None) -> dt.datetime |
     if noter:
         if derniere and maintenant - derniere > VISITE_PAUSE:
             precedente = derniere
+        if 0 <= maintenant - derniere < VISITE_NOTEE:
+            return dt.datetime.fromtimestamp(float(precedente), dt.timezone.utc) if precedente else None
         try:
             db.etat_ecrire(cle("actualites_visite"), json.dumps({"derniere": maintenant, "precedente": precedente}))
         except Exception as e:   # « Voir en tant que » (base en lecture seule), panne : la page s'affiche quand même

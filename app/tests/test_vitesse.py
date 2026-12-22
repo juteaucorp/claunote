@@ -185,3 +185,30 @@ def test_delais_des_cartes_jamais_vues_calcules_une_fois():
     for k in [*neuves, vue, neuves[0]]:
         assert revision.delais(k, le, commun) == {n: revision.delai(k, n, le) for n in revision.NOTES}
     assert revision.delais(vue, le, commun) != commun
+
+
+def test_visite_des_actualites_pas_reecrite_a_chaque_page(monkeypatch):
+    from claunote import actualites
+    etat, ecrits = {}, []
+    monkeypatch.setattr(db, "etat_valeur", etat.get)
+    monkeypatch.setattr(db, "etat_ecrire", lambda c, v: (ecrits.append(v), etat.__setitem__(c, v)))
+    t = 1_790_000_000.0
+    assert actualites.visite(maintenant=t) is None and len(ecrits) == 1
+    assert actualites.visite(maintenant=t + 10) is None and len(ecrits) == 1   # même visite, rien à noter
+    assert actualites.visite(maintenant=t + 60) is None and len(ecrits) == 2
+    suite = t + 60 + actualites.VISITE_PAUSE + 1
+    assert actualites.visite(maintenant=suite).timestamp() == t + 60 and len(ecrits) == 3   # nouvelle visite
+    assert actualites.visite(maintenant=suite + 5).timestamp() == t + 60 and len(ecrits) == 3
+
+
+def test_attributs_des_modeles_comme_jinja():
+    """Le raccourci pour les lignes de la base rend exactement ce que Jinja rendait."""
+    from claunote.main import _attribut_jinja, templates
+    from jinja2 import Undefined
+    lu = templates.env.getattr
+    ligne = {"titre": "VLAN", "items": 3, "vide": None}
+    assert lu(ligne, "titre") == "VLAN" and lu(ligne, "vide") is None
+    assert lu(ligne, "items") == _attribut_jinja(ligne, "items") != 3   # la méthode gagne, comme avant
+    assert isinstance(lu(ligne, "absent"), Undefined) and lu("abc", "upper")() == "ABC"
+    rendu = templates.env.from_string("{{ a.titre }}{{ a.absent }}{% for k, v in a.items() %}{{ k }}{% endfor %}")
+    assert rendu.render(a={"titre": "x", "b": 1}) == "xtitreb"
