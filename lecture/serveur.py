@@ -97,7 +97,9 @@ def _charger(nom: str):
                 options.accelerator_options = AcceleratorOptions(num_threads=THREADS, device="cpu")
             except Exception as e:
                 print(f"Docling : cœurs non réglés ({e})", flush=True)
-            _modeles[nom] = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
+            _modeles[nom] = DocumentConverter(
+                allowed_formats=[InputFormat.PDF],   # un « .pdf » qui contient autre chose (HTML, XML…) est refusé
+                format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
         elif nom == "formules":
             _torch()
             _modeles[nom] = LecteurFormules()
@@ -110,6 +112,8 @@ def _charger(nom: str):
 
 
 MODELE_FORMULES = "docling-project/CodeFormulaV2"   # 0,3 G paramètres, licence CDLA permissive 2.0
+# Version figée (22/12/2026) : un dépôt Hugging Face modifié ou piraté ne change pas le modèle chargé ici
+VERSION_FORMULES = "ecedbe111d15c2dc60bfd4a823cbe80127b58af4"
 
 
 class LecteurFormules:
@@ -120,9 +124,9 @@ class LecteurFormules:
     def __init__(self):
         from docling.models.utils.hf_model_download import download_hf_model
         from transformers import AutoModelForImageTextToText, AutoProcessor
-        dossier = download_hf_model(repo_id=MODELE_FORMULES, revision="main")
+        dossier = download_hf_model(repo_id=MODELE_FORMULES, revision=VERSION_FORMULES)
         self.processeur = AutoProcessor.from_pretrained(dossier)
-        self.modele = AutoModelForImageTextToText.from_pretrained(dossier, device_map="cpu")
+        self.modele = AutoModelForImageTextToText.from_pretrained(dossier, device_map="cpu", use_safetensors=True)   # jamais de pickle
         self.modele.eval()
 
     def __call__(self, image) -> str:

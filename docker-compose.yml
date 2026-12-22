@@ -140,6 +140,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db/${POSTGRES_DB}
       CACHE_DIR: /cache
+      GITHUB_TOKEN: ""   # jeton du dépôt : pour le service maj seulement (il le lit dans .env)
       # Par Internet, les requêtes arrivent du relais (devant cloudflared) : lui seul peut porter les en-têtes cf-*
       CLAUNOTE_CLOUDFLARED: ${CLAUNOTE_CLOUDFLARED:-relais}
     ports:
@@ -236,6 +237,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db/${POSTGRES_DB}
       CACHE_DIR: /cache
+      GITHUB_TOKEN: ""   # jeton du dépôt : pour le service maj seulement (il le lit dans .env)
       FLARESOLVERR_URL: http://flaresolverr:8191/v1   # profil « downdetector » (facultatif)
     volumes:
       - cache:/cache   # copies locales des scans en cours de traitement (+ cache borné des fichiers kDrive)

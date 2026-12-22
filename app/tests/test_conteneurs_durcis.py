@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -107,6 +108,53 @@ def test_permissions_avant_les_services_sans_root():
     assert "umask 002" in SERVICES["worker"]
     for chemin in ("/cache", "/secrets", "/jeton", "/maj", "/tunnel", "/fichiers"):
         assert chemin in script and f":{chemin}" in SERVICES["permissions"]
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="chown demande root")
+def test_maj_au_service_maj_seulement(tmp_path):
+    """Le site écrit dans /maj, mais ne peut ni échanger un fichier ou un dossier du service maj (root, socket Docker)
+    contre un lien, ni changer les versions en service, ni lire les copies de la base. Ses demandes marchent toujours."""
+    for d in [tmp_path, *tmp_path.parents]:   # l'utilisateur du site doit pouvoir y entrer
+        if d.stat().st_uid == 0 and d != d.parent:
+            d.chmod(d.stat().st_mode | 0o011)
+    dossier = tmp_path / "maj"
+    (dossier / "construit").mkdir(parents=True)
+    (dossier / "sauvegardes").mkdir()
+    for f in ("etat.json", "construit/web", "sauvegardes/avant-1234567.dump", "tunnel_actif", "conversion.log"):
+        (dossier / f).write_text("avant")
+    for f in [dossier, *dossier.rglob("*")]:   # l'état laissé par les versions d'avant : tout au site
+        os.chown(f, 10001, 0)
+        f.chmod(0o775 if f.is_dir() else 0o664)
+    script = (RACINE / "infra" / "permissions.sh").read_text().replace("/maj", str(dossier))
+    for d in ("/cache", "/secrets", "/jeton", "/tunnel", "/fichiers", "/modeles"):
+        script = script.replace(f" {d}", f" {tmp_path}/absent")
+    for _ in range(2):   # rejouable
+        subprocess.run(["sh", "-c", script], check=True, capture_output=True)
+    (dossier / ".ecriture.abc").mkdir(mode=0o700)   # le dossier provisoire de sur()
+
+    def site(commande: str) -> bool:
+        return subprocess.run(["sh", "-c", commande], cwd=dossier, user=10001, group=0, extra_groups=[],
+                              capture_output=True).returncode == 0
+    for interdit in ("mv .ecriture.abc vole", "mv etat.json vole", "rm -f etat.json", "echo x > construit/web", "rm -f construit/web",
+                     "mv construit vole", "mv sauvegardes vole", "cat sauvegardes/*.dump", "chmod 777 ."):
+        assert not site(interdit), interdit
+    for permis in ("cat etat.json construit/web conversion.log", "echo verifier > demande.tmp && mv demande.tmp demande", "rm tunnel_actif",
+                   "echo oui > tunnel_actif"):
+        assert site(permis), permis
+    (dossier / "demande").unlink()   # root retire la demande une fois lue
+    assert (dossier / "conversion.log").stat().st_uid == 999   # le service conversion peut remplacer son compte rendu
+
+
+def test_jeton_github_au_service_maj_seulement():
+    for nom in ("web", "worker"):   # env_file leur donne tout .env ; ce jeton-là ne leur sert à rien
+        assert 'GITHUB_TOKEN: ""' in SERVICES[nom], nom
+
+
+def test_modeles_du_service_lecture_figes():
+    serveur = (RACINE / "lecture" / "serveur.py").read_text()
+    assert re.search(r'VERSION_FORMULES = "[0-9a-f]{40}"', serveur) and "revision=VERSION_FORMULES" in serveur
+    assert "use_safetensors=True" in serveur and "trust_remote_code" not in serveur
+    assert "allowed_formats=[InputFormat.PDF]" in serveur
 
 
 def test_conversion_de_la_base_sans_droits_ni_ecriture_sur_l_ancienne():
