@@ -1,5 +1,6 @@
 import contextvars
 from contextlib import nullcontext
+import functools
 import hashlib
 import datetime as dt
 import html
@@ -156,8 +157,19 @@ async def _servir_compte(request: Request, call_next, compte: dict, droit: str |
     return templates.TemplateResponse(request, "refuse.html", {"droit": comptes.DROITS.get(droit)}, status_code=403)
 
 
+# Les contrôles de chaque requête (connexion, appareil, pays, CSRF, en-têtes…) sont des étages, le dernier déclaré étant
+# le premier exécuté, comme avec @app.middleware("http"). Un seul middleware les appelle l'un dans l'autre (tous_les_etages,
+# plus bas) : posés chacun comme middleware, Starlette recopiait la réponse neuf fois, par neuf tâches (~2 ms par requête).
+ETAGES: list = []
+
+
+def etage(f):
+    ETAGES.append(f)
+    return f
+
+
 # Déclaré avant exiger_connexion, donc appelé APRÈS lui : le compte est déjà connu (voir mesure.py)
-@app.middleware("http")
+@etage
 async def profiler_page(request: Request, call_next):
     compte = getattr(request.state, "compte", None)
     if not mesure.demande(request) or not comptes.est_admin(compte) \
@@ -166,7 +178,7 @@ async def profiler_page(request: Request, call_next):
     return HTMLResponse(await mesure.mesurer(request, call_next), headers={"Cache-Control": "no-store"})
 
 
-@app.middleware("http")
+@etage
 async def exiger_connexion(request: Request, call_next):
     chemin = request.url.path
     compte = _session(request)
@@ -322,7 +334,7 @@ def _passe_sans_appareil(request: Request) -> bool:
 
 
 # Déclaré après exiger_connexion, donc exécuté avant : par Internet, l'appareil passe avant le mot de passe
-@app.middleware("http")
+@etage
 async def appareil_approuve(request: Request, call_next):
     """Par Cloudflare Tunnel, seuls les appareils approuvés atteignent le site (voir appareils.py)."""
     chemin = request.url.path
@@ -341,7 +353,7 @@ async def appareil_approuve(request: Request, call_next):
 
 
 # Avant les appareils : par Internet, un pays non autorisé ou une adresse bannie ne voit rien du tout
-@app.middleware("http")
+@etage
 async def garde_internet(request: Request, call_next):
     if appareils.cloudflared_sans_entete(request):
         return Response("accès refusé", status_code=403)
@@ -393,7 +405,7 @@ def _meme_origine(request: Request) -> bool:
     return True   # ni Origin ni Sec-Fetch-Site : pas un navigateur (curl…), donc pas une attaque CSRF
 
 
-@app.middleware("http")
+@etage
 async def anti_csrf(request: Request, call_next):
     if request.method not in METHODES_SURES and not _meme_origine(request):
         securite.noter("csrf", request, f"{request.method} {request.url.path} depuis "
@@ -424,7 +436,7 @@ def _corps_public_refuse(request: Request) -> Response | None:
     return Response("formulaire trop gros", status_code=413) if trop else None
 
 
-@app.middleware("http")
+@etage
 async def borne_corps_public(request: Request, call_next):
     return _corps_public_refuse(request) or await call_next(request)
 
@@ -448,7 +460,7 @@ EN_TETES = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff",
 
 
 # Déclaré en dernier, donc exécuté en premier : en-têtes sur toutes les réponses, même les refus
-@app.middleware("http")
+@etage
 async def en_tetes_securite(request: Request, call_next):
     try:
         r = await call_next(request)
@@ -497,7 +509,7 @@ def _fait(reponse: Response, texte: str, annuler: str | None = None) -> Response
     return reponse
 
 
-@app.middleware("http")
+@etage
 async def message_apres_action(request: Request, call_next):
     reponse = await call_next(request)
     if (request.method == "POST" and reponse.status_code == 303 and "hx-request" not in request.headers
@@ -517,7 +529,7 @@ async def message_apres_action(request: Request, call_next):
 CHRONO = sante.Chrono()
 
 
-@app.middleware("http")
+@etage
 async def chronometrer(request: Request, call_next):
     debut = time.perf_counter()
     reponse = await call_next(request)
@@ -526,6 +538,14 @@ async def chronometrer(request: Request, call_next):
         route = request.scope.get("route")
         CHRONO.noter(getattr(route, "path", None) or chemin, (time.perf_counter() - debut) * 1000)
     return reponse
+
+
+@app.middleware("http")
+async def tous_les_etages(request: Request, call_next):
+    suivant = call_next
+    for f in ETAGES:   # le premier déclaré est le plus près de la page
+        suivant = functools.partial(f, call_next=suivant)
+    return await suivant(request)
 
 
 # Compression des réponses (HTML, JSON, CSS, JS, SVG) : par le tunnel Cloudflare, elles sortaient de la VM sans

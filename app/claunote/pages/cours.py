@@ -15,7 +15,7 @@ from claunote import agent, anki, comptes, db, kdrive_seul, main, notes, notions
 from claunote.agent import NIVEAUX, TYPES
 from claunote.kdrive import KDrive, ou_disparu
 
-from claunote.main import (NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_citees, _page_carte_mentale, _pdf, _servir, _suite_sure, _supprimer, _visibilite, app, avec_sources, genre_apercu, message_visibilite, moi, rendu_markdown, rendu_note, templates)
+from claunote.main import (NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_citees, _page_carte_mentale, _pdf, _servir, _suite_sure, _supprimer, _visibilite, app, avec_sources, genre_apercu, message_visibilite, moi, rendu_markdown, rendu_note, precharger_pastilles, templates)
 
 
 @app.get("/bibliotheque/carte", response_class=HTMLResponse)
@@ -26,6 +26,7 @@ def page_carte_notions(request: Request):
 
 @app.get("/bibliotheque", response_class=HTMLResponse)
 def bibliotheque(request: Request):
+    precharger_pastilles()   # la page demande aussi une partie des compteurs du menu
     arbre = defaultdict(lambda: defaultdict(list))
     for r in db.bibliotheque():
         arbre[r["niveau"]][r["matiere"]].append(r)

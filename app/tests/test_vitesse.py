@@ -99,3 +99,88 @@ def test_memoire_rend_des_copies_et_vieillit(compteur, monkeypatch):
     (db._q("UPDATE t SET {}".replace("{}", "{a} = 1"), a=db.sql.Identifier("a")), False)])
 def test_ecriture_reconnue(requete, simple):
     assert db._lecture_simple(requete) is simple
+
+
+# --- Étages de contrôle des requêtes ----------------------------------------------------------------------------
+
+def test_etages_de_controle_dans_l_ordre():
+    """Du plus près de la page au plus à l'extérieur ; un seul middleware les appelle tous, sous la compression."""
+    assert [f.__name__ for f in main.ETAGES] == [
+        "profiler_page", "exiger_connexion", "appareil_approuve", "garde_internet", "anti_csrf", "borne_corps_public",
+        "en_tetes_securite", "message_apres_action", "chronometrer"]
+    assert len(main.app.user_middleware) == 2 and main.app.user_middleware[0].cls.__name__ == "GZipMiddleware"
+
+
+# --- Rendus gardés (rendus.py) -------------------------------------------------------------------------------------
+
+def test_garde_bornee_et_par_contenu_exact():
+    from claunote import rendus
+    faits = []
+
+    @rendus.garde(10_000)
+    def majuscules(t):
+        faits.append(t)
+        return t.upper()
+    assert majuscules("a") == majuscules("a") == "A" and faits == ["a"]
+    assert majuscules("a ") == "A " and faits == ["a", "a "]   # un caractère de plus : un autre rendu
+    for i in range(200):
+        majuscules(f"texte {i}")
+    assert majuscules.garde.octets <= 10_000 and len(majuscules.garde._d) < 200
+    majuscules("a")
+    assert faits[-1] == "a"   # chassé par les suivants : refait
+    majuscules("x" * 5000)
+    majuscules("x" * 5000)
+    assert faits[-2:] == ["x" * 5000] * 2   # trop gros pour la place : jamais gardé
+
+
+def test_pdf_garde_par_contenu(monkeypatch):
+    from claunote import pdf
+    n = {"id": 1, "compte_id": 1, "titre": "VLAN", "contenu": "Un **VLAN**", "matiere": "Réseaux", "niveau": "BTS2"}
+    un = pdf.note_pdf(n)
+    faits = []
+    import weasyprint
+    vrai = weasyprint.HTML.write_pdf
+    monkeypatch.setattr(weasyprint.HTML, "write_pdf", lambda self, *a, **k: faits.append(1) or vrai(self, *a, **k))
+    assert pdf.note_pdf(dict(n)) == un and not faits
+    # Le même texte chez un autre compte donne le même PDF ; une virgule de plus en donne un autre, tout de suite
+    autre = pdf.note_pdf({**n, "contenu": "Un **VLAN**,"})
+    assert autre != un and len(faits) == 1
+    assert pdf.note_pdf({**n, "titre": "VLAN 2"}) not in (un, autre) and len(faits) == 2
+
+
+def test_pdf_verifie_les_droits_avant(client, monkeypatch):
+    """Le PDF gardé ne court-circuite pas la page : l'élément est relu (et refusé) à chaque demande."""
+    note = {"id": 7, "compte_id": 1, "titre": "Secret", "contenu": "abc", "matiere": None, "niveau": None, "public": False,
+            "document_id": None, "archive_le": None, "genre": "note"}
+    monkeypatch.setattr(db, "note", lambda i: dict(note) if i == 7 else None)
+    assert client.get("/notes/7/pdf").status_code == 200
+    monkeypatch.setattr(db, "note", lambda i: None)   # supprimée, ou plus à lui
+    assert client.get("/notes/7/pdf").status_code == 404
+
+
+def test_paquet_anki_refait_si_une_carte_change(monkeypatch):
+    from claunote import anki
+    faits = []
+    vrai = anki.exporter
+    monkeypatch.setattr(anki, "exporter", lambda d: faits.append(1) or vrai(d))
+    c = {"id": 1, "recto": "VLAN ?", "verso": "Réseau virtuel", "source": "D1"}
+    un = anki.fichier([(3, "Réseaux", [c], {"D1": "Cours"})])
+    assert anki.fichier([(3, "Réseaux", [dict(c)], {"D1": "Cours"})]) is un and len(faits) == 1
+    for change in ([(3, "Réseaux", [{**c, "verso": "Autre"}], {"D1": "Cours"})], [(3, "Réseaux", [c], {"D1": "Cours 2"})],
+                   [(3, "Réseaux 2", [c], {"D1": "Cours"})], [(3, "Réseaux", [{**c, "id": 2}], {"D1": "Cours"})]):
+        avant = len(faits)
+        anki.fichier(change)
+        assert len(faits) == avant + 1
+
+
+def test_delais_des_cartes_jamais_vues_calcules_une_fois():
+    import datetime as dt
+
+    from claunote import revision
+    le = dt.datetime(2026, 12, 22, 10, tzinfo=dt.timezone.utc)
+    neuves = [{"id": i, "fsrs": None, "repetitions": 0, "vue_le": None} for i in (1, 2)]
+    vue = {"id": 3, **revision.repetition(neuves[0], 5, le - dt.timedelta(days=20), hasard=False)}
+    commun = {}
+    for k in [*neuves, vue, neuves[0]]:
+        assert revision.delais(k, le, commun) == {n: revision.delai(k, n, le) for n in revision.NOTES}
+    assert revision.delais(vue, le, commun) != commun

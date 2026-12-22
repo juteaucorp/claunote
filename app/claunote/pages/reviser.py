@@ -21,7 +21,7 @@ from claunote import anki, archivage, autres_matieres, comptes, controle_pret, d
 from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVEAUX
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
-from claunote.main import (MAX_PIECE, MAX_PIECES, _claude_en_pause, _sans_erreur, _fait, _heure_fr, _instant, _notes_citees, _page_carte_mentale, _pdf, _rang_niveau, _suite_sure, _visibilite, apercu_en_cours, app, avec_sources, etat_service, lien_source, matiere_lisible, moi, rendu_markdown, templates)
+from claunote.main import (MAX_PIECE, MAX_PIECES, _claude_en_pause, _sans_erreur, _fait, _heure_fr, _instant, _notes_citees, _page_carte_mentale, _pdf, _rang_niveau, _suite_sure, _visibilite, apercu_en_cours, app, avec_sources, etat_service, lien_source, matiere_lisible, moi, precharger_pastilles, rendu_markdown, templates)
 
 
 HISTORIQUE_PAR_PAGE = 20
@@ -57,6 +57,7 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
         params = {k: v for k, v in {"sujet": sujet, "matiere": matiere, "date_eval": date_eval,
                                      "genre": genre}.items() if v}
         return RedirectResponse(f"/reviser/nouvelle?{urlencode(params)}", status_code=303)
+    precharger_pastilles()   # la page demande aussi une partie des compteurs du menu
     page = max(page, 1)
     lignes, total = db.historique(filtre if filtre in revision.GENRES else "", m, q, HISTORIQUE_PAR_PAGE,
                                   (page - 1) * HISTORIQUE_PAR_PAGE)

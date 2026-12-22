@@ -16,7 +16,7 @@ def _une_a_une(k: int, nouvelles: int | None) -> dict:
     return {"cartes": db.nb_cartes_a_revoir(nouvelles_max=nouvelles), "cours": db.nb_documents(),
             "verifier": db.nb_a_verifier(), "imports": db.nb_import_a_confirmer(), "plusieurs": db.plusieurs_comptes(),
             "generations": db.generations(k), "alertes": db.alertes_a_montrer(),
-            "securite": db.securite_nb_alertes_depuis(None), "demandes": db.nb_demandes_ia()}
+            "duels": db.nb_duels_a_jouer(k), "securite": db.securite_nb_alertes_depuis(None), "demandes": db.nb_demandes_ia()}
 
 
 def _semer_des_ecarts():
@@ -46,6 +46,11 @@ def test_pastilles_ensemble_comme_une_a_une(demo, nouvelles, tout_voir):  # noqa
                 assert _une_a_une(k, nouvelles) == attendu
             assert {"nb_cartes_a_revoir", "nb_documents", "nb_a_verifier", "nb_demandes_ia", "generations"} <= posees
             vues.append(attendu)
+            with db.partages():   # pages « Partagés » : le contexte change les compteurs, ensemble comme un par un
+                attendu = _une_a_une(k, nouvelles)
+                with db.memoire_requete():
+                    db.precharger_pastilles(k, nouvelles, True, None)
+                    assert _une_a_une(k, nouvelles) == attendu
     assert vues[0]["verifier"] >= 3 and vues[1]["verifier"] not in (0, vues[0]["verifier"]) and vues[0]["generations"]["actives"]
     assert len(vues[0]["alertes"]) == (0 if tout_voir else 2) and vues[0]["demandes"] and vues[0]["securite"]
 
@@ -94,3 +99,15 @@ def test_une_action_se_voit_des_la_page_suivante(demo):  # noqa: F811
         with db.pour_compte(1):
             n = db.nb_a_verifier()
         assert _pastille_ranger(apres) != _pastille_ranger(avant) and f">{n}<" in _pastille_ranger(apres)
+
+
+def test_total_de_l_historique(demo):  # noqa: F811
+    """Le total n'est plus compté quand la dernière page le donne : mêmes chiffres à toutes les pages."""
+    with db.pour_compte(1):
+        tout, total = db.historique(limite=1000)
+        assert len(tout) == total > 3
+        for limite in (2, 3, total, total + 1):
+            for decalage in range(0, total + 2 * limite, limite):
+                lignes, n = db.historique(limite=limite, decalage=decalage)
+                assert n == total and lignes == tout[decalage:decalage + limite], (limite, decalage)
+        assert db.historique(matiere="aucune de ce nom") == ([], 0)

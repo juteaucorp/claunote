@@ -1044,13 +1044,15 @@ def historique(genre: str = "", matiere: str = "", q: str = "", limite: int = 20
                     "AND (%(q)s = '' OR r.sujet ILIKE '%%' || %(q)s || '%%' OR k.titre ILIKE '%%' || %(q)s || '%%')")
     p = {"genre": genre, "matiere": matiere, "q": q.strip(), "limite": limite, "decalage": decalage}
     with connect() as c:
-        total = c.execute(_q("SELECT count(*) AS n FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id "
-                             "{where}", where=where), p).fetchone()["n"]
         lignes = c.execute(
             _q("""SELECT r.id, r.genre, r.sujet, r.statut, r.date_eval, r.cree_le, r.niveau, r.matiere, r.fait_le,
                        r.score, r.campagne_id, k.titre AS campagne_titre
                 FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id {where}
                 ORDER BY r.cree_le DESC, r.id DESC LIMIT %(limite)s OFFSET %(decalage)s""", where=where), p).fetchall()
+        if (lignes or not decalage) and len(lignes) < limite:   # dernière page : le total est connu sans compter
+            return lignes, decalage + len(lignes)
+        total = c.execute(_q("SELECT count(*) AS n FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id "
+                             "{where}", where=where), p).fetchone()["n"]
     return lignes, total
 
 
@@ -4349,9 +4351,11 @@ def precharger_pastilles(compte_id: int, nouvelles_max: int | None = None, admin
                          alertes_depuis: str | None = None):
     """Les compteurs du menu en une requête (deux pour l'admin) au lieu d'une chacun : posés dans la mémoire de la
     requête, où nb_a_verifier(), nb_documents()… les trouvent. Rien n'est gardé après la page : jamais un compteur
-    périmé. Sans mémoire de requête (worker, tests d'une fonction), rien n'est lu."""
-    ctx = _compte.get()
-    if _memoire_vive() is None or not ctx:
+    périmé. Une page qui s'en sert aussi (Réviser, Cours) appelle au début ; le menu ne relit alors que si elle a écrit.
+    Sans mémoire de requête (worker, tests d'une fonction), rien n'est lu."""
+    ctx, m = _compte.get(), _memoire_vive()
+    deja = _cle_memoire("precharger_pastilles", (compte_id, nouvelles_max, admin, alertes_depuis), {})
+    if m is None or not ctx or deja in m:
         return
     with connect() as c:
         r = c.execute(_q("""
@@ -4385,13 +4389,16 @@ def precharger_pastilles(compte_id: int, nouvelles_max: int | None = None, admin
         _poser("alertes_a_montrer", [])
     if admin:
         with sans_compte(), connect() as c:
-            a = c.execute(_q("SELECT (SELECT count(*) FROM securite WHERE gravite = 'alerte' "
-                             "AND le > COALESCE(%s::timestamptz, now() - interval '7 days')) AS securite, "
+            a = c.execute(_q("SELECT ({NB_DUELS}) AS duels, (SELECT count(*) FROM securite WHERE gravite = 'alerte' "
+                             "AND le > COALESCE(%(depuis)s::timestamptz, now() - interval '7 days')) AS securite, "
                              "(SELECT count(*) FROM revisions r WHERE r.validation = 'attente' AND r.statut = 'en_attente' "
                              "AND {_SEULE}) + (SELECT count(*) FROM campagnes WHERE validation = 'attente' "
-                             "AND statut = 'en_attente') AS demandes", _SEULE=sql.SQL(_SEULE)), (alertes_depuis,)).fetchone()
+                             "AND statut = 'en_attente') AS demandes", _SEULE=sql.SQL(_SEULE), NB_DUELS=sql.SQL(NB_DUELS)),
+                          {"depuis": alertes_depuis, **_p_duels(compte_id)}).fetchone()
+        _poser("nb_duels_a_jouer", a["duels"], compte_id)
         _poser("securite_nb_alertes_depuis", a["securite"], alertes_depuis)
         _poser("nb_demandes_ia", a["demandes"])
+    m[deja] = True
 
 
 # --- Demandes IA des comptes sans forfait Claude (demandes_ia.py) ------------------------
@@ -4951,19 +4958,24 @@ def duels_du_compte(compte_id: int, limite: int | None = 30):
                             "LIMIT %s", _DUEL=sql.SQL(_DUEL)), (compte_id, limite)).fetchall()
 
 
+NB_DUELS = """SELECT count(*) AS n FROM duels
+               WHERE (((adversaire_id = %(k)s AND statut = 'invite') OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'pret'))
+                      AND cree_le > now() - make_interval(secs => %(expire)s))
+                  OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'en_cours'
+                      AND debut_ms + 1000 * (%(decompte)s + jsonb_array_length(questions) * (duree + %(revelation)s))::bigint
+                          > extract(epoch FROM now()) * 1000)"""
+
+
+def _p_duels(compte_id: int) -> dict:
+    return {"k": compte_id, "expire": EXPIRE_INVITATION, "decompte": DECOMPTE, "revelation": REVELATION}
+
+
 @une_fois
 def nb_duels_a_jouer(compte_id: int) -> int:
     """Défis reçus pas encore acceptés, et duels prêts ou en cours (pastille, carte sur Réviser). Le statut ne change
     que quand quelqu'un ouvre le duel : un défi périmé ou un duel dont le temps est écoulé ne compte pas."""
     with sans_compte(), connect() as c:
-        return c.execute(
-            """SELECT count(*) AS n FROM duels
-               WHERE (((adversaire_id = %(k)s AND statut = 'invite') OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'pret'))
-                      AND cree_le > now() - make_interval(secs => %(expire)s))
-                  OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'en_cours'
-                      AND debut_ms + 1000 * (%(decompte)s + jsonb_array_length(questions) * (duree + %(revelation)s))::bigint
-                          > extract(epoch FROM now()) * 1000)""",
-            {"k": compte_id, "expire": EXPIRE_INVITATION, "decompte": DECOMPTE, "revelation": REVELATION}).fetchone()["n"]
+        return c.execute(NB_DUELS, _p_duels(compte_id)).fetchone()["n"]
 
 
 def changer_statut_duel(duel_id: int, avant: tuple[str, ...], apres: str, debut_ms: int | None = None) -> bool:
