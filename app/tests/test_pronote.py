@@ -36,12 +36,23 @@ def test_texte_et_annonce():
     assert not pronote.annonce_evaluation("Lire le chapitre 3")
 
 
+@pytest.mark.parametrize("texte", ["Contrôles sur table", "Évaluations orales", "DS1 : les suites", "DS n°2", "Interros",
+                                   "Devoirs surveillés", "Épreuves du bac blanc"])
+def test_evaluation_au_pluriel_ou_numerotee(texte):
+    assert pronote.annonce_evaluation(texte)
+    assert not pronote.annonce_evaluation("DM1 pour lundi")
+
+
 def test_niveau_actuel():
     nm = [{"niveau": "Terminale", "matiere": "Mathématiques"}, {"niveau": "BTS1", "matiere": "Mathématiques"},
           {"niveau": "BTS1", "matiere": "CEJM"}]
     from claunote.agent import NIVEAUX
     assert pronote.niveau_actuel(nm, "Mathématiques", NIVEAUX) == "BTS1"
     assert pronote.niveau_actuel(nm, "Réseaux", NIVEAUX) is None
+    # Année retirée du cursus par l'admin : les cours y sont encore, « Préparer » répondait par une erreur 500
+    retiree = {"niveau": "Ancienne", "matiere": "Mathématiques"}
+    assert pronote.niveau_actuel([retiree, *nm], "Mathématiques", NIVEAUX) == "BTS1"
+    assert pronote.niveau_actuel([retiree], "Mathématiques", NIVEAUX) == "Ancienne"
 
 
 def test_libelle_note():
@@ -175,23 +186,22 @@ def ev(id_, matiere, titre, jour):
 
 
 def test_preparer_toujours_une_fiche(fausse_base):
-    aujourd_hui = dt.date(2026, 10, 23)
     # Contrôle de l'emploi du temps dans 5 jours : fiche sur toute la matière, niveau le plus récent
-    assert pronote.preparer(ev("cours:c1", "SISR - RESEAUX", "Évaluation", 28), aujourd_hui) == 1
+    assert pronote.preparer(ev("cours:c1", "SISR - RESEAUX", "Évaluation", 28)) == 1
     assert fausse_base["revisions"][0] == ("fiche", "Réseaux : évaluation du 28/10", [7, 8], dt.date(2026, 10, 28))
     # Devoir annonçant un DS dans 2 jours : fiche ciblée sur le thème
-    assert pronote.preparer(ev("devoir:d1", "MATHEMATIQUES", "Suites", 25), aujourd_hui) == 2
+    assert pronote.preparer(ev("devoir:d1", "MATHEMATIQUES", "Suites", 25)) == 2
     assert fausse_base["revisions"][1][:3] == ("fiche", "Mathématiques : Suites", [3])
     assert fausse_base["liens"] == [("cours:c1", 1), ("devoir:d1", 2)]
     # Pas de cours pour l'anglais
-    assert pronote.preparer(ev("cours:c9", "ANGLAIS", "Évaluation", 28), aujourd_hui) is None
+    assert pronote.preparer(ev("cours:c9", "ANGLAIS", "Évaluation", 28)) is None
 
 
 def test_preparer_a_venir_une_seule_par_jour(fausse_base, monkeypatch):
     evs = [ev("cours:c1", "SISR - RESEAUX", "Évaluation", 28), ev("devoir:d5", "SISR - RESEAUX", "VLAN", 28),
            {**ev("cours:c2", "MATHEMATIQUES", "Évaluation", 27), "revision_id": 9}]
     monkeypatch.setattr(db, "evenements_a_venir", lambda genre, jours, **_: evs)
-    assert pronote.preparer_a_venir(dt.date(2026, 10, 23)) == [1]
+    assert pronote.preparer_a_venir() == [1]
     assert len(fausse_base["revisions"]) == 1
 
 
@@ -241,6 +251,25 @@ def test_importer_documents(monkeypatch):
     assert appels.count("scan") == 1 and appels[0] == ("deja", ["deja"])
 
 
+def test_document_rate_pas_redemande_dans_le_meme_passage(monkeypatch):
+    """Une panne d'une minute usait les 3 essais permis d'un coup : le cours n'arrivait jamais."""
+    rates, demandes = [], []
+    monkeypatch.setattr(db, "cles_documents_pronote", lambda: ["deja"])
+    monkeypatch.setattr(db, "enregistrer_document_pronote", lambda d, statut, **k: rates.append(d["cle"]))
+    c = faux_service({("GET", "/etat"): (200, {"connecte": True, "classe": "X"})})
+
+    def documents(deja):
+        demandes.append(deja)
+        return {"restant": 1, "documents": [] if "d:x" in deja else [
+            {"cle": "d:x", "matiere": "M", "nom": "x.pdf", "erreur": "HTTP 503"}]}
+    c.documents = documents
+    pronote.importer_documents(FauxKD(), 10, c)
+    assert rates == ["d:x"] and demandes[0] == ["deja"] and demandes[1] == ["deja", "d:x"]
+    demandes.clear()
+    pronote.importer_documents(FauxKD(), 10, c)   # passage suivant : un nouvel essai
+    assert demandes[0] == ["deja"]
+
+
 def test_importer_documents_pas_connecte():
     c = faux_service({("GET", "/etat"): (200, {"connecte": False})})
     assert pronote.importer_documents(FauxKD(), 10, c) is None
@@ -278,6 +307,18 @@ def test_preparation_auto_seulement_avec_le_droit_reviser(monkeypatch):
     monkeypatch.setattr(pronote.db, "compte", lambda i: {2: sans, 3: avec}.get(i))
     assert not pronote.peut_reviser(2)
     assert pronote.peut_reviser(3)
+
+
+def test_synchro_ne_prepare_que_pour_un_compte_qui_revise(fausse_base, monkeypatch):
+    monkeypatch.setattr(pronote, "PREPARATION_AUTO", True)
+    droits = {2: ["agenda"], 3: ["agenda", "reviser"]}
+    monkeypatch.setattr(db, "compte", lambda i: {"id": i, "role": "invite", "droits": droits[i]})
+    prepares = []
+    monkeypatch.setattr(pronote, "preparer_a_venir", lambda: prepares.append(db.compte_actuel()) or [])
+    for i in droits:
+        pronote.synchroniser(faux_service({("GET", "/etat"): (200, {"connecte": True}),
+                                           ("POST", "/synchro"): (200, SYNCHRO)}), i)
+    assert prepares == [3]
 
 
 def test_client_presente_le_jeton_du_service_cree_au_premier_appel(tmp_path, monkeypatch):

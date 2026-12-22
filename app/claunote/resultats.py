@@ -14,6 +14,7 @@ semestres ou trimestres (et reprend les moyennes officielles de l'année quand P
 import datetime as dt
 import re
 
+from claunote.emploi_du_temps import PARIS
 from claunote.progression import sur_20
 
 ANNEE = "annee"
@@ -121,7 +122,8 @@ def evolution(notes: list[dict]) -> list[dict]:
     for n in notes:
         if n["le"] is None:
             continue
-        jours.setdefault(n["le"].date(), []).append(n)
+        # Heure de Paris : la base rend de l'UTC, où une note du 10 (minuit à Paris) est encore du 9
+        jours.setdefault(n["le"].astimezone(PARIS).date(), []).append(n)
     for jour in sorted(jours):
         vues.extend(jours[jour])
         moi, classe = _calculees(vues), _calculees(vues, "classe")

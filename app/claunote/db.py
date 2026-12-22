@@ -1803,8 +1803,23 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
 
 
 def enregistrer_periodes(periodes: list[dict]):
-    """Liste des périodes de notes du compte (noms, dates, ordre de Pronote), sans toucher à celles déjà lues."""
+    """Liste des périodes de notes du compte (noms, dates, ordre de Pronote), sans toucher à celles déjà lues.
+
+    Nouvelle année scolaire : le même nom revient avec d'autres dates (plus de 6 mois d'écart, un semestre décalé ne
+    suffit pas) → ses moyennes et ses notes d'avant ne valent plus rien, la période redevient « jamais lue ». Celles
+    que Pronote ne donne plus et qui étaient finies avant cette année (trimestres du lycée, puis semestres du BTS)
+    restent en base avec ordre = -1, cachées."""
+    if not periodes:
+        return
     with connect() as c, c.transaction():
+        for p in periodes:
+            if c.execute("""UPDATE pronote_periodes SET lu_le = NULL, moyenne = NULL, moyenne_classe = NULL, moyennes = '[]'
+                             WHERE nom = %s AND abs(extract(epoch FROM debut - %s::timestamptz)) > 180 * 86400
+                             RETURNING nom""", (p["nom"], p.get("debut"))).fetchone():
+                c.execute("DELETE FROM pronote_notes WHERE periode = %s", (p["nom"],))
+        c.execute("""UPDATE pronote_periodes SET ordre = -1 WHERE NOT (nom = ANY(%s))
+                       AND fin < (SELECT min(d) FROM unnest(%s::timestamptz[]) d) + interval '30 days'""",
+                  ([p["nom"] for p in periodes], [p.get("debut") for p in periodes]))
         for i, p in enumerate(periodes):
             c.execute("""INSERT INTO pronote_periodes (nom, ordre, debut, fin) VALUES (%s, %s, %s, %s)
                          ON CONFLICT (compte_id, nom) DO UPDATE SET ordre = EXCLUDED.ordre, debut = EXCLUDED.debut,
@@ -1826,17 +1841,21 @@ def enregistrer_periode_notes(bloc: dict):
 
 def periodes_notes() -> list[dict]:
     with connect() as c:
-        return c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall()
+        return c.execute("SELECT * FROM pronote_periodes WHERE ordre >= 0 ORDER BY ordre, debut NULLS LAST").fetchall()
 
 
 def resultats_donnees() -> dict:
-    """Tout ce qu'il faut à la page Résultats (resultats.py) : périodes et notes du compte."""
+    """Tout ce qu'il faut à la page Résultats (resultats.py) : périodes et notes du compte, sans celles d'une année
+    finie (ordre = -1, voir enregistrer_periodes)."""
     with connect() as c:
         return {
-            "periodes": c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall(),
+            "periodes": c.execute("SELECT * FROM pronote_periodes WHERE ordre >= 0 ORDER BY ordre, debut NULLS LAST").fetchall(),
             "notes": c.execute(
                 """SELECT matiere, le, valeur, sur, moyenne_classe, note_min, note_max, coefficient, commentaire,
-                          periode, bonus, facultative FROM pronote_notes ORDER BY le NULLS FIRST, id""").fetchall(),
+                          periode, bonus, facultative FROM pronote_notes n
+                    WHERE NOT EXISTS (SELECT 1 FROM pronote_periodes p
+                                      WHERE p.nom = n.periode AND p.compte_id = n.compte_id AND p.ordre < 0)
+                    ORDER BY le NULLS FIRST, id""").fetchall(),
         }
 
 

@@ -1260,8 +1260,9 @@ def noter_connexion_pronote():
 
 
 def synchro_pronote(prochaine: float) -> float:
-    """Synchronise le Pronote de chaque compte relié si c'est l'heure (ou s'il l'a demandé), en cascade : une seule
-    connexion par passage, 2 min au moins après la précédente ; les autres comptes attendent leur tour dans la file.
+    """Synchronise le Pronote de chaque compte relié si c'est l'heure (ou récupère ses documents, demandés par le
+    site), en cascade : une seule connexion par passage, 2 min au moins après la précédente ; les autres comptes
+    attendent leur tour dans la file.
     Renvoie l'heure (monotonic) de la synchro suivante."""
     du = time.monotonic() >= prochaine
     try:
@@ -1270,11 +1271,8 @@ def synchro_pronote(prochaine: float) -> float:
         log(f"pronote : comptes illisibles : {e}")
         relies = [1]
     for compte_id in relies:
-        if db.etat_consommer(pronote.cle("pronote_demande", compte_id)) and compte_id not in _FILE_SYNCHRO:
-            _FILE_SYNCHRO.insert(0, compte_id)   # demandée sur le site : passe devant
-            _DOCUMENTS_SEULS.discard(compte_id)
         if db.etat_consommer(pronote.cle("pronote_documents", compte_id)) and compte_id not in _FILE_SYNCHRO:
-            # Le site vient de synchroniser : il ne reste que les documents (sur la même session Pronote)
+            # Le site vient de synchroniser : il ne reste que les documents (sur la même session Pronote) ; passe devant
             _FILE_SYNCHRO.insert(0, compte_id)
             _DOCUMENTS_SEULS.add(compte_id)
     if du:
@@ -1334,7 +1332,10 @@ def _synchro_compte(compte_id: int) -> tuple[bool, bool]:
         if r["connecte"]:
             log(f"pronote{qui} : {r['evenements']} évaluation(s)/devoir(s), {len(r['preparees'])} révision(s) lancée(s)"
                 + (f", erreurs : {r['erreurs']}" if r["erreurs"] else ""))
-            _documents(compte_id, qui)   # même session Pronote : pas de nouvelle connexion
+            try:
+                _documents(compte_id, qui)   # même session Pronote : pas de nouvelle connexion
+            except Exception as e:   # kDrive en panne… : la synchro, elle, a réussi, on ne la refait pas
+                log(f"pronote{qui} : documents remis à la prochaine synchro : {e}")
         return True, bool(r.get("connecte"))
     except pronote.PronoteEnPause as e:   # limite de Claunote (ou pause posée entre-temps) : Pronote pas contacté
         log(f"pronote{qui} : synchro remise à plus tard : {e}")
@@ -1345,11 +1346,16 @@ def _synchro_compte(compte_id: int) -> tuple[bool, bool]:
 
 
 def _documents(compte_id: int, qui: str):
+    """Annonce les nouveaux contrôles, puis récupère les documents des profs. Les contrôles d'abord : ils ne dépendent
+    pas de kDrive."""
+    with db.pour_compte(compte_id):
+        annonce = notifications.apres_synchro_pronote(compte_id=compte_id)
     # Cours coupés par l'admin : les documents des profs ne sont plus déposés (ils le seront au retour)
     b = pronote.importer_documents(KDrive.from_env(), INBOX_ID, compte_id=compte_id) \
         if fonctions.active("cours") else None
-    with db.pour_compte(compte_id):
-        notifications.apres_synchro_pronote(b["deposes"] if b else 0, compte_id)
+    if b and b["deposes"] and annonce:   # pas au tout premier passage : tout ce qui existait déjà arrive d'un coup
+        with db.pour_compte(compte_id):
+            notifications.apres_synchro_pronote(b["deposes"], compte_id)
     if b:
         log(f"pronote{qui} : {b['deposes']} document(s) des profs déposé(s) dans l'inbox, {b['liens']} lien(s)"
             + (f", {b['restant']} au prochain passage" if b["restant"] else "")
