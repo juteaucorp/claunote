@@ -32,7 +32,7 @@ jobs:
       # pg_dump et pg_restore de la même version que la base (celui d'Ubuntu, plus ancien, la refuse). Le serveur 16 déjà là
       # sert d'ancienne base à tests/test_base_conversion_pg.py : absent, on veut le savoir plutôt que sauter le test
       - run: |
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y -v 19
           sudo apt-get install -y --no-install-recommends postgresql-client-19
           echo /usr/lib/postgresql/19/bin >> "$GITHUB_PATH"
           test -x /usr/lib/postgresql/16/bin/initdb
