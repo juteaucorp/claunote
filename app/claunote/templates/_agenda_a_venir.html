@@ -14,7 +14,7 @@
       {% set le = e.le.astimezone(paris) %}
       {% set main = e.id.startswith('main:') %}
       {% set adresse = '/agenda/saisie/' ~ e.id[5:] %}
-      <li class="{{ 'fait' if e.fait }}">
+      <li class="{{ 'avenir-fait' if e.fait }}">
         <div class="corps">
         <div class="avenir-texte">
         {% if e.genre == 'evaluation' %}
@@ -66,8 +66,8 @@
   .avenir-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 10px; }
   .avenir-tete h2 { margin: 0; }
   .avenir-tete .bouton { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-  .avenir li.fait .avenir-texte > * { color: var(--doux); }
-  .avenir li.fait .avenir-texte > strong { text-decoration: line-through; }
+  .avenir li.avenir-fait .avenir-texte > * { color: var(--doux); }
+  .avenir li.avenir-fait .avenir-texte > strong { text-decoration: line-through; }
   .avenir-pronote { margin-top: 4px; }
   .avenir-gestes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .avenir-gestes form { margin: 0; }
