@@ -88,9 +88,8 @@ def test_contenu_remplace_previent_les_gestes():
     i = BASE.index("zone.innerHTML = nouvelle.innerHTML")
     assert 'new CustomEvent("claunote:contenu"' in BASE[i:i + 900]
     assert 'addEventListener("claunote:contenu"' in GESTES
-    # Toutes les listes du jour (une par jour), et jamais deux fois le même article
+    # Toutes les listes du jour (une par jour) ; jamais deux fois le même article : test_navigateur.py
     assert 'querySelectorAll("ul.actus")' in GESTES
-    assert ":not(.glissable-x)" in GESTES
 
 
 def test_tirer_pour_actualiser_cede_au_glisser_de_cote():

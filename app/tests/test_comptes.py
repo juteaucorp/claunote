@@ -330,6 +330,8 @@ def test_invite_voit_les_cours_publics_en_lecture_seule(client, monkeypatch):
     assert "Demander l'accès" not in page and "acces-cours" not in page          # fonction retirée
     liste = invite.get("/partages/liste", params={"niveau": "BTS1", "matiere": "Réseau", "type": "cours"}).text
     assert 'href="/partages/doc/9"' in liste and 'href="/doc/9"' not in liste and "lecture seule" in liste
+    icone = liste.split('class="doux ligne-icone">')[1].split("</svg>")[0]
+    assert "<path" in icone   # nom d'icône inconnu : dessin vide
     # L'admin aussi voit les cours publics des autres comptes dans son onglet Cours
     assert "Cours publics des autres" in client.get("/bibliotheque").text
 

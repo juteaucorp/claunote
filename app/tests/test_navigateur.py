@@ -110,6 +110,21 @@ def _connecter(contexte, site):
     return page, erreurs
 
 
+def _attendre(page, js, secondes=10):
+    """Attend que l'expression soit vraie. wait_for_function l'évalue dans la page, ce que sa CSP refuse ; et la page
+    peut se recharger entre-temps."""
+    fin = time.monotonic() + secondes
+    while True:
+        try:
+            if page.evaluate(js):
+                return
+        except ErreurPlaywright as e:
+            if "navigation" not in e.message:
+                raise
+        assert time.monotonic() < fin, f"jamais vrai : {js}"
+        page.wait_for_timeout(50)
+
+
 def test_iphone_pages_sans_erreur_ni_debordement(site, navigateur):
     contexte = navigateur.new_context(**IPHONE)
     page, erreurs = _connecter(contexte, site)
@@ -238,13 +253,13 @@ def test_menus_restent_dans_l_ecran(site, navigateur):
     page, erreurs = _connecter(contexte, site)
     page.goto(site + "/bibliotheque")
     page.wait_for_load_state("networkidle")
-    menu = page.locator("details.menu-plus").first
-    if menu.count():
-        menu.locator("summary").click()
-        page.wait_for_timeout(300)
-        boite = menu.locator(".feuille-haut").bounding_box()
-        assert boite and boite["x"] >= 0 and boite["x"] + boite["width"] <= 1100 and boite["y"] + 10 < 700
-        assert "feuille-flottante" in menu.locator(".feuille-haut").get_attribute("class")
+    menu = page.locator("details.menu-plus")
+    assert menu.count() == 1
+    menu.locator("summary").click()
+    page.wait_for_timeout(300)
+    boite = menu.locator(".feuille-haut").bounding_box()
+    assert boite and boite["x"] >= 0 and boite["x"] + boite["width"] <= 1100 and boite["y"] + 10 < 700
+    assert "feuille-flottante" in menu.locator(".feuille-haut").get_attribute("class")
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
 
@@ -256,23 +271,23 @@ def test_onglets_a_glisser(site, navigateur):
     page.goto(site + "/reglages/apparence")
     page.wait_for_load_state("networkidle")
     lignes = page.locator("#ordre-rubriques li[data-cle]")
-    if lignes.count() >= 2:
-        premiere = lignes.nth(0).get_attribute("data-cle")
-        # La liste dans l'écran (la page est plus longue depuis les saisons et icônes) : la souris glisse sur du visible
-        page.evaluate("window.scrollBy(0, document.getElementById('ordre-rubriques').getBoundingClientRect().top - 150)")
-        page.wait_for_timeout(200)
-        source, cible = lignes.nth(0).locator(".glisser-rubrique"), lignes.nth(2)
-        sb, cb = source.bounding_box(), cible.bounding_box()
-        page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
-        page.mouse.down()
-        for i in range(1, 11):
-            page.mouse.move(sb["x"] + 10, sb["y"] + (cb["y"] + cb["height"] - sb["y"]) * i / 10)
-            page.wait_for_timeout(30)
-        page.mouse.up()
-        page.wait_for_timeout(300)
-        assert lignes.nth(0).get_attribute("data-cle") != premiere
-        positions = [lignes.nth(i).locator("select").input_value() for i in range(lignes.count())]
-        assert positions == [str(i + 1) for i in range(lignes.count())]
+    assert lignes.count() >= 3
+    premiere = lignes.nth(0).get_attribute("data-cle")
+    # La liste dans l'écran (la page est plus longue depuis les saisons et icônes) : la souris glisse sur du visible
+    page.evaluate("window.scrollBy(0, document.getElementById('ordre-rubriques').getBoundingClientRect().top - 150)")
+    page.wait_for_timeout(200)
+    source, cible = lignes.nth(0).locator(".glisser-rubrique"), lignes.nth(2)
+    sb, cb = source.bounding_box(), cible.bounding_box()
+    page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
+    page.mouse.down()
+    for i in range(1, 11):
+        page.mouse.move(sb["x"] + 10, sb["y"] + (cb["y"] + cb["height"] - sb["y"]) * i / 10)
+        page.wait_for_timeout(30)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert lignes.nth(0).get_attribute("data-cle") != premiere
+    positions = [lignes.nth(i).locator("select").input_value() for i in range(lignes.count())]
+    assert positions == [str(i + 1) for i in range(lignes.count())]
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
 
@@ -400,26 +415,26 @@ def test_apparence_iphone_au_doigt(site, navigateur, largeur):
       .map(e => e.getBoundingClientRect()).filter(r => r.height < 43.5).length""")
     assert petites == 0, f"{petites} cibles de moins de 44 px"
     lignes = page.locator("#ordre-rubriques li[data-cle]")
-    if lignes.count() >= 3:
-        premiere = lignes.nth(0).get_attribute("data-cle")
-        # La liste en haut de l'écran, loin de la barre d'onglets du bas (qui prendrait le doigt)
-        page.evaluate("window.scrollBy(0, document.getElementById('ordre-rubriques').getBoundingClientRect().top - 150)")
-        page.wait_for_timeout(200)
-        h = lignes.nth(0).locator(".glisser-rubrique").bounding_box()
-        cible = lignes.nth(2).bounding_box()
-        cdp = contexte.new_cdp_session(page)
-        x, y = h["x"] + h["width"] / 2, h["y"] + h["height"] / 2
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
-        etapes = 20
-        for i in range(1, etapes + 1):
-            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [
-                {"x": x, "y": y + (cible["y"] + cible["height"] - y) * i / etapes}]})
-            page.wait_for_timeout(25)
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        page.wait_for_timeout(400)
-        assert lignes.nth(0).get_attribute("data-cle") != premiere, "glisser au doigt sans effet"
-        positions = [lignes.nth(i).locator("select").input_value() for i in range(lignes.count())]
-        assert positions == [str(i + 1) for i in range(lignes.count())]
+    assert lignes.count() >= 3
+    premiere = lignes.nth(0).get_attribute("data-cle")
+    # La liste en haut de l'écran, loin de la barre d'onglets du bas (qui prendrait le doigt)
+    page.evaluate("window.scrollBy(0, document.getElementById('ordre-rubriques').getBoundingClientRect().top - 150)")
+    page.wait_for_timeout(200)
+    h = lignes.nth(0).locator(".glisser-rubrique").bounding_box()
+    cible = lignes.nth(2).bounding_box()
+    cdp = contexte.new_cdp_session(page)
+    x, y = h["x"] + h["width"] / 2, h["y"] + h["height"] / 2
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    etapes = 20
+    for i in range(1, etapes + 1):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [
+            {"x": x, "y": y + (cible["y"] + cible["height"] - y) * i / etapes}]})
+        page.wait_for_timeout(25)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(400)
+    assert lignes.nth(0).get_attribute("data-cle") != premiere, "glisser au doigt sans effet"
+    positions = [lignes.nth(i).locator("select").input_value() for i in range(lignes.count())]
+    assert positions == [str(i + 1) for i in range(lignes.count())]
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
 
@@ -654,5 +669,378 @@ def test_confirmation_maison_et_annuler(site, navigateur, ecran):
     assert "Note supprimée" in toast.inner_text() and toast.locator(".retour-action-annuler").is_visible()
     assert "claunote_fait" not in page.evaluate("document.cookie")
     assert page.evaluate("document.documentElement.scrollWidth") <= (390 if ecran == "iphone" else 1280)
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+# --- Rafraîchissement invisible (static/site.js) ----------------------------------------------------------
+
+FAUX_DIRECT = """window.EventSource = function () { this.readyState = 1; window.__direct = this; };"""
+
+
+def _en_direct(contexte, site, chemin):
+    """Page ouverte, flux temps réel remplacé par window.__direct.onmessage() ; doigt loin de l'écran (4 s de calme)."""
+    contexte.add_init_script(FAUX_DIRECT)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + chemin)
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(4200)
+    return page, erreurs
+
+
+def _relectures(page, attente_ms=0):
+    """Heures des relectures invisibles ; chacune dure au moins attente_ms."""
+    vues = []
+
+    def passer(route):
+        if route.request.headers.get("x-rafraichir"):
+            vues.append(time.monotonic())
+            if attente_ms:
+                page.wait_for_timeout(attente_ms)
+        route.continue_()
+    page.route("**/*", passer)
+    return vues
+
+
+def test_rafraichissement_garde_les_elements_en_place(site, navigateur, monkeypatch):
+    """Le contenu change sur place : un seul #contenu, et ce qui n'a pas changé reste le même élément (ses clics aussi).
+    Idiomorph recevait #contenu lui-même : il le mettait dans l'ancien et recréait toute la page."""
+    from claunote import db
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _en_direct(contexte, site, "/bibliotheque")
+    page.evaluate("document.querySelector('#contenu h1').temoin = 'le même'")
+    monkeypatch.setattr(db, "nb_a_verifier", lambda: 4)
+    page.evaluate("__direct.onmessage()")
+    page.get_by_text("4 documents à vérifier").first.wait_for(timeout=8000)
+    assert page.locator("#contenu").count() == 1
+    assert page.evaluate("document.querySelector('#contenu h1').temoin") == "le même"
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_changement_pendant_une_relecture_pas_oublie(site, navigateur):
+    """Une fiche finit pendant que la page se relit : elle se relit encore juste après, pas une minute plus tard."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+    page, erreurs = _en_direct(contexte, site, "/bibliotheque")
+    vues = _relectures(page, 1500)
+    page.evaluate("__direct.onmessage()")
+    page.wait_for_timeout(900)
+    page.evaluate("__direct.onmessage()")
+    page.wait_for_timeout(4500)
+    assert len(vues) == 2, vues
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_changement_juste_avant_de_quitter_l_appli(site, navigateur):
+    """L'appli passe derrière juste après un changement et revient dans les 5 s : la page se met quand même à jour."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+    page, erreurs = _en_direct(contexte, site, "/bibliotheque")
+    vues = _relectures(page)
+    cacher = """(c) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => c });
+                         document.dispatchEvent(new Event('visibilitychange')); }"""
+    page.evaluate("__direct.onmessage()")
+    page.wait_for_timeout(1500)
+    assert len(vues) == 1
+    page.evaluate("__direct.onmessage()")
+    page.evaluate(cacher, True)
+    page.wait_for_timeout(700)
+    page.evaluate(cacher, False)
+    page.wait_for_timeout(1200)
+    assert len(vues) == 2, vues
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_logo_regarde_encore_apres_un_changement_pendant_sa_relecture(site, navigateur):
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+    page, erreurs = _en_direct(contexte, site, "/bibliotheque")
+    vues = []
+
+    def lent(route):
+        vues.append(1)
+        page.wait_for_timeout(1000)
+        route.continue_()
+    page.route("**/generations?*", lent)
+    page.evaluate("document.dispatchEvent(new CustomEvent('claunote:evenement'))")
+    page.wait_for_timeout(700)
+    page.evaluate("document.dispatchEvent(new CustomEvent('claunote:evenement'))")
+    page.wait_for_timeout(2500)
+    assert len(vues) == 2
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_file_d_analyse_apparue_toute_seule(site, navigateur, monkeypatch):
+    """Page Analyses ouverte sur une file vide : un fichier arrive, on peut le cocher et appliquer sans recharger."""
+    from claunote import db
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800})
+    page, erreurs = _en_direct(contexte, site, "/analyses")
+    assert page.locator("#file").count() == 0
+    monkeypatch.setattr(db, "file_analyse", lambda: [
+        {"kdrive_id": i, "nom": f"tp{i}.pdf", "chemin": f"BTS1/tp{i}.pdf", "lot": "BTS1", "taille": 0, "decision": "analyser",
+         "moteur": None, "essais": 0, "cree_le": None, "doc_id": None} for i in (5, 6)])
+    page.evaluate("__direct.onmessage()")
+    page.wait_for_selector("#file", timeout=8000)
+    assert page.locator("#appliquer").is_disabled()
+    page.locator("#file input[name=ids]").first.check()
+    assert page.locator("#appliquer").is_enabled() and page.inner_text("#nb") == "1"
+    page.check("#tout")
+    assert page.inner_text("#nb") == "2"
+    page.select_option("#file select[name=action]", "supprimer")
+    page.click("#appliquer")
+    assert "corbeille kDrive" in page.locator("dialog.confirmation[open]").inner_text()
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+# --- Gestes (static/gestes.js) ----------------------------------------------------------------------------
+
+def _pointeur(page, selecteur, points, fin="pointerup"):
+    """Un doigt posé sur l'élément, déplacé de point en point, puis levé (ou pris par le système : pointercancel)."""
+    page.evaluate("""([s, points, fin]) => { const el = document.querySelector(s);
+      const e = (t, [x, y]) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 5, pointerType: 'touch', clientX: x, clientY: y }));
+      e('pointerdown', points[0]); points.slice(1).forEach((p) => e('pointermove', p)); e(fin, points[points.length - 1]); }""",
+                  [selecteur, points, fin])
+
+
+@pytest.fixture
+def seance(site, navigateur, monkeypatch):
+    """Séance de flashcards ouverte sur iPhone ; notees = les notes envoyées."""
+    from claunote import db
+    from tests.test_site import CARTE
+    monkeypatch.setattr(db, "prochaine_carte", lambda paquet=None, nouvelles_max=None: CARTE)
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN", "statut": "pret"})
+    contexte = navigateur.new_context(**IPHONE, service_workers="block")
+    page, erreurs = _connecter(contexte, site)
+    notees = []
+
+    def noter(route):
+        corps = route.request.post_data or ""
+        notees.append(corps.split('name="note"')[1].split()[0] if 'name="note"' in corps else corps)
+        route.fulfill(status=204)
+    page.route("**/noter", noter)
+
+    def ouvrir(reponse=""):
+        page.goto(site + "/cartes/session?paquet=8")
+        page.wait_for_load_state("networkidle")
+        page.evaluate("""(t) => { if (t) document.querySelector('.verso').textContent = t;
+                                  document.getElementById('reponse').open = true; }""", reponse)
+        page.wait_for_timeout(900)
+        return page
+    yield ouvrir, notees, contexte
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_flashcard_longue_defile_sans_etre_notee(seance):
+    """Réponse plus haute que l'écran : le doigt vers le haut la fait défiler (elle était notée « Facile » sans être lue) ;
+    → et ← notent toujours."""
+    ouvrir, notees, contexte = seance
+    page = ouvrir("Étape de configuration du trunk. " * 90)
+    assert page.evaluate("document.querySelector('.flashcard').offsetHeight") > 844
+    assert "Facile" not in page.inner_text(".aide-glisser")
+    cdp = contexte.new_cdp_session(page)
+
+    def doigt(type_, x=None, y=None):
+        cdp.send("Input.dispatchTouchEvent", {"type": type_, "touchPoints": [] if x is None else [{"x": x, "y": y}]})
+    doigt("touchStart", 200, 600)
+    for i in range(1, 13):
+        doigt("touchMove", 200, 600 - 20 * i)
+        page.wait_for_timeout(16)
+    doigt("touchEnd")
+    page.wait_for_timeout(900)
+    assert page.evaluate("scrollY") > 100 and notees == []
+    doigt("touchStart", 100, 400)
+    for i in range(1, 13):
+        doigt("touchMove", 100 + 18 * i, 400)
+        page.wait_for_timeout(16)
+    doigt("touchEnd")
+    page.wait_for_timeout(900)
+    assert notees == ["4"]
+
+
+def test_flashcard_courte_glisse_dans_les_quatre_sens(seance):
+    ouvrir, notees, _ = seance
+    page = ouvrir()
+    assert "Facile" in page.inner_text(".aide-glisser")
+    _pointeur(page, ".flashcard", [[200, 400], [200, 340], [200, 240]])
+    page.wait_for_timeout(700)
+    assert notees == ["5"]
+
+
+def test_flashcard_glisse_interrompu_ne_note_pas(seance):
+    """Appel ou geste d'iOS pendant le glissé (pointercancel) : la carte revient, rien n'est noté."""
+    ouvrir, notees, _ = seance
+    page = ouvrir()
+    _pointeur(page, ".flashcard", [[100, 300], [160, 300], [260, 300]], "pointercancel")
+    page.wait_for_timeout(1000)
+    assert notees == [] and page.locator(".flashcard").is_visible()
+
+
+def test_article_glisse_une_seule_fois_apres_un_rafraichissement(site, navigateur):
+    """L'article gardé par le rafraîchissement ne reçoit pas ses gestes deux fois (« Favori » s'annulait lui-même), et un
+    glissé interrompu ne fait rien."""
+    contexte = navigateur.new_context(**IPHONE, service_workers="block")
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/actualites")
+    page.wait_for_load_state("networkidle")
+    page.evaluate("""() => { document.getElementById('contenu').insertAdjacentHTML('beforeend',
+        '<ul class="actus"><li id="a1"><p>Article</p><button type="button" class="favori">★</button></li></ul>');
+      window.favoris = 0; document.querySelector('#a1 .favori').addEventListener('click', () => { window.favoris += 1; });
+      const pret = () => document.dispatchEvent(new CustomEvent('claunote:contenu'));
+      pret(); document.getElementById('a1').className = ''; pret(); }""")
+    assert "glissable-x" in page.locator("#a1").get_attribute("class")
+    _pointeur(page, "#a1", [[300, 300], [240, 300], [120, 300]], "pointercancel")
+    assert page.evaluate("favoris") == 0
+    page.wait_for_timeout(700)
+    _pointeur(page, "#a1", [[300, 300], [240, 300], [120, 300]])
+    assert page.evaluate("favoris") == 1
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_deux_doigts_sur_deux_boutons(site, navigateur):
+    """Le premier bouton touché reprend sa taille même si un deuxième doigt se pose ailleurs."""
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/analyses")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(700)
+    tailles = page.evaluate("""async () => { const [a, b] = document.querySelectorAll('main button:not(:disabled)');
+      const e = (el, t, i) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: i, pointerType: 'touch' }));
+      e(a, 'pointerdown', 1); e(b, 'pointerdown', 2); await new Promise((o) => setTimeout(o, 200));
+      e(a, 'pointerup', 1); e(b, 'pointerup', 2); await new Promise((o) => setTimeout(o, 1500));
+      return [a.style.transform, b.style.transform]; }""")
+    assert tailles == ["", ""]
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_zoom_sans_attendre_les_images_plus_bas(site, navigateur):
+    """Le zoom s'ouvre même si une image « lazy » loin en bas n'est pas encore demandée, et la charge ensuite."""
+    contexte = navigateur.new_context(**IPHONE, service_workers="block")
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages")
+    page.wait_for_load_state("networkidle")
+    page.evaluate("""() => { const image = (id, lazy) => { const i = new Image(); i.id = id; i.dataset.zoom = '';
+        if (lazy) i.loading = 'lazy'; i.src = '/static/icone-192.png?' + id; i.width = i.height = 60; return i; };
+      const main = document.querySelector('main'), vide = document.createElement('div'); vide.style.height = '9000px';
+      main.prepend(image('haut')); main.append(vide, image('bas', true)); scrollTo(0, 0); }""")
+    _attendre(page, "document.getElementById('haut').naturalWidth > 0")
+    assert page.evaluate("document.getElementById('bas').naturalWidth") == 0
+    page.click("#haut")
+    page.wait_for_selector(".pswp--open", timeout=5000)
+    _attendre(page, "document.getElementById('bas').naturalWidth > 0")
+    page.keyboard.press("ArrowRight")
+    _attendre(page, "[...document.querySelectorAll('.pswp__img')].some((i) => (i.src || '').endsWith('?bas') && i.naturalWidth === 192)")
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+# --- Clavier, contraste, petits écrans --------------------------------------------------------------------
+
+def test_menu_plus_au_clavier(site, navigateur):
+    """Menu ••• : Échap le ferme et rend le focus au bouton ; il se ferme aussi quand Tab en sort."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages")
+    page.wait_for_load_state("networkidle")
+    ouvert = "document.querySelector('details.menu-plus').open"
+    page.focus("details.menu-plus > summary")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    page.keyboard.press("Tab")
+    assert page.evaluate(ouvert) and page.evaluate("!!document.activeElement.closest('.feuille-haut')")
+    page.keyboard.press("Escape")
+    _attendre(page, "!" + ouvert)
+    assert page.evaluate("document.activeElement.matches('details.menu-plus > summary')")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    page.evaluate("[...document.querySelectorAll('.menu-plus .feuille-haut :is(a, button)')].filter(e => e.getClientRects().length).pop().focus()")
+    page.keyboard.press("Tab")
+    _attendre(page, "!" + ouvert)
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_apparence_au_clavier_et_cercle_du_theme(site, navigateur):
+    """Flèche sur « Clair ou sombre » : le nouveau thème s'ouvre en cercle, le focus reste sur le choix, et l'anneau du
+    choix ne disparaît pas quand il a le focus."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800})
+    contexte.add_init_script("""new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.className === 'voile-theme')))
+      window.__cercle = true; }).observe(document, { subtree: true, childList: true });""")
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages/apparence")
+    page.wait_for_load_state("networkidle")
+    page.focus("input[name=mode]:checked")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(300)
+    assert page.evaluate("getComputedStyle(document.querySelector('.option:has(input:focus-visible) .mini')).boxShadow") != "none"
+    with page.expect_navigation():
+        page.keyboard.press("ArrowRight")
+    page.wait_for_load_state("networkidle")
+    assert page.evaluate("document.activeElement.name + document.activeElement.checked") == "modetrue"
+    page.check("input[name=mode][value=sombre]")
+    _attendre(page, "document.documentElement.dataset.theme === 'sombre' && window.__cercle")
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+@pytest.mark.parametrize("theme", ["clair", "sombre"])
+def test_contraste_augmente_avec_une_saison(site, navigateur, theme):
+    """« Contraste augmenté » (iPhone : Accessibilité) agit aussi avec un thème de saison : texte secondaire à 7:1."""
+    lire = """() => { const c = document.createElement('canvas').getContext('2d'), l = (v) => {
+        c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(v); c.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; });
+        return .2126 * r + .7152 * g + .0722 * b; };
+      const e = document.createElement('p'); e.className = 'doux'; document.body.append(e);
+      const s = getComputedStyle(e).color, f = l('--fond-doux'); document.documentElement.style.setProperty('--essai', s);
+      const t = l('--essai'); return (Math.max(t, f) + .05) / (Math.min(t, f) + .05); }"""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, contrast="more", service_workers="block")
+    page, erreurs = _connecter(contexte, site)
+    for saison in ("hiver", "ete"):
+        page.request.post(site + "/reglages/apparence", form={"mode": theme, "habillage": saison}, headers={"Origin": site})
+        page.goto(site + "/reglages")
+        assert page.evaluate("document.documentElement.dataset.saison") == saison
+        assert page.evaluate(lire) >= 7, saison
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+@pytest.mark.parametrize("largeur", [390, 320])
+def test_compteur_de_cours_sur_une_ligne(site, navigateur, monkeypatch, largeur):
+    """« Cours 288 » dans la barre du bas : une seule ligne, la barre ne grandit pas, rien ne sort de l'onglet."""
+    from claunote import db
+    monkeypatch.setattr(db, "nb_documents", lambda: 288)
+    contexte = navigateur.new_context(**{**IPHONE, "viewport": {"width": largeur, "height": 844}})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/reglages")
+    m = page.evaluate("""() => { const a = document.getElementById('maj-o-cours'), b = document.getElementById('maj-o-notes');
+      const r = (e) => e.getBoundingClientRect(), s = a.querySelector('span');
+      return { n: s.textContent, a: r(a).height, b: b.firstElementChild ? r(s).height : 0, dehors: Math.max(r(a).left - r(s).left, r(s).right - r(a).right) }; }""")
+    assert "288" in m["n"] and m["b"] < 24 and m["dehors"] <= 0, m
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_reperes_visibles_etat_et_joindre(site, navigateur):
+    """Point « en cours » de l'État du serveur coloré, « Joindre un fichier » entouré au clavier."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800})
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/etat")
+    assert page.evaluate("""() => { const p = document.createElement('span'); p.className = 'point actif';
+      document.getElementById('contenu').append(p); return getComputedStyle(p).backgroundColor; }""") != "rgba(0, 0, 0, 0)"
+    page.goto(site + "/reviser/nouvelle")
+    page.wait_for_load_state("networkidle")
+    page.evaluate("""() => { document.querySelectorAll('details').forEach((d) => { d.open = true; });
+                             document.querySelectorAll('[hidden]').forEach((d) => { d.hidden = false; }); }""")
+    champ = page.locator(".joindre-bouton input").first
+    champ.focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.name") == "pieces"
+    assert page.evaluate("getComputedStyle(document.activeElement.parentElement).outlineStyle") == "solid"
     assert not erreurs, "\n".join(erreurs)
     contexte.close()

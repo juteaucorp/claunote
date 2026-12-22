@@ -7,7 +7,7 @@
 <p class="fil"><a href="/bibliotheque">Cours</a> › {% if lecture_seule %}Partagés › {% endif %}{{ niveau }}</p>
 <h1>{{ matiere }} · {{ niveau }}</h1>
 <p class="doux sous-titre-liste">{{ type|capitalize if type else 'Tous les documents' }}{% if tag %} · tag <strong>{{ tag }}</strong>{% endif %}{% if docs %} · {{ docs|length }} document{{ 's' if docs|length > 1 }}{% endif %}</p>
-{% if lecture_seule %}<p class="doux ligne-icone">{{ icone('partage', 16) }} Cours partagés par d'autres comptes : <strong>lecture seule</strong>.</p>{% endif %}
+{% if lecture_seule %}<p class="doux ligne-icone">{{ icone('partager', 16) }} Cours partagés par d'autres comptes : <strong>lecture seule</strong>.</p>{% endif %}
 {% if tags_matiere %}
 {# Tags de la matière (tags.py) : un appui filtre, un second appui retire le filtre #}
 <div class="pastilles filtre-tags" role="group" aria-label="Filtrer par tag">

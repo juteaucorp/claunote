@@ -22,10 +22,12 @@
   }, true);
 
   // Suivi d'un doigt : appelle bouge(dx, dy) et lache(dx, dy, vitesse) ; « axe » verrouille la direction
-  // (« x » : le défilement vertical de la page reste au navigateur)
-  function suivre(el, { axe = null, depart = () => true, bouge, lache, seuil = 8 }) {
+  // (« x » : le défilement vertical de la page reste au navigateur) ; une fonction le choisit à chaque geste.
+  // annule : le système a pris le doigt (appel, geste d'iOS, défilement), le geste n'est pas un choix
+  function suivre(el, { axe: choixAxe = null, depart = () => true, bouge, lache, seuil = 8 }) {
     el.addEventListener("pointerdown", (e) => {
       if (e.button || !depart(e)) return;
+      const axe = typeof choixAxe === "function" ? choixAxe(e) : choixAxe;
       const x0 = e.clientX, y0 = e.clientY, t0 = performance.now();
       let actif = false, refuse = false, dx = 0, dy = 0, dernier = [x0, y0, t0], vitesse = [0, 0];
       const mouvement = (ev) => {
@@ -74,10 +76,22 @@
     carte.classList.add("glissable");
     const aide = document.createElement("p");
     aide.className = "doux aide-glisser";
-    aide.textContent = "Retourne la carte, puis glisse : → Bien · ← À revoir · ↑ Facile · ↓ Difficile";
     carte.after(aide);
+    // Carte plus haute que la place libre : le doigt vers le haut ou le bas fait défiler la réponse (il notait
+    // « Facile » sans qu'on l'ait lue) ; il reste → et ←, et les boutons pour les autres notes
+    let haute = false;
+    const mesurer = () => {
+      const dessus = [...document.querySelectorAll("header, .notes-carte, nav.onglets")].reduce((h, el) => h + el.offsetHeight, 0);
+      haute = carte.offsetHeight > innerHeight - dessus;
+      carte.classList.toggle("haute", haute);
+      aide.textContent = "Retourne la carte, puis glisse : → Bien · ← À revoir" + (haute ? "" : " · ↑ Facile · ↓ Difficile");
+    };
+    mesurer();
+    if (window.ResizeObserver) new ResizeObserver(mesurer).observe(carte);
+    addEventListener("resize", mesurer);
     let vu = null;
     suivre(carte, {
+      axe: (e) => (haute && e.pointerType !== "mouse" ? "x" : null),
       depart: (e) => !e.target.closest("a, input, textarea, select"),
       bouge(dx, dy) {
         carte.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
@@ -88,13 +102,13 @@
         if (c && c !== vu) vibrer();
         vu = c;
       },
-      lache(dx, dy, [vx, vy]) {
-        const c = reponse.open && choix.find((x) => x.test(dx + vx * 120, dy + vy * 120));
+      lache(dx, dy, [vx, vy], annule) {
+        const c = !annule && reponse.open && choix.find((x) => x.test(dx + vx * 120, dy + vy * 120));
         if (!c) {
           // Pas assez loin (ou carte pas encore retournée : elle se retourne)
           bouger(carte, { translateX: 0, translateY: 0, rotate: 0, ease: ressort(0.5, 500), onComplete: nettoyer(carte) });
           tampon.style.opacity = 0;
-          if (!reponse.open) reponse.open = true;
+          if (!annule && !reponse.open) reponse.open = true;
           return;
         }
         const loin = Math.max(innerWidth, innerHeight);
@@ -112,9 +126,12 @@
     // Une liste par jour (ul.actus) : toutes, pas seulement celle d'aujourd'hui
     document.querySelectorAll("ul.actus").forEach(glisserArticles);
   }
+  const glisses = new WeakSet();   // gestes déjà posés : deux fois, « Favori » s'annulait lui-même
   function glisserArticles(liste) {
-    liste.querySelectorAll(":scope > li[id^='a']:not(.glissable-x)").forEach((li) => {
-      li.classList.add("glissable-x");
+    liste.querySelectorAll(":scope > li[id^='a']").forEach((li) => {
+      li.classList.add("glissable-x");   // retirée par le rafraîchissement invisible, qui garde l'élément et ses gestes
+      if (glisses.has(li)) return;
+      glisses.add(li);
       let fond = null;
       suivre(li, {
         axe: "x",
@@ -133,10 +150,10 @@
           fond.classList.toggle("pret", Math.abs(dx) > 80 && (dx < 0 || !!lu));
           li.style.transform = `translateX(${dx > 0 && !lu ? dx * 0.3 : dx}px)`;
         },
-        lache(dx, _dy, [vx]) {
+        lache(dx, _dy, [vx], annule) {
           const lu = li.querySelector(".marquer-lu"), favori = li.querySelector(".favori");
           const loin = dx + vx * 100;
-          const action = loin > 80 && lu ? lu : loin < -80 && favori ? favori : null;
+          const action = annule ? null : loin > 80 && lu ? lu : loin < -80 && favori ? favori : null;
           if (action) { vibrer(); action.click(); }
           const f = fond; fond = null;
           bouger(li, { translateX: 0, ease: ressort(0.35, 450), onComplete: () => { nettoyer(li)(); if (f) f.remove(); } });

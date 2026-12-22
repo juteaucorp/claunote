@@ -9,13 +9,13 @@
    Sans Floating UI (script pas chargé) : la position de la feuille de style, comme avant. */
 (() => {
   const MENUS = "details.menu-actions, details.menu-plus";
-  const FEUILLES = ".feuille-menu, .feuille-haut";
+  const FEUILLES = ":scope > .feuille-menu, :scope > .feuille-haut";
   const suivis = new WeakMap();
 
   function placer(details) {
     const F = window.FloatingUIDOM;
     const bouton = details.querySelector(":scope > summary");
-    const feuille = details.querySelector(`:scope > ${FEUILLES}`);
+    const feuille = details.querySelector(FEUILLES);
     if (!F || !bouton || !feuille) return;
     feuille.classList.add("feuille-flottante");
     const maj = () => F.computePosition(bouton, feuille, {
@@ -40,7 +40,7 @@
   function liberer(details) {
     const arret = suivis.get(details);
     if (arret) { arret(); suivis.delete(details); }
-    const feuille = details.querySelector(`:scope > ${FEUILLES}`);
+    const feuille = details.querySelector(FEUILLES);
     if (feuille) {
       feuille.classList.remove("feuille-flottante");
       ["left", "top", "maxHeight", "maxWidth"].forEach((p) => { feuille.style[p] = ""; });
