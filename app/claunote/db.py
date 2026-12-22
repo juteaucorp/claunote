@@ -272,13 +272,19 @@ def creer(kdrive_id: int, nom: str) -> int:
             (kdrive_id, nom)).fetchone()["id"]
 
 
-def maj(doc_id: int, **champs):
+# Écriture seulement si le document attend toujours ce travail : pendant l'appel à l'IA, l'élève l'a peut-être classé
+ATTEND = {"relire": sql.SQL(" AND relire"), "reclasser": sql.SQL(" AND statut = 'reclasser'"), None: sql.SQL("")}
+
+
+def maj(doc_id: int, si: str | None = None, **champs) -> bool:
+    """`si` (ATTEND) : n'écrit que si le document attend toujours ce travail. Faux si rien n'a été écrit."""
     inconnus = set(champs) - CHAMPS
     if inconnus:
         raise ValueError(f"champs inconnus : {inconnus}")
     cols = _colonnes(champs)
     with connect() as c:
-        c.execute(_q("UPDATE documents SET {cols}, maj_le = now() WHERE id = %s", cols=cols), (*champs.values(), doc_id))
+        return c.execute(_q("UPDATE documents SET {cols}, maj_le = now() WHERE id = %s{si}", cols=cols, si=ATTEND[si]),
+                         (*champs.values(), doc_id)).rowcount > 0
 
 
 def document(doc_id: int):
@@ -601,7 +607,7 @@ def corbeille_faite(kdrive_id: int):
 
 def a_reclasser(limite: int):
     with connect() as c:
-        return c.execute("SELECT * FROM documents WHERE statut = 'reclasser' ORDER BY maj_le LIMIT %s",
+        return c.execute("SELECT * FROM documents WHERE statut = 'reclasser' ORDER BY essais, maj_le LIMIT %s",
                          (limite,)).fetchall()
 
 
@@ -2557,11 +2563,13 @@ def import_choix(ids: list[int]) -> tuple[set[int], dict[int, str]]:
             {r["kdrive_id"]: r["moteur"] for r in rows if r["moteur"]})
 
 
-def a_relire(limite: int = 10):
-    """Documents analysés sans Claude, à relire par Claude quand il est disponible."""
+def a_relire(limite: int = 10, sauf=()):
+    """Documents analysés sans Claude, à relire par Claude quand il est disponible ; ceux qui l'ont déjà fait planter
+    en dernier. `sauf` : comptes au plafond du jour (leurs relectures attendent demain sans boucher la file)."""
     with connect() as c:
         return c.execute("SELECT * FROM documents WHERE relire AND statut NOT IN ('nouveau', 'reclasser') "
-                         "ORDER BY maj_le LIMIT %s", (limite,)).fetchall()
+                         "AND NOT (compte_id = ANY(%s)) ORDER BY essais, maj_le LIMIT %s",
+                         (list(sauf), limite)).fetchall()
 
 
 def nb_a_relire() -> int:

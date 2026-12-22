@@ -280,6 +280,8 @@ def test_revision_controle_hors_sujet_et_attente_opus(client, monkeypatch):
     monkeypatch.setattr(db, "etat_valeur", lambda cle: json.dumps({"modeles": {"opus": {"jusqu_a": reprise}}})
                         if cle == "service" else None)
     assert "attend Opus 5.6" in client.get("/revision/7").text
+    monkeypatch.setitem(modeles.NOMS, "opus", "Opus 7")   # le nom suit le modèle réellement utilisé
+    assert "attend Opus 7, en pause" in client.get("/revision/7").text
     assert modeles.obligatoire("fiche")
 
 
@@ -1483,6 +1485,13 @@ def test_page_analyses(client, monkeypatch):
     assert "1 analyse en cours" in r.text and "Analyse de « a.pdf »" in r.text
     assert "modèle local</span>" in r.text and "2 échecs" in r.text and "en attente</span>" in r.text
     assert "3 documents à relire avec Claude" in r.text and "OCR Tesseract : installé" in r.text
+    # Fichier confié à Claude alors que le réglage l'interdit : la file dit pourquoi il n'avance pas
+    monkeypatch.setattr(db, "file_analyse", lambda: [
+        {"kdrive_id": 5, "nom": "tp.pdf", "chemin": "tp.pdf", "lot": "", "taille": 0, "decision": "analyser",
+         "moteur": "claude", "essais": 0, "cree_le": None, "doc_id": None}])
+    assert "Claude</span>" in client.get("/analyses").text
+    client.etat["analyse_locale"] = "toujours"
+    assert "Claude (coupé par le réglage « Local uniquement »)</span>" in client.get("/analyses").text
     assert "85 %</strong>" in r.text and "8 / 8 documents découpés en 30 passages" in r.text
 
 

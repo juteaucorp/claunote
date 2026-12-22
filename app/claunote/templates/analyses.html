@@ -140,7 +140,7 @@
       <div class="corps">
         <span class="titre">{{ f.nom }}</span>
         {% if f.decision == 'suspendu' %}<span class="pastille">en attente</span>{% endif %}
-        {% if f.moteur == 'local' %}<span class="pastille">modèle local</span>{% elif f.moteur == 'claude' %}<span class="pastille">Claude</span>{% endif %}
+        {% if f.moteur == 'local' %}<span class="pastille">modèle local</span>{% elif f.moteur == 'claude' %}<span class="pastille">Claude{{ ' (coupé par le réglage « Local uniquement »)' if r.mode == 'toujours' }}</span>{% endif %}
         {% if f.attend_claude %}<span class="pastille">attend Claude</span>{% endif %}
         {% if f.chemin.startswith('Pronote/') %}<span class="pastille">prof</span>{% endif %}
         {% if f.essais %}<span class="pastille alerte">{{ f.essais }} échec{{ 's' if f.essais > 1 }}</span>{% endif %}

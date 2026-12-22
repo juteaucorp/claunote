@@ -314,13 +314,14 @@ def voir_revision(request: Request, rev_id: int):
         # Ajouts de l'IA hors des cours ([IA] dans le texte, "source": "IA" dans un quiz ou des flashcards)
         "ajout_ia": rev["statut"] == "pret" and bool(re.search(r'\[IA\]|"source": "IA"', rev["contenu"] or "")),
         "sans_texte": revision.sans_texte(sources), "attente_opus": _attente_opus(rev),
+        "nom_opus": modeles.NOMS["opus"],
         "oral": oral, "suivi_oral": rev.get("oral") or {}, "a_moi_rev": rev.get("compte_id") == (moi() or {}).get("id"),
         "points_fiche": db.points_fiche(rev_id) if rev["genre"] == "fiche" and rev["statut"] == "pret" else None,
         "points_aucun": request.query_params.get("points") == "aucun"})
 
 
 def _attente_opus(rev: dict) -> str | None:
-    """« 19 h 05 » si cette révision attend la reprise d'Opus 5.6 (limite d'usage), sinon None."""
+    """« 19 h 05 » si cette révision attend la reprise d'Opus (limite d'usage), sinon None."""
     if rev["statut"] != "en_attente" or not modeles.obligatoire(rev["genre"]):
         return None
     jusqu_a = _instant(((etat_service().get("modeles") or {}).get("opus") or {}).get("jusqu_a"))
