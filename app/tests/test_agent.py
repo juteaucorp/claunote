@@ -500,7 +500,10 @@ def test_appel_claude_avec_les_interdits(monkeypatch, tmp_path):
     with agent.forfait(True):
         agent.appeler_claude("x", tmp_path)   # tri d'articles : aucun outil
         agent.appeler_claude("x", tmp_path, outils=["WebSearch"])   # texte d'un autre compte : aucune page ouverte
-    assert [c[c.index("--tools") + 1] for c in vus[1:]] == ["", "WebSearch"]
+        agent.appeler_claude("x", tmp_path, outils=["WebSearch", "WebFetch(domain:a.fr)", "WebFetch(domain:b.fr)"])
+    assert [c[c.index("--tools") + 1] for c in vus[1:]] == ["", "WebSearch", "WebSearch,WebFetch"]
+    assert vus[3][vus[3].index("--allowedTools") + 1] == "WebSearch,WebFetch(domain:a.fr),WebFetch(domain:b.fr)"
+    assert all("mcp__*" in c[c.index("--disallowedTools") + 1].split(",") for c in vus)   # --tools ne les retire pas
 
 
 def test_essai_du_jeton_claude_sans_les_secrets(monkeypatch):
