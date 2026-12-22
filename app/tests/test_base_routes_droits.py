@@ -161,7 +161,12 @@ def test_regles_de_ligne_actives_partout(demo):
         sans = {x["t"] for x in c.execute(
             """SELECT cl.relname AS t FROM pg_class cl JOIN pg_attribute a ON a.attrelid = cl.oid AND a.attname = 'compte_id'
                WHERE cl.relkind = 'r' AND cl.relnamespace = 'public'::regnamespace AND NOT cl.relrowsecurity""").fetchall()}
+        ouvertes = {f"{x['tablename']} ({x['policyname']})" for x in c.execute(
+            """SELECT tablename, policyname, qual, with_check FROM pg_policies WHERE schemaname = 'public'""").fetchall()
+            if not any(r in x["qual"] for r in ("compte_id = claunote_compte()", "claunote_partages() AND", "EXISTS"))
+            or "compte_id = claunote_compte()" not in (x["with_check"] or "compte_id = claunote_compte()")}
     assert sans == HORS_REGLES
+    assert not ouvertes, f"règle qui ne filtre pas par compte : {ouvertes}"
 
 
 def test_aucune_liste_ne_montre_un_autre_compte(demo):

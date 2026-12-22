@@ -8,6 +8,7 @@ Pronote, ni Claude, ni notifications. La double authentification est coupée ICI
 """
 import argparse
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -27,7 +28,7 @@ def _sans_internet(evenement: str, arguments: tuple):
         return
     if evenement in ("socket.connect", "socket.sendto") and isinstance(arguments[1], tuple):
         hote = arguments[1][0]
-    elif evenement == "socket.getaddrinfo":
+    elif evenement in ("socket.getaddrinfo", "socket.gethostbyname"):
         hote = arguments[0]
     else:
         return
@@ -37,7 +38,8 @@ def _sans_internet(evenement: str, arguments: tuple):
 
 def sur_cette_machine(hote) -> bool:
     hote = hote.decode() if isinstance(hote, bytes) else str(hote or "")
-    return hote in ("localhost", "::1", "") or hote.startswith(("127.", "/"))
+    # L'adresse entière : « 127.exemple.fr » est un nom de domaine, pas cette machine
+    return hote in ("localhost", "::1", "") or hote.startswith("/") or bool(re.fullmatch(r"127(\.\d{1,3}){3}", hote))
 
 
 def preparer():

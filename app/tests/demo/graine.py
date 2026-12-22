@@ -16,6 +16,7 @@ from psycopg.types.json import Jsonb
 
 from claunote import appareils, auth, comptes, db
 from claunote.stockage_local import Local
+from tests.demo.lancer import sur_cette_machine
 
 GRAINE = 20261222
 MOT_DE_PASSE = "papillon-orange-42"
@@ -34,7 +35,7 @@ def verifier(url: str):
     infos = conninfo_to_dict(url)   # comme PostgreSQL le lira (« ?dbname= » et « ?host= » compris)
     nom = infos.get("dbname") or ""
     for hote in f"{infos.get('host') or ''},{infos.get('hostaddr') or ''}".split(","):
-        if hote not in ("", "localhost", "::1") and not hote.startswith(("127.", "/")):
+        if not sur_cette_machine(hote):
             raise SystemExit(f"Base sur « {hote} » refusée : la démonstration efface tout, seulement sur cette machine.")
     if not re.fullmatch(r".+_(demo|test)\d*(_gw\d+)?", nom):
         raise SystemExit(f"Base « {nom} » refusée : la démonstration efface tout, son nom doit finir par _demo ou _test.")
