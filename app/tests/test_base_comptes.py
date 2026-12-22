@@ -6,6 +6,7 @@ Lancé seulement si CLAUNOTE_TEST_DB donne une base JETABLE : son schéma public
 """
 import os
 
+import psycopg
 import pytest
 
 from claunote import db
@@ -21,10 +22,12 @@ def base(monkeypatch):
     db.fermer()
     db._pool = None
     db._etat_connexion.clear()
-    with db.connect() as c:
-        # Une connexion d'un fil encore en route (test précédent) lisait des tables pendant l'effacement : interblocage
+    # Une connexion d'un fil encore en route (test précédent) lisait des tables pendant l'effacement : interblocage.
+    # Fermée avant d'ouvrir celles de ce test
+    with psycopg.connect(URL, autocommit=True) as c:
         c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() "
                   "AND usename = current_user AND pid <> pg_backend_pid()")
+    with db.connect() as c:
         c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     db._etat["le"] = 0   # cache d'état (2 s) d'un test précédent : vide
     db.init()
