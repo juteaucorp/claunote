@@ -92,11 +92,11 @@ flowchart TD
 flowchart LR
     subgraph Local["Sur la VM (gratuit, rien ne sort)"]
         L1["Lecture, OCR, classement"]
-        L2["Chat « Une question »"]
+        L2["Chat « Question »"]
     end
     subgraph Claude["Forfait Claude Pro"]
         H["Haiku : classement de texte, contrôles,<br/>tri des actualités"]
-        S["Sonnet : scans manuscrits, découpage,<br/>« Une question »"]
+        S["Sonnet : scans manuscrits, découpage,<br/>« Question »"]
         O["Opus 5.6 : fiches, quiz, flashcards, plans,<br/>épreuves blanches, référentiels, L'essentiel"]
     end
     L1 -->|doute, 1 contrôle sur 10, VM saturée| H

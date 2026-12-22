@@ -180,7 +180,7 @@ texte et code. Le menu « Année d'étude »
 est facultatif : il range le dépôt dans un dossier à ce nom. Les fichiers partent dans
 `Etudes/inbox` et un scan est lancé tout de suite.
 
-Mise à jour du code : *Plus → Réglages → Serveur → Mise à jour* sur le site (section 15), ou à la main
+Mise à jour du code : *Plus → Réglages → Mise à jour* sur le site (section 15), ou à la main
 `git pull && docker compose up -d --build`.
 
 ### Documents personnels oubliés (RIB, carte d'identité…)
@@ -208,8 +208,9 @@ directement dans l'inbox avec l'appli kDrive.
 
 ## 7. Réviser (phase 3)
 
-Page **Réviser** du site : trois boutons en haut, **Une révision**, **Une question** et **Une campagne**, puis ce qui
-est au programme et l'historique **Déjà fait** (filtres par type, matière, recherche).
+Page **Réviser** du site : **À faire maintenant** (contrôles proches, session de 10 minutes, programme, flashcards),
+puis **Créer** (une phrase suffit, ou *Sur mesure*, *Campagne*, *Question*) et **Mes révisions** (filtres par type,
+matière, recherche).
 
 | Support | Ce que tu obtiens |
 | --- | --- |
@@ -586,7 +587,7 @@ la touche `/` place le curseur dans la recherche.
 
 ## 15. Mise à jour depuis le site
 
-*Plus → Réglages → Serveur → Mise à jour* : version installée, nouveautés disponibles sur GitHub (vérifiées toutes
+*Plus → Réglages → Mise à jour* : version installée, nouveautés disponibles sur GitHub (vérifiées toutes
 les 6 h, badge sur le menu Réglages) et quatre actions **réservées à l'admin** :
 
 - **Vérifier** : y a-t-il du nouveau sur GitHub ? Rien n'est installé.

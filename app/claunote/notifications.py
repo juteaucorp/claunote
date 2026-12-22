@@ -631,7 +631,7 @@ def apres_synchro_pronote(documents_deposes: int = 0, compte_id: int | None = No
         db.notifier(f"documents:{int(time.time())}{suffixe}", "Nouveaux documents des profs",
                     f"{documents_deposes} document{'s' if documents_deposes > 1 else ''} récupéré"
                     f"{'s' if documents_deposes > 1 else ''} sur Pronote, rangé{'s' if documents_deposes > 1 else ''} "
-                    "dans tes cours d'ici quelques minutes.", "/agenda")
+                    "dans tes cours d'ici quelques minutes.", "/agenda?vue=documents")
     return actif
 
 

@@ -208,6 +208,12 @@ async def enregistrer_fonctionnalites(request: Request):
                             status_code=303)
 
 
+@app.get("/reglages/telephone", response_class=HTMLResponse)
+def page_telephone(request: Request):
+    """Ce qui se règle sur le téléphone, au même endroit ; chaque ligne ouvre la page qui existait déjà."""
+    return templates.TemplateResponse(request, "telephone.html", {})
+
+
 # --- Conditions d'utilisation, mentions légales, « Mes données » (pages publiques) -------
 
 @app.get("/conditions", response_class=HTMLResponse)
@@ -367,19 +373,16 @@ def memoire_effacer(confirmer: str = Form("")):
 
 
 def _resume_serveur() -> dict:
-    """Une ligne pour l'entrée « Serveur » des Réglages : le plus urgent d'abord (panne, pause, disque, mise à jour)."""
+    """Une ligne pour l'entrée « Serveur » des Réglages : le plus urgent d'abord (panne, disque, pause)."""
     panne = _sans_erreur(bandeau_service)
     pause = _sans_erreur(lambda: db.etat_valeur("analyses_pause") == "oui", False)
     dq = _sans_erreur(disque.etat)
-    maj_n = _sans_erreur(maj.disponibles, 0) or 0
     if panne:
         return {"phrase": panne[0], "badge": "!", "alerte": True}
     if dq and dq["niveau"] in ("attention", "critique"):
         return {"phrase": f"Peu de place : {dq['libre_go']:.1f} Go libres", "badge": "!", "alerte": True}
     if pause:
         return {"phrase": "Analyses en pause", "badge": "pause", "alerte": True}
-    if maj_n:
-        return {"phrase": f"{maj_n} nouveauté{'s' if maj_n > 1 else ''} à installer", "badge": maj_n, "alerte": False}
     libre = f" · {dq['libre_go']:.0f} Go libres" if dq else ""
     return {"phrase": f"Tout tourne{libre}", "badge": 0, "alerte": False}
 
@@ -407,6 +410,7 @@ def page_reglages(request: Request):
             "nb_comptes": len([k for k in _sans_erreur(db.comptes, []) or [] if not k.get("supprime_le")]),
             "alertes": _sans_erreur(securite.nb_nouvelles_alertes, 0),
             "serveur": _resume_serveur(),
+            "nb_maj": _sans_erreur(maj.disponibles, 0) or 0,
             "inst_a_faire": _sans_erreur(installation.a_faire, False),
             "nb_demandes": demandes_ia.nb_en_attente(),
             "cursus_resume": _resume_cursus(),

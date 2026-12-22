@@ -1,6 +1,6 @@
 """« Récemment supprimés » : supprimer une note, une fiche, une flashcard, une campagne ou une conversation la met de côté 30 jours.
 
-Juste après, le message « Note supprimée · Annuler » la remet en un toucher ; ensuite, Réglages › Récemment supprimés
+Juste après, le message « Note supprimée · Annuler » la remet en un toucher ; ensuite, Réglages › Mes données › Récemment supprimés
 la montre jusqu'à 30 jours (comme l'album du même nom sur iPhone). Rien n'est perdu sur une fausse manip.
 
 Comment : avant de supprimer, la base donne la ligne ET tout ce qui partirait avec elle (lignes liées en ON DELETE

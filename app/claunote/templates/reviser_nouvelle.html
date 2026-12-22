@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
-{% block titre %}Nouvelle révision{% endblock %}
+{% block titre %}Révision sur mesure{% endblock %}
 {% block contenu %}
 {% include "_reviser.html" %}
-<p class="fil"><a href="/reviser">Réviser</a> › Nouvelle révision</p>
-<h1>Nouvelle révision</h1>
+<p class="fil"><a href="/reviser">Réviser</a> › Révision sur mesure</p>
+<h1>Révision sur mesure</h1>
 {% set pf = mon_profil() %}
 {% set DESCRIPTIONS = {"fiche": ("Explicative : notions expliquées, exemples, pièges, questions" if pf.fiche_forme == 'explicative' else "Synthèse dense : méthodes, par cœur, pièges, questions"), "quiz": pf.quiz_nb ~ " questions corrigées",
   "cartes": pf.cartes_nb ~ " cartes à retenir en répétition espacée", "examen": "Un sujet type examen + son corrigé",

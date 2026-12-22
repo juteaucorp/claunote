@@ -1,0 +1,48 @@
+{# Où être : maintenant, ensuite, puis le prochain jour. En haut de Scolarité (agenda.html), au-dessus des onglets. #}
+{% from "_icones.html" import icone %}
+{% set JOURS_LONGS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"] %}
+{% if edt_jours %}
+  {% set aujourdhui = maintenant.date() %}
+  {% set j0 = (edt_jours|selectattr('date', 'equalto', aujourdhui)|list or [none])[0] %}
+  {% set suivants = edt_jours|rejectattr('date', 'le', aujourdhui)|list %}
+  {% set j1 = suivants[0] if suivants else none %}
+
+  {# Plus rien aujourd'hui : une seule ligne, tournée vers la suite #}
+  {% set fini = j1 and not (j0 and j0.creneaux[-1].fin > maintenant) %}
+  <section class="carte edt-maintenant{{ ' entreprise' if j0 and j0.entreprise and not fini }}{{ ' fini' if fini }}" aria-label="Aujourd'hui">
+    {% if fini %}
+    {% elif j0 and j0.entreprise %}
+      {% set debut, fin = j0.creneaux[0].debut, j0.creneaux[-1].fin %}
+      <div class="edt-gros">{{ icone('mallette', 26) }}
+        <div><strong>{{ "Journée en entreprise terminée" if maintenant >= fin else "En entreprise aujourd'hui" }}</strong>
+          <div class="doux">{{ debut.strftime('%H:%M') }} → {{ fin.strftime('%H:%M') }}</div></div></div>
+    {% elif j0 %}
+      {% set cours = j0.creneaux|rejectattr('dispense')|list %}
+      {% set en_cours = (cours|selectattr('maintenant')|list or [none])[0] %}
+      {% set apres = cours|selectattr('debut', 'gt', maintenant)|list %}
+      {% if en_cours %}
+      <div class="edt-gros">{{ icone('cours', 26) }}
+        <div><span class="edt-badge maintenant">Maintenant</span> <strong>{{ en_cours.matiere|matiere }}</strong>
+          <div class="doux">{{ [en_cours.salle, "jusqu'à " ~ en_cours.fin.strftime('%H:%M')]|select|join(' · ') }}</div></div></div>
+      {% endif %}
+      {% if apres %}
+      <div class="edt-gros{{ ' petit' if en_cours }}">{% if not en_cours %}{{ icone('cours', 26) }}{% endif %}
+        <div>{% if en_cours %}<span class="doux">Ensuite</span> {% else %}<span class="doux">Prochain cours</span><br>{% endif %}<strong>{{ apres[0].matiere|matiere }}</strong>
+          <span class="doux">à {{ apres[0].debut.strftime('%H:%M') }}{% if apres[0].salle %} · {{ apres[0].salle }}{% endif %}</span>
+          {% if apres[0].controle %}<span class="edt-badge">Contrôle</span>{% endif %}</div></div>
+      {% elif not en_cours %}
+      <div class="edt-gros">{{ icone('check', 26) }}<div><strong>Cours terminés pour aujourd'hui</strong></div></div>
+      {% endif %}
+    {% else %}
+      <div class="edt-gros">{{ icone('agenda', 26) }}<div><strong>Pas de cours aujourd'hui</strong></div></div>
+    {% endif %}
+    {% if j1 %}
+    {% set jour1 = "Demain" if (j1.date - aujourdhui).days == 1 else JOURS_LONGS[j1.date.weekday()]|capitalize ~ " " ~ j1.date.day %}
+    {% set cours1 = j1.creneaux|rejectattr('dispense')|list %}
+    <div class="edt-demain">{% if j1.entreprise %}{{ icone('mallette', 16) }} <span><strong>{{ jour1 }}</strong> : en entreprise dès {{ j1.creneaux[0].debut.strftime('%H:%M') }}</span>
+      {% else %}{{ icone('agenda', 16) }} <span><strong>{{ jour1 }}</strong> : {{ cours1|length }} cours dès {{ cours1[0].debut.strftime('%H:%M') }}
+        <span class="doux">({{ cours1[0].matiere|matiere }}{% if cours1[0].salle %}, {{ cours1[0].salle }}{% endif %})</span></span>{% endif %}</div>
+    {% if fini and j0 %}<div class="doux edt-fini">{{ "Journée en entreprise terminée" if j0.entreprise else "Cours terminés pour aujourd'hui" }}</div>{% endif %}
+    {% endif %}
+  </section>
+{% endif %}

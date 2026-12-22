@@ -45,7 +45,7 @@ OUVERTES = {
     "/notifications/retirer", "/notifications/test", "/notifications/test-verrouille", "/recherche", "/reglages",
     "/reglages/apparence", "/reglages/memoire", "/reglages/memoire/activer", "/reglages/memoire/ajouter",
     "/reglages/memoire/effacer", "/reglages/memoire/{souvenir_id}/epingler", "/reglages/memoire/{souvenir_id}/oublier",
-    "/reglages/navigation", "/reglages/profil", "/supprimes", "/supprimes/{sid}/effacer", "/supprimes/{sid}/restaurer",
+    "/reglages/navigation", "/reglages/profil", "/reglages/telephone", "/supprimes", "/supprimes/{sid}/effacer", "/supprimes/{sid}/restaurer",
     "/verrou", "/verrou/cle", "/verrou/cle/options", "/verrou/code", "/verrou/fermer",
 }
 # Flux qui ne finit jamais (temps réel) ; PDF longs à fabriquer, déjà testés ailleurs

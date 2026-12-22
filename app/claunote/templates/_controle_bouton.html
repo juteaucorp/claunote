@@ -1,0 +1,4 @@
+{# Bouton « Réviser » d'un contrôle (Réviser et Scolarité) : ouvre ce qui est déjà prêt. Rien n'est créé en touchant. #}
+{% macro bouton_controle(e, principal=False) -%}
+<a class="bouton{{ ' principal' if principal }}" href="/reviser/controle/{{ e.id|urlencode|replace('%3A', ':') }}" aria-label="Réviser : {{ e.titre }}, {{ e.matiere|matiere }}">Réviser</a>
+{%- endmacro %}

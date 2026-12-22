@@ -967,6 +967,22 @@ def matieres_revisions() -> list[str]:
             "SELECT DISTINCT matiere FROM revisions WHERE matiere IS NOT NULL ORDER BY matiere").fetchall()]
 
 
+def supports_prets(matiere: str, genres: tuple[str, ...]) -> list[dict]:
+    """Ses supports lisibles de cette matière (ni en préparation, ni archivés), avec le nombre de flashcards."""
+    with connect() as c:
+        return c.execute(
+            _q("""SELECT r.id, r.genre, r.sujet, r.niveau, r.cree_le, r.score, r.fait_le,
+                         (SELECT count(*) FROM cartes k WHERE k.revision_id = r.id AND k.origine = 'carte') AS nb_cartes
+                    FROM revisions r WHERE r.statut = 'pret' AND r.archive_le IS NULL AND r.genre = ANY(%s) AND r.matiere = %s
+                     AND {A_MOI} ORDER BY r.cree_le DESC, r.id DESC""", A_MOI=sql.SQL(A_MOI)), (list(genres), matiere)).fetchall()
+
+
+def nb_cours_matiere(niveau: str, matiere: str) -> int:
+    with connect() as c:
+        return c.execute("SELECT count(*) AS n FROM documents WHERE statut = 'classe' AND niveau = %s AND matiere = %s",
+                         (niveau, matiere)).fetchone()["n"]
+
+
 def revisions_en_attente():
     """Révisions à générer ; dans une campagne, dans l'ordre où elles ont été demandées."""
     with connect() as c:

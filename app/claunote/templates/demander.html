@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
-{% block titre %}Demander{% endblock %}
+{% block titre %}Question{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reviser">Réviser</a> › Demander</p>
-<h1>{{ conv.titre if conv else 'Demander' }}</h1>
+<p class="fil"><a href="/reviser">Réviser</a> › Question</p>
+<h1>{{ conv.titre if conv else 'Question' }}</h1>
 {% if conv %}
 <p class="doux portee">{% if conv.matiere %}Dans tes cours de <strong>{{ conv.matiere }}</strong> ({{ conv.niveau }}){% else %}Dans tous tes cours{% endif %}
   · <a href="/demander">Nouvelle question</a></p>
@@ -124,7 +124,7 @@
     <span class="pastille-genre">{{ icone('bulle', 20) }}</span>
     <div class="corps"><a href="/demander/{{ k.id }}">{{ k.titre }}</a>
       <div class="doux">{{ k.matiere ~ ' · ' if k.matiere }}{{ k.nb }} message{{ 's' if k.nb > 1 }} · {{ k.maj_le|paris }}</div></div>
-    <form method="post" action="/demander/{{ k.id }}/supprimer" class="fin" data-confirmer="Supprimer cette conversation ? Tu pourras la remettre pendant 30 jours (Réglages › Récemment supprimés).">
+    <form method="post" action="/demander/{{ k.id }}/supprimer" class="fin" data-confirmer="Supprimer cette conversation ? Tu pourras la remettre pendant 30 jours (Réglages › Mes données › Récemment supprimés).">
       <button class="icone-seule" title="Supprimer" aria-label="Supprimer">{{ icone('corbeille', 18) }}</button></form>
   </li>
   {% endfor %}

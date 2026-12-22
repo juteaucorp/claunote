@@ -41,7 +41,7 @@
       <form method="post" action="/campagne/{{ campagne.id }}/relancer"><button>{{ icone('relancer', 18) }} Relancer ce qui a échoué</button></form>
       {% endif %}
       {% if not campagne.archive_le %}<form method="post" action="/campagne/{{ campagne.id }}/archiver"><button>{{ icone('archive', 18) }} Archiver avec ses supports</button></form>{% endif %}
-      <form method="post" action="/campagne/{{ campagne.id }}/supprimer" data-confirmer="Supprimer cette campagne et ses {{ revs|length }} supports ? Tu pourras tout remettre pendant 30 jours (Réglages › Récemment supprimés).">
+      <form method="post" action="/campagne/{{ campagne.id }}/supprimer" data-confirmer="Supprimer cette campagne et ses {{ revs|length }} supports ? Tu pourras tout remettre pendant 30 jours (Réglages › Mes données › Récemment supprimés).">
         <button class="danger">{{ icone('corbeille', 18) }} Supprimer la campagne</button></form>
       <form method="post" action="/campagne/{{ campagne.id }}/supprimer" data-confirmer="Supprimer seulement le programme ? Les supports restent dans l'historique." data-bouton="Supprimer le programme">
         <input type="hidden" name="garder" value="true"><button>{{ icone('corbeille', 18) }} Supprimer, garder les supports</button></form>

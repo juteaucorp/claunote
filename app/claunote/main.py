@@ -276,7 +276,7 @@ def _refus_verrou(request: Request, compte: dict) -> Response:
 
 
 VERROU_NOMS = (("/compte", "Mon compte"), ("/comptes", "Comptes"), ("/demandes", "Demandes IA"), ("/securite", "Sécurité"),
-               ("/etat", "Serveur"), ("/analyses", "Serveur"), ("/mise-a-jour", "Serveur"),
+               ("/etat", "Serveur"), ("/analyses", "Serveur"), ("/mise-a-jour", "Mise à jour"),
                ("/installation", "Configuration du site"), ("/reglages/installation", "Configuration du site"))
 
 

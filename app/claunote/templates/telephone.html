@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% from "_onglets.html" import onglets %}
+{% from "_ligne_reglage.html" import ligne, style_lignes %}
+{% block titre %}Téléphone{% endblock %}
+{% block largeur %}etroite{% endblock %}
+{% block contenu %}
+{{ onglets('reglages', 'telephone') }}
+<h1>Téléphone</h1>
+<div class="carte liste-reglages">
+  {{ ligne('/installer', 'telephone', "Installer l'appli", "Sur l'écran d'accueil, iPhone ou Android") }}
+  {% if peut('deposer') %}
+  {{ ligne('/raccourci', 'deposer', 'Scanner avec Apple', "iPhone : un scan de Notes ou Fichiers, envoyé en deux touches") }}
+  {{ ligne('/raccourci#siri-widget', 'bulle', 'Siri et le widget', "iPhone : « Ma journée », une note dictée") }}
+  {% endif %}
+</div>
+{{ style_lignes() }}
+{% endblock %}

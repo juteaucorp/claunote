@@ -135,7 +135,7 @@ def test_page_et_reponse_seule(page):
     seule = page.get("/agenda/resultats/simuler", params=params, headers={"HX-Request": "true"}).text
     assert "Au moins 15/20" in seule and "<form" not in seule
     entiere = page.get("/agenda/resultats/simuler", params=params).text     # sans JavaScript
-    assert "Au moins 15/20" in entiere and 'value="13"' in entiere and "<h1>Résultats" in entiere
+    assert "Au moins 15/20" in entiere and 'value="13"' in entiere and "<h1>Scolarité" in entiere
     t = page.get("/agenda/resultats/simuler", params={"note": '"><script>x', "matiere": "<b>"}).text
     assert "<script>x" not in t and "Écris un nombre" in t
 
@@ -144,7 +144,9 @@ def test_matiere_du_prochain_controle_choisie_d_avance(page, monkeypatch):
     d = db.resultats_donnees()
     d["notes"].append({**n(9), "matiere": "ANGLAIS"})
     assert '<option value="ANGLAIS" selected>' in page.get("/agenda/resultats").text
-    monkeypatch.setattr(db, "evenements_a_venir", lambda *a, **k: [{"matiere": "Maths"}])
+    monkeypatch.setattr(db, "evenements_a_venir", lambda *a, **k: [
+        {"id": "eval:9", "genre": "evaluation", "matiere": "Maths", "titre": "DS", "description": "", "fait": False,
+         "revision_id": None, "le": dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=2)}])
     assert f'<option value="{M}" selected>' in page.get("/agenda/resultats").text
 
 

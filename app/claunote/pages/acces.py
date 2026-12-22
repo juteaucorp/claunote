@@ -586,7 +586,7 @@ def raccourci_jeton(request: Request):
     jeton = raccourci.creer(moi()["id"])
     securite.noter("raccourci_cree", request, f"compte {moi()['identifiant']}", alerte=(
         f"Jeton du raccourci iOS « {raccourci.NOM} » créé pour {moi()['identifiant']}. "
-        "Si ce n'est pas toi : Déposer → « scanner depuis Notes » → « Retirer »."))
+        "Si ce n'est pas toi : Réglages → Téléphone → Scanner avec Apple → « Retirer »."))
     return templates.TemplateResponse(request, "raccourci.html", _contexte_raccourci(request, jeton))
 
 

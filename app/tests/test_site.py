@@ -180,7 +180,7 @@ def test_classer_sans_attendre_kdrive(client, monkeypatch):
 def test_page_reviser(client):
     r = client.get("/reviser")
     assert r.status_code == 200 and "/reviser/nouvelle" in r.text and "/campagne/nouvelle" in r.text
-    assert "Déjà fait" in r.text and "Épreuve blanche" in r.text
+    assert "Mes révisions" in r.text and "Épreuve blanche" in r.text
     r = client.get("/reviser/nouvelle")
     assert 'value="BTS1|Réseaux"' in r.text and "Plan de révision" in r.text and 'name="consigne"' in r.text
 
@@ -192,9 +192,9 @@ def test_reviser_met_les_controles_proches_en_premier(client, monkeypatch):
         {"id": "eval:1", "genre": "evaluation", "titre": "Contrôle VLAN", "matiere": "RESEAUX", "le": le,
          "revision_id": None, "revision_statut": None}] if genre == "evaluation" else [])
     r = client.get("/reviser")
-    assert "À faire maintenant" in r.text and "Contrôle VLAN" in r.text and 'value="eval:1"' in r.text
-    # La demande en une phrase d'abord (avec le contrôle en exemple), puis ce qui presse, puis l'historique
-    assert r.text.index("Dis-moi ce que tu veux réviser") < r.text.index("À faire maintenant") < r.text.index("Déjà fait")
+    assert "À faire maintenant" in r.text and "Contrôle VLAN" in r.text and 'href="/reviser/controle/eval:1"' in r.text
+    # Ce qui presse d'abord, puis la demande en une phrase (avec le contrôle en exemple), puis l'historique
+    assert r.text.index("À faire maintenant") < r.text.index("Dis-moi ce que tu veux réviser") < r.text.index('id="deja"')
     assert "Une fiche pour le contrôle de Réseaux du" in r.text
 
 
@@ -537,7 +537,7 @@ def test_agenda_connexion_qr(agenda):
     assert ("etat", "pronote_documents", "oui") in agenda.appels and "scan" in agenda.appels   # documents seuls
 
 
-def test_agenda_connecte(agenda):
+def test_agenda_connecte(agenda, monkeypatch):
     FauxPronote.etat_ = {"connecte": True, "nom": "MARTIN Camille", "classe": "BTS SIO 2"}
     r = agenda.get("/agenda")
     assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours&nbsp;: Réseaux" in r.text
@@ -547,6 +547,12 @@ def test_agenda_connecte(agenda):
     assert "Test &lt;b&gt;unit 4&lt;/b&gt;" in r.text
     assert "15,5/20" in r.text and "coef 2" in r.text and "ven. 23/10 à 14 h 00" in r.text
     assert '<li class="avenir-fait">' in r.text
+    # Les notes sont sous l'onglet Résultats, les profs et leurs documents restent sur la page
+    assert "ven. 23/10 à 14 h 00" in r.text and 'href="/agenda/resultats"' in r.text
+    monkeypatch.setattr(db, "resultats_donnees", lambda: {"periodes": [], "notes": []})
+    notes = agenda.get("/agenda/resultats").text
+    assert "15,5/20" in notes and "coef 2" in notes
+    assert '<li class="fait">' in r.text
     assert '<a href="/doc/12">Les VLAN</a>' in r.text and "classé" in r.text
     assert 'href="https://www.netacad.com/pt"' in r.text and "javascript:" not in r.text
     assert "en analyse…" in r.text
@@ -564,7 +570,8 @@ def test_agenda_coefficient_a_virgule(agenda, monkeypatch):
     FauxPronote.etat_ = {"connecte": True}
     [n] = db.notes_recentes()
     monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [{**n, "coefficient": 1.0499999523162842}])   # REAL en base
-    assert "coef 1,05<" in agenda.get("/agenda").text
+    monkeypatch.setattr(db, "resultats_donnees", lambda: {"periodes": [], "notes": []})
+    assert "coef 1,05<" in agenda.get("/agenda/resultats").text
 
 
 def test_agenda_emploi_du_temps(agenda, monkeypatch):
@@ -934,16 +941,23 @@ def test_plus_de_page_aujourd_hui_actualites_dans_les_onglets(client):
 def test_page_reglages_mene_a_tout(client):
     r = client.get("/reglages")
     assert r.status_code == 200
-    for url in ("/compte", "/notifications", "/tes-donnees", "/installer", "/comptes", "/securite", "/etat",
-                "/reglages/installation", "/comptes/tout-voir", "/deconnexion", "/cursus"):
+    for url in ("/compte", "/notifications", "/tes-donnees", "/comptes", "/securite", "/etat",
+                "/reglages/installation", "/comptes/tout-voir", "/deconnexion",
+                "/reglages/profil", "/reglages/apparence", "/reglages/telephone", "/mise-a-jour"):
         assert f'"{url}"' in r.text, url
-    # Administration : 6 entrées claires (+ Cursus, Fonctionnalités) (plus de doublons Activité / État / Mise à jour / Demandes IA)
+    # Administration : 5 entrées ; Cursus et Fonctionnalités sont des onglets de Configuration du site
     admin = r.text.split("Administration</h2>")[1].split("</div>")[0]
-    assert admin.count('class="ligne-reglage"') == 6
-    for titre in ("Comptes", "Sécurité", "Serveur", "Cursus", "Configuration du site"):
+    assert admin.count('class="ligne-reglage"') == 5
+    for titre in ("Comptes", "Sécurité", "Serveur", "Mise à jour", "Configuration du site"):
         assert f"<strong>{titre}</strong>" in admin, titre
     assert "Activité" not in r.text and "Installation du site" not in r.text
-    # Serveur = onglets État · Analyses · Mise à jour ; Comptes = onglets Comptes · Demandes IA
+    # Ce qui a quitté la page reste à un toucher, sur la page qui le regroupe
+    for groupe, urls in {"/reglages/telephone": ("/installer", "/raccourci", "/raccourci#siri-widget"),
+                         "/reglages/profil": ("/reglages/memoire",), "/tes-donnees": ("/supprimes",),
+                         "/reglages/installation": ("/cursus", "/reglages/fonctionnalites")}.items():
+        page = client.get(groupe).text
+        assert all(f'href="{u}"' in page for u in urls), groupe
+    # Serveur = onglets État · Ressources · Sauvegardes · Analyses · Erreurs ; Comptes = onglets Comptes · Demandes IA
     onglets = client.get("/comptes").text.split('class="onglets-page"')[1].split("</nav>")[0]
     assert '"/comptes"' in onglets and '"/demandes"' in onglets
     # Les pages de réglages ont un retour vers Réglages au lieu d'une rangée d'onglets
@@ -1307,11 +1321,12 @@ def test_bandeau_et_page_etat(client, monkeypatch):
     page = client.get("/etat").text
     assert "Limite d'usage atteinte" in page and "12</strong> fichiers à analyser" in page
     assert "Épreuve blanche" in page and "Opus" in page and "Limite de ton forfait" not in page
-    # Onglets de Serveur (État · Ressources · Sauvegardes · Analyses · Mise à jour, #200), retour vers Réglages ;
+    # Onglets de Serveur (État · Ressources · Sauvegardes · Analyses · Erreurs, #200), retour vers Réglages ;
     # le disque est sur Ressources (plus sur État, ni dans Comptes)
     assert 'href="/reglages">Réglages</a> ›' in page
     onglets = page.split('class="onglets-page"')[1].split("</nav>")[0]
-    assert all(u in onglets for u in ('"/etat"', '"/etat/ressources"', '"/etat/sauvegardes"', '"/analyses"', '"/mise-a-jour"'))
+    assert all(u in onglets for u in ('"/etat"', '"/etat/ressources"', '"/etat/sauvegardes"', '"/analyses"', '"/etat/erreurs"'))
+    assert '"/mise-a-jour"' not in onglets and 'aria-label="Mise à jour' not in onglets   # sa ligne à elle, dans Réglages
     assert 'id="disque"' not in page and 'id="sante"' not in page
     page = client.get("/etat/ressources").text
     assert 'id="disque"' in page and 'hx-post="/etat/nettoyer"' in page

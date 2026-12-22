@@ -136,6 +136,10 @@ def _fige(monkeypatch):
 
 def test_page_resultats(client, monkeypatch):
     monkeypatch.setattr(db, "resultats_donnees", donnees)
+    monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [
+        {"le": MAINTENANT, "matiere": "MATHEMATIQUES", "commentaire": f"DS {i}", "coefficient": 1, "periode": p,
+         "valeur": {"genre": 0, "points": i}, "sur": {"genre": 0, "points": 20}, "moyenne_classe": None}
+        for i, p in enumerate(["Semestre 1"] * 5 + ["Semestre 2"])])
     _fige(monkeypatch)
     r = client.get("/agenda/resultats?periode=Semestre%201")
     assert r.status_code == 200
@@ -143,6 +147,9 @@ def test_page_resultats(client, monkeypatch):
     assert "Moyenne générale · Semestre 1" in t and "13,5" in t and "Classe 11,9" in t and "↗ +1,6" in t
     assert "Évolution de ta moyenne" in t and "Par matière" in t and "Mathematiques" in t
     assert "Répartition des notes" in t and "Dernières notes" in t and "Points forts" in t
+    # Les dernières notes d'abord, trois visibles, sans celles d'une autre période
+    assert t.index("Dernières notes") < t.index("Moyenne générale") < t.index("Répartition des notes")
+    assert "Voir les 2 précédentes" in t and "DS 4" in t and "DS 5" not in t
     assert 'aria-current=page' in t
     assert 'class="barre" style' not in t   # .barre de base.html a un padding : barre plus épaisse que la piste
     # Noms lisibles dans la bulle de la courbe aussi
