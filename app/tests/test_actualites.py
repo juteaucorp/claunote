@@ -1385,3 +1385,10 @@ def test_genre_et_temps_de_lecture_des_points():
     assert g("Proxmox VE 9.1", "Nouvelle version du serveur") == "systeme"
     assert g("Rentrée", "Calendrier") == "info"
     assert ac.secondes_de_lecture(["un deux"]) == 10 and ac.secondes_de_lecture(["mot " * 230]) == 60
+
+
+def test_marquer_ne_coupe_pas_les_codes_html():
+    from claunote import main
+    assert str(main.marquer("Droit & économie", "am")) == "Droit &amp; économie"
+    assert str(main.marquer("L'été < l'hiver", "lt été")) == "L&#x27;<mark>été</mark> &lt; l&#x27;hiver"
+    assert str(main.marquer("R&D <b>", "r&d")) == "<mark>R&amp;D</mark> &lt;b&gt;"

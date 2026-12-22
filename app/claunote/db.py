@@ -126,6 +126,11 @@ def compte_actuel() -> int | None:
     return ctx[0] if ctx else None
 
 
+def contexte_compte() -> tuple:
+    """(compte et « Tout voir », partages) : ce dont dépend le résultat des requêtes, pour ranger un cache en mémoire."""
+    return _compte.get(), _partages.get()
+
+
 @contextmanager
 def partages():
     """Le temps du bloc, la base montre en plus, en lecture seule, ce que les autres comptes ont rendu public."""

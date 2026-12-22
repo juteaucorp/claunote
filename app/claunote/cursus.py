@@ -362,6 +362,19 @@ def _avec(formations: list[dict], utilises: dict[str, int]) -> dict:
     return enregistrer({"formations": formations})
 
 
+def repere(f: dict) -> str:
+    """Ce qui distingue une formation des autres : son nom et ses codes d'année (uniques dans le cursus)."""
+    return " · ".join([f["nom"], *(a["code"] for a in f["annees"])])
+
+
+def verifier_repere(i: int | None, attendu: str | None):
+    """La page désigne une formation par sa position : après un double envoi ou dans un autre onglet, ce n'est plus la
+    même. Sans repère (page ouverte avant cette version) : rien à comparer."""
+    fs = lire()["formations"]
+    if attendu is not None and not (0 <= i < len(fs) and repere(fs[i]) == attendu):
+        raise Refus("Le cursus a changé entre-temps (double clic ou autre onglet) : vérifie-le ci-dessous, puis recommence.")
+
+
 def modifier(i: int, nom: str, options: str, annees_texte: str, utilises: dict[str, int]) -> dict:
     fs = [dict(f) for f in lire()["formations"]]
     if not 0 <= i < len(fs):

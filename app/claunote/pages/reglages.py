@@ -400,7 +400,7 @@ def page_reglages(request: Request):
            "nb_supprimes": _sans_erreur(supprimes.nombre, 0) or 0}
     if admin:
         ctx.update({
-            "nb_comptes": len(_sans_erreur(db.comptes, []) or []),
+            "nb_comptes": len([k for k in _sans_erreur(db.comptes, []) or [] if not k.get("supprime_le")]),
             "alertes": _sans_erreur(securite.nb_nouvelles_alertes, 0),
             "serveur": _resume_serveur(),
             "inst_a_faire": _sans_erreur(installation.a_faire, False),

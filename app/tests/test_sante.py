@@ -81,3 +81,15 @@ def test_alertes_actualites_memoire_cpu_conteneur_espacees(monkeypatch):
     panne = {"frais": True, "liste": [{"service": "worker", "probleme": "redémarre en boucle", "statut": "Restarting"}]}
     assert sante.verifier(calme, {"n": 0}, panne, 0) == ["conteneur:worker"]
     assert sante.verifier(calme, {"n": 0}, {**panne, "frais": False}, 9e9) == []   # chiffres trop vieux : pas d'alerte
+
+
+def test_modeles_eteints_expres_jamais_en_panne(tmp_path, monkeypatch):
+    """Docker force parfois leur arrêt (code 137) : ce n'est une panne que s'ils devaient tourner."""
+    from claunote import maj
+    monkeypatch.setattr(maj, "DOSSIER", tmp_path)
+    f = tmp_path / "conteneurs.json"
+    f.write_text(json.dumps({"ps": [{"Name": s, "Service": s, "State": "exited", "ExitCode": 137} for s in ("ollama", "web")]}))
+    assert all(c["probleme"] for c in sante.conteneurs()["liste"])
+    (tmp_path / maj.LOCAUX_ETEINTS).write_text("oui")
+    par = {c["service"]: c["probleme"] for c in sante.conteneurs()["liste"]}
+    assert par["ollama"] is None and "137" in par["web"]

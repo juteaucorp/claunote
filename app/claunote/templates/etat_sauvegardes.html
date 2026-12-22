@@ -9,7 +9,7 @@
 {% if erreur %}<p class="carte alerte">{{ erreur }}</p>{% endif %}
 <div class="carte {{ 'ko' if restauration and not restauration.ok }}">
   {% if not sauvegarde_active %}
-  <p class="doux">La base n'est sauvegardée chaque nuit qu'en stockage « kDrive seul » (Réglages → Installation → Stockage).</p>
+  <p class="doux">La base n'est sauvegardée chaque nuit qu'en stockage « kDrive seul » (Réglages → Configuration du site → Stockage).</p>
   {% else %}
   {% set sk = sauvegarde_kdrive or {} %}
   <p><strong>Dernière sauvegarde :</strong> {% if sk.le %}{{ sk.le[:16]|replace('T', ' à ') }}{% if sk.taille %} ({{ '%.1f'|format(sk.taille / 1e6) }} Mo, chiffrée){% endif %}{% else %}pas encore{% endif %}

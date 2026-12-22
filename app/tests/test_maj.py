@@ -217,3 +217,45 @@ def test_correctifs_en_attente_comptent(tmp_path, monkeypatch):
     (tmp_path / "etat.json").write_text('{"retard": 0, "a_installer": [], "images_perimees": ["web"]}')
     monkeypatch.setattr(maj, "DOSSIER", tmp_path)
     assert maj.disponibles() == 1
+
+
+def _il_y_a(minutes: float) -> str:
+    return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes)).isoformat()
+
+
+def test_verification_en_attente_sans_bandeau_de_mise_a_jour(dossier):
+    """L'état écrit est celui de l'action d'avant : une vérification demandée après une mise à jour n'en est pas une."""
+    (dossier / "etat.json").write_text(json.dumps({"action": "mettre_a_jour", "statut": "ok", "fin_estimee": _il_y_a(60)}))
+    maj.demander("verifier")
+    assert maj.en_cours_pour_tous() is None
+    (dossier / "demande").unlink()
+    maj.demander("mettre_a_jour")
+    assert maj.en_cours_pour_tous() == {"fin": None, "reste": None, "redemarrage": False}   # pas l'estimation d'avant
+
+
+def test_demande_oubliee_par_un_service_arrete(dossier):
+    """Le service maj est mort avant de la lire : il ne passe pas pour vivant, et on peut redemander."""
+    import os
+    maj.demander("verifier")
+    vieux = dt.datetime.now().timestamp() - 300
+    os.utime(dossier / "demande", (vieux, vieux))
+    assert maj.action_en_cours()                       # service vivant : il va la lire
+    (dossier / "vu").write_text(_il_y_a(5))
+    assert not maj.present() and not maj.action_en_cours() and not maj.etat()["en_attente"]
+    maj.demander("mettre_a_jour")
+    assert (dossier / "demande").read_text() == "mettre_a_jour" and maj.action_en_cours()
+
+
+def test_tunnel_allume_par_le_env_vu_par_le_site(dossier, monkeypatch):
+    assert not maj.tunnel_actif()
+    monkeypatch.setenv("COMPOSE_PROFILES", "downdetector, tunnel")
+    assert maj.tunnel_actif() and maj.tunnel_par_env()
+
+    def releve(minutes, *ps):
+        (dossier / "conteneurs.json").write_text(json.dumps({"le": _il_y_a(minutes), "ps": [{"Service": "web", "State": "running"}, *ps]}))
+    releve(0, {"Service": "cloudflared", "State": "running"})
+    assert maj.tunnel_actif()
+    releve(0, {"Service": "cloudflared", "State": "exited"})   # .env changé et tunnel arrêté depuis le démarrage du site
+    assert not maj.tunnel_actif()
+    releve(60, {"Service": "cloudflared", "State": "exited"})  # relevé trop vieux : ne dit plus rien
+    assert maj.tunnel_actif()

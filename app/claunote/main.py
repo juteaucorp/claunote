@@ -40,8 +40,8 @@ from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, Limi
 from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
 
-INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID", "0"))
-ETUDES_ID = int(os.environ.get("KDRIVE_ETUDES_ID", "0"))
+INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID") or 0)   # vide dans .env.example : à régler sur le site
+ETUDES_ID = int(os.environ.get("KDRIVE_ETUDES_ID") or 0)
 
 
 
@@ -777,16 +777,19 @@ templates.env.globals["nb_duels_a_jouer"] = lambda: db.nb_duels_a_jouer(moi()["i
 # Page d'une révision ou d'une campagne : la demande d'un compte sans forfait attend-elle l'admin ?
 templates.env.globals["attend_admin"] = lambda e: demandes_ia.attend_admin(e, comptes.peut_claude((e or {}).get("compte_id")))
 templates.env.filters["note"] = pronote.libelle_note
-_matieres_cours = {"le": 0.0, "noms": []}
+_matieres_cours: dict[tuple, tuple[float, list[str]]] = {}   # contexte du compte → (instant, ses matières)
 
 
 def matiere_lisible(nom_pronote: str | None) -> str:
     """« ADMINISTRATION DES SYSTEMES ET DES RESEAUX » → « Réseaux » (nom de tes cours), sinon en minuscules."""
     if not nom_pronote:
         return ""
-    if time.monotonic() - _matieres_cours["le"] > 60:
-        _matieres_cours.update(le=time.monotonic(), noms=db.matieres())
-    trouve = pronote.trouver_matiere(nom_pronote, _matieres_cours["noms"])
+    pour = db.contexte_compte()   # db.matieres() dépend du compte : jamais les matières d'un autre
+    le, noms = _matieres_cours.get(pour, (None, []))
+    if le is None or time.monotonic() - le > 60:
+        noms = db.matieres()
+        _matieres_cours[pour] = (time.monotonic(), noms)
+    trouve = pronote.trouver_matiere(nom_pronote, noms)
     if trouve:
         return trouve
     return nom_pronote[:1] + nom_pronote[1:].lower() if nom_pronote.isupper() else nom_pronote
@@ -823,8 +826,9 @@ EXTENSIONS = importation.DOCUMENTS
 def surligner(extrait: str | None) -> Markup:
     """Échappe l'extrait de recherche puis rétablit seulement les <b> de ts_headline."""
     # Sans la mise en forme Markdown du cours (« ## Titre », puces) : un extrait se lit d'une traite
-    texte = re.sub(r"(^|\s)(#{1,6}|[-*+>]|\d+\.)\s", " ", re.sub(r"\s+", " ", extrait or "")).strip()
-    texte = html.escape(texte)
+    # En début de ligne seulement, avant de recoller les lignes : « Réforme de 2024. » et « a - b » restent entiers
+    texte = re.sub(r"^\s*(?:(?:#{1,6}|[-*+>]|\d{1,2}\.)\s+)+", "", extrait or "", flags=re.M)
+    texte = html.escape(re.sub(r"\s+", " ", texte).strip())
     return Markup(texte.replace("&lt;b&gt;", "<b>").replace("&lt;/b&gt;", "</b>"))
 
 
@@ -1006,7 +1010,7 @@ def _page_installation(request: Request, etape: str | None, statut: int = 200, *
         "r": reglages.etat(), "stockages": reglages.STOCKAGES, "stockage": reglages.stockage(),
         "kdrive_ok": reglages.stockage_pret(), "fichiers_dir": str(stockage_local.dossier()),
         "copie_kdrive": _json_ou_rien(db.etat_valeur("copie_kdrive")), "sauvegarde_kdrive": kdrive_seul.etat_sauvegarde(), "disque": disque.etat(), "besoins": disque.BESOINS,
-        "besoin_total": disque.BESOIN_INSTALLATION, "tunnel_actif": maj.tunnel_actif(), "maj_present": maj.present(),
+        "besoin_total": disque.BESOIN_INSTALLATION, "tunnel_actif": maj.tunnel_actif(), "tunnel_env": maj.tunnel_par_env(), "maj_present": maj.present(),
         "analyse": local.reglages(), "compte_admin": db.compte(moi()["id"]), "a_faire": installation.a_faire(),
         "turnstile_actif": turnstile.actif(), "supervision_active": cloudflare.actif(),
         "hote_public": cles.hote(request.headers.get("host", "")) if appareils.par_tunnel(request.headers) else None,
@@ -1293,16 +1297,18 @@ def adresse_https() -> str | None:
 
 def marquer(texte: str | None, q: str = "") -> Markup:
     """Échappe le texte et surligne (<mark>) les mots cherchés, sans tenir compte des accents ni de la casse."""
-    texte = html.escape(texte or "")
+    texte = texte or ""
     mots = [m.strip('"') for m in re.findall(r'-?"[^"]+"|-?\S+', q or "")
             if not m.startswith("-") and m.lower() not in {"or", "ou"}]
     motifs = []
     for m in sorted({m for m in mots if len(m) >= 2}, key=len, reverse=True):
-        base = "".join(c for c in unicodedata.normalize("NFD", html.escape(m).lower()) if unicodedata.category(c) != "Mn")
+        base = "".join(c for c in unicodedata.normalize("NFD", m.lower()) if unicodedata.category(c) != "Mn")
         motifs.append("".join(VARIANTES.get(c, re.escape(c)) for c in base))
     if not motifs:
-        return Markup(texte)
-    return Markup(re.sub("(" + "|".join(motifs) + ")", r"<mark>\1</mark>", texte, flags=re.I))
+        return Markup(html.escape(texte))
+    # Découpé AVANT d'échapper (sinon « am » coupait « &amp; ») : les morceaux impairs sont les mots trouvés
+    morceaux = re.split("(" + "|".join(motifs) + ")", texte, flags=re.I)
+    return Markup("".join(f"<mark>{html.escape(x)}</mark>" if i % 2 else html.escape(x) for i, x in enumerate(morceaux)))
 
 
 VARIANTES = {"a": "[aàâäáã]", "c": "[cç]", "e": "[eéèêë]", "i": "[iîïíì]", "o": "[oôöóò]", "u": "[uùûüú]", "y": "[yÿý]",

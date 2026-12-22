@@ -100,6 +100,8 @@ def conteneurs(chemin=None) -> dict:
     stats = {}
     for s in brut.get("stats") or []:
         stats[(s.get("Name") or "").lstrip("/")] = s
+    # Éteints exprès depuis le site : un arrêt forcé par Docker (code 137) n'est pas une panne
+    eteints = ("ollama", "lecture") if (maj.DOSSIER / maj.LOCAUX_ETEINTS).exists() else ()
     liste = []
     for c in brut.get("ps") or []:
         nom = c.get("Name") or ""
@@ -114,7 +116,7 @@ def conteneurs(chemin=None) -> dict:
             probleme = "redémarre en boucle"
         elif sante == "unhealthy":
             probleme = "ne répond plus (unhealthy)"
-        elif etat in ("exited", "dead") and int(c.get("ExitCode") or 0) != 0:
+        elif etat in ("exited", "dead") and int(c.get("ExitCode") or 0) != 0 and c.get("Service") not in eteints:
             probleme = f"arrêté sur une erreur (code {c.get('ExitCode')})"
         liste.append({"service": c.get("Service") or nom, "etat": etat, "sante": sante,
                       "statut": c.get("Status") or "", "cpu": s.get("CPUPerc"), "memoire": memoire_ or None,

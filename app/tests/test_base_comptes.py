@@ -463,3 +463,19 @@ def test_controle_passe_ne_compte_plus(base):
     assert db.nb_evaluations_proches() == 2
     assert [e["id"] for e in db.evenements_a_venir("devoir", 7)] == ["cours:3"]
     assert len(db.evenements_a_venir("evaluation", 7, meme_passes=True)) == 3
+
+
+def test_noms_de_matieres_gardes_par_compte(base):
+    """La liste gardée une minute par le site est celle du compte, jamais celle du visiteur d'avant."""
+    from claunote import main
+    a, b = (db.creer_compte(x, "h", "invite", ["bibliotheque"]) for x in ("camille", "dominique"))
+    with db.pour_compte(a):
+        db.creer(200, "x.pdf")
+        with db.connect() as c:
+            c.execute("UPDATE documents SET matiere = 'Réseaux'")
+    main._matieres_cours.clear()
+    for _ in range(2):   # B d'abord, puis A, puis B avec le cache de A
+        with db.pour_compte(b):
+            assert main.matiere_lisible("SISR - RESEAUX") == "Sisr - reseaux"
+        with db.pour_compte(a):
+            assert main.matiere_lisible("SISR - RESEAUX") == "Réseaux"

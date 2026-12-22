@@ -55,7 +55,7 @@ CALME, INTERVALLE_CALME = 1800, 300
 PARALLELE = agent.PARALLELE  # analyses menées en même temps (CLAUDE_PARALLELE, 3 par défaut)
 # documents analysés par passage ; au moins 2 par fil (un ancien WORKER_LOT=5 briderait le parallélisme)
 LOT = max(int(os.environ.get("WORKER_LOT") or 4 * PARALLELE), 2 * PARALLELE)
-SYNCHRO_PRONOTE = int(os.environ.get("PRONOTE_INTERVALLE_H", "3")) * 3600
+SYNCHRO_PRONOTE = int(os.environ.get("PRONOTE_INTERVALLE_H") or 3) * 3600
 # La nuit (22 h-6 h) et le week-end, rien ne bouge sur Pronote : synchro complète toutes les 8 h seulement
 SYNCHRO_PRONOTE_CREUSE = int(os.environ.get("PRONOTE_INTERVALLE_CREUX_H", "8") or 0) * 3600
 REESSAI_PRONOTE = 15 * 60  # synchro Pronote ratée : nouvel essai dans 15 min, pas dans 3 h
@@ -2260,7 +2260,7 @@ def relancer(pourquoi: str):
     log(f"{pourquoi} : redémarrage du worker pour les appliquer")
     publier()
     db.fermer()
-    os.execv(sys.executable, [sys.executable, "-m", "claunote.worker"])
+    os.execve(sys.executable, [sys.executable, "-m", "claunote.worker"], reglages.env_d_origine())
 
 
 def attendre_stockage() -> bool:

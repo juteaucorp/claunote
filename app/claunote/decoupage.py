@@ -21,7 +21,7 @@ from pathlib import Path
 
 from claunote import agent, importation, ocr, rangement, sensible
 
-SEUIL_PAGES = int(os.environ.get("DECOUPAGE_PAGES", "40"))
+SEUIL_PAGES = int(os.environ.get("DECOUPAGE_PAGES") or 40)
 PAQUET = 24          # pages montrées à Claude par appel
 PARTIE_MAX = 40      # pages au plus par document produit
 MINIATURE = 900      # pixels, grand côté : assez pour lire un titre, léger pour le forfait
