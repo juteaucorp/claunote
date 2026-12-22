@@ -6,7 +6,7 @@ import datetime as dt
 from urllib.parse import urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from claunote import comptes, db, emploi_du_temps, ical, pronote, resultats, saisie, supprimes
+from claunote import comptes, db, emploi_du_temps, ical, pronote, resultats, saisie, simulateur, supprimes
 
 from claunote.main import (_fait, _sans_erreur, app, matiere_lisible, moi, templates)
 
@@ -103,12 +103,38 @@ def agenda(request: Request):
 @app.get("/agenda/resultats", response_class=HTMLResponse)
 def page_resultats(request: Request, periode: str | None = None):
     """Statistiques des notes Pronote par semestre / trimestre et sur l'année (lues en base : aucun appel à Pronote)."""
+    return _resultats(request, periode, {})
+
+
+@app.get("/agenda/resultats/simuler", response_class=HTMLResponse)
+def simuler_moyenne(request: Request, periode: str | None = None, matiere: str = "", coef: str = "", sur: str = "",
+                    vise: str = "", note: str = ""):
+    """La réponse seule pendant la frappe ; toute la page sans JavaScript. Rien n'est enregistré."""
+    return _resultats(request, periode, {"matiere": matiere, "coef": coef, "sur": sur, "vise": vise, "note": note})
+
+
+def _matiere_du_prochain_controle(matieres: list[str]) -> str | None:
+    for e in _sans_erreur(lambda: db.evenements_a_venir("evaluation", 60, a_faire=True)) or []:
+        for m in matieres:
+            if saisie.meme_matiere(e["matiere"], m):
+                return m
+    return None
+
+
+def _resultats(request: Request, periode: str | None, champs: dict):
     maintenant = dt.datetime.now(pronote.PARIS)
-    r = resultats.calculer(db.resultats_donnees(), periode, maintenant)
+    donnees = db.resultats_donnees()
+    if champs and request.headers.get("HX-Request"):
+        s = simulateur.preparer(donnees, periode, champs, maintenant)
+        if s is None:
+            raise HTTPException(404, "Plus de note à simuler sur cette période.")
+        return templates.TemplateResponse(request, "_simulateur_resultat.html", {"s": s})
+    r = resultats.calculer(donnees, periode, maintenant)
+    simu = simulateur.preparer(donnees, r["cle"], champs, maintenant, _matiere_du_prochain_controle)
     for p in (r["graphe"] or {}).get("points", []):   # bulle de la courbe : noms de matières lisibles
         for n in p["notes"]:
             n["matiere"] = matiere_lisible(n["matiere"])
-    return templates.TemplateResponse(request, "resultats.html", {"r": r, "paris": pronote.PARIS,
+    return templates.TemplateResponse(request, "resultats.html", {"r": r, "simu": simu, "paris": pronote.PARIS,
                                                                   "MOIS_COURTS": resultats.MOIS_COURTS})
 
 

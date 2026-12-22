@@ -368,6 +368,7 @@ export function extraireNotes(apercu, periode) {
       commentaire: g.comment ?? "",
       bonus: Boolean(g.isBonus),
       facultative: Boolean(g.isOptional),
+      ramenee: Boolean(g.isOutOf20),   // comptée sur 20 dans la moyenne, quel que soit son barème
     })),
   };
 }

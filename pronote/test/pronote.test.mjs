@@ -83,7 +83,7 @@ function fauxPawnote({ refuser = false } = {}) {
           min: { kind: 0, points: 4 }, max: { kind: 0, points: 18 }, outOf: { kind: 0, points: 20 }, backgroundColor: "#f00" }],
         grades: [{
           id: "g1", subject: maths, date: new Date("2026-10-10T00:00:00Z"), value: { kind: 0, points: 15 },
-          outOf: { kind: 0, points: 20 }, average: { kind: 0, points: 11.5 }, coefficient: 2, comment: "DS suites",
+          outOf: { kind: 0, points: 20 }, average: { kind: 0, points: 11.5 }, coefficient: 2, comment: "DS suites", isOutOf20: true,
         }],
       };
     },
@@ -156,6 +156,7 @@ test("synchro : jeton renouvelé, contrôles, devoirs et notes de la période en
   assert.deepEqual(r.devoirs[0].themes, ["Suites"]);
   assert.equal(r.notes.periode, "Semestre 1");
   assert.deepEqual(r.notes.notes[0].valeur, { genre: 0, points: 15 });
+  assert.equal(r.notes.notes[0].ramenee, true);
   assert.deepEqual(r.erreurs, []);
   const [, debut, fin] = pawnote.appels.find((a) => a[0] === "devoirs");
   assert.equal((fin - debut) / 86400000, 14);

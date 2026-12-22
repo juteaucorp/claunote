@@ -1881,6 +1881,8 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
     """Les notes d'une période remplacent celles d'avant (les ids Pronote changent à chaque connexion)."""
     c.execute("DELETE FROM pronote_notes WHERE periode IS NOT DISTINCT FROM %s", (periode,))
     for n in notes:
+        # « Ramenée sur 20 » voyage avec le barème : c'est lui qu'elle concerne (simulateur.py). Absente = pas encore su
+        sur = n["sur"] if n.get("ramenee") is None or not isinstance(n["sur"], dict) else {**n["sur"], "ramenee": bool(n["ramenee"])}
         c.execute(
             """INSERT INTO pronote_notes (id, matiere, le, valeur, sur, moyenne_classe, coefficient,
                  commentaire, periode, note_min, note_max, bonus, facultative)
@@ -1889,7 +1891,7 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
                  moyenne_classe = EXCLUDED.moyenne_classe, commentaire = EXCLUDED.commentaire,
                  periode = EXCLUDED.periode, note_min = EXCLUDED.note_min, note_max = EXCLUDED.note_max,
                  bonus = EXCLUDED.bonus, facultative = EXCLUDED.facultative""",
-            (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(n["sur"]),
+            (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(sur),
              Jsonb(n["moyenne_classe"]), n["coefficient"], n["commentaire"], periode,
              Jsonb(n.get("min")), Jsonb(n.get("max")), bool(n.get("bonus")), bool(n.get("facultative"))))
 

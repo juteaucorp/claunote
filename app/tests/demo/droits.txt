@@ -35,6 +35,7 @@ agenda POST /agenda/deconnexion
 agenda POST /agenda/ical
 agenda POST /agenda/preparer
 agenda GET /agenda/resultats
+agenda GET /agenda/resultats/simuler
 agenda GET /agenda/saisie
 agenda POST /agenda/saisie
 agenda GET /agenda/saisie/{ident}
