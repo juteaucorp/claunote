@@ -766,3 +766,34 @@ def test_compte_coupe_ne_cache_pas_la_recherche_des_autres_ni_ne_reste_chez_l_ad
         assert camille not in {n["compte_id"] for n in db.notes_pour_question("vlan", None, None)}
         assert not any(m["publiques"] for m in db.notes_par_matiere().values())
         assert db.partages_revisions() == [] and db.partages_campagnes() == [] and db.campagne_partagee(campagne) == (None, [])
+
+
+@pytest.mark.parametrize("coupe", ["actif = false", "expire_le = now() - interval '1 minute'"])
+def test_la_base_elle_meme_cache_un_compte_coupe(base, coupe):
+    """La règle de la base, sans les conditions redites dans db.py : bibliothèque, chat, « Réviser avec les cours partagés »
+    et repères des fiches lisent ces tables sans les redire."""
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    dominique = db.creer_compte("dominique", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    with db.pour_compte(camille), db.connect() as c:
+        doc = db.creer(300, "vlan.pdf")
+        db.maj(doc, statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+        db.rendre_matiere("BTS2", "Réseaux", True)                     # public par sa matière, pas un par un
+        c.execute("INSERT INTO passages (document_id, rang, texte) VALUES (%s, 0, 'vlan')", (doc,))
+        c.execute("INSERT INTO notes (titre, contenu, public) VALUES ('VLAN', 'x', true)")
+        campagne = c.execute("INSERT INTO campagnes (titre, debut, fin, public) VALUES ('Partiel', current_date, current_date, true) "
+                             "RETURNING id").fetchone()["id"]
+        rev = c.execute("INSERT INTO revisions (genre, sujet, doc_ids, statut, campagne_id) VALUES ('cartes', 'VLAN', %s, 'pret', %s) "
+                        "RETURNING id", ([doc], campagne)).fetchone()["id"]   # publique par sa campagne
+        c.execute("INSERT INTO cartes (revision_id, recto, verso) VALUES (%s, 'r', 'v')", (rev,))
+
+    def lus() -> dict:
+        with db.pour_compte(dominique), db.partages(), db.connect() as c:
+            return {t: c.execute(f"SELECT count(*) AS n FROM {t}").fetchone()["n"]  # noqa: S608
+                    for t in ("documents", "passages", "notes", "campagnes", "revisions", "cartes")}
+    assert set(lus().values()) == {1}, lus()
+    with db.connect() as c:
+        c.execute(f"UPDATE comptes SET {coupe} WHERE id = %s", (camille,))  # noqa: S608
+    assert set(lus().values()) == {0}, lus()
+    with db.connect() as c:
+        c.execute("UPDATE comptes SET actif = true, expire_le = now() + interval '1 day' WHERE id = %s", (camille,))
+    assert set(lus().values()) == {1}, lus()
