@@ -696,3 +696,39 @@ def test_compte_supprime_son_contenu_public_redevient_prive(base, deja_supprime)
             assert {x["compte_id"] for x in c.execute(f"SELECT compte_id FROM {t} WHERE public").fetchall()} == {autre}, t  # noqa: S608
         assert [x["compte_id"] for x in c.execute("SELECT compte_id FROM matieres_publiques").fetchall()] == [autre]
         assert c.execute("SELECT count(*) AS n FROM documents WHERE compte_id = %s", (invite,)).fetchone()["n"] == 2
+
+
+@pytest.mark.parametrize("coupe", [
+    "UPDATE comptes SET actif = false WHERE id = %s",                       # désactivé (Sécurité du compte)
+    "UPDATE comptes SET expire_le = now() - interval '1 day' WHERE id = %s",  # fin d'accès passée
+])
+def test_compte_desactive_ou_expire_cache_son_contenu_partage(base, coupe):
+    """Désactiver un compte (ou sa fin d'accès passée) retire son contenu des « Partagés », comme la suppression ;
+    rien n'est effacé : réactiver le compte le rend de nouveau visible."""
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    dominique = db.creer_compte("dominique", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    with db.pour_compte(camille):
+        doc = db.creer(300, "vlan.pdf")
+        db.maj(doc, statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+        assert db.changer_visibilite("documents", doc, True)
+        note = db.creer_note("Trunk", "x", "BTS2", "Réseaux")["id"]
+        assert db.changer_visibilite("notes", note, True)
+        with db.connect() as c:
+            rev = c.execute("INSERT INTO revisions (genre, sujet, doc_ids, statut, public) VALUES "
+                            "('fiche', 'VLAN', %s, 'pret', true) RETURNING id", ([doc],)).fetchone()["id"]
+    with db.pour_compte(dominique):                                   # compte actif : tout est bien partagé
+        assert [d["nom"] for d in db.partages_documents()] == ["vlan.pdf"]
+        assert [n["id"] for n in db.partages_notes()] == [note]
+        assert [r["id"] for r in db.partages_revisions()] == [rev]
+    with db.connect() as c:
+        c.execute(coupe, (camille,))
+    with db.pour_compte(dominique):                                  # compte coupé : plus rien de partagé
+        assert db.partages_documents() == []
+        assert db.document_partage(doc) is None
+        assert db.partages_notes() == [] and db.note_partagee(note) is None
+        assert db.partages_revisions() == [] and db.revision_partagee(rev) is None
+    with db.connect() as c:                                           # réactivé : de nouveau visible (rien n'a été effacé)
+        c.execute("UPDATE comptes SET actif = true, expire_le = NULL WHERE id = %s", (camille,))
+    with db.pour_compte(dominique):
+        assert [d["nom"] for d in db.partages_documents()] == ["vlan.pdf"]
+        assert [n["id"] for n in db.partages_notes()] == [note]
