@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from claunote import db
+from claunote import db, supprimes
 from tests.test_base_comptes import URL, base  # noqa: F401  (fixture : base vide à chaque test)
 
 pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
@@ -29,7 +29,8 @@ def test_chaque_compte_ses_notes_et_seul_l_auteur_modifie(base):
         assert [n["id"] for n in db.notes()] == [b]
         assert db.note(a) is None
         assert db.maj_note(a, None, contenu="pirate") == ("absente", None)
-        assert db.supprimer_note(a) is False
+        with pytest.raises(LookupError):
+            supprimes.mettre_de_cote("note", "", [("notes", a)])
         with db.connect() as c, pytest.raises(Exception):
             c.execute("INSERT INTO notes (titre, compte_id) VALUES ('pirate', 1)")
     with db.pour_compte(1, tout_voir=True):                 # « Tout voir » : l'admin les lit toutes…
@@ -69,12 +70,12 @@ def test_listes_recherche_et_archives(base):
         assert [n["id"] for n in db.notes(libres=True)] == [libre]
         assert db.nb_notes() == {"actives": 3, "libres": 1, "archivees": 0}
         assert [(m["matiere"], m["n"]) for m in db.matieres_notes()] == [("Réseaux", 1), ("Maths", 1)]
-        assert [n["id"] for n in db.chercher_notes("trunk")] == [vlan]
+        assert db.global_mots("note", "trunk") == [vlan]
         assert [n["id"] for n in db.notes_pour_question("à quoi sert un trunk ?", "BTS2", "Réseaux")] == [vlan]
         assert db.notes_pour_question("à quoi sert un trunk ?", "BTS1", "Maths") == []
         db.changer_note(vlan, archive_le=dt.datetime.now(dt.timezone.utc))
         assert vlan not in [n["id"] for n in db.notes()] and [n["id"] for n in db.notes(archivees=True)] == [vlan]
-        assert db.chercher_notes("trunk") == [] and db.notes_pour_question("trunk", None, None) == []
+        assert db.global_mots("note", "trunk") == [] and db.notes_pour_question("trunk", None, None) == []
         assert {n["id"] for n in db.notes_choisies([vlan, maths, 999])} == {vlan, maths}
 
 

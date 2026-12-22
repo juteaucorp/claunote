@@ -1862,6 +1862,10 @@ def surveiller_disque():
             log(f"récemment supprimés : {partis} élément(s) de plus de 30 jours effacé(s)")
     except Exception as e:   # noqa: BLE001 — jamais bloquant pour la surveillance du disque
         log(f"récemment supprimés non purgés : {e}")
+    try:
+        db.incidents_nettoyer()   # pannes closes depuis plus de 90 jours
+    except Exception as e:   # noqa: BLE001 — jamais bloquant pour la surveillance du disque
+        log(f"vieux incidents non effacés : {e}")
     e = disque.etat()
     if e and not disque.a_signaler(e):
         # Place refaite (disque agrandi, ménage) : l'alerte encore en file ne part plus pour rien

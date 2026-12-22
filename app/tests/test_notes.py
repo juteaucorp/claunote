@@ -29,7 +29,6 @@ class FaussesNotes:
         m(db, "note", lambda i: dict(self.notes[i]) if i in self.notes and self._lisible(self.notes[i]) else None)
         m(db, "maj_note", self.maj)
         m(db, "changer_note", self.changer)
-        m(db, "supprimer_note", lambda i: bool(self._a_moi(i) and self.notes.pop(i)))
         # Supprimer depuis le site : mise de côté 30 jours (supprimes.py, testé sur vraie base) ; ici, retirée
         m(supprimes, "mettre_de_cote", lambda genre, titre, ids: [self.notes.pop(i) for _, i in ids] and 41)
         m(db, "notes", self.liste)
@@ -50,8 +49,6 @@ class FaussesNotes:
           [dict(n) for n in self.notes.values() if (n["document_id"] in docs or n["id"] in choisies)
            and n["id"] not in exclues and (n["compte_id"] == self.compte or n["public"])])
         m(db, "notes_pour_question", lambda q, niv, mat, limite=3: [n for n in self.liste() if "trunk" in n["contenu"]])
-        m(db, "chercher_notes", lambda q, limite=10: [{**n, "extrait": "le <b>trunk</b>"} for n in self.liste()
-                                                      if q in n["contenu"]])
         m(db, "cours_lisible", lambda i: DOC if i == 1 else None)
         m(db, "cours_pour_note", lambda niv, mat: [{**DOC, "compte_id": 1}] if mat == "Réseaux" else [])
         m(db, "note_partagee", lambda i: None)
@@ -261,9 +258,9 @@ def test_recherche_du_site_et_chat(client, carnet, monkeypatch):
     client.post("/notes", data={"titre": "Trunk", "contenu": "le trunk transporte les VLAN"}, headers=AUTO)
     # Recherche globale : rubrique Notes (les mots, ici ceux du faux carnet)
     monkeypatch.setattr(db, "global_mots", lambda genre, q, limite=40:
-                        [n["id"] for n in db.chercher_notes(q, None)] if genre == "note" else [])
+                        [n["id"] for n in carnet.liste() if q in n["contenu"]] if genre == "note" else [])
     monkeypatch.setattr(db, "global_lignes", lambda genre, ids, q="":
-                        {n["id"]: {**n, "compte_id": 1} for n in db.chercher_notes(q, None) if n["id"] in ids})
+                        {n["id"]: {**n, "compte_id": 1, "extrait": "le <b>trunk</b>"} for n in carnet.liste() if n["id"] in ids})
     r = client.get("/recherche?q=trunk")
     assert "<h2>Notes</h2>" in r.text and 'href="/notes/1"' in r.text and "<b>trunk</b>" in r.text
     # Chat : la note en tête des passages, son repère mène à la note

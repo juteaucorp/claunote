@@ -198,7 +198,7 @@ def test_page_d_articles_ids_sans_regle_puis_relus_sous_la_regle(monkeypatch):
 def test_index_de_la_vm_crees_au_demarrage_sans_erreur_au_second():
     for nom in ("articles_compte_cree", "articles_compte_evenement", "articles_compte_notion", "articles_compte_alerte",
                 "securite_alertes", "notifications_attente", "notifications_cree"):
-        assert f"CREATE INDEX IF NOT EXISTS {nom} " in db.schema_complet()
+        assert f"CREATE INDEX IF NOT EXISTS {nom} " in "\n".join(sql for _, _, sql in db.migrations())
 
 
 def test_depuis_ta_visite_compte_les_sources_une_fois_par_histoire(monkeypatch):

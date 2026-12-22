@@ -120,3 +120,21 @@ def test_vecteurs_refuses_par_la_base_on_arrete(base, monkeypatch):
     monkeypatch.setattr(ressources, "sature", lambda: False)
     monkeypatch.setitem(index._refus, "dimension", False)
     assert index.vectoriser_global() == 0 and index._refus["dimension"] is True
+
+
+def test_passages_par_le_sens_sans_perte_a_plusieurs_comptes(base):
+    """Les passages d'un autre compte, même plus proches, ne prennent pas la place des siens (l'index des vecteurs
+    rend les plus proches de tous les comptes). Assez de cours pour que la base se serve de l'index si elle peut."""
+    invite = db.creer_compte("camille", "h", "invite", ["bibliotheque"])
+    with db.connect() as c:
+        for compte, ecart in ((1, 0.0), (invite, 0.2)):
+            c.execute("""INSERT INTO documents (kdrive_id, nom, statut, niveau, matiere, transcription, compte_id)
+                         SELECT %(k)s * 10000 + i, 'cours ' || i, 'classe', 'BTS2', 'Réseaux', 'x', %(k)s
+                         FROM generate_series(1, 1500) i""", {"k": compte})
+            c.execute("""INSERT INTO passages (document_id, rang, texte, vecteur)
+                         SELECT id, 0, 'passage', (ARRAY[1, %s + (id %% 1500) / 10000.0] || array_fill(0, ARRAY[766]))::vector
+                         FROM documents WHERE compte_id = %s""", (ecart, compte))
+        c.execute("ANALYZE passages, documents")
+    with db.pour_compte(invite):
+        trouves = db.chercher_passages("", _v(1.0), limite=25)
+    assert len(trouves) == 25 and {t["compte_id"] for t in trouves} == {invite}

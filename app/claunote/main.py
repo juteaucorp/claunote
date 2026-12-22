@@ -953,7 +953,7 @@ def _origine(request: Request) -> str:
 
 def _contexte_compte(request: Request, **plus) -> dict:
     host = request.headers.get("host", "")
-    return {"utilisateur": (moi() or {}).get("identifiant", ""), "cles": db.cles_acces(),
+    return {"utilisateur": (moi() or {}).get("identifiant", ""), "cles": db.cles_du_compte(moi()["id"]),
             "cles_impossible": cles.possible(host, _https(request)), "nom_sslip": cles.nom_sslip(host),
             "hote": cles.hote(host), "appareils": appareils.du_compte(moi()["id"]),
             "code_expire": appareils.code_en_cours(moi()["id"]), "perso_max": appareils.PERSO_MAX,

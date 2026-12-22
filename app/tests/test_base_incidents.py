@@ -1,6 +1,7 @@
 """Incidents sur une vraie base PostgreSQL : un incident ouvert par service, articles rattachés depuis le fil de
 chaque compte, suivi par compte, tables illisibles au nom d'un compte."""
 import datetime as dt
+import threading
 
 import pytest
 
@@ -53,7 +54,7 @@ def test_suivre_clore_et_rouvrir(base):  # noqa: F811
     db.incident_maj(i, journal=[{"le": "", "genre": "officiel", "texte": "x", "source": ""}])
     assert db.incident_suivre(i, 1) and db.incident_suivi_par(i, 1)
     assert db.incident_suiveurs(i)[0]["vu"] == 1   # ce qui était déjà dit n'est pas renvoyé
-    assert [x["nom"] for x in db.incidents_suivis_de(1)] == ["GitHub"]
+    assert [s["compte_id"] for s in db.incident_suiveurs(i)] == [1]
     db.incident_maj(i, statut="clos", clos_le=maintenant)
     # Un article en retard (publié avant la clôture) reste sur l'incident clos ; une nouvelle panne en ouvre un autre
     assert db.incident_rattacher("github", "GitHub", "g3", None, maintenant - dt.timedelta(minutes=5)) == (i, False)
@@ -76,3 +77,37 @@ def test_releve_ecrit_en_base_et_previent(base, monkeypatch):  # noqa: F811
     inc = db.incident(i)
     assert inc["downdetector"] == "" and inc["pages_le"] is not None and inc["prochain_le"] > inc["releve_le"]
     assert incidents.surveiller() == 0   # pas encore son tour
+
+
+def test_articles_simultanes_un_seul_incident(base):  # noqa: F811
+    """Le verrou tient toute la transaction : 8 articles de la même panne au même instant, un incident, aucun perdu."""
+    depart, erreurs = threading.Barrier(8), []
+
+    def rattacher(i):
+        try:
+            depart.wait()
+            db.incident_rattacher("ovh", "OVH", f"o{i}", None, dt.datetime.now(dt.timezone.utc))
+        except Exception as e:   # noqa: BLE001 — remontée au test
+            erreurs.append(e)
+    for _ in range(5):   # la course ne se perd pas à chaque fois
+        fils = [threading.Thread(target=rattacher, args=(i,)) for i in range(8)]
+        [f.start() for f in fils]
+        [f.join() for f in fils]
+        with db.connect() as c:
+            assert erreurs == [] and [len(r["articles"]) for r in c.execute("SELECT articles FROM incidents")] == [8]
+            c.execute("DELETE FROM incidents")
+
+
+def test_menage_du_worker_efface_les_vieux_incidents(base, monkeypatch):  # noqa: F811
+    from claunote import worker
+    vieux, _ = db.incident_rattacher("github", "GitHub", "g1", None, dt.datetime.now(dt.timezone.utc))
+    recent, _ = db.incident_rattacher("ovh", "OVH", "o1", None, dt.datetime.now(dt.timezone.utc))
+    with db.connect() as c:
+        c.execute("UPDATE incidents SET statut = 'clos', clos_le = now() - make_interval(days => CASE WHEN id = %s THEN 100 "
+                  "ELSE 10 END)", (vieux,))
+    monkeypatch.setitem(worker._disque, "vu", -10**9)
+    monkeypatch.setattr(worker, "nettoyer_cache", lambda: 0)
+    monkeypatch.setattr(worker.kdrive_seul, "elaguer", lambda: 0)
+    monkeypatch.setattr(worker.disque, "etat", lambda: None)
+    worker.surveiller_disque()
+    assert db.incident(vieux) is None and db.incident(recent)

@@ -48,12 +48,6 @@ def version_code() -> int:
     return len(migrations())
 
 
-def schema_complet() -> str:
-    """Tout le SQL des migrations (tests, recherche d'un index)."""
-    return "\n".join(texte for _, _, texte in migrations())
-
-
-
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
           "mots_cles", "resume", "transcription", "confiance", "erreur", "kdrive_md_id", "origine", "note",
           "variante_kdrive_id", "variante_nom", "essais", "modele", "avis", "relire", "a_ranger",
@@ -641,7 +635,7 @@ def garder_distinctes(niveau: str, noms: list[str]) -> int:
 
 def oublier_distinctes() -> int:
     with connect() as c:
-        return c.execute("DELETE FROM matieres_distinctes").rowcount
+        return c.execute(_q("DELETE FROM matieres_distinctes WHERE {A_MOI}", A_MOI=sql.SQL(A_MOI))).rowcount
 
 
 def titres_par_matiere(par_matiere: int = 4) -> dict[tuple, list[str]]:
@@ -660,37 +654,54 @@ def titres_par_matiere(par_matiere: int = 4) -> dict[tuple, list[str]]:
 
 
 def fusionner_matieres(niveau: str, anciennes: list[str], nouvelle: str) -> int:
-    """Une seule matière pour une année : documents et révisions renommés ; le worker déplace les fichiers."""
+    """Une seule matière pour une année : cours, notes, révisions, conversations et souvenirs de l'IA renommés ; le
+    worker déplace les fichiers. Seulement ses données : même en « Tout voir », l'admin ne range pas chez les autres."""
     anciennes = [m for m in anciennes if m != nouvelle]
     if not anciennes:
         return 0
     with connect() as c, c.transaction():
-        n = c.execute("""UPDATE documents SET matiere = %s, maj_le = now(), a_ranger = (statut = 'classe' OR a_ranger)
-                         WHERE niveau = %s AND matiere = ANY(%s) AND statut <> 'nouveau'""",
+        moi = sql.SQL(A_MOI)
+        n = c.execute(_q("""UPDATE documents SET matiere = %s, maj_le = now(), a_ranger = (statut = 'classe' OR a_ranger)
+                            WHERE niveau = %s AND matiere = ANY(%s) AND statut <> 'nouveau' AND {moi}""", moi=moi),
                       (nouvelle, niveau, anciennes)).rowcount
-        c.execute("UPDATE revisions SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s)",
+        # kdrive_copie_le vidé : la copie .md change de dossier, sans faire passer la note pour modifiée
+        c.execute(_q("UPDATE notes SET matiere = %s, kdrive_copie_le = NULL "
+                     "WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi), (nouvelle, niveau, anciennes))
+        c.execute(_q("UPDATE revisions SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi),
                   (nouvelle, niveau, anciennes))
-        c.execute("UPDATE conversations SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s)",
+        c.execute(_q("UPDATE conversations SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi),
                   (nouvelle, niveau, anciennes))
+        # Les souvenirs n'ont pas d'année : renommés seulement si aucune autre année ne garde l'ancien nom. La moyenne
+        # des quiz (clé tirée du nom de la matière) est retirée : le prochain quiz la recalcule sous le nouveau nom.
+        plus_utilise = sql.SQL("s.matiere = ANY(%s) AND (claunote_compte() IS NULL OR s.compte_id = claunote_compte()) "
+                               "AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.compte_id = s.compte_id "
+                               "AND d.matiere = s.matiere AND d.statut <> 'nouveau')")
+        c.execute(_q("DELETE FROM souvenirs s WHERE starts_with(s.cle, 'quiz-matiere:') AND NOT s.epingle AND {plus_utilise}",
+                     plus_utilise=plus_utilise), (anciennes,))
+        c.execute(_q("UPDATE souvenirs s SET matiere = %s WHERE {plus_utilise}", plus_utilise=plus_utilise),
+                  (nouvelle, anciennes))
         _poser_regles(c, niveau, anciennes, nouvelle)
         # Une matière publique le reste sous son nouveau nom
-        c.execute("""INSERT INTO matieres_publiques (compte_id, niveau, matiere)
-                     SELECT DISTINCT compte_id, niveau, %s FROM matieres_publiques WHERE niveau = %s AND matiere = ANY(%s)
-                     ON CONFLICT DO NOTHING""", (nouvelle, niveau, anciennes))
-        c.execute("DELETE FROM matieres_publiques WHERE niveau = %s AND matiere = ANY(%s)", (niveau, anciennes))
+        c.execute(_q("""INSERT INTO matieres_publiques (compte_id, niveau, matiere)
+                        SELECT DISTINCT compte_id, niveau, %s FROM matieres_publiques
+                        WHERE niveau = %s AND matiere = ANY(%s) AND {moi} ON CONFLICT DO NOTHING""", moi=moi),
+                  (nouvelle, niveau, anciennes))
+        c.execute(_q("DELETE FROM matieres_publiques WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi),
+                  (niveau, anciennes))
     return n
 
 
 def _poser_regles(c, niveau: str, anciennes: list[str], nouvelle: str):
     """Les prochains documents nommés comme une ancienne matière iront dans la nouvelle (et les règles
     qui menaient à une ancienne mènent maintenant à la nouvelle)."""
-    c.execute("UPDATE matieres_regles SET cible = %s, le = now() WHERE niveau = %s AND cible = ANY(%s)",
+    moi = sql.SQL(A_MOI)
+    c.execute(_q("UPDATE matieres_regles SET cible = %s, le = now() WHERE niveau = %s AND cible = ANY(%s) AND {moi}", moi=moi),
               (nouvelle, niveau, anciennes))
     for a in anciennes:
         c.execute("""INSERT INTO matieres_regles (niveau, source, cible) VALUES (%s, %s, %s)
                      ON CONFLICT (compte_id, niveau, source) DO UPDATE SET cible = EXCLUDED.cible, le = now()""",
                   (niveau, a, nouvelle))
-    c.execute("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s", (niveau, nouvelle))
+    c.execute(_q("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s AND {moi}", moi=moi), (niveau, nouvelle))
 
 
 def matieres_regles() -> dict[tuple, str]:
@@ -700,14 +711,10 @@ def matieres_regles() -> dict[tuple, str]:
                 for r in c.execute("SELECT niveau, source, cible FROM matieres_regles").fetchall()}
 
 
-def regles_liste() -> list[dict]:
-    with connect() as c:
-        return c.execute("SELECT niveau, source, cible, le FROM matieres_regles ORDER BY niveau, cible, source").fetchall()
-
-
 def supprimer_regle(niveau: str, source: str) -> int:
     with connect() as c:
-        return c.execute("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s", (niveau, source)).rowcount
+        return c.execute(_q("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)),
+                         (niveau, source)).rowcount
 
 
 # --- Formations et référentiels (formations.py) --------------------------------------
@@ -768,7 +775,7 @@ def definir_formation(niveau: str, nom: str):
     """Nouvelle formation (ou nouveau nom) : référentiel à (re)chercher par le worker. Nom vide : oubliée."""
     with connect() as c:
         if not nom:
-            c.execute("DELETE FROM formations WHERE niveau = %s", (niveau,))
+            c.execute(_q("DELETE FROM formations WHERE niveau = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (niveau,))
             return
         c.execute("""INSERT INTO formations (niveau, nom) VALUES (%s, %s)
                      ON CONFLICT (compte_id, niveau) DO UPDATE SET nom = EXCLUDED.nom, statut = 'a_chercher',
@@ -793,12 +800,33 @@ def maj_formation(compte_id: int, niveau: str, **champs):
                   (*champs.values(), compte_id, niveau))
 
 
+CHIFFRE = "chiffre:"   # devant une valeur de `etat` chiffrée avec la clé du volume secrets
+
+
 def secret_session() -> str:
-    """Clé de signature des cookies, créée une fois et gardée en base (survit aux redémarrages)."""
+    """Clé de signature des cookies, créée une fois et gardée en base (survit aux redémarrages), chiffrée avec la clé
+    du volume secrets comme les jetons : lire la base ne suffit pas à fabriquer une session. Une clé encore en clair
+    est chiffrée sur place, même valeur : personne n'est déconnecté. Sans volume secrets : en clair, comme avant."""
+    from claunote import reglages   # import tardif : reglages se sert de db
     with connect() as c, _proprietaire(c):
         c.execute("INSERT INTO etat VALUES ('secret_session', %s) ON CONFLICT (cle) DO NOTHING",
                   (secrets.token_hex(32),))
-        return c.execute("SELECT valeur FROM etat WHERE cle = 'secret_session'").fetchone()["valeur"]
+        garde = c.execute("SELECT valeur FROM etat WHERE cle = 'secret_session'").fetchone()["valeur"]
+        chiffree = garde.startswith(CHIFFRE)
+        if not reglages.CLE.parent.is_dir():   # pas de volume : n'y crée rien, la clé serait perdue au redémarrage
+            return secrets.token_hex(32) if chiffree else garde
+        cle = reglages.dechiffrer(garde.removeprefix(CHIFFRE)) if chiffree else garde
+        if chiffree and cle:
+            return cle
+        if not cle:   # base restaurée avec une autre clé : le texte chiffré ne sert jamais de clé à sa place
+            print("clé des sessions illisible (volume secrets changé ?) : chacun devra se reconnecter", flush=True)
+            cle = secrets.token_hex(32)
+        try:
+            c.execute("UPDATE etat SET valeur = %s WHERE cle = 'secret_session' AND valeur = %s",
+                      (CHIFFRE + reglages.chiffrer(cle), garde))
+        except reglages.CleIndisponible as e:
+            print(f"clé des sessions pas chiffrée : {e}", flush=True)
+        return cle
 
 
 def etat_initialiser(cle: str, valeur: str) -> str:
@@ -901,12 +929,6 @@ def revision(rev_id: int):
     with connect() as c:
         return c.execute("SELECT r.*, k.titre AS campagne_titre FROM revisions r "
                          "LEFT JOIN campagnes k ON k.id = r.campagne_id WHERE r.id = %s", (rev_id,)).fetchone()
-
-
-def revisions(limite: int = 30):
-    with connect() as c:
-        return c.execute("SELECT id, genre, sujet, statut, date_eval, cree_le FROM revisions "
-                         "WHERE archive_le IS NULL ORDER BY cree_le DESC LIMIT %s", (limite,)).fetchall()
 
 
 def historique(genre: str = "", matiere: str = "", q: str = "", limite: int = 20, decalage: int = 0):
@@ -1186,7 +1208,7 @@ def relancer_campagne(campagne_id: int):
     with connect() as c:
         c.execute("UPDATE campagnes SET statut = 'en_attente', erreur = NULL, "
                   "validation = NULL, essais = 0 WHERE id = %s", (campagne_id,))
-        c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, validation = NULL "
+        c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, validation = NULL, essais = 0 "
                   "WHERE campagne_id = %s AND statut = 'erreur'", (campagne_id,))
 
 
@@ -1198,13 +1220,6 @@ def basculer_tache(campagne_id: int, cle: str) -> bool:
                                                  ELSE array_append(faits, %(cle)s) END
                WHERE id = %(id)s RETURNING %(cle)s = ANY(faits) AS fait""", {"cle": cle, "id": campagne_id}).fetchone()
         return bool(r and r["fait"])
-
-
-def supprimer_campagne(campagne_id: int, avec_revisions: bool = True):
-    with connect() as c, c.transaction():
-        if avec_revisions:
-            c.execute("DELETE FROM revisions WHERE campagne_id = %s", (campagne_id,))
-        c.execute("DELETE FROM campagnes WHERE id = %s", (campagne_id,))
 
 
 # --- Flashcards -------------------------------------------------------------
@@ -1553,7 +1568,7 @@ def cle_utilisee(cle_id: str, compteur: int):
 
 def supprimer_cle(cle_id: str):
     with connect() as c:
-        c.execute("DELETE FROM cles_acces WHERE id = %s", (cle_id,))
+        c.execute(_q("DELETE FROM cles_acces WHERE id = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (cle_id,))
 
 
 def cles_du_compte(compte_id: int):
@@ -2450,11 +2465,6 @@ def conversations(limite: int = 20):
                          (limite,)).fetchall()
 
 
-def supprimer_conversation(conv_id: int):
-    with connect() as c:
-        c.execute("DELETE FROM conversations WHERE id = %s", (conv_id,))
-
-
 def ajouter_message(conv_id: int, role: str, contenu: str = "", statut: str = "pret", reperes=None, web=None,
                     modele: str | None = None) -> int:
     with connect() as c, c.transaction():
@@ -2688,9 +2698,13 @@ def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | N
                     du_tag.add(r["id"])
         if vecteur is not None and vecteurs_possibles():
             sens = c.execute(
-                _q("""SELECT p.id, d.tags && %(tags)s::text[] AS du_tag FROM passages p JOIN documents d ON d.id = p.document_id
-                    WHERE {where} AND p.vecteur IS NOT NULL AND p.vecteur <=> %(v)s::vector < %(dmax)s
-                    ORDER BY p.vecteur <=> %(v)s::vector LIMIT 25""", where=where),
+                # Calcul exact sur les passages visibles (MATERIALIZED : l'index des vecteurs ne sert pas). L'index rend
+                # les plus proches de TOUS les comptes, puis la règle retire ceux des autres : il en manquait la moitié
+                _q("""WITH visibles AS MATERIALIZED (
+                          SELECT p.id, d.tags && %(tags)s::text[] AS du_tag, p.vecteur <=> %(v)s::vector AS distance
+                          FROM passages p JOIN documents d ON d.id = p.document_id
+                          WHERE {where} AND p.vecteur IS NOT NULL)
+                      SELECT id, du_tag FROM visibles WHERE distance < %(dmax)s ORDER BY distance LIMIT 25""", where=where),
                 {**p, "v": str(vecteur), "dmax": DISTANCE_MAX}).fetchall()
             for rang, r in enumerate(sens):
                 rangs[r["id"]] = rangs.get(r["id"], 0) + 1 / (60 + rang)
@@ -2841,11 +2855,6 @@ def flux_maj(flux_id: int, **champs):
 def flux_supprimer(flux_id: int):
     with connect() as c:
         c.execute("DELETE FROM flux WHERE id = %s", (flux_id,))
-
-
-def flux_un(flux_id: int):
-    with connect() as c:
-        return c.execute("SELECT * FROM flux WHERE id = %s", (flux_id,)).fetchone()
 
 
 def articles_ajouter(flux_id: int, items: list[dict], annonce: bool) -> int:
@@ -3494,7 +3503,8 @@ def fermer_compte(compte_id: int):
 
 def supprimer_compte(compte_id: int):
     """Effacer : le compte et toutes ses données (documents, révisions, cartes…) partent avec lui (ON DELETE CASCADE).
-    Les fichiers de ses cours (scan, transcription, variante) et de ses dépôts pas encore triés partent à la corbeille
+    Les fichiers de ses cours (scan, transcription, variante), les PDF de ses fiches (aussi celles de « Récemment
+    supprimés ») et ses dépôts pas encore triés partent à la corbeille
     (le worker les y envoie) : sans ça, ils restaient sur kDrive ou la VM, rattachés à personne. Ses réglages rangés
     dans `etat` (jeton du raccourci iOS, apparence, Pronote…) partent aussi."""
     with sans_compte(), connect() as c:
@@ -3502,6 +3512,10 @@ def supprimer_compte(compte_id: int):
             """INSERT INTO kdrive_corbeille (kdrive_id)
                SELECT f FROM (SELECT unnest(ARRAY[kdrive_id, kdrive_md_id, variante_kdrive_id]) AS f
                               FROM documents WHERE compte_id = %(id)s
+                              UNION SELECT kdrive_id FROM revisions WHERE compte_id = %(id)s
+                              UNION SELECT (l->'ligne'->>'kdrive_id')::bigint
+                                      FROM supprimes s, jsonb_array_elements(s.lignes) l
+                                     WHERE s.compte_id = %(id)s AND l->>'table' = 'revisions'
                               UNION SELECT kdrive_id FROM depots WHERE compte_id = %(id)s) x
                WHERE f IS NOT NULL ON CONFLICT DO NOTHING""", {"id": compte_id})
         c.execute("DELETE FROM comptes WHERE id = %s", (compte_id,))
@@ -3574,12 +3588,6 @@ def proprietaires(kdrive_ids: list[int]) -> dict[int, int]:
         lus = {r["kdrive_id"]: r["compte_id"] for r in c.execute(
             "SELECT kdrive_id, compte_id FROM depots WHERE kdrive_id = ANY(%s)", (list(kdrive_ids),)).fetchall()}
     return {i: lus.get(i, 1) for i in kdrive_ids}
-
-
-def proprietaire_document(doc_id: int) -> int:
-    with sans_compte(), connect() as c:
-        r = c.execute("SELECT compte_id FROM documents WHERE id = %s", (doc_id,)).fetchone()
-        return r["compte_id"] if r else 1
 
 
 def compte_du_fichier(kdrive_id: int) -> int:
@@ -3997,11 +4005,6 @@ def ajouter_a_note_titree(titre: str, morceau: str) -> int:
         return c.execute("INSERT INTO notes (titre, contenu) VALUES (%s, %s) RETURNING id", (titre, morceau)).fetchone()["id"]
 
 
-def supprimer_note(note_id: int) -> bool:
-    with connect() as c:
-        return c.execute(_q("DELETE FROM notes WHERE id = %s AND {_A_L_AUTEUR}", _A_L_AUTEUR=sql.SQL(_A_L_AUTEUR)), (note_id,)).rowcount == 1
-
-
 def versions_note(note_id: int) -> list[dict]:
     """Les versions gardées d'une note, de la plus récente à la plus ancienne (lisibles par son auteur, et par
     l'admin en « Tout voir », comme la note)."""
@@ -4236,17 +4239,6 @@ def notes_pour_question(q: str, niveau: str | None, matiere: str | None, limite:
                          (*params, requete, limite)).fetchall()
 
 
-def chercher_notes(q: str, limite: int | None = 10):
-    """Recherche du site : ses notes en cours qui contiennent tous les mots, extrait surligné (limite=None : toutes)."""
-    with connect() as c:
-        return c.execute(
-            _q("""SELECT n.id, n.titre, n.niveau, n.matiere, n.maj_le, left(n.contenu, 600) AS debut,
-                      ts_headline('french', n.contenu, requete, 'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait
-               FROM notes n, websearch_to_tsquery('french', %s) AS requete
-               WHERE n.recherche @@ requete AND n.archive_le IS NULL AND n.{_A_L_AUTEUR}
-               ORDER BY ts_rank(n.recherche, requete) DESC LIMIT %s""", _A_L_AUTEUR=sql.SQL(_A_L_AUTEUR)), (q, limite)).fetchall()
-
-
 def cours_pour_note(niveau: str, matiere: str):
     """Cours auxquels rattacher une note : les siens et ceux qu'il lit en partage, de cette matière."""
     with partages(), connect() as c:
@@ -4358,7 +4350,8 @@ def sante_purger(jours: int = 14) -> int:
                              (jours,)).rowcount
 
 
-# --- Mode duel (duel.py) : toujours sans compte, chaque fonction vérifie que le compte est l'un des deux joueurs ---
+# --- Mode duel (duel.py) : toujours sans compte ; ce sont les routes qui vérifient que le compte est l'un des deux
+# joueurs (pages/reviser.py, _duel_ou_404) ---
 
 _DUEL = """SELECT d.*, coalesce(nullif(a.nom, ''), a.identifiant) AS createur_nom,
                   coalesce(nullif(b.nom, ''), b.identifiant) AS adversaire_nom
@@ -4804,8 +4797,8 @@ def points_faibles(compte_id: int, jours: int = 60, minimum: int = 3, limite: in
     with connect() as c:
         return c.execute(
             """WITH reponses AS (
-                   SELECT q.matiere, q.doc_id, q.notion AS repli, q.juste
-                     FROM reponses_quiz q
+                   SELECT coalesce(r.matiere, q.matiere) AS matiere, q.doc_id, q.notion AS repli, q.juste
+                     FROM reponses_quiz q LEFT JOIN revisions r ON r.id = q.revision_id   -- matière renommée depuis
                     WHERE q.compte_id = %(c)s AND q.le > now() - make_interval(days => %(j)s)
                    UNION ALL
                    SELECT r.matiere,
@@ -4844,7 +4837,7 @@ def incident_rattacher(service: str, nom: str, cle: str, evenement: str | None, 
     """Rattache un article à l'incident ouvert de ce service, ou en ouvre un. Un article publié avant la clôture
     d'un incident clos depuis moins de `rouvrir_apres` secondes (article en retard) va à cet incident.
     Renvoie (id, nouveau)."""
-    with sans_compte(), connect() as c:
+    with sans_compte(), connect() as c, c.transaction():   # le verrou tient jusqu'à la fin de la transaction
         c.execute("SELECT pg_advisory_xact_lock(hashtext('incident:' || %s))", (service,))
         r = c.execute(
             """SELECT id FROM incidents WHERE service = %(s)s
@@ -4956,13 +4949,6 @@ def incident_suiveur_maj(incident_id: int, compte_id: int, vu: int, notifie: boo
                   "WHERE incident_id = %s AND compte_id = %s", (vu, notifie, incident_id, compte_id))
 
 
-def incidents_suivis_de(compte_id: int):
-    with sans_compte(), connect() as c:
-        return c.execute("""SELECT i.id, i.nom, i.statut FROM incidents i JOIN incidents_suivis s ON s.incident_id = i.id
-                            WHERE s.compte_id = %s AND (i.statut <> 'clos' OR i.clos_le > now() - interval '1 day')
-                            ORDER BY i.debut DESC""", (compte_id,)).fetchall()
-
-
 def page_statut_connue(service: str):
     with sans_compte(), connect() as c:
         return c.execute("SELECT * FROM pages_statut WHERE service = %s", (service,)).fetchone()
@@ -4976,6 +4962,7 @@ def page_statut_noter(service: str, pages: list):
 
 
 def incidents_nettoyer(jours: int = 90) -> int:
+    """Worker, toutes les heures : les incidents clos depuis plus de `jours` jours partent."""
     with sans_compte(), connect() as c:
         return c.execute("DELETE FROM incidents WHERE statut = 'clos' AND clos_le < now() - make_interval(days => %s)",
                          (jours,)).rowcount

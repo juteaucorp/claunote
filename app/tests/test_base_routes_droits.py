@@ -156,3 +156,21 @@ def test_aucune_page_ne_plante(demo, identifiant):
             if c.get(adresse).status_code >= 500:
                 plantees.append(adresse)
     assert not plantees, plantees
+
+
+def test_compte_en_tout_voir_ne_montre_que_ses_cles(demo, monkeypatch):
+    """« Tout voir » ne mêle pas les clés Face ID des autres à celles de l'admin (page Compte)."""
+    from starlette.testclient import TestClient
+    from claunote import installation, main
+    monkeypatch.setattr(installation, "a_faire", lambda: False)
+    with db.connect() as c:
+        c.execute("DELETE FROM cles_acces")
+        for k in (1, demo["camille"]):
+            c.execute("INSERT INTO cles_acces (id, cle_publique, compteur, nom, rp_id, compte_id) "
+                      "VALUES (%s, 'x', 0, %s, 'h', %s)", (f"cle{k}", f"iPhone n° {k}", k))
+        c.execute("UPDATE comptes SET tout_voir = true WHERE id = 1")
+    comptes._cache.clear()
+    with TestClient(main.app) as t:
+        t.post("/connexion", data={"utilisateur": "admin", "mot_de_passe": graine.MOT_DE_PASSE}, follow_redirects=False)
+        page = t.get("/compte").text
+    assert "iPhone n° 1" in page and f"iPhone n° {demo['camille']}" not in page

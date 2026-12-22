@@ -48,7 +48,8 @@ def test_notes_a_copier_puis_suivies(base):
         db.changer_note(a["id"], epinglee=True)        # épingler ne change pas le texte : pas de recopie
     assert [n["id"] for n in db.notes_a_copier()] == [a["id"]]
     with db.pour_compte(invite):
-        assert db.supprimer_note(b["id"])
+        with db.connect() as c:
+            c.execute("DELETE FROM notes WHERE id = %s", (b["id"],))
     assert _corbeille() == [7000 + b["id"]]
     db.supprimer_compte(invite)
     assert not db.note_copiee(b["id"], 9999, None) and 9999 in _corbeille()

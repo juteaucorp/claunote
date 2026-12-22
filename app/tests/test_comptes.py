@@ -491,3 +491,15 @@ def test_voir_en_tant_que_ne_compte_pas_comme_activite(client, faux_comptes):
     assert client.post("/comptes/2/apercu", follow_redirects=False).status_code == 303
     client.get("/")
     assert faux_comptes.comptes[2]["vu_le"] is None
+
+
+def test_ranger_ses_matieres_ignore_tout_voir():
+    """Chaque formulaire de la page Matières part vers une adresse où l'admin ne touche que ses propres données."""
+    import pathlib
+    import re
+    pages = pathlib.Path(comptes.__file__).parent / "templates"
+    adresses = {a for f in ("matieres.html", "_matieres_ia.html")
+                for a in re.findall(r'(?:action|formaction|hx-post)="(/[^"?]+)"', (pages / f).read_text(encoding="utf-8"))}
+    assert "/organiser/reorganiser" in adresses and "/organiser/formation" in adresses
+    admin = {"role": "admin", "tout_voir": True}
+    assert [a for a in sorted(adresses) if comptes.tout_voir(admin, a)] == []

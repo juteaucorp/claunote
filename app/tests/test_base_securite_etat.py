@@ -57,3 +57,34 @@ def test_voir_en_tant_que_reste_en_lecture_seule_sur_l_etat(base):
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
             db.notifier("cle-3", "Titre", "corps")
     assert db.etat_frais("apparence:2") is None
+
+
+def _secret_en_base() -> str:
+    with db.sans_compte(), db.connect() as c:
+        return c.execute("SELECT valeur FROM etat WHERE cle = 'secret_session'").fetchone()["valeur"]
+
+
+def test_cle_de_session_chiffree_sans_deconnecter_personne(base, monkeypatch, tmp_path):
+    from claunote import reglages
+    monkeypatch.setattr(reglages, "CLE", tmp_path / "absent" / "claunote.key")
+    avant = db.secret_session()                                 # sans volume secrets : en clair, comme avant
+    assert avant == _secret_en_base() == db.secret_session() and not (tmp_path / "absent").exists()
+    monkeypatch.setattr(reglages, "CLE", tmp_path / "claunote.key")
+    assert db.secret_session() == avant                         # convertie sur place : mêmes sessions
+    garde = _secret_en_base()
+    assert garde.startswith("chiffre:") and avant not in garde
+    assert db.secret_session() == avant and _secret_en_base() == garde
+
+
+def test_cle_de_session_illisible_jamais_remplacee_par_le_texte_de_la_base(base, monkeypatch, tmp_path):
+    """Base restaurée avec une autre clé, ou volume absent : nouvelle clé au hasard, jamais ce qui se lit en base."""
+    from claunote import reglages
+    monkeypatch.setattr(reglages, "CLE", tmp_path / "claunote.key")
+    ancienne = db.secret_session()
+    garde = _secret_en_base()
+    monkeypatch.setattr(reglages, "CLE", tmp_path / "absent" / "claunote.key")
+    assert db.secret_session() not in (garde, ancienne) and _secret_en_base() == garde   # le volume peut revenir
+    (tmp_path / "claunote.key").unlink()
+    monkeypatch.setattr(reglages, "CLE", tmp_path / "claunote.key")
+    neuve = db.secret_session()
+    assert neuve not in (garde, ancienne) and db.secret_session() == neuve

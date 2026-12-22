@@ -463,3 +463,90 @@ def test_controle_passe_ne_compte_plus(base):
     assert db.nb_evaluations_proches() == 2
     assert [e["id"] for e in db.evenements_a_venir("devoir", 7)] == ["cours:3"]
     assert len(db.evenements_a_venir("evaluation", 7, meme_passes=True)) == 3
+
+
+def test_tout_voir_ne_range_que_ses_matieres(base):
+    """L'admin en « Tout voir » range SES matières : rien ne bouge chez les autres comptes."""
+    invite = db.creer_compte("camille", "h", "invite", [])
+    docs = {}
+    for k in (1, invite):
+        with db.pour_compte(k):
+            docs[k] = db.creer(100 + k, "a.pdf")
+            db.maj(docs[k], statut="classe", niveau="BTS2", matiere="Réseaux", type="Cours")
+            db.creer_note("VLAN", "trunk", "BTS2", "Réseaux")
+            db.definir_formation("BTS2", "BTS SIO")
+            db.fusionner_matieres("BTS2", ["Resx"], "Réseaux")       # une règle : Resx → Réseaux
+            db.garder_distinctes("BTS2", ["Maths", "Algo"])
+            db.rendre_matiere("BTS2", "Réseaux", True)
+    with db.pour_compte(1, tout_voir=True):
+        assert db.fusionner_matieres("BTS2", ["Réseaux"], "Réseaux et télécoms") == 1
+        assert db.supprimer_regle("BTS2", "Resx") == 1
+        assert db.oublier_distinctes() == 1
+        db.definir_formation("BTS2", "")
+    with db.pour_compte(invite):
+        d = db.document(docs[invite])
+        assert d["matiere"] == "Réseaux" and not d["a_ranger"]
+        assert [n["matiere"] for n in db.notes()] == ["Réseaux"]
+        assert db.matieres_regles() == {("BTS2", "Resx"): "Réseaux"} and len(db.formations()) == 1
+        assert db.matieres_distinctes() and db.matieres_publiques() == {("BTS2", "Réseaux")}
+    with db.pour_compte(1):
+        assert db.document(docs[1])["matiere"] == "Réseaux et télécoms" and db.formations() == []
+
+
+def test_renommer_une_matiere_emporte_notes_et_souvenirs(base):
+    with db.pour_compte(1):
+        for i, niveau in enumerate(("BTS1", "BTS2")):
+            db.maj(db.creer(100 + i, "a.pdf"), statut="classe", niveau=niveau, matiere="Reseaux", type="Cours")
+        n = db.creer_note("Trunk", "vlan", "BTS2", "Reseaux")
+        db.note_copiee(n["id"], 700, n["maj_le"])
+        db.souvenir_retenir(1, "quiz:5:3", "erreur", "confond trunk et access", "quiz", "Reseaux", 1, False)
+        db.souvenir_retenir(1, "quiz-matiere:abc", "difficulte", "quiz réussis à 40 %", "quiz", "Reseaux", 2, False)
+        rev = db.creer_revision("quiz", "VLAN", [], niveau="BTS2", matiere="Reseaux")
+        db.reponses_quiz_noter(1, rev, [{"question": q, "juste": False, "matiere": "Reseaux", "notion": "VLAN"}
+                                        for q in range(3)])
+        db.fusionner_matieres("BTS2", ["Reseaux"], "Réseaux")
+        apres = db.note(n["id"])
+        assert apres["matiere"] == "Réseaux" and apres["maj_le"] == n["maj_le"]   # rangée, pas « modifiée à l'instant »
+        assert [x["id"] for x in db.notes_a_copier()] == [n["id"]]                # sa copie .md change de dossier
+        assert [p["matiere"] for p in db.points_faibles(1)] == ["Réseaux"]
+        assert {s["matiere"] for s in db.souvenirs(1)} == {"Reseaux"}             # le BTS1 garde ce nom
+        db.fusionner_matieres("BTS1", ["Reseaux"], "Réseaux")
+        # La moyenne des quiz de l'ancien nom part : le prochain quiz la recalcule
+        assert [(s["cle"], s["matiere"]) for s in db.souvenirs(1)] == [("quiz:5:3", "Réseaux")]
+
+
+def test_effacer_un_compte_envoie_les_pdf_de_ses_fiches_a_la_corbeille(base):
+    from claunote import supprimes
+    invite = db.creer_compte("camille", "h", "invite", [])
+    with db.pour_compte(invite):
+        a, b = db.creer_revision("fiche", "VLAN", []), db.creer_revision("fiche", "OSPF", [])
+    db.maj_pdf_revision(a, 777)
+    db.maj_pdf_revision(b, 778)
+    db.maj_pdf_revision(db.creer_revision("fiche", "à l'admin", []), 779)
+    with db.pour_compte(invite):
+        supprimes.mettre_de_cote("revision", "OSPF", [("revisions", b)])
+    db.supprimer_compte(invite)
+    assert sorted(db.corbeille()) == [777, 778]
+
+
+def test_relancer_une_campagne_remet_les_essais_a_zero(base):
+    with db.connect() as c:
+        k = c.execute("INSERT INTO campagnes (titre, statut, debut, fin) "
+                      "VALUES ('Partiels', 'erreur', now(), now()) RETURNING id").fetchone()["id"]
+    r = db.creer_revision("fiche", "VLAN", [])
+    with db.connect() as c:
+        c.execute("UPDATE revisions SET campagne_id = %s, statut = 'erreur', essais = 3 WHERE id = %s", (k, r))
+    db.relancer_campagne(k)
+    assert (db.revision(r)["statut"], db.revision(r)["essais"]) == ("en_attente", 0)
+
+
+def test_tout_voir_ne_retire_pas_la_cle_d_un_autre(base):
+    invite = db.creer_compte("camille", "h", "invite", [])
+    with db.pour_compte(invite):
+        db.ajouter_cle({"id": "k2", "cle_publique": b"x", "compteur": 0, "rp_id": "h"}, "iPhone")
+    with db.pour_compte(1, tout_voir=True):
+        db.supprimer_cle("k2")
+    assert len(db.cles_du_compte(invite)) == 1
+    with db.pour_compte(invite):
+        db.supprimer_cle("k2")
+    assert db.cles_du_compte(invite) == []

@@ -320,7 +320,7 @@ def cles_inscription_options(request: Request):
     if cles.possible(host, _https(request)):
         raise HTTPException(400, "La connexion par empreinte ou visage demande un nom de site en HTTPS (voir Réglages → Compte)")
     return _reponse_options(*cles.options_inscription(host, moi()["identifiant"],
-                                                      [k["id"] for k in db.cles_acces()]))
+                                                      [k["id"] for k in db.cles_du_compte(moi()["id"])]))
 
 
 @app.post("/cles/inscription")
