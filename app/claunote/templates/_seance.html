@@ -1,0 +1,15 @@
+{# Session de 10 minutes (seance.py) : un seul bouton, à déplacer d'un bloc. Attend « seance » (session à reprendre ou rien) #}
+<form class="carte accent carte-seance" method="post" action="/reviser/seance">
+  <span class="pastille-genre">{{ icone('eclair') }}</span>
+  <div class="corps"><strong>{{ 'Ta session est en pause' if seance else 'Session de 10 minutes' }}</strong>
+    <div class="doux">{% if seance %}{{ seance.faites }} sur {{ seance.total }} déjà fait{{ 's' if seance.faites > 1 }} : tu reprends où tu en étais.
+    {%- else %}Tes cartes dues, tes points faibles et ton programme du jour, à la suite. Rien à choisir.{% endif %}</div></div>
+  <button class="principal">{{ 'Reprendre' if seance else 'Commencer' }}</button>
+</form>
+<style>
+  .carte-seance { display: flex; align-items: center; gap: 12px; }
+  .carte-seance .corps { flex: 1; min-width: 0; }
+  .carte-seance .doux { line-height: 1.35; }
+  .carte-seance button { flex: none; min-height: 44px; }
+  @media (max-width: 480px) { .carte-seance { flex-wrap: wrap; } .carte-seance .corps { flex-basis: 60%; } .carte-seance button { width: 100%; } }
+</style>

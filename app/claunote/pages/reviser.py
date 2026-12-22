@@ -17,7 +17,7 @@ from fastapi import File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData
 from claunote import points_faibles
-from claunote import anki, archivage, autres_matieres, comptes, db, demande, duel, formules, hors_ligne, index, lecture, local, matieres, memoire, modeles, notes, notifications, pdf, points, profil, progression, pronote, question, rangement, ressources, revision, supprimes, tags
+from claunote import anki, archivage, autres_matieres, comptes, db, demande, duel, formules, hors_ligne, index, lecture, local, matieres, memoire, modeles, notes, notifications, pdf, points, profil, progression, pronote, question, rangement, ressources, revision, seance, supprimes, tags
 from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVEAUX
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
@@ -82,10 +82,16 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
     campagnes_publiques = db.partages_campagnes() if db.plusieurs_comptes() else []
     faibles = _sans_erreur(lambda: points_faibles.liste(moi()["id"], 5)) or []
     return templates.TemplateResponse(request, "reviser.html", {
-        **contexte, "points_faibles": faibles, "campagnes": campagnes, "du_jour": du_jour, "jour": jour, "compte": db.compte_revisions(),
+        **contexte, "points_faibles": faibles, "seance": _sans_erreur(_seance_a_reprendre), "campagnes": campagnes, "du_jour": du_jour, "jour": jour, "compte": db.compte_revisions(),
         "revisions_publiques": revisions_publiques, "campagnes_publiques": campagnes_publiques,
         "evaluations": evaluations, "paris": pronote.PARIS,
         "a_choisir": bool(db.niveaux_matieres()) or _partages_utilisables(), "a_archiver": archivage.nb_propositions()})
+
+
+def _seance_a_reprendre() -> dict | None:
+    """Session de 10 minutes laissée en route : où elle en est."""
+    s = seance.en_cours(moi()["id"])
+    return {"faites": len(s["faits"]), "total": len(s["etapes"])} if s and not seance.finie(s) else None
 
 
 def _partages_utilisables() -> bool:
@@ -1040,6 +1046,11 @@ def _vue_carte(carte: dict) -> str:
     return carte["vue_le"].isoformat() if carte.get("vue_le") else "jamais"
 
 
+def _noter_une_carte(carte: dict, note: int, vue: str):
+    if (not vue or vue == _vue_carte(carte)) and db.maj_carte(carte["id"], note, revision.repetition(carte, note), lue=carte):
+        memoire.essayer(memoire.apres_carte, carte["id"], (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
+
+
 @app.post("/cartes/{carte_id}/noter")
 def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(None), vue: str = Form("")):
     """`vue` : quand la carte affichée avait été vue. Notée depuis (double toucher, autre appareil) : pas comptée deux fois."""
@@ -1048,9 +1059,69 @@ def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(
         raise HTTPException(400, "carte ou note invalide")
     if carte.get("compte_id") not in (None, (moi() or {}).get("id")):   # « Tout voir » : le calendrier de l'élève reste le sien
         raise HTTPException(403, "seulement sur tes cartes")
-    if (not vue or vue == _vue_carte(carte)) and db.maj_carte(carte_id, note, revision.repetition(carte, note), lue=carte):
-        memoire.essayer(memoire.apres_carte, carte_id, (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
+    _noter_une_carte(carte, note, vue)
     return RedirectResponse("/cartes/session" + (f"?paquet={paquet}" if paquet else ""), status_code=303)
+
+
+# --- Session de 10 minutes (seance.py) ------------------------------------------
+
+@app.get("/reviser/seance", response_class=HTMLResponse)
+def page_seance(request: Request, vu: int | None = None, rien: int = 0):
+    """Une carte ou une question à la fois ; `vu` : la correction d'une question déjà répondue ; `rien` : « Commencer »
+    n'a rien trouvé à réviser."""
+    compte = moi()
+    s = seance.en_cours(compte["id"], frais=True)
+    contexte = {"s": s, "notes": revision.NOTES, "etape": None, "correction": None, "bilan": None, "vide": None, "depasse": False}
+    etape = seance.etape(compte["id"], s) if s else None
+    if s is None or (rien and not etape):
+        if rien:
+            contexte.update(s=None, vide=seance.propositions(compte, lambda d: comptes.peut(compte, d), db.plusieurs_comptes()))
+        return templates.TemplateResponse(request, "seance.html", contexte)
+    if vu is not None:
+        contexte["correction"] = seance.correction(compte["id"], s, vu)
+    contexte["reste"] = etape["reste"] if etape else 0
+    contexte["depasse"] = s["secondes"] >= seance.DUREE
+    montree = contexte["correction"] or etape
+    if etape and not s.get("arret") or contexte["correction"]:
+        rev = montree.get("rev") or montree.get("carte") or {}
+        contexte.update(etape=montree, reperes=rev.get("reperes") or {}, web={w["repere"]: w for w in rev.get("sources_web") or []})
+        if montree.get("carte"):
+            contexte.update(carte=montree["carte"], vue=_vue_carte(montree["carte"]),
+                            apercu={n: revision.delai(montree["carte"], n) for n in revision.NOTES})
+    else:
+        contexte["bilan"] = seance.bilan(compte["id"], s)
+    return templates.TemplateResponse(request, "seance.html", contexte)
+
+
+@app.post("/reviser/seance")
+def commencer_seance():
+    """« Commencer » ou « Reprendre » : rien à choisir."""
+    return RedirectResponse("/reviser/seance" + ("" if seance.commencer(moi()["id"]) else "?rien=1"), status_code=303)
+
+
+@app.post("/reviser/seance/repondre")
+def repondre_seance(seance_: str = Form(..., alias="seance"), n: int = Form(...), note: int | None = Form(None),
+                    choix: int | None = Form(None), vue: str = Form("")):
+    """Réponse à l'étape n. Double toucher, page d'avant, carte disparue : ignorée, la session montre la suite."""
+    seance.repondre(moi()["id"], seance_, n, note=note, choix=choix, vue=vue, noter_carte=_noter_une_carte)
+    return RedirectResponse("/reviser/seance" + (f"?vu={n}" if choix is not None else ""), status_code=303)
+
+
+@app.post("/reviser/seance/arreter")
+def arreter_seance():
+    """« Arrêter » : le bilan de ce qui est fait, avec « Reprendre »."""
+    seance.arreter(moi()["id"])
+    return RedirectResponse("/reviser/seance", status_code=303)
+
+
+@app.post("/reviser/seance/tache")
+def tache_faite_seance(campagne: int = Form(...), cle: str = Form(...)):
+    """Bilan : cocher une tâche du programme du jour, sans quitter le bilan."""
+    with db.pour_compte(moi()["id"]):   # son programme, même en « Tout voir »
+        if db.campagne(campagne) is None or not re.fullmatch(r"\d{4}-\d{2}-\d{2}:\d{1,2}", cle):
+            raise HTTPException(400)
+        db.basculer_tache(campagne, cle, True)
+    return _fait(RedirectResponse("/reviser/seance", status_code=303), "Tâche cochée dans ton programme")
 
 
 @app.get("/progression", response_class=HTMLResponse)

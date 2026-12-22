@@ -55,6 +55,7 @@ FORMULAIRES = {
     "/revision/{rev_id}/modifier": {"demande": "Pirate", "retouche": "Pirate", "texte": "Pirate"},
     "/revision/{rev_id}/oral/reponse": {"i": "0", "texte": "Pirate"}, "/notes/{note_id}": {"titre": "Pirate", "contenu": "Pirate"},
     "/campagne/{campagne_id}/tache": {"cle": "2026-01-01:0"}, "/cartes/{carte_id}/noter": {"note": "4"},
+    "/reviser/seance/repondre": {"seance": "x", "n": "0", "note": "4"}, "/reviser/seance/tache": {"campagne": "1", "cle": "2026-01-01:0"},
     "/duel/{duel_id}/repondre": {"i": "0", "choix": "0"}, "/actualites/sujets/{sujet_id}": {"nom": "Pirate"},
     "/actualites/flux/{flux_id}/categorie": {"categorie": "Pirate"}, "/doc/{doc_id}/tags": {"tags": "pirate"},
     "/actualites/incident/{incident_id}/suivre": {"suivre": "1"},

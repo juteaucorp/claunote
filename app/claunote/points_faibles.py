@@ -18,7 +18,7 @@ NOTIONS_QUIZ = 3        # le quiz ciblé porte sur les 3 pires notions
 COURS_QUIZ = 12
 
 
-def _questions(rev: dict) -> list:
+def lire_questions(rev: dict) -> list:
     try:
         q = json.loads(rev.get("contenu") or "[]")
     except ValueError:
@@ -28,7 +28,7 @@ def _questions(rev: dict) -> list:
 
 def reponses_du_quiz(rev: dict, ratees: list[int], total: int) -> list[dict]:
     """Chaque question du passage : juste ou non, et le cours qu'elle cite (« source » D1 → repères de la révision)."""
-    questions, reperes = _questions(rev), rev.get("reperes") or {}
+    questions, reperes = lire_questions(rev), rev.get("reperes") or {}
     ratees_ = set(ratees)
     lignes = []
     for i in range(min(total, len(questions))):
@@ -51,6 +51,27 @@ def noter_quiz(compte_id: int | None, rev: dict, ratees: list[int], total: int):
 
 def liste(compte_id: int, limite: int = 8) -> list[dict]:
     return [{**p, "taux": round(100 * p["ratees"] / p["reponses"])} for p in db.points_faibles(compte_id, limite=limite)]
+
+
+def noter_question(compte_id: int, rev: dict, i: int, juste: bool):
+    """Une seule question du quiz (session de 10 minutes), notée comme dans un passage entier."""
+    db.reponses_quiz_noter(compte_id, rev["id"],
+                           [l for l in reponses_du_quiz(rev, [] if juste else [i], i + 1) if l["question"] == i])
+
+
+def noter_schema(compte_id: int, rev: dict, ratees: int, total: int):
+    """Schéma à trous d'une fiche : chaque légende compte comme une réponse sur le sujet de la fiche (sur son cours,
+    quand elle n'en a qu'un)."""
+    doc_ids = rev.get("doc_ids") or []
+    db.reponses_quiz_noter(compte_id, rev["id"], [
+        {"question": i, "juste": i >= ratees, "doc_id": doc_ids[0] if len(doc_ids) == 1 else None,
+         "matiere": rev.get("matiere"), "notion": rev.get("sujet") or ""} for i in range(total)])
+
+
+def questions_a_refaire(compte_id: int, limite: int = 15) -> list[dict]:
+    """Questions ratées la dernière fois, celles des points faibles d'abord (dans l'ordre des pires notions)."""
+    rang = {d: r for r, p in reversed(list(enumerate(liste(compte_id)))) for d in p["doc_ids"]}
+    return sorted(db.questions_ratees(compte_id), key=lambda q: rang.get(q["doc_id"], len(rang)))[:limite]
 
 
 def pour_rappel(compte_id: int) -> tuple[str, str, str] | None:
