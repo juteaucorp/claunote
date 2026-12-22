@@ -3,7 +3,7 @@
 Résumé et prérequis : [docs/installation.md](../docs/installation.md#ce-quil-te-faut). Ce guide reprend chaque étape en détail.
 
 Premier objectif atteint quand : un PDF déposé dans `kDrive/Etudes/inbox` depuis ton téléphone
-apparaît sur `http://<vm>:8000/inbox` (via ton VPN).
+apparaît sur `http://<vm>:8000/a-verifier` ou dans **Cours**, une fois analysé (via ton VPN).
 
 ## 1. VM
 
@@ -30,9 +30,12 @@ puisque ton forfait Pro ne fournit pas d'API d'embeddings.
 Debian 12 ou Ubuntu 24.04.
 
 ```bash
-sudo apt install -y docker.io docker-compose-v2 git curl
+sudo apt install -y docker.io docker-compose-v2 git curl   # Ubuntu
 sudo useradd -m -G docker claunote
 ```
+
+Debian 12 n'a pas le paquet `docker-compose-v2` : installe Docker et Compose depuis le
+[dépôt officiel de Docker](https://docs.docker.com/engine/install/debian/) (`docker-ce` et `docker-compose-plugin`).
 
 ## 2. kDrive via l'API REST Infomaniak
 
@@ -64,7 +67,7 @@ Le jeton donne accès à tout ton kDrive : **ne le commite jamais** (`.env` est 
 cp .env.example .env   # remplir le mot de passe Postgres
 docker compose up -d --build
 curl localhost:8000/vivant   # le site répond (seule vérification sans connexion)
-# Connecté en admin dans le navigateur : /health (kDrive joignable ?) et /inbox (fichiers de l'inbox)
+# Connecté en admin dans le navigateur : /health (kDrive joignable ?) et /analyses (file d'analyse)
 ```
 
 ## 4. Accès distant
@@ -108,12 +111,12 @@ export $(grep CLAUDE_CODE_OAUTH_TOKEN .env) && claude -p "Réponds juste : ok"
 | Tâche | Modèle | Si l'agent doute |
 |---|---|---|
 | Noms de dossiers d'un import, reclassement, Word/PowerPoint, PDF numérique | Haiku (rapide) | Sonnet, puis Opus |
-| Scan manuscrit, fiche, quiz, flashcards, plan, programme | Sonnet | Opus |
-| Épreuve blanche (sujet + corrigé) | Opus | – |
+| Scan manuscrit, question posée dans *Demander* | Sonnet | Opus |
+| Toute création : fiche, quiz, flashcards, plan, programme, épreuve blanche, oral | Opus | – |
 
 Un classement peu sûr (confiance < 70 %) ou une réponse inutilisable est **refait par le modèle
-au-dessus** avant de finir dans « À vérifier » : moins de tri à faire à la main. Si ton forfait
-refuse Opus, ou si sa limite propre est atteinte, Sonnet le remplace tout seul.
+au-dessus** avant de finir dans « À vérifier » : moins de tri à faire à la main. Si la limite
+d'Opus est atteinte, les créations **attendent sa reprise** ; `CLAUDE_REPLI_CREATION=1` les fait faire par Sonnet en attendant.
 Réglages : `CLAUDE_MODELES=examen=sonnet` (une tâche), `CLAUDE_MODELE_MAX=sonnet` (jamais Opus).
 L'ancienne ligne `CLAUDE_MODEL` ne sert plus.
 
@@ -143,7 +146,7 @@ de fond, sans rien te coûter de plus.
   il finit le rangement au démarrage suivant, sans rappeler Claude.
 - `docker compose up -d --build` : le worker **termine le document en cours** (2 min au plus)
   avant de s'arrêter, et reprend la file au démarrage, même après plusieurs jours éteint.
-- Détails et derniers appels à Claude : page **État du service** (menu Plus, ou Compte).
+- Détails et derniers appels à Claude : page **État du service** (*Plus → Réglages → Serveur*).
 
 ## 6. Utilisation (scan et classement)
 
@@ -172,7 +175,8 @@ compris avec des sous-dossiers. **Nomme-le avec ton année d'étude** : `Termina
 ### Déposer depuis le site
 
 Page **Déposer** : glisse des fichiers ou un dossier complet (ou boutons « Choisir des fichiers »
-/ « Choisir un dossier »). Formats acceptés : PDF, JPG, PNG, HEIC, WEBP. Le menu « Année d'étude »
+/ « Choisir un dossier »). Formats acceptés : PDF, images (JPG, PNG, HEIC, WEBP), Word, PowerPoint, Excel,
+texte et code. Le menu « Année d'étude »
 est facultatif : il range le dépôt dans un dossier à ce nom. Les fichiers partent dans
 `Etudes/inbox` et un scan est lancé tout de suite.
 
@@ -330,15 +334,16 @@ Logs : `docker compose logs -f pronote worker`.
 
 ## 9. Connexion au site
 
-Le site demande un identifiant et un mot de passe. **Par défaut : `admin` / `claunote`** — à changer sur la
-page **Compte** (⚙), ou dans le `.env` :
+Le site demande un identifiant et un mot de passe. **Par défaut : `admin` / `claunote`**, à changer tout de suite sur
+la page **Compte** (⚙). Tu peux aussi les choisir dans le `.env` **avant le tout premier démarrage** :
 
 ```
 CLAUNOTE_UTILISATEUR=admin
 CLAUNOTE_MOT_DE_PASSE=mon-nouveau-mot-de-passe
 ```
 
-puis `docker compose up -d`. Pour ne pas l'écrire en clair, génère un hash et colle-le à la place :
+Ces deux lignes ne sont lues qu'à ce moment-là : ensuite, les modifier ne change rien. Pour ne pas écrire le mot de passe
+en clair, génère un hash et colle-le à la place :
 
 ```bash
 docker compose run --rm web python -m claunote.auth   # affiche scrypt:…:…
@@ -346,9 +351,9 @@ docker compose run --rm web python -m claunote.auth   # affiche scrypt:…:…
 
 - Mot de passe haché en **scrypt**, cookie de session **signé** (HMAC), `HttpOnly`, `SameSite=Lax`,
   `Secure` dès que le site passe en HTTPS. Une connexion dure **30 jours**.
-- **Changer le mot de passe depuis le site** : bouton **⚙** (page Compte). Il est gardé haché en base et
-  passe avant celui du `.env`. Mot de passe oublié :
-  `docker compose exec web python -m claunote.auth reinitialiser` puis `docker compose restart web`.
+- **Changer le mot de passe depuis le site** : bouton **⚙** (page Compte). Il est gardé haché en base.
+  Mot de passe oublié : mets-en un nouveau dans le `.env`, `docker compose up -d`, puis
+  `docker compose exec web python -m claunote.auth reinitialiser` (il reprend celui du `.env`) et `docker compose restart web`.
 - Changer le mot de passe **déconnecte les autres appareils**.
 - 5 essais ratés depuis une même adresse → blocage **5 minutes**.
 - Bouton **⏻** en haut à droite pour se déconnecter.
@@ -483,7 +488,7 @@ Changer de nom = nouvelle appli pour l'iPhone : réinstalle-la depuis la nouvell
   (la VM doit pouvoir joindre `web.push.apple.com`).
 - Désactiver : bouton **Désactiver ici**, ou Réglages iPhone → Notifications → Claunote.
 
-## 14. Local d'abord, pause et arrêt (Plus → Activité)
+## 14. Local d'abord, pause et arrêt (page Analyses)
 
 Le travail interne est fait **sur la VM**, avec le processeur seul (pas de carte graphique) ; Claude n'intervient
 que pour aider le modèle local ou le vérifier :
@@ -498,7 +503,7 @@ que pour aider le modèle local ou le vérifier :
 
 **La VM ne sature pas** : si la mémoire manque, si le processeur est occupé par autre chose, ou si la file
 d'analyse ferait attendre un document plus de 30 min, le surplus part chez Claude (s'il est disponible).
-La page *Activité* montre la charge, la durée moyenne d'une analyse locale et le **taux d'accord avec Claude**
+La page *Analyses* montre la charge, la durée moyenne d'une analyse locale et le **taux d'accord avec Claude**
 mesuré par les contrôles : c'est ce qui te dit si tu peux faire confiance au local.
 
 ### Processeur : des pics, pas une VM à fond en permanence
@@ -526,7 +531,7 @@ moyenne 60 ┼ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ �
   jour dès que tu y reviens. L'inbox kDrive est relue toutes les 5 min quand rien n'y bouge depuis
   30 min (le site, lui, réveille le worker tout de suite).
 
-La page *Activité* affiche la moyenne sur la durée et si le travail de fond est en train de ralentir.
+La page *Analyses* affiche la moyenne sur la durée et si le travail de fond est en train de ralentir.
 
 ### Mémoire : rendue quand elle ne sert pas
 
@@ -549,7 +554,7 @@ Le bouton « Rallumer » les relance (reconstruit `lecture` si le code a changé
 processeur**, conteneur par conteneur (relevé à chaque « Vérifier » de la mise à jour et toutes les 6 h).
 Sans le service `maj` : `docker compose stop ollama lecture` à la main.
 
-### Réglages (Activité → Qui fait le travail)
+### Réglages (Analyses → Qui fait le travail)
 
 - **Local d'abord** (défaut) : comme ci-dessus.
 - **Claude d'abord** : Claude fait tout, le local seulement pendant une limite ou une panne.
@@ -571,11 +576,10 @@ Sans le service `maj` : `docker compose stop ollama lecture` à la main.
 
 ### Menus
 
-Le menu **Plus** a quatre entrées, chacune avec ses onglets :
+Le menu **Plus** a trois entrées :
 - **Ajouter** : Déposer, Import de dossiers ;
 - **Ranger** : À vérifier, Tous les documents, Matières, Hors cours ;
-- **Activité** : Analyses, État du service ;
-- **Réglages** : Compte, Notifications, Mise à jour.
+- **Réglages** : ton compte et tes notifications ; pour l'admin, aussi le serveur (État du service, Analyses, Mise à jour).
 
 La barre de recherche de l'accueil sert aussi à **poser une question à l'IA** (bouton *Demander*). Sur ordinateur,
 la touche `/` place le curseur dans la recherche.
@@ -583,8 +587,9 @@ la touche `/` place le curseur dans la recherche.
 ## 15. Mise à jour depuis le site
 
 *Plus → Réglages → Serveur → Mise à jour* : version installée, nouveautés disponibles sur GitHub (vérifiées toutes
-les 6 h, badge sur le menu Réglages) et trois actions **réservées à l'admin** (le compte connecté) :
+les 6 h, badge sur le menu Réglages) et quatre actions **réservées à l'admin** :
 
+- **Vérifier** : y a-t-il du nouveau sur GitHub ? Rien n'est installé.
 - **Tout mettre à jour** : `git pull`, construction des nouvelles images (le site reste en ligne pendant ce
   temps), puis redémarrage des services modifiés. **Seul ce qui a changé est reconstruit** (un changement du
   site ne reconstruit pas le service lecture et son PyTorch ; un changement de documentation, rien du tout),
@@ -600,8 +605,8 @@ les 6 h, badge sur le menu Réglages) et trois actions **réservées à l'admin*
   libres (relancés à la fin, même en cas d'échec). Le site se coupe environ une minute : la page se reconnecte
   toute seule. Si la construction échoue, l'ancienne version continue de tourner.
 - **Redémarrer** : site et worker, sans changer de version.
-- **Libérer de la place** : supprime les anciennes images Docker et le cache de construction de plus de
-  30 jours (le cache récent est gardé : sans lui, la mise à jour suivante retéléchargerait tout).
+- **Libérer de la place** : supprime les anciennes images Docker, les modèles Ollama qui ne servent plus et le cache de
+  construction, sauf 1 Go parmi le plus récent (sans lui, la mise à jour suivante retéléchargerait tout).
 
 ```
 site ──demande──▶ volume « maj » ──▶ service maj : git pull, docker compose build, up -d
@@ -743,8 +748,10 @@ Les noms de menus bougent parfois ; le principe reste le même.
 
 ### Couper l'accès par Internet
 
-Mets `#COMPOSE_PROFILES=tunnel` en commentaire puis `docker compose stop cloudflared`, ou supprime le tunnel
-dans Cloudflare. `CLAUNOTE_TUNNEL_APPAREILS=0` retire le contrôle des appareils : à n'utiliser **que** si
+*Réglages → Configuration du site → Accès par Internet* : décoche **Tunnel allumé**. S'il est allumé par le `.env`, mets
+d'abord la ligne `COMPOSE_PROFILES=tunnel` en commentaire et lance `docker compose --profile tunnel stop cloudflared`, puis
+**décoche aussi la case sur le site** (sinon la mise à jour suivante peut le rallumer). Tu peux aussi supprimer le
+tunnel dans Cloudflare. `CLAUNOTE_TUNNEL_APPAREILS=0` retire le contrôle des appareils : à n'utiliser **que** si
 Cloudflare Access fait déjà le tri.
 
 ### Dépannage

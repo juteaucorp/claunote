@@ -1107,7 +1107,7 @@ def corriger_oral(rev: dict, reponses: dict) -> dict:
 NOTES = {0: "À revoir", 3: "Difficile", 4: "Bien", 5: "Facile"}
 NOTE_FSRS = {0: fsrs.Rating.Again, 3: fsrs.Rating.Hard, 4: fsrs.Rating.Good, 5: fsrs.Rating.Easy}
 # Part des cartes qu'on veut encore savoir le jour où elles reviennent : plus haut = plus de répétitions
-RETENTION = float(os.environ.get("FSRS_RETENTION", "0.9"))
+RETENTION = float(os.environ.get("FSRS_RETENTION") or 0.9)
 PARIS = ZoneInfo("Europe/Paris")
 
 

@@ -53,11 +53,23 @@ def _etat_brut() -> dict:
         return {}
 
 
+def _demande() -> str | None:
+    """Demande déposée que le service maj n'a pas encore lue. Il la lit en 3 s : passé une minute, si lui aussi est
+    muet, elle ne compte plus (sinon un service arrêté passerait pour vivant et tout nouveau clic serait refusé)."""
+    chemin = DOSSIER / "demande"
+    try:
+        action = chemin.read_text().strip()
+        depose = dt.datetime.fromtimestamp(chemin.stat().st_mtime, dt.timezone.utc)
+    except OSError:
+        return None
+    return action if _frais(depose) or _frais(_lu("vu")) else None
+
+
 def action_en_cours() -> bool:
     """Une action (mise à jour…) tourne en ce moment. La boucle du service ne signe pas pendant une action :
     on se fie au signal de l'action (action-vu), ou, pour un ancien script qui n'en envoie pas, à l'état
     « en cours » depuis moins de 3 h."""
-    if _frais(_lu("action-vu")) or (DOSSIER / "demande").exists():
+    if _frais(_lu("action-vu")) or _demande():
         return True
     e = _etat_brut()
     debut = _instant(e.get("debut"))
@@ -80,7 +92,7 @@ def etat() -> dict:
         e["retour"]["le"] = _instant(e["retour"].get("le"))
     for n in e.get("nouveautes") or []:
         n["le"] = _instant(n.get("le"))
-    e["en_attente"] = (DOSSIER / "demande").exists()
+    e["en_attente"] = bool(_demande())
     e["en_cours"] = action_en_cours()
     if e.get("statut") == "en_cours" and not e["en_cours"]:   # coupée net (redémarrage de la machine…)
         e["statut"], e["message"] = "erreur", "La dernière action a été interrompue (redémarrage ?) : relance-la."
@@ -93,6 +105,9 @@ def en_cours_pour_tous() -> dict | None:
 
     {"fin": instant estimé (ou None), "reste": minutes arrondies au-dessus (0 = dépassé), "redemarrage": bool}"""
     e = _etat_brut()
+    demande = None if _frais(_lu("action-vu")) else _demande()
+    if demande:   # pas encore commencée : l'état écrit est celui de l'action d'avant
+        e = {"action": demande}
     if e.get("action") not in ("mettre_a_jour", "redemarrer") or not action_en_cours():
         return None
     fin = _instant(e.get("fin_estimee"))
@@ -164,7 +179,7 @@ def tunnel(actif: bool) -> str:
     (DOSSIER / TUNNEL_RELANCER).write_text("oui")
     if not present():
         return ("Le service maj ne tourne pas : sur la VM, " +
-                ("docker compose --profile tunnel up -d cloudflared" if actif else "docker compose stop cloudflared") + ".")
+                ("docker compose --profile tunnel up -d cloudflared" if actif else "docker compose --profile tunnel stop cloudflared") + ".")
     try:
         demander("verifier")
     except RuntimeError:
@@ -172,8 +187,22 @@ def tunnel(actif: bool) -> str:
     return "Le tunnel démarre dans quelques secondes." if actif else "Le tunnel s'arrête dans quelques secondes."
 
 
+def tunnel_par_env() -> bool:
+    """Tunnel allumé par COMPOSE_PROFILES dans le .env de la VM : le site ne peut pas l'éteindre pour de bon. Cette
+    variable date du démarrage du site : si le service maj vient de voir cloudflared arrêté, c'est lui qui a raison."""
+    if "tunnel" not in [p.strip() for p in (os.environ.get("COMPOSE_PROFILES") or "").split(",")]:
+        return False
+    try:
+        releve = json.loads((DOSSIER / "conteneurs.json").read_text())
+        frais = dt.datetime.now(dt.timezone.utc) - _instant(releve.get("le")) < dt.timedelta(minutes=5)
+        etats = [c.get("State") for c in releve.get("ps") or [] if c.get("Service") == "cloudflared"]
+    except (OSError, ValueError, TypeError, AttributeError):   # pas de relevé : on s'en tient au .env
+        return True
+    return not frais or not releve.get("ps") or any(e not in ("exited", "dead") for e in etats)
+
+
 def tunnel_actif() -> bool:
-    return (DOSSIER / TUNNEL_ACTIF).exists()
+    return (DOSSIER / TUNNEL_ACTIF).exists() or tunnel_par_env()
 
 
 def conso() -> tuple[list[dict], dt.datetime | None]:

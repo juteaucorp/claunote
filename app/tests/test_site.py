@@ -2183,3 +2183,33 @@ def test_synchroniser_pas_deux_fois_en_dix_minutes(agenda, monkeypatch):
     monkeypatch.setattr(pronote, "synchro_recente", lambda: dt.timedelta(minutes=11))
     r = agenda.post("/agenda/synchroniser")
     assert "Synchronisé : 2 évaluation(s)" in r.text and appels == [1]
+
+
+def test_cursus_double_envoi_ne_retire_qu_une_formation(client, monkeypatch):
+    from claunote import cursus
+    monkeypatch.setattr(cursus, "_cache", {"brut": object(), "cursus": None, "erreur_le": 0.0})
+    monkeypatch.setattr(db, "niveaux_utilises", lambda: {})
+    page = client.get("/cursus").text
+    noms = [f["nom"] for f in cursus.lire()["formations"]]
+    repere = cursus.repere(cursus.lire()["formations"][0])
+    assert page.count(f'name="repere" value="{repere}"') == 4   # monter, descendre, modifier, retirer
+    client.post("/cursus/0/supprimer", data={"repere": repere})
+    r = client.post("/cursus/0/supprimer", data={"repere": repere})
+    assert "Le cursus a changé entre-temps" in r.text and [f["nom"] for f in cursus.lire()["formations"]] == noms[1:]
+    client.post("/cursus/0/modifier", data={"nom": "Écrasée", "annees": "X1", "repere": repere})
+    client.post("/cursus/0/deplacer", data={"sens": "1", "repere": repere})
+    assert [f["nom"] for f in cursus.lire()["formations"]] == noms[1:]
+
+
+def test_extrait_de_recherche_garde_les_nombres_et_les_signes():
+    from claunote import main
+    assert str(main.surligner("Réforme de 2024. Le <b>VLAN</b> a - b > c")) == "Réforme de 2024. Le <b>VLAN</b> a - b &gt; c"
+    assert str(main.surligner("## Titre\n- un\n  2. deux\n> - trois\n2024. Fin")) == "Titre un deux trois 2024. Fin"
+
+
+def test_reglages_ne_comptent_pas_les_comptes_supprimes(client, faux_comptes):
+    i = faux_comptes.creer_compte("camille", "h", "invite", [])
+    assert "2 comptes" in client.get("/reglages").text
+    db.fermer_compte(i)
+    page = client.get("/reglages").text
+    assert "2 comptes" not in page and "1 compte" in page

@@ -177,6 +177,7 @@
       cloudflared : retire-le du .env pour utiliser celui du site.</p>{% endif %}
     <p><label class="case"><input type="checkbox" name="tunnel" value="1" {{ 'checked' if tunnel_actif }}>
       <span>Tunnel allumé{% if not maj_present %} <span class="doux">(le service maj ne tourne pas : commande à lancer sur la VM)</span>{% endif %}</span></label></p>
+    {% if tunnel_env %}<p class="doux">Allumé par <code>COMPOSE_PROFILES</code> dans le fichier .env de la VM : c'est là qu'il s'éteint.</p>{% endif %}
     {{ champ('CLAUNOTE_PAYS', 'pays') }}
     <p class="doux">Par Internet, les visites d'autres pays sont refusées (FR par défaut).</p>
     <h3>Captcha anti-robot (Cloudflare Turnstile, gratuit)</h3>

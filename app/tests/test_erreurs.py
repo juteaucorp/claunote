@@ -105,3 +105,13 @@ def test_plantage_de_page_note(client, monkeypatch):
     monkeypatch.setattr(disque, "repartition", lambda **k: (_ for _ in ()).throw(ZeroDivisionError("division")))
     r = client.get("/etat/ressources")
     assert r.status_code == 500 and notees == [("ZeroDivisionError", "site", "GET /etat/ressources")]
+
+
+def test_lien_exterieur_ne_marque_pas_les_erreurs_vues(client, monkeypatch):
+    monkeypatch.setattr(db, "erreurs_compter", lambda: {})
+    monkeypatch.setattr(db, "erreurs_liste", lambda vue="bugs": [])
+    client.etat.pop("erreurs_vu", None)
+    assert client.get("/etat/erreurs", headers={"sec-fetch-site": "cross-site"}).status_code == 200
+    assert "erreurs_vu" not in client.etat
+    client.get("/etat/erreurs", headers={"sec-fetch-site": "same-origin"})
+    assert client.etat["erreurs_vu"]

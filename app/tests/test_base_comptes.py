@@ -550,3 +550,17 @@ def test_tout_voir_ne_retire_pas_la_cle_d_un_autre(base):
     with db.pour_compte(invite):
         db.supprimer_cle("k2")
     assert db.cles_du_compte(invite) == []
+def test_noms_de_matieres_gardes_par_compte(base):
+    """La liste gardée une minute par le site est celle du compte, jamais celle du visiteur d'avant."""
+    from claunote import main
+    a, b = (db.creer_compte(x, "h", "invite", ["bibliotheque"]) for x in ("camille", "dominique"))
+    with db.pour_compte(a):
+        db.creer(200, "x.pdf")
+        with db.connect() as c:
+            c.execute("UPDATE documents SET matiere = 'Réseaux'")
+    main._matieres_cours.clear()
+    for _ in range(2):   # B d'abord, puis A, puis B avec le cache de A
+        with db.pour_compte(b):
+            assert main.matiere_lisible("SISR - RESEAUX") == "Sisr - reseaux"
+        with db.pour_compte(a):
+            assert main.matiere_lisible("SISR - RESEAUX") == "Réseaux"

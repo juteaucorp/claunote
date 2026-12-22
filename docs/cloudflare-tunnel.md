@@ -284,7 +284,7 @@ Sans elle, une mise à jour ou un tunnel coupé affiche **« Error 1033 — Clou
 | Couper un appareil perdu ou volé | **Retirer** sur cette page (effet immédiat), puis change le mot de passe sur la page Compte |
 | Voir qui a essayé d'entrer | **Réglages → Sécurité** : journal, alertes, adresses bannies |
 | Tout couper d'un coup (téléphone volé…) | **Réglages → Sécurité → Déconnecter partout** (+ case « retirer les appareils ») |
-| Couper tout l'accès par Internet | mets `#COMPOSE_PROFILES=tunnel` en commentaire dans `.env`, puis `docker compose stop cloudflared` |
+| Couper tout l'accès par Internet | **Réglages → Configuration du site → Accès par Internet** : décoche « Tunnel allumé ». Si `COMPOSE_PROFILES=tunnel` est dans `.env`, mets d'abord cette ligne en commentaire, lance `docker compose --profile tunnel stop cloudflared`, puis décoche aussi la case (sinon la mise à jour suivante peut le rallumer) |
 | Le supprimer pour de bon | supprime aussi le tunnel dans le dashboard Zero Trust |
 
 `CLAUNOTE_TUNNEL_APPAREILS=0` dans `.env` retire le contrôle des appareils. **Ne le fais que** si Cloudflare Access
