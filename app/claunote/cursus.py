@@ -75,7 +75,7 @@ DEFAUT = {"formations": [
 
 # --- Lecture (cache : la valeur brute de l'état, relue au plus toutes les 2 s par db.etat_valeur) ----------------
 
-_cache = {"brut": object(), "cursus": None, "erreur_le": 0.0}
+_cache = {"brut": object(), "cursus": None, "erreur_le": float("-inf")}   # -inf : l'horloge part de l'allumage de la VM
 
 
 def _brut() -> str | None:

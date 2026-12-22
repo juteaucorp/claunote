@@ -47,6 +47,11 @@ def test_verdict_sur_doute_rien():
     ("fiche de paie mars.pdf", [], "sur", "paie"), ("mots de passe.txt", [], "sur", "secret"),
     ("ordonnance.jpg", [], "doute", "sante"), ("releve.pdf", ["Banque"], "doute", "banque"),
     ("TP routage.pdf", ["BTS1", "Réseaux"], None, None), ("Cours CEJM.pdf", [], None, None),
+    # Des cours qui en parlent : à toi de dire, jamais jetés sur leur seul nom
+    ("TP mots de passe robustes.pdf", [], "doute", "secret"), ("Exercice fiche de paie.pdf", [], "doute", "paie"),
+    ("CEJM - Le contrat de travail et la fiche de paie.pdf", [], "doute", "paie"),
+    ("mots de passe.pdf", ["BTS1", "Cybersécurité"], "doute", "secret"), ("RIB.pdf", ["Vrac"], "sur", "banque"),
+    ("attestation de sécurité sociale.pdf", [], "sur", "sante"),
     ("TP carte réseau.pdf", [], None, None), ("scrib.pdf", [], None, None)])
 def test_nom_du_fichier(nom, dossiers, niveau, categorie):
     v = sensible.examiner_nom(nom, dossiers)

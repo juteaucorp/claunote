@@ -149,3 +149,10 @@ def test_code_seul_d_un_tp_est_un_document(tmp_path):
     sql = tmp_path / "tp.sql"
     sql.write_text("SELECT * FROM eleve;")
     assert agent.texte_source(sql) == "# tp.sql\n\n```sql\nSELECT * FROM eleve;\n```"
+
+
+def test_tableur_du_meme_nom_que_le_word_est_un_autre_document():
+    t = lot("R/TP1.docx", "R/TP1.xlsx", "R/TP1.pdf", "R/TP2.odt", "R/TP2.docx", "R/TP2.pdf", "R/TP3.xlsx", "R/TP3.pdf")
+    assert t["R/TP1.docx"].decision == t["R/TP1.xlsx"].decision == "analyser" and t["R/TP1.pdf"].decision == "variante"
+    assert sorted(t[f"R/TP2.{e}"].decision for e in ("odt", "docx", "pdf")) == ["analyser", "variante", "variante"]
+    assert t["R/TP3.xlsx"].decision == "analyser" and t["R/TP3.pdf"].decision == "variante"

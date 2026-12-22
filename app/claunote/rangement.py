@@ -51,17 +51,24 @@ _NIVEAUX_DOSSIER = [
     (r"\b5\s*(e|eme)\b|cinquieme", "5e"),
     (r"\b6\s*(e|eme)\b|sixieme", "6e"),
 ]
+# « Première guerre mondiale », « 3e trimestre » : un rang dans le cours, pas une année d'étude
+_RANG = re.compile(r"\b(premiere|seconde|(deux|trois|quatr|cinqu|six)ieme|\d+\s*(ere|re|nde|de|eme|e))\s+"
+                   r"(guerres?|trimestres?|semestres?|periodes?|parties?|sessions?|seances?|semaines?|chapitres?|lecons?|"
+                   r"themes?|sequences?|republiques?|revolutions?)\b")
 
 
 def niveau_depuis_dossier(dossiers: list[str]) -> str | None:
-    """Année d'étude lue dans les noms de dossiers (le plus profond d'abord) : codes, libellés et autres noms des
-    années du cursus (cursus.py), puis les écritures courantes ci-dessus pour les années qui y sont."""
+    """Année d'étude lue dans les noms de dossiers : l'année choisie au dépôt (premier dossier, exactement un code du
+    cursus), sinon le plus profond d'abord : codes, libellés et autres noms des années du cursus (cursus.py), puis les
+    écritures courantes ci-dessus pour les années qui y sont."""
     from claunote import cursus
     codes = set(cursus.codes())
+    if dossiers and dossiers[0] in codes:
+        return dossiers[0]
     motifs = cursus.motifs() + [(m, n) for m, n in _NIVEAUX_DOSSIER if n in codes]
     for nom in reversed(dossiers):
         texte = unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode().lower()
-        texte = re.sub(r"[_\-.]+", " ", texte)
+        texte = _RANG.sub(" ", re.sub(r"[_\-.]+", " ", texte))
         # L'écriture la plus longue gagne : « 1ère année BTS » est BTS1, pas Première (« 1ère »)
         trouves = [(len(m.group(0)), -i, niveau) for i, (motif, niveau) in enumerate(motifs)
                    if (m := re.search(motif, texte))]

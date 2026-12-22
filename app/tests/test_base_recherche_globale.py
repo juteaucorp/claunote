@@ -120,3 +120,17 @@ def test_vecteurs_refuses_par_la_base_on_arrete(base, monkeypatch):
     monkeypatch.setattr(ressources, "sature", lambda: False)
     monkeypatch.setitem(index._refus, "dimension", False)
     assert index.vectoriser_global() == 0 and index._refus["dimension"] is True
+
+
+def test_sens_calcule_plus_tard_avec_le_titre_du_cours(base, monkeypatch):
+    if not db.vecteurs_possibles():
+        pytest.skip("pgvector absent")
+    with db.pour_compte(1):
+        doc = db.creer(1, "scan.pdf")
+        db.maj(doc, statut="classe", titre="TP VLAN")
+        db.remplacer_passages(doc, ["Brancher le câble."])   # indexé sans le modèle d'embeddings
+    vus = []
+    monkeypatch.setattr(local, "vecteurs", lambda textes: vus.extend(textes) or [_v(1) for _ in textes])
+    monkeypatch.setattr(ressources, "sature", lambda: False)
+    monkeypatch.setitem(index._refus, "dimension", False)
+    assert index.vectoriser() == 1 and vus == ["TP VLAN\nBrancher le câble."]   # comme indexer

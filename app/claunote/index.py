@@ -10,6 +10,8 @@ seulement quand le processeur n'est pas saturé.
 """
 import re
 
+from psycopg.errors import DataException
+
 from claunote import db, local, ressources
 
 TAILLE = 1200        # caractères par passage
@@ -27,6 +29,9 @@ def decouper(texte: str, taille: int = TAILLE, recouvrement: int = RECOUVREMENT)
             continue
         phrases, courant = re.split(r"(?<=[.!?;:])\s+|\n", b), ""
         for ph in phrases:
+            if len(ph) > taille and courant:   # ce qui précède d'abord : le texte reste dans l'ordre
+                morceaux.append(courant)
+                courant = ""
             while len(ph) > taille:  # une « phrase » sans ponctuation (tableau, code) : coupe franche
                 morceaux.append(ph[:taille])
                 ph = ph[taille - recouvrement:]
@@ -54,7 +59,9 @@ def entete(doc: dict) -> str:
     return f"{doc.get('titre') or doc.get('nom') or ''}\n"
 
 
-_refus = {"dimension": False}   # vecteurs refusés par la base (OLLAMA_EMBED changé) : on arrête d'en calculer
+# Vecteurs d'une autre taille que la colonne (OLLAMA_EMBED changé), refusés par la base (DataException) : on arrête
+# d'en calculer jusqu'au redémarrage. Toute autre erreur (connexion perdue…) est passagère : le tour suivant réessaie.
+_refus = {"dimension": False}
 
 
 def indexer(limite: int = 20, arret=lambda: False) -> int:
@@ -82,10 +89,10 @@ def indexer(limite: int = 20, arret=lambda: False) -> int:
         vecteurs = [connus.get(p) or calcules.get(p) for p in passages]
         try:
             db.remplacer_passages(doc["id"], passages, vecteurs if any(vecteurs) else None)
-        except Exception:
+        except DataException:
             if not any(vecteurs):
                 raise
-            # vecteurs d'une autre taille (OLLAMA_EMBED changé) : les mots seulement, plutôt que rien
+            # les mots seulement, plutôt que rien
             _refus["dimension"] = True
             db.remplacer_passages(doc["id"], passages, None)
         n += 1
@@ -99,14 +106,12 @@ def vectoriser(limite: int = 128, arret=lambda: False) -> int:
         lot = db.passages_sans_vecteur(LOT_VECTEURS)
         if not lot:
             break
-        vecteurs = local.vecteurs([p["texte"] for p in lot])
+        vecteurs = local.vecteurs([entete(p) + p["texte"] for p in lot])   # même texte que dans indexer
         if vecteurs is None:
             break
         try:
             db.poser_vecteurs([p["id"] for p in lot], vecteurs)
-        except Exception:
-            # vecteurs d'une autre taille que la colonne (OLLAMA_EMBED changé) : on garde les mots, et on
-            # ne recalcule plus ce lot à chaque tour (jusqu'au prochain démarrage)
+        except DataException:   # on garde les mots, et on ne recalcule plus ce lot à chaque tour
             _refus["dimension"] = True
             break
         n += len(lot)
@@ -168,8 +173,8 @@ def vectoriser_global(limite: int = 96, arret=lambda: False) -> int:
             par_empreinte = {**connus, **{l["empreinte"]: v for l, v in zip(a_calculer, calcules)}}
             try:
                 db.sens_poser(genre, lot, [par_empreinte[l["empreinte"]] for l in lot])
-            except Exception:
-                _refus["dimension"] = True   # vecteurs d'une autre taille (OLLAMA_EMBED changé) : les mots seulement
+            except DataException:
+                _refus["dimension"] = True   # les mots seulement
                 return n
             if genre == "article":
                 _articles["apres"] = lot[-1]["id"]

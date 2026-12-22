@@ -1,3 +1,6 @@
+import pytest
+from psycopg.errors import DataException, OperationalError
+
 from claunote import index
 
 
@@ -67,7 +70,7 @@ def test_vectoriser_arrete_apres_un_refus(monkeypatch):
     calculs = []
     monkeypatch.setattr(index, "_refus", {"dimension": False})
     monkeypatch.setattr(index.db, "passages_sans_vecteur", lambda n: [{"id": 1, "texte": "a"}])
-    monkeypatch.setattr(index.db, "poser_vecteurs", lambda ids, v: (_ for _ in ()).throw(ValueError("dimension")))
+    monkeypatch.setattr(index.db, "poser_vecteurs", lambda ids, v: (_ for _ in ()).throw(DataException("expected 768 dimensions")))
     monkeypatch.setattr(index.ressources, "sature", lambda: None)
     monkeypatch.setattr(index.local, "vecteurs", lambda textes: calculs.append(1) or [[0.0]])
     assert index.vectoriser() == 0 and index.vectoriser() == 0 and calculs == [1]
@@ -81,3 +84,35 @@ def test_question_deja_posee_sans_calcul(monkeypatch):
     assert index.vecteur_question("c'est quoi  un vlan ?") == [0.5] and len(calculs) == 1
     monkeypatch.setattr(index.local, "vecteurs", lambda textes: None)   # Ollama absent : rien de gardé
     assert index.vecteur_question("autre") is None and "autre" not in index._questions
+
+
+def test_coupure_de_la_base_le_sens_reprend_ensuite(monkeypatch):
+    """Connexion perdue pendant l'écriture : ce n'est pas un refus des vecteurs, le tour suivant réessaie."""
+    def coupee(*a):
+        raise OperationalError("connexion perdue")
+    monkeypatch.setattr(index, "_refus", {"dimension": False})
+    monkeypatch.setattr(index.ressources, "sature", lambda: None)
+    monkeypatch.setattr(index.local, "vecteurs", lambda textes: [[0.0]] * len(textes))
+    monkeypatch.setattr(index.db, "a_indexer", lambda n: [{"id": 1, "nom": "a", "titre": "a", "transcription": "x"}])
+    monkeypatch.setattr(index.db, "passages_existants", lambda i: [])
+    monkeypatch.setattr(index.db, "remplacer_passages", coupee)
+    lots = [[{"id": 1, "texte": "a"}], [{"id": 1, "texte": "a"}], []]
+    monkeypatch.setattr(index.db, "passages_sans_vecteur", lambda n: lots.pop(0))
+    monkeypatch.setattr(index.db, "poser_vecteurs", coupee)
+    monkeypatch.setattr(index.db, "vecteurs_possibles", lambda: True)
+    monkeypatch.setattr(index.db, "sens_global_possible", lambda: True)
+    monkeypatch.setattr(index.db, "sens_articles_purger", lambda: None)
+    monkeypatch.setattr(index.db, "sens_a_calculer", lambda *a: [{"id": 1, "texte": "a", "empreinte": "e"}])
+    monkeypatch.setattr(index.db, "sens_poser", coupee)
+    for faire in (index.indexer, index.vectoriser, index.vectoriser_global):
+        with pytest.raises(OperationalError):
+            faire()
+        assert index._refus["dimension"] is False
+    monkeypatch.setattr(index.db, "poser_vecteurs", lambda ids, v: None)   # base revenue
+    assert index.vectoriser() == 1
+
+
+def test_decouper_garde_l_ordre_du_texte():
+    passages = index.decouper("Intro courte. " + "x" * 2500 + ". Fin.", taille=1000, recouvrement=100)
+    assert passages[0].startswith("Intro courte.") and "Intro" not in "".join(passages[1:])
+    assert passages[-1].endswith("Fin.")
