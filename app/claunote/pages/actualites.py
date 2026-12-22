@@ -132,7 +132,12 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
     essentiel = None
     if vue == "pour_toi" and page == 1 and not sujet and not flux and not filtres:
         p = actualites.point()
-        if p and p.get("points") and time.time() - float(p.get("le") or 0) < actualites.POINT_AFFICHE:
+        maintenant = time.time()
+        frais = bool(p) and maintenant - float(p.get("le") or 0) < actualites.POINT_AFFICHE
+        if p and p.get("points"):   # points gardés (pas encore lus) : 48 h au plus après leur arrivée
+            p = {**p, "points": [x for x in p["points"] if (frais and not x.get("garde")) or (
+                x.get("garde") and maintenant - float(x.get("ajoute_le") or 0) < actualites.GARDE_MAX)]}
+        if p and p.get("points"):
             sources = {a["id"]: a for a in db.articles_par_ids(sorted({i for x in p["points"] for i in x["ids"]}))}
             essentiel = {**p, "le_txt": dt.datetime.fromtimestamp(float(p["le"]), pronote.PARIS).strftime("%H:%M"),
                          "points": [{**x, "articles": [sources[i] for i in x["ids"] if i in sources]}
@@ -143,6 +148,12 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                                     "sources": len({a["source"] for a in x["articles"]}),
                                     "nouveau": bool(precedente and any(a["cree_le"] > precedente for a in x["articles"]))}
                                    for x in essentiel["points"] if x["articles"]]
+            # Un point gardé parce qu'il n'était pas lu part dès qu'il l'est
+            essentiel["points"] = [{**x, "garde_txt": _quand_actu(dt.datetime.fromtimestamp(
+                                        float(x["ajoute_le"]), dt.timezone.utc)) if x.get("garde") else ""}
+                                   for x in essentiel["points"] if not (x.get("garde") and x["lu"])]
+            essentiel = essentiel if essentiel["points"] else None
+        if essentiel:
             essentiel["nouveau"] = bool(precedente and float(p["le"]) > precedente.timestamp())
             for x in essentiel["points"]:   # icône de genre à la place du numéro (forme seulement)
                 x["genre"], x["genre_nom"] = actualites.genre_point(x)
