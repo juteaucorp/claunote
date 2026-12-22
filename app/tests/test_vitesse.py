@@ -155,6 +155,7 @@ def test_pdf_verifie_les_droits_avant(client, monkeypatch):
     monkeypatch.setattr(db, "note", lambda i: dict(note) if i == 7 else None)
     assert client.get("/notes/7/pdf").status_code == 200
     monkeypatch.setattr(db, "note", lambda i: None)   # supprimée, ou plus à lui
+    monkeypatch.setattr(db, "note_partagee", lambda i: None)
     assert client.get("/notes/7/pdf").status_code == 404
 
 

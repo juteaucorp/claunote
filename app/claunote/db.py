@@ -11,6 +11,7 @@ import secrets
 import threading
 import time
 import weakref
+from collections import deque
 from contextlib import contextmanager, nullcontext
 
 import psycopg
@@ -81,6 +82,22 @@ _verrou = threading.Lock()
 _rendues: dict[int, float] = {}   # connexion → moment où elle est revenue dans le pool
 PREPARER_APRES = 2                # une requête déjà faite 2 fois sur une connexion y est préparée (analysée une seule fois)
 VERIFIER_APRES = 30.0             # secondes de repos avant de revérifier une connexion
+
+
+class _Pile(deque):
+    """La dernière connexion rendue est la première reprise : elle a déjà le bon compte et ses requêtes préparées.
+    (Le pool les fait tourner : après une pointe, chaque requête d'une page tombait sur une connexion froide.)"""
+    popleft = deque.pop
+
+
+class _Reserve(ConnectionPool):
+    """`_pool` est la file interne de psycopg-pool (version fixée dans requirements.txt) ; si elle change de nom,
+    on retrouve simplement la rotation d'origine."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, open=False, **kwargs)
+        self._pool = _Pile(getattr(self, "_pool", ()))
+        self.open()
 
 
 def _rendue(conn):
@@ -276,10 +293,10 @@ def connect():
                 # jit=off : la compilation LLVM de PostgreSQL (activée par défaut dans l'image pgvector) se déclenche sur
                 # les requêtes estimées chères (comptes des sources, recherches) et coûte 50 à 300 ms à chacune pour
                 # des requêtes qui en durent quelques-unes : jamais rentable pour un site, encore moins sur 4 vCPU
-                _pool = ConnectionPool(os.environ["DATABASE_URL"], min_size=1, max_size=12, open=True,
-                                       kwargs={"row_factory": dict_row, "autocommit": True, "options": "-c jit=off",
-                                               "cursor_factory": Curseur, "prepare_threshold": PREPARER_APRES},
-                                       check=_verifier, reset=_rendue)
+                _pool = _Reserve(os.environ["DATABASE_URL"], min_size=1, max_size=12,
+                                 kwargs={"row_factory": dict_row, "autocommit": True, "options": "-c jit=off",
+                                         "cursor_factory": Curseur, "prepare_threshold": PREPARER_APRES},
+                                 check=_verifier, reset=_rendue)
     with _pool.connection() as c:
         _appliquer_compte(c)
         yield c
@@ -3113,6 +3130,7 @@ def poser_vecteurs(ids: list[int], vecteurs: list):
 
 
 def bilan_index() -> dict:
+    vecteurs = vecteurs_possibles()   # lu avant : sinon deux connexions prises à la fois
     with connect() as c:
         r = c.execute(
             """SELECT (SELECT count(*) FROM documents WHERE statut = ANY(%(s)s)
@@ -3121,7 +3139,7 @@ def bilan_index() -> dict:
                         AND indexe_le IS NOT NULL AND indexe_le >= maj_le) AS indexes,
                       (SELECT count(*) FROM passages) AS passages""", {"s": list(STATUTS_UTILES)}).fetchone()
         r["vecteurs"] = c.execute("SELECT count(vecteur) AS n FROM passages").fetchone()["n"] \
-            if vecteurs_possibles() else None
+            if vecteurs else None
     return r
 
 
