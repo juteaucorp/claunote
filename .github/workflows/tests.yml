@@ -29,11 +29,11 @@ jobs:
             app/requirements-dev.txt
       # Mêmes bibliothèques système que l'image : WeasyPrint (PDF), poppler et Tesseract (lecture locale), Graphviz (schémas)
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 poppler-utils tesseract-ocr tesseract-ocr-fra catdoc graphviz fonts-dejavu-core
-      # pg_dump et pg_restore de la même version que la base (celui d'Ubuntu, plus ancien, la refuse). Le serveur 16 déjà là
+      # pg_dump et pg_restore de la même version que la base (celui d'Ubuntu, plus ancien, la refuse). Le serveur 16
       # sert d'ancienne base à tests/test_base_conversion_pg.py : absent, on veut le savoir plutôt que sauter le test
       - run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y -v 19
-          sudo apt-get install -y --no-install-recommends postgresql-client-19
+          sudo apt-get install -y --no-install-recommends postgresql-client-19 postgresql-16 postgresql-16-pgvector
           echo /usr/lib/postgresql/19/bin >> "$GITHUB_PATH"
           test -x /usr/lib/postgresql/16/bin/initdb
       - run: pip install -r requirements.txt -r requirements-dev.txt

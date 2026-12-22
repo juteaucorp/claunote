@@ -101,7 +101,7 @@ def requete_prefixe(q: str) -> str | None:
 CASE = re.compile("<li>(\\s*<p>)?\\s*\\[([ xX])\\]([\ufdd0-\ufdd9]*)\\s*")
 RANG = re.compile("[\ufdd0-\ufdd9]+")   # rang d'une case, un caractère invisible (jamais dans un texte) par chiffre
 # « > - [ ] » (case dans une citation) compte aussi : l'aperçu en fait une case, son rang doit être le même ici
-CASE_SOURCE = re.compile(r"^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]", re.M)
+CASE_SOURCE = re.compile(r"^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]", re.M)
 
 
 def marquer_cases(contenu: str | None) -> str:

@@ -553,7 +553,7 @@
     const morceaux = v.split(/(```[\s\S]*?(?:```|$))/);
     let vus = 0;
     for (let i = 0; i < morceaux.length; i += 2) {
-      const re = /^([ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(\])/gm;   // aussi dans une citation
+      const re = /^([ \t]*(?:>[ \t]*)*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(\])/gm;   // aussi dans une citation
       let m;
       while ((m = re.exec(morceaux[i]))) {
         if (vus++ === rang) {

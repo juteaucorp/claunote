@@ -606,3 +606,12 @@ def test_cocher_la_case_touchee_meme_apres_du_code(avant):
 def test_date_du_markdown_a_l_heure_de_paris():
     n = {"titre": "T", "contenu": "x", "maj_le": dt.datetime(2026, 12, 1, 23, 30, tzinfo=dt.timezone.utc)}
     assert "modifiée le 02/12/2026" in notes.markdown_complet(n)   # 0 h 30 à Paris
+
+
+def test_mille_espaces_dans_une_note_ne_bloquent_pas_le_site():
+    """20 000 espaces d'affilée (collage d'un tableau) : la recherche des cases prenait 11 s, site figé."""
+    import time
+    debut = time.perf_counter()
+    assert notes.marquer_cases(" " * 20_000 + "x") == " " * 20_000 + "x"
+    assert time.perf_counter() - debut < 1
+    assert notes.cocher(">  > - [ ] citée deux fois", 0, True) == ">  > - [x] citée deux fois"
