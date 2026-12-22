@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
-{% block titre %}Demander{% endblock %}
+{% block titre %}Question{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reviser">Réviser</a> › Demander</p>
-<h1>{{ conv.titre if conv else 'Demander' }}</h1>
+<p class="fil"><a href="/reviser">Réviser</a> › Question</p>
+<h1>{{ conv.titre if conv else 'Question' }}</h1>
 {% if conv %}
 <p class="doux portee">{% if conv.matiere %}Dans tes cours de <strong>{{ conv.matiere }}</strong> ({{ conv.niveau }}){% else %}Dans tous tes cours{% endif %}
   · <a href="/demander">Nouvelle question</a></p>

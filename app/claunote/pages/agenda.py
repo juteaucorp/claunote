@@ -13,7 +13,11 @@ from claunote.main import (_fait, _sans_erreur, app, matiere_lisible, moi, templ
 
 # --- Scolarité (ex-Agenda, Pronote) -------------------------------------------------------
 
-def _agenda(request: Request, erreur: str | None = None, message: str | None = None):
+VUES = ("a-venir", "emploi-du-temps", "documents")
+JOURS_PROCHES = 7   # « À venir » : une semaine, puis « Voir la suite »
+
+
+def _agenda(request: Request, erreur: str | None = None, message: str | None = None, vue: str = "a-venir"):
     try:
         etat = pronote.Client().etat()
     except pronote.ErreurPronote:
@@ -29,12 +33,15 @@ def _agenda(request: Request, erreur: str | None = None, message: str | None = N
     evaluations = [{**e, "cours": pronote.trouver_matiere(e["matiere"], matieres)}
                    for e in _visibles("evaluation", 60)]
     devoirs = _visibles("devoir", 14)
-    ctx |= {"a_venir": _a_venir(evaluations, devoirs), "nb_venir": sum(not e.get("fait") for e in evaluations + devoirs),
-            "documents": db.documents_pronote(30),
-            "notes": db.notes_recentes(15), "synchro": db.etat_valeur(pronote.cle("pronote_synchro")),
+    ctx |= {**_a_venir(evaluations, devoirs), "documents": db.documents_pronote(30), "synchro": db.etat_valeur(pronote.cle("pronote_synchro")),
             "erreurs_synchro": db.etat_valeur(pronote.cle("pronote_erreurs")), "paris": pronote.PARIS}
-    if etat.get("connecte") or ctx["ical"].get("actif"):   # sans Pronote : l'emploi du temps du lien iCal
+    ctx["edt_montre"] = bool(etat.get("connecte") or ctx["ical"].get("actif"))   # sans Pronote : celui du lien iCal
+    if ctx["edt_montre"]:
         ctx |= _emploi_du_temps(evaluations)
+    ctx["docs_montres"] = bool(etat.get("connecte") or ctx["documents"])
+    montrees = {"a-venir", *(["emploi-du-temps"] if ctx["edt_montre"] else []), *(["documents"] if ctx["docs_montres"] else [])}
+    ctx |= {"vue": vue if vue in montrees else "a-venir",
+            "onglets_scolarite": _onglets(ctx["edt_montre"], bool(etat.get("connecte") or db.notes_recentes(1)))}
     return templates.TemplateResponse(request, "agenda.html", ctx)
 
 
@@ -45,12 +52,24 @@ def _visibles(genre: str, jours: int) -> list[dict]:
     return [e for e in db.evenements_a_venir(genre, saisie.JOURS_MAX + 2) if saisie.a_la_main(e) or e["le"] < limite]
 
 
-def _a_venir(evaluations: list[dict], devoirs: list[dict]) -> list[tuple]:
-    """Évaluations et devoirs sur une seule frise, regroupés par jour : [(date, [événements])], le plus proche d'abord."""
+def _a_venir(evaluations: list[dict], devoirs: list[dict]) -> dict:
+    """Évaluations et devoirs sur une seule frise, regroupés par jour ([(date, [événements])], le plus proche d'abord) :
+    ceux des 7 prochains jours, puis la suite. Semaine vide : le premier jour qui a quelque chose, plutôt qu'une page vide."""
     par_jour: dict = {}
     for e in sorted(evaluations + devoirs, key=lambda e: (e["le"], e.get("genre") != "evaluation")):
         par_jour.setdefault(e["le"].astimezone(pronote.PARIS).date(), []).append(e)
-    return list(par_jour.items())
+    jours = list(par_jour.items())
+    limite = dt.datetime.now(pronote.PARIS).date() + dt.timedelta(days=JOURS_PROCHES)
+    n = sum(j < limite for j, _ in jours)
+    proches, suite = jours[:max(n, 1)], jours[max(n, 1):]
+    return {"a_venir": jours, "proches": proches, "suite": suite, "nb_suite": sum(len(evs) for _, evs in suite),
+            "rien_7_jours": bool(jours) and not n, "nb_venir": sum(not e.get("fait") for _, evs in jours[:n] for e in evs)}
+
+
+def _onglets(edt: bool, notes: bool) -> list[tuple]:
+    """(clé, adresse, nom) des onglets de Scolarité ; seulement ceux qui ont quelque chose à montrer."""
+    return ([("a-venir", "/agenda", "À venir")] + ([("emploi-du-temps", "/agenda?vue=emploi-du-temps", "Emploi du temps")] if edt else [])
+            + ([("resultats", "/agenda/resultats", "Résultats")] if notes else []))
 
 
 def _emploi_du_temps(evaluations: list[dict]) -> dict:
@@ -65,7 +84,9 @@ def _emploi_du_temps(evaluations: list[dict]) -> dict:
         for i, c in enumerate(j["creneaux"]):
             c["controle"] = i in controles
             c["maintenant"] = c["debut"] <= maintenant < c["fin"]
-    return {"edt_jours": jours, "edt_connu": emploi_du_temps.connu(maintenant.date()), "maintenant": maintenant,
+    # La journée finie (ou sans cours) : ouvert sur le prochain jour, pas sur les cours déjà passés
+    ouvert = next((j["date"] for j in jours if j["creneaux"][-1]["fin"] > maintenant), jours[0]["date"] if jours else None)
+    return {"edt_jours": jours, "edt_ouvert": ouvert, "edt_connu": emploi_du_temps.connu(maintenant.date()), "maintenant": maintenant,
             "avance": _sans_erreur(lambda: emploi_du_temps.avant_les_cours(maintenant.date()))}
 
 
@@ -96,8 +117,8 @@ def _connecter(request: Request, connexion) -> HTMLResponse:
 
 
 @app.get("/agenda", response_class=HTMLResponse)
-def agenda(request: Request):
-    return _agenda(request)
+def agenda(request: Request, vue: str = "a-venir"):
+    return _agenda(request, vue=vue)
 
 
 @app.get("/agenda/resultats", response_class=HTMLResponse)
@@ -134,8 +155,12 @@ def _resultats(request: Request, periode: str | None, champs: dict):
     for p in (r["graphe"] or {}).get("points", []):   # bulle de la courbe : noms de matières lisibles
         for n in p["notes"]:
             n["matiere"] = matiere_lisible(n["matiere"])
-    return templates.TemplateResponse(request, "resultats.html", {"r": r, "simu": simu, "paris": pronote.PARIS,
-                                                                  "MOIS_COURTS": resultats.MOIS_COURTS})
+    edt = bool(db.etat_valeur(pronote.cle("pronote_synchro")) or (_sans_erreur(ical.etat) or {}).get("actif"))   # sans appeler Pronote
+    return templates.TemplateResponse(request, "resultats.html", {
+        "r": r, "simu": simu, "paris": pronote.PARIS, "vue": "resultats", "onglets_scolarite": _onglets(edt, True),
+        "nb_venir": _a_venir(_visibles("evaluation", JOURS_PROCHES), _visibles("devoir", JOURS_PROCHES))["nb_venir"],
+        "notes": [n for n in db.notes_recentes(60) if r["cle"] in (None, resultats.ANNEE, n.get("periode"))][:15],
+        "MOIS_COURTS": resultats.MOIS_COURTS})
 
 
 @app.post("/agenda/connexion-qr", response_class=HTMLResponse)
@@ -215,14 +240,16 @@ def agenda_deconnexion():
 
 
 @app.post("/agenda/preparer")
-def agenda_preparer(ev_id: str = Form(...)):
-    """Évaluation (Pronote ou saisie à la main) → révision sur les cours de la matière (ou formulaire prérempli)."""
+def agenda_preparer(ev_id: str = Form(...), avant: str | None = Form(None)):
+    """Évaluation (Pronote ou saisie à la main) → révision sur les cours de la matière (ou formulaire prérempli).
+    `avant` : la fiche déjà liée au contrôle quand la page a été ouverte. Encore elle : on en veut une autre ; plus elle
+    (double toucher, deuxième onglet) : la nouvelle est déjà demandée, on l'ouvre."""
     if not comptes.peut(moi(), "reviser"):   # sans « Réviser », il ne pourrait pas ouvrir la révision créée
         raise HTTPException(403, "Ton compte n'a pas le droit « Réviser ».")
     ev = db.evenement(ev_id)
     if ev is None:
         raise HTTPException(404)
-    if ev["revision_id"]:
+    if ev["revision_id"] and avant != str(ev["revision_id"]):
         return RedirectResponse(f"/revision/{ev['revision_id']}", status_code=303)
     rev_id = pronote.preparer(ev)
     if rev_id:
@@ -258,7 +285,7 @@ def _saisie_ou_404(ident: str) -> dict:
 
 def _lire_saisie(genre, matiere, date, titre, description) -> dict:
     champs = saisie.valider(genre, matiere, date, titre, description, dt.datetime.now(pronote.PARIS).date())
-    # « maths » écrit de mémoire : le nom de ses cours, sinon « Préparer » ne les trouverait pas
+    # « maths » écrit de mémoire : le nom de ses cours, sinon « Réviser » ne les trouverait pas
     champs["matiere"] = saisie.nom_connu(champs["matiere"], _matieres_connues())
     return champs
 
@@ -276,8 +303,8 @@ def ajouter_saisie(request: Request, genre: str = Form(""), matiere: str = Form(
     except saisie.SaisieInvalide as e:
         return _formulaire_saisie(request, {"genre": genre, "matiere": matiere, "date": date, "titre": titre,
                                             "description": description}, ident, False, e)
-    saisie.ajouter(ident, champs)
-    return _fait(RedirectResponse("/agenda#a-venir", status_code=303), f"{saisie.GENRES[genre]} ajouté")
+    ident = saisie.ajouter(ident, champs)   # l'ancre ouvre « Voir la suite » si la date est loin
+    return _fait(RedirectResponse(f"/agenda#ev-{ident}", status_code=303), f"{saisie.GENRES[genre]} ajouté")
 
 
 @app.get("/agenda/saisie/{ident}", response_class=HTMLResponse)
@@ -296,7 +323,7 @@ def enregistrer_saisie(request: Request, ident: str, genre: str = Form(""), mati
         return _formulaire_saisie(request, {"genre": genre, "matiere": matiere, "date": date, "titre": titre,
                                             "description": description}, ident, True, e)
     db.maj_saisie(saisie.PREFIXE + ident, **champs)
-    return _fait(RedirectResponse("/agenda#a-venir", status_code=303), f"{saisie.GENRES[genre]} modifié")
+    return _fait(RedirectResponse(f"/agenda#ev-{ident}", status_code=303), f"{saisie.GENRES[genre]} modifié")
 
 
 @app.post("/agenda/saisie/{ident}/fait")
@@ -304,7 +331,7 @@ def saisie_faite(ident: str, fait: bool = Form(True)):
     """`fait` : l'état voulu, pas une bascule (deux touchers ne s'annulent pas)."""
     _saisie_ou_404(ident)
     db.maj_saisie(saisie.PREFIXE + ident, fait=fait)
-    return _fait(RedirectResponse("/agenda#a-venir", status_code=303), "Marqué comme fait" if fait else "Remis à faire")
+    return _fait(RedirectResponse(f"/agenda#ev-{ident}", status_code=303), "Marqué comme fait" if fait else "Remis à faire")
 
 
 @app.post("/agenda/saisie/{ident}/supprimer")

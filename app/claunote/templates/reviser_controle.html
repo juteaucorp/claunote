@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% set matiere = ev.matiere|matiere %}
+{% set de = "d'" if matiere[:1]|lower in 'aeiouyéèêàâîôh' else 'de ' %}
+{% block titre %}Contrôle {{ de }}{{ matiere }}{% endblock %}
+{% block vivant %}{% if pret.prevue and pret.prevue.statut == 'en_attente' %}recharger{% endif %}{% endblock %}
+{% block largeur %}etroite{% endblock %}
+{% macro ligne(url, genre, titre, etat='', alerte=False) -%}
+<a class="pret g-{{ genre }}" href="{{ url }}">
+  <span class="pastille-genre g-{{ genre }}">{{ icone(genre) }}</span>
+  <span class="pret-texte"><strong>{{ titre }}</strong>{% if etat %}<small class="{{ 'alerte' if alerte }}">{{ etat }}</small>{% endif %}</span>
+  <span class="pret-suite">{{ icone('fleche', 16) }}</span></a>
+{%- endmacro %}
+{% macro annee(r) %}{% if r.niveau and pret.niveau and r.niveau != pret.niveau %} · {{ r.niveau }}{% endif %}{% endmacro %}
+{% block contenu %}
+{% include "_reviser.html" %}
+<p class="fil"><a href="/reviser">Réviser</a> › Contrôle</p>
+<h1>Contrôle {{ de }}{{ matiere }}</h1>
+<p class="doux quand">{% if jours == 0 %}<strong>Aujourd'hui</strong>, {% elif jours == 1 %}<strong>Demain</strong>, {% elif jours > 1 %}<strong>Dans {{ jours }} jours</strong>, {% else %}Passé, {% endif %}{{ jour_humain(le)|lower if jours > 1 or jours < -1 else ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'][le.weekday()] ~ ' ' ~ le.day }}{% if le.strftime('%H%M') != '0000' %} à {{ le.strftime('%H:%M') }}{% endif %}</p>
+<p class="sujet"><strong>{{ ev.titre }}</strong>{% if ev.description %}<br><span class="doux">{{ ev.description }}</span>{% endif %}
+  {% for p in ev.pronote or [] %}{% if p.description %}<br><span class="doux"><strong>Sur Pronote :</strong> {{ p.description }}</span>{% endif %}{% endfor %}</p>
+
+{% set p = pret.prevue %}
+{% set a_part = p and not (p.statut == 'pret' and p.genre in ('fiche', 'quiz', 'cartes')) %}
+{% set rien = not (pret.fiche or pret.quiz or pret.cartes) %}
+<section class="carte prets" aria-labelledby="titre-pret">
+  <h2 id="titre-pret">Prêt maintenant</h2>
+  {% if pret.fiche %}{{ ligne('/revision/' ~ pret.fiche.id, 'fiche', 'Fiche « ' ~ pret.fiche.sujet ~ ' »', ('préparée pour ce contrôle ' if p and p.id == pret.fiche.id else 'faite ') ~ (pret.fiche.cree_le|depuis) ~ annee(pret.fiche)) }}{% endif %}
+  {% if pret.quiz %}{{ ligne('/revision/' ~ pret.quiz.id, 'quiz', 'Quiz « ' ~ pret.quiz.sujet ~ ' »', ('dernier score ' ~ pret.quiz.score.bonnes ~ '/' ~ pret.quiz.score.total if pret.quiz.score else 'pas encore fait') ~ annee(pret.quiz)) }}{% endif %}
+  {% if pret.cartes %}{% set nb = pret.cartes.nb_cartes %}{{ ligne('/cartes/session?paquet=' ~ pret.cartes.id if dues else '/revision/' ~ pret.cartes.id, 'cartes', 'Flashcards « ' ~ pret.cartes.sujet ~ ' »', (nb ~ ' carte' ~ ('s' if nb > 1 else '') ~ ', ' if nb else '') ~ (dues ~ ' à revoir' if dues else "aucune à revoir aujourd'hui") ~ annee(pret.cartes)) }}{% endif %}
+  {% if pret.nb_cours and peut('bibliotheque') %}{{ ligne('/liste?' ~ {'niveau': pret.niveau, 'matiere': pret.matiere}|urlencode, 'cours', ('Mes ' ~ pret.nb_cours ~ ' documents' if pret.nb_cours > 1 else 'Mon document') ~ ' ' ~ ("d'" if pret.matiere[:1]|lower in 'aeiouyéèêàâîôh' else 'de ') ~ pret.matiere, 'cours, TD, TP et devoirs · ' ~ pret.niveau) }}{% endif %}
+  {% if rien %}<p class="doux">{% if pret.nom %}Pas encore de fiche, de quiz ni de flashcards {{ de }}{{ matiere }}.{% else %}Aucun cours classé ni support pour cette matière.{% endif %}</p>
+  {% else %}<p class="doux">Trouvé par matière : vérifie au titre que c'est le bon chapitre. <a class="toutes" href="/reviser?{{ {'m': pret.nom}|urlencode }}#deja">Toutes mes révisions {{ de }}{{ matiere }}</a></p>{% endif %}
+</section>
+
+{% if a_part %}
+<section class="carte prets">
+  {{ ligne('/revision/' ~ p.id, p.genre if p.genre in ('examen', 'plan', 'oral', 'copie') else 'fiche', '« ' ~ p.sujet ~ ' »',
+           "En préparation, demandée " ~ (p.cree_le|depuis) if p.statut == 'en_attente' else 'La préparation a échoué : ouvre pour réessayer' if p.statut == 'erreur' else 'préparé pour ce contrôle', p.statut == 'erreur') }}
+</section>
+{% endif %}
+{% if not (p and p.statut == 'en_attente') %}
+<form method="post" action="/agenda/preparer" class="nouvelle-fiche" data-reseau>
+  <input type="hidden" name="ev_id" value="{{ ev.id }}"><input type="hidden" name="avant" value="{{ ev.revision_id or '' }}">
+  <button class="{{ 'principal' if rien }}">{{ icone('nouveau', 18) }} Nouvelle fiche{% if pret.nb_cours and not sans_forfait %} (1 à 3 min){% endif %}</button>
+  <span class="doux">{% if not pret.nb_cours %}Tu choisiras les cours à la page suivante.{% elif sans_forfait %}Elle part quand l'admin dit oui.{% else %}Claunote l'écrit à partir de tes cours. Tu peux fermer la page en attendant.{% endif %}</span>
+</form>
+{% include "_hors_ligne_formulaire.html" %}
+{% endif %}
+<style>
+  .quand { margin: -8px 0 6px; } .sujet { margin: 0 0 16px; } .sujet .doux { white-space: pre-line; }
+  .prets { padding: 14px 16px 10px; } .prets h2 { margin: 0 0 4px; font-size: 1.1rem; } .prets p { margin: 10px 0 4px; font-size: .9rem; }
+  .pret { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 0; color: var(--texte); text-decoration: none; }
+  .pret + .pret { border-top: 1px solid var(--bord); }
+  .pret-texte { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pret-texte strong { font-weight: 600; } .pret:hover strong { text-decoration: underline; }
+  .pret-texte small { display: block; color: var(--doux); font-size: .86rem; line-height: 1.35; } .pret-texte small.alerte { color: var(--alerte); }
+  .pret-suite { color: var(--doux); display: inline-flex; flex: none; }
+  .toutes { display: inline-block; padding: 12px 0; }
+  .nouvelle-fiche { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 16px 0; }
+  .nouvelle-fiche button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; } .nouvelle-fiche .doux { flex: 1 1 220px; font-size: .9rem; }
+</style>
+{% endblock %}

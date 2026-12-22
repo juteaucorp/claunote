@@ -17,7 +17,7 @@ from fastapi import File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData
 from claunote import points_faibles
-from claunote import anki, archivage, autres_matieres, comptes, db, demande, duel, formules, hors_ligne, index, lecture, local, matieres, memoire, modeles, notes, notifications, pdf, points, profil, progression, pronote, question, rangement, ressources, revision, seance, supprimes, tags
+from claunote import anki, archivage, autres_matieres, comptes, controle_pret, db, demande, duel, formules, hors_ligne, index, lecture, local, matieres, memoire, modeles, notes, notifications, pdf, points, profil, progression, pronote, question, rangement, ressources, revision, seance, supprimes, tags
 from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVEAUX
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
@@ -74,9 +74,7 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
                                                           db.revisions_campagne(du_jour["id"]))
                      if j["date"] >= aujourdhui), None)
     # Les contrôles des 14 prochains jours : ce qu'il est le plus utile de réviser maintenant
-    noms = sorted({r["matiere"] for r in db.niveaux_matieres()})
-    evaluations = [{**e, "cours": pronote.trouver_matiere(e["matiere"], noms)}
-                   for e in db.evenements_a_venir("evaluation", 14, a_faire=True)][:4]
+    evaluations = _controles_proches()
     # Ce que les autres comptes ont rendu public (fiches, quiz, campagnes) : lisible ici, en lecture seule
     revisions_publiques = db.partages_revisions() if db.plusieurs_comptes() else []
     campagnes_publiques = db.partages_campagnes() if db.plusieurs_comptes() else []
@@ -86,6 +84,31 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
         "revisions_publiques": revisions_publiques, "campagnes_publiques": campagnes_publiques,
         "evaluations": evaluations, "paris": pronote.PARIS,
         "a_choisir": bool(db.niveaux_matieres()) or _partages_utilisables(), "a_archiver": archivage.nb_propositions()})
+
+
+def _controles_proches() -> list[dict]:
+    """Avec le droit « Scolarité » seulement : ces contrôles viennent de là."""
+    if not comptes.peut(moi(), "agenda"):
+        return []
+    noms = sorted({r["matiere"] for r in db.niveaux_matieres()})
+    return [{**e, "cours": pronote.trouver_matiere(e["matiere"], noms)}
+            for e in db.evenements_a_venir("evaluation", hors_ligne.JOURS_CONTROLES, a_faire=True)][:hors_ligne.NB_CONTROLES]
+
+
+@app.get("/reviser/controle/{ev_id:path}", response_class=HTMLResponse)
+def reviser_un_controle(request: Request, ev_id: str):
+    """Ce qui est déjà prêt pour ce contrôle, tout de suite ; rien n'est créé en ouvrant la page."""
+    if not comptes.peut(moi(), "agenda"):
+        raise HTTPException(403, "Ton compte n'a pas le droit « Scolarité ».")
+    ev = db.evenement(ev_id)
+    if ev is None or ev["genre"] != "evaluation":
+        raise HTTPException(404, "Ce contrôle n'existe plus.")
+    pret = controle_pret.rassembler(ev)
+    le = ev["le"].astimezone(pronote.PARIS)
+    return templates.TemplateResponse(request, "reviser_controle.html", {
+        "ev": ev, "le": le, "jours": (le.date() - dt.datetime.now(pronote.PARIS).date()).days, "pret": pret,
+        "dues": db.nb_cartes_a_revoir(pret["cartes"]["id"], profil.nouvelles_max(moi()["id"])) if pret["cartes"] else 0,
+        "sans_forfait": not comptes.peut_claude(moi()["id"])})
 
 
 def _seance_a_reprendre() -> dict | None:

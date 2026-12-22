@@ -302,7 +302,7 @@ def calculer(d: dict, choix: str | None, maintenant: dt.datetime) -> dict:
         if len(classees) >= 3 else [],
         "graphe": graphe_evolution(points), "repartition": repartition(notes),
         "max_tranche": max([t["n"] for t in repartition(notes)] + [1]),
-        "dernieres": list(reversed(notes[-8:])), "comparaison": comparaison,
+        "comparaison": comparaison,
         "par_matiere": {m: [n for n in notes if n["matiere"] == m] for m in {n["matiere"] for n in notes}},
     }
 

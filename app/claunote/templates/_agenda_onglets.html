@@ -1,0 +1,17 @@
+{# Les trois onglets de Scolarité, sur /agenda et /agenda/resultats. « À venir » et « Emploi du temps » sont sur la même
+   page : agenda.html passe de l'un à l'autre sans la recharger (donc aussi hors ligne) ; sans JavaScript, ce sont des liens. #}
+{% if onglets_scolarite|length > 1 %}
+<nav class="agenda-vues" aria-label="Scolarité">
+  {% for cle, url, nom in onglets_scolarite %}
+  <a href="{{ url }}" {% if cle != 'resultats' %}data-vue="{{ cle }}"{% endif %} {{ 'aria-current=page' if cle == vue }}>{{ nom }}{% if cle == 'a-venir' and nb_venir %} <span class="badge">{{ nb_venir }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+<style>
+  .agenda-vues { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 14px 0 12px; padding: 2px 0; }
+  .agenda-vues::-webkit-scrollbar { display: none; }
+  .agenda-vues a { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; min-height: 44px; box-sizing: border-box;
+    border: 1px solid var(--bord); background: var(--carte); color: var(--texte); font-weight: 500; font-size: .92rem; text-decoration: none; }
+  .agenda-vues a[aria-current] { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
+  .agenda-vues .badge { margin: 0; }
+</style>
+{% endif %}

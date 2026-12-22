@@ -1,70 +1,15 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
+{% from "_controle_bouton.html" import bouton_controle %}
 {% block titre %}Réviser{% endblock %}
 {% block vivant %}recharger{% endblock %}
 {% block contenu %}
 {% include "_reviser.html" %}
 <h1>Réviser</h1>
-{% include "_seance.html" %}
-
-{# 1. Dire ce qu'on veut, en une phrase : le site choisit la matière et le support, et demande ce qui manque #}
-{% if a_choisir %}
-<form class="carte demande" method="post" action="/reviser/demande" hx-post="/reviser/demande" hx-target="#compris" hx-swap="outerHTML">
-  <label for="texte-demande">Dis-moi ce que tu veux réviser</label>
-  <textarea id="texte-demande" name="texte" rows="2" required maxlength="1000" enterkeyhint="send"
-            placeholder="ex. Une fiche de CEJM sur le contrat pour jeudi"></textarea>
-  <div class="exemples" aria-label="Exemples">
-    {% for e in evaluations[:2] if e.cours %}
-    <button type="button" data-exemple="Une fiche pour le contrôle de {{ e.cours }} du {{ e.le.astimezone(paris).strftime('%d/%m') }}">Contrôle de {{ e.cours }} du {{ e.le.astimezone(paris).strftime('%d/%m') }}</button>
-    {% endfor %}
-    <button type="button" data-exemple="Interroge-moi sur ">Interroge-moi sur…</button>
-    <button type="button" data-exemple="Des flashcards sur ">Des flashcards sur…</button>
-    <button type="button" data-exemple="Prépare-moi l’examen blanc de la semaine prochaine en ">Examen blanc de la semaine prochaine…</button>
-  </div>
-  <div class="pied-demande">
-    <span class="doux">Écris comme tu parles : je choisis la matière et le support, et je te demande ce qui n'est pas clair.</span>
-    <button class="principal">C'est parti</button>
-  </div>
-</form>
-<div id="compris"></div>
-<script>
-  // Un exemple touché remplit la zone de texte ; Entrée envoie (Maj + Entrée : nouvelle ligne)
-  (() => {
-    const zone = document.getElementById("texte-demande");
-    document.querySelectorAll(".exemples button").forEach((b) => b.addEventListener("click", () => {
-      zone.value = b.dataset.exemple; zone.focus(); zone.setSelectionRange(zone.value.length, zone.value.length);
-      if (!b.dataset.exemple.endsWith(" ")) zone.form.requestSubmit();
-    }));
-    // Sans hx-on, que la politique de sécurité du site n'autorise pas
-    zone.form.addEventListener("htmx:afterRequest", (e) => {
-      if (e.detail.elt === zone.form) document.getElementById("compris").scrollIntoView({ behavior: "smooth", block: "nearest" });
-    });
-    zone.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (zone.value.trim()) zone.form.requestSubmit(); }
-    });
-  })();
-</script>
-{# Les autres entrées de Réviser : une rangée de pastilles (même style que les filtres d'Actualités) #}
-<nav class="liens-rapides" aria-label="Autres façons de réviser">
-  <a href="/demander">{{ icone('bulle', 16) }}Une question</a>
-  <a href="/reviser/nouvelle">{{ icone('organiser', 16) }}Sur mesure</a>
-  <a href="/campagne/nouvelle">{{ icone('campagne', 16) }}Campagne</a>
-  <a href="/cartes">{{ icone('cartes', 16) }}Flashcards</a>
-  <a href="/progression">{{ icone('graphique', 16) }}Progression</a>
-  {% if partage_possible() %}<a href="/duels">{{ icone('duel', 16) }}Duel</a>{% endif %}
-</nav>
-{% endif %}
-
-{# 2. Ce qui est à faire maintenant : contrôles qui arrivent, programme du jour, flashcards dues #}
-{% set duels_a_jouer = nb_duels_a_jouer() %}
-{% if duels_a_jouer %}
-<a class="carte accent carte-duel" href="/duels">{{ icone('duel', 22) }} <span><strong>{{ duels_a_jouer }} duel{{ 's' if duels_a_jouer > 1 }} à jouer</strong>
-  <span class="doux">Un défi t'attend : ouvre-le pour jouer.</span></span></a>
-<style>.carte-duel { display: flex; gap: 12px; align-items: center; text-decoration: none; color: var(--texte); } .carte-duel span { display: grid; } .carte-duel svg { color: var(--g-quiz); flex: none; }</style>
-{% endif %}
+{# 1. Ce qui presse : contrôles qui arrivent (ouvrent ce qui est déjà prêt), session de 10 minutes, programme du jour,
+   flashcards dues, duels. Toujours en haut de la page. #}
+<h2 class="premier">À faire maintenant</h2>
 {% set dues = nb_cartes_a_revoir() %}
-{% if evaluations or du_jour or dues %}
-<h2>À faire maintenant</h2>
 {% if evaluations %}
 <ul class="carte lignes prochaines">
   {% for e in evaluations %}
@@ -73,19 +18,15 @@
   <li>
     <span class="compte-a-rebours {{ 'proche' if j <= 3 }}">{% if j <= 0 %}auj.{% elif j == 1 %}demain{% else %}J-{{ j }}{% endif %}</span>
     <div class="corps"><strong>{{ e.titre }}</strong>
-      <div class="doux">{{ le.strftime('%d/%m') }} · {{ e.cours or e.matiere }}</div></div>
+      <div class="doux">{{ le.strftime('%d/%m') }} · {{ e.cours or e.matiere|matiere }}{% if e.revision_id and e.revision_statut == 'en_attente' %} · fiche en préparation{% endif %}</div></div>
     <div class="fin">
-      {% if e.revision_id %}
-        <a class="bouton" href="/revision/{{ e.revision_id }}">{{ 'En préparation…' if e.revision_statut == 'en_attente' else 'Réviser' }}</a>
-      {% else %}
-        <form method="post" action="/agenda/preparer"><input type="hidden" name="ev_id" value="{{ e.id }}">
-          <button class="principal">Préparer</button></form>
-      {% endif %}
+      {{ bouton_controle(e, principal=loop.first) }}
     </div>
   </li>
   {% endfor %}
 </ul>
 {% endif %}
+{% include "_seance.html" %}
 {% if du_jour %}
 <div class="carte programme-jour">
   <div class="rangee">
@@ -112,6 +53,60 @@
   <a class="bouton principal" href="/cartes/session">C'est parti</a>
 </div>
 {% endif %}
+{% set duels_a_jouer = nb_duels_a_jouer() %}
+{% if duels_a_jouer %}
+<a class="carte accent carte-duel" href="/duels">{{ icone('duel', 22) }} <span><strong>{{ duels_a_jouer }} duel{{ 's' if duels_a_jouer > 1 }} à jouer</strong>
+  <span class="doux">Un défi t'attend : ouvre-le pour jouer.</span></span></a>
+<style>.carte-duel { display: flex; gap: 12px; align-items: center; text-decoration: none; color: var(--texte); } .carte-duel span { display: grid; } .carte-duel svg { color: var(--g-quiz); flex: none; }</style>
+{% endif %}
+
+{# 2. Créer. Dire ce qu'on veut, en une phrase : le site choisit la matière et le support, et demande ce qui manque #}
+{% if a_choisir %}
+<h2 id="creer">Créer</h2>
+<form class="carte demande" method="post" action="/reviser/demande" hx-post="/reviser/demande" hx-target="#compris" hx-swap="outerHTML">
+  <label for="texte-demande">Dis-moi ce que tu veux réviser</label>
+  <textarea id="texte-demande" name="texte" rows="2" required maxlength="1000" enterkeyhint="send"
+            placeholder="ex. Une fiche de CEJM sur le contrat pour jeudi"></textarea>
+  <div class="exemples" aria-label="Exemples">
+    {% for e in evaluations[:2] if e.cours %}
+    <button type="button" data-exemple="Une fiche pour le contrôle de {{ e.cours }} du {{ e.le.astimezone(paris).strftime('%d/%m') }}">Contrôle de {{ e.cours }} du {{ e.le.astimezone(paris).strftime('%d/%m') }}</button>
+    {% endfor %}
+    <button type="button" data-exemple="Interroge-moi sur ">Interroge-moi sur…</button>
+    <button type="button" data-exemple="Des flashcards sur ">Des flashcards sur…</button>
+    <button type="button" data-exemple="Prépare-moi l’examen blanc de la semaine prochaine en ">Examen blanc de la semaine prochaine…</button>
+  </div>
+  <p class="doux aide-demande">Écris comme tu parles : je te demande ce qui n'est pas clair.</p>
+  <div class="pied-demande">
+    <button class="principal">C'est parti</button>
+    <a class="bouton" href="/reviser/nouvelle">{{ icone('organiser', 16) }}Sur mesure</a>
+    <a class="bouton" href="/campagne/nouvelle">{{ icone('campagne', 16) }}Campagne</a>
+  </div>
+</form>
+<div id="compris"></div>
+<script>
+  // Un exemple touché remplit la zone de texte ; Entrée envoie (Maj + Entrée : nouvelle ligne)
+  (() => {
+    const zone = document.getElementById("texte-demande");
+    document.querySelectorAll(".exemples button").forEach((b) => b.addEventListener("click", () => {
+      zone.value = b.dataset.exemple; zone.focus(); zone.setSelectionRange(zone.value.length, zone.value.length);
+      if (!b.dataset.exemple.endsWith(" ")) zone.form.requestSubmit();
+    }));
+    // Sans hx-on, que la politique de sécurité du site n'autorise pas
+    zone.form.addEventListener("htmx:afterRequest", (e) => {
+      if (e.detail.elt === zone.form) document.getElementById("compris").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    zone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (zone.value.trim()) zone.form.requestSubmit(); }
+    });
+  })();
+</script>
+{# Les autres façons de réviser : quatre pastilles, au même nom que la page qu'elles ouvrent #}
+<nav class="liens-rapides" aria-label="Autres façons de réviser">
+  <a href="/demander">{{ icone('bulle', 16) }}Question</a>
+  <a href="/cartes">{{ icone('cartes', 16) }}Flashcards</a>
+  <a href="/progression">{{ icone('graphique', 16) }}Progression</a>
+  {% if partage_possible() %}<a href="/duels">{{ icone('duel', 16) }}Duels</a>{% endif %}
+</nav>
 {% endif %}
 
 {% if points_faibles %}
@@ -138,7 +133,7 @@
 {% endif %}
 
 {% if campagnes %}
-<h2>Campagnes</h2>
+<h2>Mes campagnes</h2>
 <div class="defile">
   {% for k in campagnes %}
   <a class="carte campagne" href="/campagne/{{ k.id }}">
@@ -154,41 +149,7 @@
 </div>
 {% endif %}
 
-{% if campagnes_publiques or revisions_publiques %}
-<h2 class="titre-publiques">{{ icone('public', 18) }} Publiques des autres <span class="pastille-vis">Lecture seule</span></h2>
-{% if campagnes_publiques %}
-<div class="defile">
-  {% for k in campagnes_publiques %}
-  <a class="carte campagne carte-partagee" href="/partages/campagne/{{ k.id }}">
-    <strong>{{ k.titre }}</strong>
-    <span class="doux">{{ k.debut.strftime('%d/%m') }} → {{ k.fin.strftime('%d/%m') }} · {{ k.auteur }}</span>
-  </a>
-  {% endfor %}
-</div>
-{% endif %}
-{% if revisions_publiques %}
-<div class="carte carte-partagee">
-  <ul class="liste-publiques">
-  {% for r in revisions_publiques[:10] %}
-    <li><a href="/partages/revision/{{ r.id }}">{{ icone(r.genre, 15) }} {{ r.sujet }}</a>
-      <span class="doux">· {{ genres[r.genre] }}{% if r.matiere %} · {{ r.matiere }}{% if r.niveau %} {{ r.niveau }}{% endif %}{% endif %} · {{ r.auteur }}</span></li>
-  {% endfor %}
-  </ul>
-  {% if revisions_publiques|length > 10 %}<a class="doux" href="/partages">Voir les {{ revisions_publiques|length }} ›</a>{% endif %}
-</div>
-{% endif %}
-{% endif %}
-
-{% if a_archiver %}
-<a class="carte rangee menage" href="/archives">
-  <span class="pastille-genre">{{ icone('archive') }}</span>
-  <div class="corps"><strong>{{ a_archiver }} support{{ 's' if a_archiver > 1 }} ne {{ 'servent' if a_archiver > 1 else 'sert' }} plus ?</strong>
-    <div class="doux">Contrôles passés, flashcards délaissées, campagnes finies : je te propose de les archiver.</div></div>
-  <span class="bouton">Voir</span>
-</a>
-{% endif %}
-
-<h2 id="deja">Déjà fait <span class="doux">· {{ compte.total }} révision{{ 's' if compte.total > 1 }}{% if compte.attente %}, {{ compte.attente }} en préparation{% endif %}</span></h2>
+<h2 id="deja">Mes révisions <span class="doux">· {{ compte.total }}{% if compte.attente %}, {{ compte.attente }} en préparation{% endif %}</span></h2>
 {% if not a_choisir and not compte.total %}
 <div class="carte">Il faut d'abord des cours classés : dépose des scans depuis <a href="/deposer">Déposer</a>.</div>
 {% endif %}
@@ -212,6 +173,44 @@
 </form>
 {% include "_historique.html" %}
 <p class="doux lien-archives"><a href="/archives">{{ icone('archive', 16) }} Archives</a></p>
+{% if a_archiver %}
+<a class="carte rangee menage" href="/archives">
+  <span class="pastille-genre">{{ icone('archive') }}</span>
+  <div class="corps"><strong>{{ a_archiver }} support{{ 's' if a_archiver > 1 }} ne {{ 'servent' if a_archiver > 1 else 'sert' }} plus ?</strong>
+    <div class="doux">Contrôles passés, flashcards délaissées, campagnes finies : je te propose de les archiver.</div></div>
+  <span class="bouton">Voir</span>
+</a>
+{% endif %}
+
+{% if campagnes_publiques or revisions_publiques %}
+{% set nb_publiques = campagnes_publiques|length + revisions_publiques|length %}
+<details class="publiques" id="publiques">
+<summary><h2 class="titre-publiques">{{ icone('public', 18) }} Publiques des autres <span class="doux">· {{ nb_publiques }}</span></h2></summary>
+<p class="doux">Tu peux les lire et t'en servir, pas les modifier.</p>
+{% if campagnes_publiques %}
+<div class="defile">
+  {% for k in campagnes_publiques %}
+  <a class="carte campagne carte-partagee" href="/partages/campagne/{{ k.id }}">
+    <strong>{{ k.titre }}</strong>
+    <span class="doux">{{ k.debut.strftime('%d/%m') }} → {{ k.fin.strftime('%d/%m') }} · {{ k.auteur }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% if revisions_publiques %}
+<div class="carte carte-partagee">
+  <ul class="liste-publiques">
+  {% for r in revisions_publiques[:10] %}
+    <li><a href="/partages/revision/{{ r.id }}">{{ icone(r.genre, 15) }} {{ r.sujet }}</a>
+      <span class="doux">· {{ genres[r.genre] }}{% if r.matiere %} · {{ r.matiere }}{% if r.niveau %} {{ r.niveau }}{% endif %}{% endif %} · {{ r.auteur }}</span></li>
+  {% endfor %}
+  </ul>
+  {% if revisions_publiques|length > 10 %}<a class="doux" href="/partages">Voir les {{ revisions_publiques|length }} ›</a>{% endif %}
+</div>
+{% endif %}
+</details>
+{% endif %}
+
 <style>
   .menage { color: inherit; text-decoration: none; }
   .lien-archives { text-align: center; }
@@ -241,16 +240,21 @@
   .demande textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .exemples { display: flex; gap: 6px; overflow-x: auto; margin: 10px 0 0; padding-bottom: 2px; scrollbar-width: none; }
   .exemples::-webkit-scrollbar { display: none; }
-  .exemples button { flex: none; min-height: 36px; padding: 4px 12px; border-radius: 999px; font-size: .88rem; font-weight: 500; color: var(--doux); background: var(--fond-doux); }
-  .pied-demande { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
-  .pied-demande .doux { flex: 1; font-size: .88rem; line-height: 1.35; }
+  .exemples button { flex: none; min-height: 44px; padding: 4px 12px; border-radius: 999px; font-size: .88rem; font-weight: 500; color: var(--doux); background: var(--fond-doux); }
+  h2.premier { margin-top: 0; }
+  .aide-demande { margin: 10px 0 0; font-size: .88rem; line-height: 1.35; }
+  .pied-demande { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
   .pied-demande button { flex: none; padding-left: 22px; padding-right: 22px; }
+  .publiques { margin-top: 24px; } .publiques > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; list-style: none; color: var(--texte); }
+  .publiques > summary::-webkit-details-marker { display: none; }
+  .publiques > summary::before { content: "▸"; color: var(--doux); transition: transform .2s; } .publiques[open] > summary::before { transform: rotate(90deg); }
+  .publiques > summary h2 { margin: 0; }
   .liens-rapides { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
-  .liens-rapides a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; min-height: 36px; box-sizing: border-box; border-radius: 999px;
+  .liens-rapides a { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; min-height: 44px; box-sizing: border-box; border-radius: 999px;
     border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .88rem; }
   .liens-rapides a svg { color: var(--accent-fonce); flex: none; }
   .liens-rapides a:hover { border-color: var(--accent); }
-  @media (max-width: 640px) { .pied-demande { flex-direction: column; align-items: stretch; } .exemples { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; } }
+  @media (max-width: 640px) { .pied-demande button { flex: 1 0 100%; } .pied-demande .bouton { flex: 1; justify-content: center; } .exemples { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; } }
   .prochaines li { align-items: center; } .prochaines form { margin: 0; }
   .compte-a-rebours { flex: none; min-width: 68px; text-align: center; padding: 3px 8px; border-radius: 999px; background: var(--fond-doux); border: 1px solid var(--bord); font-size: .82rem; font-weight: 600; }
   .compte-a-rebours.proche { background: var(--accent-plein); border-color: var(--accent-plein); color: var(--sur-accent, #fff); }
@@ -264,8 +268,6 @@
   .campagne { margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-decoration: none; color: var(--texte); scroll-snap-align: start; }
   .campagne:hover { border-color: var(--accent); }
   .titre-publiques { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .titre-publiques .pastille-vis { display: inline-block; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--bord);
-                                   background: var(--fond-doux); color: var(--doux); font-size: .78rem; font-weight: 500; white-space: nowrap; }
   .carte-partagee { border-style: dashed; }
   .liste-publiques { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   .liste-publiques a { font-weight: 600; }

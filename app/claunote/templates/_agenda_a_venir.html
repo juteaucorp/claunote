@@ -1,12 +1,9 @@
 {# Contrôles et devoirs à venir, de Pronote ou ajoutés à la main (saisie.py) : inclus par agenda.html #}
 {% from "_icones.html" import icone %}
+{% from "_controle_bouton.html" import bouton_controle %}
 {% set JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."] %}
 {% set MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."] %}
-  <div class="avenir-tete">
-    <h2>Contrôles et devoirs</h2>
-    <a class="bouton{{ ' principal' if not a_venir }}" href="/agenda/saisie">Ajouter</a>
-  </div>
-  {% for jour, evs in a_venir %}
+{% macro un_jour(jour, evs) %}
   <div class="carte evenement">
     <div class="jour">{{ JOURS[jour.weekday()] }}<strong>{{ jour.day }}</strong>{{ MOIS[jour.month - 1] }}</div>
     <ul class="corps lignes avenir">
@@ -14,13 +11,14 @@
       {% set le = e.le.astimezone(paris) %}
       {% set main = e.id.startswith('main:') %}
       {% set adresse = '/agenda/saisie/' ~ e.id[5:] %}
-      <li class="{{ 'fait' if e.fait }}">
+      <li class="{{ 'fait' if e.fait }}"{% if main %} id="ev-{{ e.id[5:] }}"{% endif %}>
         <div class="corps">
         <div class="avenir-texte">
         {% if e.genre == 'evaluation' %}
           <span class="edt-badge{{ ' devoir' if e.fait and main }}">{{ 'Fait' if e.fait and main else 'Évaluation' }}</span> <strong>{{ e.titre }}</strong>
           <div class="doux">{{ e.matiere|matiere }}{% if e.id.startswith('cours:') or (main and le.strftime('%H%M') != '0000') %} · {{ le.strftime('%Hh%M') }}{% endif %}
-            {% if e.cours %} · tes cours&nbsp;: {{ e.cours }}{% else %} · <span class="alerte">pas de cours classés pour cette matière</span>{% endif %}</div>
+            {% if e.cours %} · tes cours&nbsp;: {{ e.cours }}{% else %} · <span class="alerte">pas de cours classés pour cette matière</span>{% endif %}
+            {%- if e.revision_id and e.revision_statut == 'en_attente' %} · fiche en préparation{% endif %}</div>
           {% if e.description %}<div class="doux" style="white-space:pre-line">{{ e.description }}</div>{% endif %}
         {% else %}
           <span class="edt-badge devoir">{{ 'Fait' if e.fait else 'Devoir' }}</span> <strong>{{ e.matiere|matiere }}</strong>
@@ -41,27 +39,37 @@
         </div>
         {% endif %}
         </div>
-        {% if e.genre == 'evaluation' and not (e.fait and main) %}
-        <div class="fin">
-        {% if e.revision_id %}
-          <a href="/revision/{{ e.revision_id }}">{{ 'En préparation…' if e.revision_statut == 'en_attente' else 'Voir la révision' }}</a>
-        {% elif peut('reviser') %}
-          <form method="post" action="/agenda/preparer"><input type="hidden" name="ev_id" value="{{ e.id }}">
-            <button class="principal" title="Fiche synthèse et questions à partir de tes cours">Préparer</button></form>
-        {% endif %}
-        </div>
+        {% if e.genre == 'evaluation' and not (e.fait and main) and peut('reviser') %}
+        <div class="fin">{{ bouton_controle(e) }}</div>
         {% endif %}
       </li>
     {% endfor %}
     </ul>
   </div>
-  {% else %}
+{% endmacro %}
+  <div class="avenir-tete">
+    <h2>Contrôles et devoirs</h2>
+    <a class="bouton{{ ' principal' if not a_venir }}" href="/agenda/saisie">Ajouter</a>
+  </div>
+  {% for jour, evs in proches %}{{ un_jour(jour, evs) }}{% endfor %}
+  {% if not a_venir %}
   <div class="carte vide"><span class="vide-icone">{{ icone('agenda', 24) }}</span>
     <p><strong>Rien de prévu</strong></p>
     <p class="doux">{% if etat.connecte %}Pronote n'annonce rien pour les prochaines semaines. {% endif %}Ajoute un contrôle ou un devoir :
       Claunote te le rappelle et t'aide à le préparer.</p></div>
-  {% endfor %}
+  {% elif rien_7_jours %}<p class="doux">Rien d'autre dans les 7 prochains jours.</p>{% endif %}
+  {% if suite %}
+  <details class="avenir-suite">
+    <summary>Voir la suite ({{ nb_suite }})</summary>
+    {% for jour, evs in suite %}{{ un_jour(jour, evs) }}{% endfor %}
+  </details>
+  {% endif %}
 <style>
+  .avenir-suite > summary { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; margin: 4px auto 12px; width: fit-content;
+    border: 1px solid var(--bord); border-radius: 999px; background: var(--carte); color: var(--texte); list-style: none; }
+  .avenir-suite > summary::-webkit-details-marker { display: none; } .avenir-suite > summary:hover { border-color: var(--accent); }
+  .avenir-suite[open] > summary { color: var(--doux); }
+  .avenir li:target { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
   .avenir-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 10px; }
   .avenir-tete h2 { margin: 0; }
   .avenir-tete .bouton { display: inline-flex; align-items: center; gap: 6px; flex: none; }
@@ -73,7 +81,7 @@
   .avenir-gestes button, .avenir-gestes .bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
     padding: 6px 14px; font-size: .9rem; white-space: nowrap; }
   .avenir-gestes .avenir-icone { padding: 6px; }
-  /* Téléphone : « Préparer » passe dessous, sinon le texte et les trois gestes tiennent dans une demi-largeur */
+  /* Téléphone : « Réviser » passe dessous, sinon le texte et les trois gestes tiennent dans une demi-largeur */
   @media (max-width: 560px) { .avenir li:has(.avenir-gestes) { flex-wrap: wrap; } .avenir li:has(.avenir-gestes) > .corps { flex: 1 0 100%; } }
 </style>
 {% include "_hors_ligne_formulaire.html" %}
