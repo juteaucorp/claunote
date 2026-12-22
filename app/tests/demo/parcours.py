@@ -42,6 +42,7 @@ ELEMENTS = {
 }
 # Paramètres qui ne sont pas un élément de la base (administration, action choisie dans une liste)
 FIXES = {
+    "/static/style-{variante}.css": "/static/style-claunote.css",
     "/installation/{etape}": "/installation/stockage", "/mise-a-jour/{action}": "/mise-a-jour/verifier",
     "/demandes/{quoi}/{item_id}": "/demandes/revision/1", "/archives/{action}": "/archives/supprimer",
     "/comptes/invitations/{invitation_id}/annuler": "/comptes/invitations/1/annuler",

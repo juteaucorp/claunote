@@ -118,6 +118,13 @@ class FauxComptes:
         return True
 
 
+def avec_style(client, adresse: str) -> str:
+    """La page et le style commun qu'elle demande (/static/style-….css, sorti de base.html)."""
+    import re
+    page = client.get(adresse).text
+    return page + client.get(re.search(r'href="(/static/style-[a-z]+\.css\?v=\w+)"', page).group(1)).text
+
+
 @pytest.fixture(autouse=True)
 def faux_comptes(monkeypatch):
     comptes.oublier()

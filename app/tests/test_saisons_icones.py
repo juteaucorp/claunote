@@ -3,6 +3,7 @@ import datetime as dt
 import json
 
 from claunote import apparence
+from tests.conftest import avec_style
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
 
 
@@ -30,7 +31,7 @@ def test_saison_et_icone_enregistrees(client):
     r = client.post("/reglages/apparence", data={"mode": "clair", "style": "claunote", "saison": "hiver",
                                                   "icone": "sombre"}, follow_redirects=True)
     assert 'name="habillage" value="hiver" checked' in r.text and 'name="icone" value="sombre" checked' in r.text
-    page = client.get("/bibliotheque").text.replace("-noel.svg", ".svg")
+    page = avec_style(client, "/bibliotheque").replace("-noel.svg", ".svg")
     assert 'data-saison="hiver"' in page and "--accent-plein: #2a6cab" in page   # toute l'appli change
     assert 'src="/static/logo-hiver.svg?v=' in page and '<meta name="theme-color" content="#eef4f9">' in page
     assert 'href="/static/icones/sombre-180.png"' in page

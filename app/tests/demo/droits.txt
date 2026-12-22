@@ -310,3 +310,4 @@ admin POST /securite/tester
 - POST /verrou/code
 - POST /verrou/fermer
 - GET /vivant
+- GET /static/style-{variante}.css

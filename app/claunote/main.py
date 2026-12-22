@@ -198,7 +198,8 @@ async def exiger_connexion(request: Request, call_next):
         try:
             with comptes.pour(compte["id"], comptes.tout_voir(compte, chemin)), \
                     (db.partages() if comptes.lit_les_partages(compte, chemin, request.method) else nullcontext()), \
-                    (db.lecture_seule() if vu else nullcontext()):
+                    (db.lecture_seule() if vu else nullcontext()), \
+                    (db.memoire_requete() if request.method == "GET" and chemin != "/evenements" else nullcontext()):
                 bloque_ = None if vu else _verrou_admin(request, compte)
                 r = bloque_ or await _servir_compte(request, call_next, compte, droit)
                 if not vu and _sous_verrou(request, compte):
@@ -687,6 +688,41 @@ def statique(chemin: str) -> str:
 templates.env.globals["statique"] = statique
 
 
+# Style commun à toutes les pages (templates/_style_commun.html), une variante par thème enregistré : servi à part et
+# gardé un an par le navigateur, au lieu de ~48 Ko renvoyés dans chaque page. Le thème Clair, Sombre ou Auto n'y change
+# rien (data-theme sur <html>) : aucune donnée d'un compte ici.
+_STYLES: dict[str, tuple[str, str]] = {}   # variante → (texte, version)
+
+
+def _style(variante: str) -> tuple[str, str]:
+    if variante not in _STYLES:
+        saison = variante if variante in apparence.SAISONS else ""
+        texte = templates.env.get_template("_style_commun.html").render(
+            ap={"style": "claunote" if saison else variante, "saison_active": saison},
+            saison=templates.env.get_template("_saison.html").module)
+        _STYLES[variante] = (texte, hashlib.sha1(texte.encode(), usedforsecurity=False).hexdigest()[:10])
+    return _STYLES[variante]
+
+
+VARIANTES_STYLE = (*apparence.STYLES, *(s for s in apparence.SAISONS if s not in ("aucune", "auto")))
+
+
+def style_commun(ap: dict) -> str:
+    """Adresse du style commun pour cette apparence (Vigie gagne sur la saison, comme apparence.lire)."""
+    variante = "vigie" if ap.get("style") == "vigie" else ap.get("saison_active") or "claunote"
+    return f"/static/style-{variante}.css?v={_style(variante)[1]}"
+
+
+templates.env.globals["style_commun"] = style_commun
+
+
+@app.get("/static/style-{variante}.css")
+def servir_style(variante: str):
+    if variante not in VARIANTES_STYLE:
+        raise HTTPException(404)
+    return Response(_style(variante)[0], media_type="text/css")
+
+
 def logo_theme(ap: dict | None = None) -> str:
     """Nom du logo du thème actif du compte : logo-vigie.svg, logo-<saison>.svg ou logo.svg (Claunote)."""
     ap = ap if ap is not None else apparence.lire(moi())
@@ -713,6 +749,21 @@ templates.env.globals["pastille"] = nombres.pastille
 templates.env.filters["abrege"] = nombres.abrege
 # Empreinte du contenu d'une page : le rafraîchissement invisible ne touche à la page que si elle a changé
 templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode(), usedforsecurity=False).hexdigest()[:16]
+
+
+def precharger_pastilles() -> str:
+    """Les compteurs du menu lus ensemble (base.html, juste avant de les afficher). En cas de souci, chacun est lu seul."""
+    compte = moi()
+    if compte:
+        try:
+            db.precharger_pastilles(compte["id"], profil.nouvelles_max(compte["id"]), comptes.est_admin(compte),
+                                    db.etat_valeur("securite_vu") if comptes.est_admin(compte) else None)
+        except Exception as e:
+            print(f"pastilles du menu lues une par une : {type(e).__name__}: {e}", flush=True)
+    return ""
+
+
+templates.env.globals["precharger_pastilles"] = precharger_pastilles
 templates.env.globals["nb_a_verifier"] = lambda: db.nb_a_verifier()
 templates.env.globals["nb_import_a_confirmer"] = lambda: db.nb_import_a_confirmer()
 templates.env.globals["nb_evaluations_proches"] = lambda: db.nb_evaluations_proches()

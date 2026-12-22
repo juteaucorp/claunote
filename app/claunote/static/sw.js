@@ -2,7 +2,7 @@
 //   page ouverte ─► gardée si le site dit X-Claunote-Hors-Ligne (jamais Réglages, Comptes, Sécurité…)
 //   appli ouverte ─► message { synchroniser } ─► /hors-ligne/paquet.json ─► fiches, campagnes, notes changées
 //   compte différent (X-Claunote-Compte), déconnexion, session expirée ─► tout ce qui est gardé est effacé
-const VERSION = "claunote-v12";
+const VERSION = "claunote-v13";
 const PAGES = "claunote-pages";
 const META = "claunote-meta";             // l'empreinte du compte à qui sont les pages gardées
 const CLE_COMPTE = "/__claunote/compte";
@@ -11,7 +11,8 @@ const BASE = ["/hors-ligne", "/static/logo.svg", "/static/icone-192.png", "/stat
 const PARALLELE = 3;
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(BASE).then(() => c.match("/hors-ligne"))
+    .then((r) => r && r.text().then(garderFichiers))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -44,12 +45,39 @@ async function memeCompte(rep) {
 
 function sansAncre(url) { const u = new URL(url); u.hash = ""; return u.href; }
 
+// Une page relue sans réseau a besoin de son style et de ses scripts (/static/…?v=…). Ouverte normalement, elle les a
+// déjà fait garder ; téléchargée d'avance (ou à la toute première visite, avant que ce script serve les pages), non.
+let fichiers = Promise.resolve();   // hors de la file des pages : un réseau lent ne retarde jamais un effacement
+async function garderFichiers(texte) {
+  const cache = await caches.open(VERSION);
+  const adresses = new Set([...texte.matchAll(/(?:href|src)="(\/static\/[^"]+\?v=[^"]+)"/g)].map((m) => m[1]));
+  await Promise.all([...adresses].map(async (a) => {
+    try {
+      if (await cache.match(a)) return;
+      const rep = await fetch(a);
+      if (rep.ok) await rangerFichier(cache, new Request(new URL(a, self.location.origin)), rep);
+    } catch (_) {}   // le réseau est parti : la prochaine page le reprendra
+  }));
+}
+
+// Les versions d'avant du même fichier partent : sans ça, chaque mise à jour ajoutait ses scripts au cache
+// de l'iPhone (jamais vidé, VERSION ne change pas à chaque mise à jour)
+async function rangerFichier(cache, req, rep) {
+  await cache.put(req, rep);
+  const url = new URL(req.url);
+  for (const k of await cache.keys()) {
+    const u = new URL(k.url);
+    if (u.pathname === url.pathname && u.search !== url.search) await cache.delete(k);
+  }
+}
+
 // La page est rangée avec l'heure où elle a été vue (affichée en haut quand on la relit sans réseau)
 async function ranger(url, rep) {
   const entetes = new Headers(rep.headers);
   entetes.set("X-Claunote-Garde-Le", new Date().toISOString());
   const corps = await rep.blob();
   await (await caches.open(PAGES)).put(sansAncre(url), new Response(corps, { status: 200, headers: entetes }));
+  if ((entetes.get("Content-Type") || "").startsWith("text/html")) fichiers = fichiers.then(() => corps.text()).then(garderFichiers).catch(() => {});
 }
 
 const gardable = (rep) => rep.ok && !rep.redirected && rep.headers.get("X-Claunote-Hors-Ligne") === "1";
@@ -98,7 +126,8 @@ async function telecharger() {
   await enFile(() => memeCompte(r));
   // La page « Pas de connexion » suit les mises à jour du site (ses scripts changent d'adresse, sw.js rarement)
   await fetch("/hors-ligne", { credentials: "same-origin", cache: "no-store" })
-    .then((rep) => rep.ok && !rep.redirected && caches.open(VERSION).then((c) => c.put("/hors-ligne", rep))).catch(() => {});
+    .then((rep) => rep.ok && !rep.redirected && caches.open(VERSION).then((c) => c.put("/hors-ligne", rep.clone())
+      .then(() => rep.text()).then(garderFichiers))).catch(() => {});
   const paquet = await r.json();
   const pages = await caches.open(PAGES);
   const ancien = await pages.match(MANIFESTE).then((m) => (m ? m.json() : null)).catch(() => null);
@@ -143,6 +172,7 @@ async function telecharger() {
       }
     } catch (_) {}
   }
+  await fichiers;
   if (gen !== generation) return;
   await enFile(async () => {
     if (gen !== generation) return;
@@ -182,11 +212,7 @@ self.addEventListener("fetch", (e) => {
       // KaTeX (formules) : sans version, mais ne change jamais ; gardé pour les fiches relues sans réseau
       if (rep.ok && (url.searchParams.has("v") || url.pathname.startsWith("/static/vendor/"))) {
         const copie = rep.clone();
-        // Les versions d'avant du même fichier partent : sans ça, chaque mise à jour ajoutait ses scripts au cache
-        // de l'iPhone (jamais vidé, VERSION ne change pas à chaque mise à jour)
-        caches.open(VERSION).then((c) => c.put(req, copie).then(() => c.keys()).then((cles) => Promise.all(cles
-          .filter((k) => { const u = new URL(k.url); return u.pathname === url.pathname && u.search !== url.search; })
-          .map((k) => c.delete(k)))));
+        caches.open(VERSION).then((c) => rangerFichier(c, req, copie)).catch(() => {});
       }
       return rep;
     // Page gardée avant une mise à jour : elle demande l'ancienne version du script, l'appareil n'a que la nouvelle
@@ -208,7 +234,7 @@ self.addEventListener("fetch", (e) => {
       ? avance.then((r) => (r && r.ok && !r.redirected ? r : fetch(req)))
       : fetch(req);
     e.respondWith(reseau.then((r) => {
-      e.waitUntil(garder(req.url, r.clone()));
+      e.waitUntil(garder(req.url, r.clone()).then(() => fichiers));
       return r;
     }).catch(() => horsLigne(req.url)));
   }
