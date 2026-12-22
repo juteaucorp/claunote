@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -129,9 +130,12 @@ def test_maj_au_service_maj_seulement(tmp_path):
     script = (RACINE / "infra" / "permissions.sh").read_text().replace("/maj", str(dossier))
     for d in ("/cache", "/secrets", "/jeton", "/tunnel", "/fichiers", "/modeles"):
         script = script.replace(f" {d}", f" {tmp_path}/absent")
+    (dossier / "construit").chmod(0o700)   # fermé par le site : le service (sans DAC_OVERRIDE) n'y écrit qu'une fois à root
+    os.symlink(tmp_path, dossier / "construit" / "lien")
+    droits = ["setpriv", "--bounding-set", "-all,+chown,+dac_read_search,+fowner", "--no-new-privs"] if shutil.which("setpriv") else []
     for _ in range(2):   # rejouable
-        subprocess.run(["sh", "-c", script], check=True, capture_output=True)
-    assert not (dossier / "vu").is_symlink()
+        subprocess.run([*droits, "sh", "-c", script], check=True, capture_output=True)
+    assert not (dossier / "vu").is_symlink() and not (dossier / "construit" / "lien").is_symlink()
     (dossier / ".ecriture.abc").mkdir(mode=0o700)   # le dossier provisoire de sur()
 
     def site(commande: str) -> bool:

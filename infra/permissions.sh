@@ -28,9 +28,6 @@ donner 10002 /modeles                                       # service lecture (u
 # construit/ (versions en service) et sauvegardes/ (copies de la base) : à root seul, créés ici avant que le site ne démarre.
 if [ -d /maj ]; then
   chown 0:0 /maj; chmod 1777 /maj
-  # Aucun lien n'a de raison d'être ici. Laissé, il passerait à root plus bas et le site ne pourrait plus l'enlever : un
-  # « vu » ou un « demande.tmp » qui mène ailleurs bloquait la page Mise à jour pour de bon.
-  find /maj -xdev -type l -exec rm -f {} + || true
   for d in construit sauvegardes; do
     if [ -L "/maj/$d" ]; then rm -f "/maj/$d"; fi
     mkdir -p "/maj/$d"
@@ -38,6 +35,10 @@ if [ -d /maj ]; then
   chown -h 0:0 /maj/construit /maj/sauvegardes; chmod 755 /maj/construit; chmod 700 /maj/sauvegardes
   # « || true » : le service maj écrit ici toutes les 3 s, un fichier provisoire peut disparaître pendant le parcours
   find /maj -xdev ! -user 0 -exec chown -h 0:0 {} + || true
+  # Aucun lien n'a de raison d'être ici. Laissé, il serait à root et le site ne pourrait plus l'enlever : un « vu » ou un
+  # « demande.tmp » qui mène ailleurs bloquait la page Mise à jour pour de bon. Après le chown : ce service n'a pas le droit
+  # d'écrire dans le dossier fermé (700) d'un autre.
+  find /maj -xdev -type l -exec rm -f {} + || true
   find /maj -xdev -path /maj/sauvegardes -prune -o -type f -exec chmod 644 {} + || true   # lus par le site
   for f in demande demande.tmp locaux_eteints locaux_allumer tunnel_actif tunnel_relancer; do   # ses demandes (maj.py)
     if [ -f "/maj/$f" ] && [ ! -L "/maj/$f" ]; then chown -h 10001:0 "/maj/$f"; fi
