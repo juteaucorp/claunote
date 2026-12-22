@@ -17,7 +17,7 @@ MESURE = {
         {"Repository": "claunote-lecture", "Tag": "latest", "Size": "4.1GB", "Containers": "1"},
         {"Repository": "<none>", "Tag": "<none>", "Size": "4.0GB", "Containers": "0"},
         {"Repository": "ollama/ollama", "Tag": "0.40.21", "Size": "3.2GB", "Containers": "1"}],
-        "Volumes": [{"Name": "claunote_pgdata", "Size": "1.9GB", "Links": "1"},
+        "Volumes": [{"Name": "claunote_pgdata19", "Size": "1.9GB", "Links": "1"},
                     {"Name": "claunote_ollama", "Size": "2.4GB", "Links": "1"},
                     {"Name": "claunote_lecture", "Size": "1.6GB", "Links": "1"},
                     {"Name": "claunote_secrets", "Size": "4kB", "Links": "2"},

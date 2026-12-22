@@ -156,6 +156,24 @@ def test_copie_impossible_rien_n_est_redemarre(banc):
     assert "compose up" not in banc.commandes()
 
 
+def test_conversion_de_la_base_ratee_retour_arriere_avec_la_raison(banc):
+    """Passage à PostgreSQL 19 refusé (disque trop petit…) : « docker compose up » échoue, l'ancienne version repart, et la
+    page Mise à jour dit pourquoi (le conteneur « conversion » et son journal, eux, partent avec le retour arrière)."""
+    (banc.d / "conversion_ko").write_text("22/12 [0 s] ÉCHEC : pas assez de place : 2.0 Go libres, il en faut 7.0 Go.\n")
+    e = banc.lancer()
+    assert e["statut"] == "erreur" and "tourne de nouveau" in e["message"] and banc.code() == banc.v1
+    assert "pas assez de place : 2.0 Go libres" in e["message"]
+    assert (banc.d / "conteneurs" / "web").read_text().strip() == "v1-web"
+
+
+def test_vieux_compte_rendu_de_conversion_ignore(banc):
+    (banc.maj / "conversion.log").write_text("ÉCHEC : vieille histoire\n")
+    os.utime(banc.maj / "conversion.log", (1, 1))
+    banc.panne("up_ko")
+    e = banc.lancer()
+    assert "échec du redémarrage" in e["message"] and "vieille histoire" not in e["message"]
+
+
 def test_pas_de_faux_retour_arriere_quand_rien_n_est_neuf(banc):
     banc.lancer()
     banc.panne("web_ko")

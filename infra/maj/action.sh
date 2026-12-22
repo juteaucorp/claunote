@@ -279,6 +279,12 @@ sante_ok() {  # vrai si le site répond et que rien ne redémarre en boucle ; si
   done
   site_repond || { panne="le site ne répond plus"; return 1; }
 }
+raison_conversion() {  # raison_conversion <depuis> : pourquoi le passage de la base à PostgreSQL 19 a échoué, s'il a échoué
+  # Écrite par le service « conversion » (infra/postgres/convertir.sh), que le retour arrière efface avec son journal
+  f=/maj/conversion.log
+  [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %Y "$f")" -ge "$1" ] || return 0
+  sed -n 's/.*ÉCHEC : //p' "$f" | tail -1 | cut -c1-300
+}
 revenir() {  # revenir <commit d'avant> <commit refusé> : appelé quand la nouvelle version ne démarre pas
   pourquoi="$panne"
   if [ "$1" = "$2" ] && ! images_neuves; then   # ni code ni image neufs : rien à défaire, la panne vient d'ailleurs
@@ -377,7 +383,7 @@ case "$action" in
       echo "== rien à reconstruire : ce qui tourne correspond déjà au code"
     fi
     # Images prises telles quelles (Caddy, PostgreSQL, cloudflared, Ollama) : correctifs de sécurité de leur tag
-    # (caddy:2.11-alpine reçoit les 2.11.x, pgvector:pg16 les 16.x). Gardées d'abord pour le retour arrière.
+    # (caddy:2.11-alpine reçoit les 2.11.x, pgvector:pg19 les 19.x). Gardées d'abord pour le retour arrière.
     # Docker Hub injoignable : on continue avec celles déjà là.
     etape "Correctifs de sécurité des images…"
     tirees=$(docker compose config --format json 2>/dev/null \
@@ -414,7 +420,9 @@ case "$action" in
     t=$(date +%s)
     # up -d ne recrée que les conteneurs dont l'image ou la configuration a changé
     if ! docker compose up -d --remove-orphans $(services); then
-      panne="échec du redémarrage"; revenir "$avant" "$apres"
+      docker compose logs --no-color --tail=40 conversion 2>/dev/null
+      panne=$(raison_conversion "$t")
+      panne="${panne:+base de données non convertie : }${panne:-échec du redémarrage}"; revenir "$avant" "$apres"
     fi
     if [ -n "$relancer" ] && ! docker compose restart $relancer; then
       panne="échec du redémarrage de $relancer"; revenir "$avant" "$apres"
