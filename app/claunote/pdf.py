@@ -3,7 +3,6 @@
 Une épreuve blanche ou un quiz met son corrigé sur une page à part : on peut imprimer le sujet
 seul. Une fiche sort en synthèse dense sur trois colonnes. Une campagne donne un livret de ses supports.
 """
-import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -146,7 +145,7 @@ def revision_pdf(rev: dict, sources: dict[int, str], cartes: list[dict] | None =
     html = _env.get_template("pdf.html").render(
         titre=rev["sujet"], sous_titre=" · ".join(x for x in [revision.GENRES.get(rev["genre"]), rev.get("matiere"),
                                                              rev.get("niveau")] if x),
-        sections=[section(rev, sources, cartes, corrige)], programme=None, logo=LOGO, le=dt.date.today())
+        sections=[section(rev, sources, cartes, corrige)], programme=None, logo=LOGO, le=revision.jour_paris())
     return rendre(html)
 
 
@@ -159,7 +158,7 @@ def campagne_pdf(campagne: dict, revisions: list[dict], sources: dict[int, str],
         sous_titre=f"Du {campagne['debut']:%d/%m/%Y} au {campagne['fin']:%d/%m/%Y} · {len(revisions)} supports",
         sections=[section(r, sources, None, corrige) for r in revisions if r["statut"] == "pret"],
         programme=campagne.get("programme") if programme else None, consigne=campagne.get("consigne"), logo=LOGO,
-        le=dt.date.today(), jours=revision.jours_programme(campagne.get("programme"), []) if programme else [])
+        le=revision.jour_paris(), jours=revision.jours_programme(campagne.get("programme"), []) if programme else [])
     return rendre(html)
 
 
@@ -172,7 +171,7 @@ def note_pdf(note: dict) -> bytes:
     s["genre"] = "Note"
     html = _env.get_template("pdf.html").render(
         titre=notes.titre_affiche(note), sous_titre=" · ".join(x for x in infos if x), sections=[s], programme=None,
-        logo=LOGO, le=dt.date.today())
+        logo=LOGO, le=revision.jour_paris())
     return rendre(html)
 
 

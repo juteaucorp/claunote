@@ -53,10 +53,6 @@
   <p class="doux" id="etat-formule" role="status"></p>
 </div>
 <script>
-  // Question envoyée : le champ se vide (sans hx-on, que la politique de sécurité du site n'autorise pas)
-  document.getElementById("saisie-question").addEventListener("htmx:afterRequest", function (event) {
-    if (event.detail.successful && event.detail.elt === this) { this.reset(); }
-  });
   // Photo d'une formule → recadrage → modèle formules (service lecture) → LaTeX glissé dans la question
   (() => {
     const champ = document.getElementById("photo-formule"), panneau = document.getElementById("recadrage");
@@ -136,6 +132,10 @@
 {% endif %}
 
 <script>
+  // Question envoyée : le champ se vide (sans hx-on, que la politique de sécurité du site n'autorise pas)
+  document.getElementById("saisie-question").addEventListener("htmx:afterRequest", function (event) {
+    if (event.detail.successful && event.detail.elt === this) { this.reset(); }
+  });
   (() => {
     const fil = document.getElementById("fil");
     const enBas = () => { const d = fil.lastElementChild; if (d) d.scrollIntoView({block: "nearest", behavior: "smooth"}); };

@@ -132,3 +132,69 @@ def test_livret_sans_programme():
     finally:
         pdf.rendre = rendre
     assert "Programme jour par jour" not in vus[0] and "Programme jour par jour" in vus[1]
+
+
+def test_svg_attributs_de_dessin_seulement():
+    """Tout attribut inconnu du dessin part : HTMX exécute les siens dès que la page s'ouvre."""
+    svg = schemas.nettoyer_svg(
+        '<svg viewBox="0 0 10 10" xmlns:e="http://e" hx-get="/a"><g data-hx-post="/x" HX-POST="/y" e:hx-get="/z" data-tag="t" '
+        'tabindex="0" class="node"><rect class="ajout-tag" width="9" height="9" hx-post="/doc/1/visibilite" hx-trigger="load" '
+        'stroke-dasharray="4 2" style="fill:red; background:url(#a); f\\ill:x; font-size:4px"/></g></svg>')
+    assert not re.search(r"hx|data-|tabindex|ajout-tag|background|\\", svg, re.I)
+    assert '<g class="node">' in svg and 'stroke-dasharray="4 2"' in svg and 'style="fill:red; font-size:4px"' in svg
+
+
+@avec_graphviz
+def test_dot_garde_son_dessin():
+    svg = schemas.dot_en_svg('digraph { a -> b [style=dashed]; subgraph cluster_1 { c } }')
+    assert all(x in svg for x in ('class="node"', 'class="edge"', 'class="cluster"', "stroke-dasharray", 'text-anchor="middle"',
+                                  'font-family="DejaVu Sans"', "transform="))   # animations.js lit ces classes
+
+
+def test_bloc_de_code_sans_identifiant_ni_classe_de_l_auteur():
+    from claunote import main
+    rendu = main.rendu_markdown("```{ .bash #compris .bouton hx-get=/x }\nls\n```")
+    assert "compris" not in rendu and "bouton" not in rendu and "hx-get" not in rendu and "ls" in rendu
+
+
+def test_tout_contenu_rendu_est_hors_de_portee_de_htmx():
+    """Deuxième barrière : chaque endroit qui affiche du texte rendu (Markdown, schéma, formules) est dans un hx-disable."""
+    from html.parser import HTMLParser
+    from pathlib import Path
+    contenu = re.compile(r"\{\{(?:[^}]*\|\s*(?:maths|schema)\b|\s*(?:x\.)?(?:rendu|contenu|corrige)\s*(?:\}| if)"
+                         r"|\s*transcription\s*\|\s*safe)[^{]*?\}\}")
+    vus = 0
+
+    class Lecteur(HTMLParser):
+        def __init__(self, nom):
+            super().__init__()
+            self.nom, self.pile = nom, []
+
+        def handle_starttag(self, balise, attributs):
+            if balise not in ("input", "br", "img", "hr", "link", "meta", "option"):
+                self.pile.append((balise, "hx-disable" in dict(attributs)))
+
+        def handle_endtag(self, balise):
+            for i in range(len(self.pile) - 1, -1, -1):
+                if self.pile[i][0] == balise:
+                    del self.pile[i:]
+                    break
+
+        def handle_data(self, texte):
+            nonlocal vus
+            if "MARQUE" in texte:
+                vus += 1
+                assert any(d for _, d in self.pile), f"{self.nom} : contenu rendu sans hx-disable (ligne {self.getpos()[0]})"
+
+    dossier = Path(schemas.__file__).parent / "templates"
+    for fichier in sorted(dossier.glob("*.html")):
+        if fichier.name in ("pdf.html", "base.html"):        # PDF : sans JavaScript ; base : la page entière
+            continue
+        source = contenu.sub("MARQUE", fichier.read_text(encoding="utf-8"))
+        source = re.sub(r"\{#.*?#\}|\{%.*?%\}|\{\{.*?\}\}", lambda m: "\n" * m.group(0).count("\n"), source, flags=re.S)
+        Lecteur(fichier.name).feed(source)
+    assert vus >= 20
+    article = (dossier / "lire_article.html").read_text(encoding="utf-8")
+    assert '<div class="texte-lecture" hx-disable>{{ texte }}' in article
+    for nom, zone in (("note.html", 'id="apercu-note"'), ("cartes_hors_ligne.html", 'class="carte flashcard"')):   # remplis en JavaScript
+        assert re.search(rf"<div[^>]*{zone}[^>]*hx-disable", (dossier / nom).read_text(encoding="utf-8"))

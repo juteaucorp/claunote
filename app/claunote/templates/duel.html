@@ -20,7 +20,7 @@
   <form method="post" action="/duel/{{ d.id }}/revanche"><button class="principal">{{ icone('relancer', 18) }} Revanche</button></form>
 </div>
 {% for r in recap %}
-<details class="carte question recap">
+<details class="carte question recap" hx-disable>
   <summary><span class="num-q {{ 'ok' if r.mes_points else 'ko' }}">{{ loop.index }}</span> <span>{{ r.q.question|maths }}</span>
     <span class="doux pts-recap">+{{ r.mes_points }} / +{{ r.ses_points }}</span></summary>
   {% for c in r.q.choix %}

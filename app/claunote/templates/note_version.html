@@ -19,7 +19,7 @@
 </div>
 
 {% if vue == 'texte' %}
-<div class="carte transcription rendu-note">{{ rendu if v.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
+<div class="carte transcription rendu-note" hx-disable>{{ rendu if v.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
 {% elif identique %}
 <div class="carte"><p><strong>Identique à la note actuelle.</strong></p></div>
 {% else %}

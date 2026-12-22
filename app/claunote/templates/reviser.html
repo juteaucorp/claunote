@@ -8,8 +8,7 @@
 
 {# 1. Dire ce qu'on veut, en une phrase : le site choisit la matière et le support, et demande ce qui manque #}
 {% if a_choisir %}
-<form class="carte demande" method="post" action="/reviser/demande" hx-post="/reviser/demande" hx-target="#compris" hx-swap="outerHTML"
-      hx-on::after-request="document.getElementById('compris').scrollIntoView({ behavior: 'smooth', block: 'nearest' })">
+<form class="carte demande" method="post" action="/reviser/demande" hx-post="/reviser/demande" hx-target="#compris" hx-swap="outerHTML">
   <label for="texte-demande">Dis-moi ce que tu veux réviser</label>
   <textarea id="texte-demande" name="texte" rows="2" required maxlength="1000" enterkeyhint="send"
             placeholder="ex. Une fiche de CEJM sur le contrat pour jeudi"></textarea>
@@ -35,6 +34,10 @@
       zone.value = b.dataset.exemple; zone.focus(); zone.setSelectionRange(zone.value.length, zone.value.length);
       if (!b.dataset.exemple.endsWith(" ")) zone.form.requestSubmit();
     }));
+    // Sans hx-on, que la politique de sécurité du site n'autorise pas
+    zone.form.addEventListener("htmx:afterRequest", (e) => {
+      if (e.detail.elt === zone.form) document.getElementById("compris").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
     zone.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (zone.value.trim()) zone.form.requestSubmit(); }
     });

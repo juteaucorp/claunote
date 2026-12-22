@@ -22,6 +22,25 @@ def test_antislashs_latex_et_regex_non_echappes(verso, attendu):
     assert revision.parse_cartes(texte)[0]["verso"] == attendu
 
 
+@pytest.mark.parametrize("texte", ["Coût : 5 $\nVente : 10 $ net", "5 $\nnet : 3 $", "5 $ de café, 10 $"])
+def test_deux_prix_en_dollars_ne_sont_pas_une_formule(texte):
+    assert revision.objet_json(json.dumps({"q": texte}))["q"] == texte      # « \n » et « \u00e9 » du JSON gardés
+    assert revision.objet_json(r'{"q": "$a \neq b \nu \times \frac{1}{2}$"}')["q"] == r"$a \neq b \nu \times \frac{1}{2}$"
+
+
+def test_aujourd_hui_a_paris_apres_minuit(monkeypatch):
+    """22 h 30 UTC : déjà demain à Paris (date des PDF, « demain » du formulaire, date dite à l'IA)."""
+    class Horloge(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return dt.datetime(2026, 7, 1, 22, 30, tzinfo=dt.timezone.utc).astimezone(tz)
+    monkeypatch.setattr(revision.dt, "datetime", Horloge)
+    vus = []
+    monkeypatch.setattr(pdf, "rendre", lambda html: vus.append(html) or b"%PDF")
+    pdf.revision_pdf({"sujet": "x", "genre": "plan", "statut": "pret", "contenu": "x", "reperes": {}}, {})
+    assert "02/07/2026" in vus[0] and revision.date_fr(dt.date(2026, 7, 2)) in revision.prompt("plan", "x", dt.date(2026, 7, 9))
+
+
 def test_json_entoure_de_texte_avec_accolades():
     avant = 'Voici les cartes sur {x} :\n```json\n{"cartes": [{"recto": "a", "verso": "b"}]}\n```'
     apres = '{"cartes": [{"recto": "a", "verso": "b"}]}\nJ\'ai fait {1} paquet.'

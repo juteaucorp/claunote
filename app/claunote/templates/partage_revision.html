@@ -23,7 +23,7 @@
   {% if rev.genre == 'cartes' %}<a class="bouton" href="{{ base }}/anki" download>{{ icone('cartes', 18) }}<span>Exporter vers Anki</span></a>{% endif %}
 </div>
 {% if rev.genre == 'quiz' %}
-<form id="quiz" class="quiz" onsubmit="return false">
+<form id="quiz" class="quiz" onsubmit="return false" hx-disable>
   {% for q in questions %}
   {% set i = loop.index0 %}
   <fieldset class="carte question" data-reponse="{{ q.reponse }}">
@@ -72,12 +72,12 @@
 {% elif rev.genre == 'cartes' %}
 <p class="doux">{{ cartes|length }} flashcard{{ 's' if cartes|length > 1 }} · touche une carte pour voir sa réponse.</p>
 {% for c in cartes %}
-<details class="carte"><summary>{{ c.recto|maths }}</summary><p>{{ c.verso|maths }}</p></details>
+<details class="carte" hx-disable><summary>{{ c.recto|maths }}</summary><p>{{ c.verso|maths }}</p></details>
 {% endfor %}
 {% else %}
-<div class="carte transcription contenu-revision">{{ contenu }}</div>
+<div class="carte transcription contenu-revision" hx-disable>{{ contenu }}</div>
 {% if corrige %}
-<details class="carte corrige"><summary>Voir le corrigé</summary><div class="transcription contenu-revision">{{ corrige }}</div></details>
+<details class="carte corrige"><summary>Voir le corrigé</summary><div class="transcription contenu-revision" hx-disable>{{ corrige }}</div></details>
 {% endif %}
 {% endif %}
 {% if sources %}
