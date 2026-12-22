@@ -76,7 +76,7 @@ def reviser(request: Request, sujet: str = "", matiere: str = "", date_eval: str
     # Les contrôles des 14 prochains jours : ce qu'il est le plus utile de réviser maintenant
     noms = sorted({r["matiere"] for r in db.niveaux_matieres()})
     evaluations = [{**e, "cours": pronote.trouver_matiere(e["matiere"], noms)}
-                   for e in db.evenements_a_venir("evaluation", 14)][:4]
+                   for e in db.evenements_a_venir("evaluation", 14, a_faire=True)][:4]
     # Ce que les autres comptes ont rendu public (fiches, quiz, campagnes) : lisible ici, en lecture seule
     revisions_publiques = db.partages_revisions() if db.plusieurs_comptes() else []
     campagnes_publiques = db.partages_campagnes() if db.plusieurs_comptes() else []
@@ -189,7 +189,7 @@ def lire_demande(request: Request, texte: str = Form("")):
         return RedirectResponse("/reviser", status_code=303)
     choix = db.niveaux_matieres_comptes()
     aujourdhui = dt.datetime.now(pronote.PARIS).date()
-    compris = demande.comprendre(texte[:1000], choix, db.evenements_a_venir("evaluation", 30), aujourdhui,
+    compris = demande.comprendre(texte[:1000], choix, db.evenements_a_venir("evaluation", 30, a_faire=True), aujourdhui,
                                  chercher=db.recherche)
     cochees = {f"{m['niveau']}|{m['matiere']}" for m in compris["matieres"]}
     niveaux = [n for n in reversed(NIVEAUX) if any(c["niveau"] == n for c in choix)]  # l'année en cours d'abord

@@ -15,6 +15,7 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
 from claunote import appareils, auth, comptes, db
+from claunote.emploi_du_temps import PARIS
 from claunote.stockage_local import Local
 from tests.demo.lancer import sur_cette_machine
 
@@ -92,6 +93,11 @@ def _fichier(dossier_id: int, nom: str) -> int:
     return Local.from_env().upload(dossier_id, nom, PDF)["id"]
 
 
+def dans(jours: int) -> str:
+    """Date de Paris dans `jours` jours, comme l'envoie un champ date."""
+    return (dt.datetime.now(PARIS).date() + dt.timedelta(days=jours)).isoformat()
+
+
 def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant: dt.datetime):
     """Un élément de chaque sorte pour ce compte : campagne, chat, duel, note avec son historique, corbeille…"""
     def creer(requete: str, *valeurs) -> int:
@@ -115,6 +121,13 @@ def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant
     creer("INSERT INTO notes_versions (note_id, compte_id, titre, contenu, le) VALUES (%s, %s, 'Avec historique', 'Version 1', %s)",
           note, qui, maintenant)
     creer("INSERT INTO supprimes (compte_id, genre, titre, lignes) VALUES (%s, 'note', 'Note jetée', '[]')", qui)
+    for i, (genre, matiere, titre, detail, jours) in enumerate((
+            ("evaluation", "Réseaux", "Contrôle sur les VLAN", "Chapitres 3 et 4, calculatrice interdite.", 3),
+            ("devoir", "Anglais", "Rédiger la lettre de motivation", "", 2),
+            ("evaluation", "CEJM", "Oral de présentation", "Dix minutes, avec un support.", 75))):
+        creer("INSERT INTO pronote_evenements (id, genre, matiere, titre, description, le, compte_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+              f"main:{qui:030x}{i:02x}", genre, matiere, titre, detail,
+              dt.datetime.combine(dt.date.fromisoformat(dans(jours)), dt.time(0), PARIS), qui)
     creer("INSERT INTO souvenirs (compte_id, cle, genre, texte, source) VALUES (%s, 'demo', 'difficulte', 'Confond VLAN et VPN', 'quiz')", qui)
     creer("INSERT INTO pieces_jointes (revision_id, nom, contenu, taille, compte_id) VALUES (%s, 'dates.txt', 'lundi', 5, %s)", fiche, qui)
     creer("""INSERT INTO revisions (genre, sujet, doc_ids, statut, contenu, oral, compte_id)

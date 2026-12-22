@@ -29,6 +29,7 @@ ELEMENTS = {
     "/actualites/incident/{incident_id}": "SELECT id FROM incidents",
     "/demander/message/{msg_id}": "SELECT id FROM messages WHERE compte_id = %(k)s AND role = 'ia'",
     "/demander/{conv_id}": "SELECT id FROM conversations WHERE compte_id = %(k)s",
+    "/agenda/saisie/{ident}": "SELECT substr(id, 6) AS id FROM pronote_evenements WHERE compte_id = %(k)s AND id LIKE 'main:%%'",
     "/duel/{duel_id}": "SELECT id FROM duels WHERE createur_id = %(k)s",
     "/supprimes/{sid}": "SELECT id FROM supprimes WHERE compte_id = %(k)s",
     "/reglages/memoire/{souvenir_id}": "SELECT id FROM souvenirs WHERE compte_id = %(k)s",
@@ -58,6 +59,8 @@ FORMULAIRES = {
     "/duel/{duel_id}/repondre": {"i": "0", "choix": "0"}, "/actualites/sujets/{sujet_id}": {"nom": "Pirate"},
     "/actualites/flux/{flux_id}/categorie": {"categorie": "Pirate"}, "/doc/{doc_id}/tags": {"tags": "pirate"},
     "/actualites/incident/{incident_id}/suivre": {"suivre": "1"},
+    "/agenda/saisie/{ident}": {"genre": "devoir", "matiere": "Pirate", "titre": "Pirate", "date": graine.dans(5)},
+    "/agenda/saisie/{ident}/fait": {"fait": "true"},
 }
 
 

@@ -271,7 +271,7 @@ def comprendre(texte: str, choix: list[dict], evaluations: list[dict] | None = N
         for ev in evaluations or []:
             if pronote.trouver_matiere(ev.get("matiere") or "", noms) == trouvees[0]:
                 date, source_date = ev["le"].astimezone(pronote.PARIS).date(), "pronote"
-                pourquoi.append(f"Contrôle de {trouvees[0]} trouvé dans Pronote le {date:%d/%m}.")
+                pourquoi.append(f"Contrôle de {trouvees[0]} trouvé dans Scolarité le {date:%d/%m}.")
                 break
     if "plan" in genres and date is None:
         pourquoi.append("Un plan jour par jour a besoin de la date de l'évaluation.")

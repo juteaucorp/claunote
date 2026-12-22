@@ -1,0 +1,77 @@
+{# Contrôles et devoirs à venir, de Pronote ou ajoutés à la main (saisie.py) : inclus par agenda.html #}
+{% from "_icones.html" import icone %}
+{% set JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."] %}
+{% set MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."] %}
+  <div class="avenir-tete">
+    <h2>Contrôles et devoirs</h2>
+    <a class="bouton{{ ' principal' if not a_venir }}" href="/agenda/saisie">Ajouter</a>
+  </div>
+  {% for jour, evs in a_venir %}
+  <div class="carte evenement">
+    <div class="jour">{{ JOURS[jour.weekday()] }}<strong>{{ jour.day }}</strong>{{ MOIS[jour.month - 1] }}</div>
+    <ul class="corps lignes avenir">
+    {% for e in evs %}
+      {% set le = e.le.astimezone(paris) %}
+      {% set main = e.id.startswith('main:') %}
+      {% set adresse = '/agenda/saisie/' ~ e.id[5:] %}
+      <li class="{{ 'fait' if e.fait }}">
+        <div class="corps">
+        <div class="avenir-texte">
+        {% if e.genre == 'evaluation' %}
+          <span class="edt-badge{{ ' devoir' if e.fait and main }}">{{ 'Fait' if e.fait and main else 'Évaluation' }}</span> <strong>{{ e.titre }}</strong>
+          <div class="doux">{{ e.matiere|matiere }}{% if e.id.startswith('cours:') or (main and le.strftime('%H%M') != '0000') %} · {{ le.strftime('%Hh%M') }}{% endif %}
+            {% if e.cours %} · tes cours : {{ e.cours }}{% else %} · <span class="alerte">pas de cours classés pour cette matière</span>{% endif %}</div>
+          {% if e.description %}<div class="doux" style="white-space:pre-line">{{ e.description }}</div>{% endif %}
+        {% else %}
+          <span class="edt-badge devoir">{{ 'Fait' if e.fait else 'Devoir' }}</span> <strong>{{ e.matiere|matiere }}</strong>
+          {% if main %}<div>{{ e.titre }}</div>{% endif %}
+          {% if e.description %}<div{% if main %} class="doux"{% endif %} style="white-space:pre-line">{{ e.description }}</div>{% endif %}
+        {% endif %}
+        {% for p in e.pronote or [] %}
+          <div class="doux avenir-pronote"><strong>Sur Pronote aussi</strong>{% if p.description or not p.id.startswith('cours:') %} : <span style="white-space:pre-line">{{ p.description or p.titre }}</span>{% endif %}</div>
+        {% endfor %}
+        </div>
+        {% if main %}
+        <div class="avenir-gestes">
+          <form method="post" action="{{ adresse }}/fait" data-reseau><input type="hidden" name="fait" value="{{ 'false' if e.fait else 'true' }}">
+            <button aria-label="{{ 'Remettre à faire' if e.fait else 'Marquer fait' }} : {{ e.titre }}">{{ 'Remettre à faire' if e.fait else 'Fait' }}</button></form>
+          <a class="bouton" href="{{ adresse }}" aria-label="Modifier : {{ e.titre }}">Modifier</a>
+          <form method="post" action="{{ adresse }}/supprimer" data-reseau>
+            <button class="avenir-icone" aria-label="Supprimer : {{ e.titre }}" title="Supprimer">{{ icone('corbeille', 18) }}</button></form>
+        </div>
+        {% endif %}
+        </div>
+        {% if e.genre == 'evaluation' and not (e.fait and main) %}
+        <div class="fin">
+        {% if e.revision_id %}
+          <a href="/revision/{{ e.revision_id }}">{{ 'En préparation…' if e.revision_statut == 'en_attente' else 'Voir la révision' }}</a>
+        {% elif peut('reviser') %}
+          <form method="post" action="/agenda/preparer"><input type="hidden" name="ev_id" value="{{ e.id }}">
+            <button class="principal" title="Fiche synthèse et questions à partir de tes cours">Préparer</button></form>
+        {% endif %}
+        </div>
+        {% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% else %}
+  <div class="carte vide"><span class="vide-icone">{{ icone('agenda', 24) }}</span>
+    <p><strong>Rien de prévu</strong></p>
+    <p class="doux">{% if etat.connecte %}Pronote n'annonce rien pour les prochaines semaines. {% endif %}Ajoute un contrôle ou un devoir :
+      Claunote te le rappelle et t'aide à le préparer.</p></div>
+  {% endfor %}
+<style>
+  .avenir-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 10px; }
+  .avenir-tete h2 { margin: 0; }
+  .avenir-tete .bouton { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+  .avenir li.fait .avenir-texte > * { color: var(--doux); }
+  .avenir li.fait .avenir-texte > strong { text-decoration: line-through; }
+  .avenir-pronote { margin-top: 4px; }
+  .avenir-gestes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .avenir-gestes form { margin: 0; }
+  .avenir-gestes button, .avenir-gestes .bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
+    padding: 6px 14px; font-size: .9rem; white-space: nowrap; }
+  .avenir-gestes .avenir-icone { padding: 6px; }
+</style>
+{% include "_hors_ligne_formulaire.html" %}

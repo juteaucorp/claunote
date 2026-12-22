@@ -56,7 +56,7 @@
   <div class="precisions">
     <label>Sujet précis <span class="doux">(vide = toute la matière)</span>
       <input name="sujet" value="{{ compris.sujet }}" placeholder="ex. le contrat, les suites, les VLAN"></label>
-    <label>Date du contrôle <span class="doux">({{ 'trouvée dans Pronote' if compris.source_date == 'pronote' else 'facultatif' }})</span>
+    <label>Date du contrôle <span class="doux">({{ 'trouvée dans Scolarité' if compris.source_date == 'pronote' else 'facultatif' }})</span>
       <input type="date" name="date_eval" min="{{ demain.isoformat() }}" value="{{ compris.date.isoformat() if compris.date and compris.date >= demain else '' }}"></label>
   </div>
   <label class="strict"><input type="checkbox" name="strict" value="1"> Rester strictement dans mes cours <span class="doux">(sinon l'IA complète ce qui manque et le signale)</span></label>

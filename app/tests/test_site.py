@@ -37,7 +37,9 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "nb_hors_cours", lambda: 2)
     monkeypatch.setattr(db, "nb_documents", lambda: 8)
     monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60, **_: [])
-    monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])
+    monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])   # Scolarité les lit même sans Pronote relié
+    monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [])
+    monkeypatch.setattr(db, "matieres_pronote", lambda: [])
     monkeypatch.setattr(db, "nb_cartes_a_revoir", lambda rev_id=None, nouvelles_max=None: 0)
     monkeypatch.setattr(db, "points_fiche", lambda rev_id: {"total": 0, "vus": 0, "a_revoir": 0})
     monkeypatch.setattr(db, "noter_ouverture", lambda rev_id: None)
