@@ -108,8 +108,8 @@ def test_flashcards_enregistrees(worker, monkeypatch):
     monkeypatch.setattr(db, "creer_cartes", lambda rev_id, k: vu.update(cartes=(rev_id, k)))
     monkeypatch.setattr(db, "maj_revision", lambda rev_id, statut, **k: vu.update(statut=statut))
     monkeypatch.setattr(db, "maj_pdf_revision", lambda rev_id, kdrive_id: vu.update(kdrive=kdrive_id))
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN", "statut": "pret",
-                                                   "cree_le": dt.datetime(2026, 10, 23, 18),
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN",
+                                                   "statut": vu.get("statut", "en_attente"), "cree_le": dt.datetime(2026, 10, 23, 18),
                                                    "contenu": json.dumps(cartes), "reperes": {"D1": 3},
                                                    "matiere": "Réseaux", "niveau": "BTS1", "campagne_titre": None})
     monkeypatch.setattr(notifications, "revision_prete", lambda rev: vu.update(notif=rev["id"]))
@@ -962,10 +962,10 @@ def test_modification_de_revision(worker, monkeypatch):
     monkeypatch.setattr(db, "pieces_jointes", lambda r=None, c=None, contenu=False: [])
     monkeypatch.setattr(db, "Condenses", dict)
     monkeypatch.setattr(db, "documents", lambda ids: [])
-    monkeypatch.setattr(db, "finir_retouche", lambda i, contenu=None, web=None, erreur=None: vu.update(
-        fin=(i, contenu, erreur)))
+    monkeypatch.setattr(db, "finir_retouche", lambda i, contenu=None, web=None, erreur=None, demande=None: vu.update(
+        fin=(i, contenu, erreur)) or demande == "plus court")
     monkeypatch.setattr(worker, "copier_pdf", lambda kd, rev: vu.update(pdf=True))
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i})
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "statut": "en_attente"})
     rev = {"id": 4, "genre": "fiche", "sujet": "Suites", "doc_ids": [3], "date_eval": None, "contenu": "# Fiche",
            "retouche": "plus court"}
     worker.traiter_revision(None, rev)
@@ -985,7 +985,7 @@ def _revision_simple(worker, monkeypatch, vu):
     monkeypatch.setattr(db, "documents", lambda ids: [{"id": 3, "titre": "TP VLAN", "nom": "x.pdf"}])
     monkeypatch.setattr(db, "maj_revision", lambda rev_id, statut, **k: vu.update(statut=statut, **k))
     monkeypatch.setattr(worker, "copier_pdf", lambda kd, rev: None)
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i})
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "statut": "en_attente"})
     monkeypatch.setattr(worker.notifications, "revision_prete", lambda rev: None)
     monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("\n\nREPERES", [{"id": 1}]))
 
@@ -1156,7 +1156,7 @@ def test_titre_raccourci_remplace_par_celui_du_support(worker, monkeypatch):
     monkeypatch.setattr(db, "maj_revision", lambda *a, **k: None)
     monkeypatch.setattr(db, "renommer_revision", lambda i, s: vu.update(titre=s))
     monkeypatch.setattr(worker, "copier_pdf", lambda kd, rev: None)
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i})
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "statut": "en_attente"})
     monkeypatch.setattr(notifications, "revision_prete", lambda rev: None)
     rev = {"id": 4, "genre": "fiche", "sujet": "Mathématiques : existe parce que la numération…", "doc_ids": [3],
            "date_eval": None, "matiere": "Mathématiques"}

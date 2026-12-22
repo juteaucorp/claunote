@@ -996,9 +996,17 @@ def generations(compte_id: int, suivies: list[str] | tuple = ()) -> dict:
 
 def maj_revision(rev_id: int, statut: str, contenu=None, reperes=None, erreur=None, kdrive_id=None, web=None,
                  controle=None):
+    """Prête : nouveau contenu, donc plus de score, de « Fait » ni de réponses d'oral de l'ancien (les notes des
+    passages restent). En erreur : un support refait garde sa version d'avant, prête et lisible, avec l'erreur."""
     with connect() as c:
+        if statut == "erreur":
+            c.execute("UPDATE revisions SET statut = CASE WHEN contenu IS NULL THEN 'erreur' ELSE 'pret' END, "
+                      "erreur = %s WHERE id = %s", (erreur, rev_id))
+            return
         c.execute("UPDATE revisions SET statut = %s, contenu = %s, reperes = %s, erreur = %s, kdrive_id = %s, "
-                  "sources_web = %s, controle = %s WHERE id = %s",
+                  "sources_web = %s, controle = %s, score = NULL, fait_le = NULL, "
+                  "oral = CASE WHEN genre = 'oral' AND oral IS NOT NULL THEN "
+                  "jsonb_build_object('passages', coalesce(oral->'passages', '[]')) ELSE oral END WHERE id = %s",
                   (statut, contenu, Jsonb(reperes or {}), erreur, kdrive_id, Jsonb(web or []),
                    Jsonb(controle) if controle else None, rev_id))
 
@@ -1021,13 +1029,17 @@ def renommer_revision(rev_id: int, sujet: str):
 
 
 def relancer_revision(rev_id: int):
+    """Remise en file, ses essais repartent de zéro ; l'ancienne version n'est remplacée qu'à l'arrivée de la nouvelle."""
     with connect() as c:
-        # Relancée : ses essais repartent de zéro ; un oral blanc a de nouvelles questions, ses réponses partent
-        # (les notes des passages restent)
         c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, retouche = NULL, "
-                  "validation = NULL, essais = 0, oral = CASE WHEN genre = 'oral' AND oral IS NOT NULL THEN "
-                  "jsonb_build_object('passages', coalesce(oral->'passages', '[]')) ELSE oral END WHERE id = %s",
-                  (rev_id,))
+                  "validation = NULL, essais = 0 WHERE id = %s", (rev_id,))
+
+
+def annuler_relance(rev_id: int) -> bool:
+    """« Refaire » annulé : la version d'avant redevient prête. Faux s'il n'y en a pas (première création)."""
+    with connect() as c:
+        return c.execute("UPDATE revisions SET statut = 'pret', retouche = NULL, validation = NULL WHERE id = %s "
+                         "AND statut = 'en_attente' AND contenu IS NOT NULL", (rev_id,)).rowcount == 1
 
 
 def demander_retouche(rev_id: int, demande: str) -> bool:
@@ -1039,17 +1051,20 @@ def demander_retouche(rev_id: int, demande: str) -> bool:
                          (demande, rev_id)).rowcount == 1
 
 
-def finir_retouche(rev_id: int, contenu: str | None = None, web=None, erreur: str | None = None):
-    """Modification faite (nouveau contenu, gardée dans l'historique) ou ratée (l'ancien contenu reste, avec l'erreur)."""
+def finir_retouche(rev_id: int, contenu: str | None = None, web=None, erreur: str | None = None,
+                   demande: str | None = None) -> bool:
+    """Modification faite (nouveau contenu, gardée dans l'historique) ou ratée (l'ancien contenu reste, avec l'erreur).
+    `demande` : celle que le worker a traitée ; annulée ou remplacée entre-temps, rien n'est écrit (renvoie faux)."""
     with connect() as c:
         if contenu is None:
-            c.execute("UPDATE revisions SET statut = 'pret', retouche = NULL, erreur = %s WHERE id = %s",
-                      (erreur, rev_id))
-        else:
-            c.execute("UPDATE revisions SET statut = 'pret', contenu = %s, sources_web = %s, erreur = NULL, "
-                      "kdrive_id = NULL, retouches = retouches || jsonb_build_array(jsonb_build_object("
-                      "'demande', retouche, 'le', now())), retouche = NULL WHERE id = %s",
-                      (contenu, Jsonb(web or []), rev_id))
+            return c.execute("UPDATE revisions SET statut = 'pret', retouche = NULL, erreur = %s WHERE id = %s "
+                             "AND (%s::text IS NULL OR (statut = 'en_attente' AND retouche = %s))",
+                             (erreur, rev_id, demande, demande)).rowcount == 1
+        return c.execute("UPDATE revisions SET statut = 'pret', contenu = %s, sources_web = %s, erreur = NULL, "
+                         "kdrive_id = NULL, retouches = retouches || jsonb_build_array(jsonb_build_object("
+                         "'demande', retouche, 'le', now())), retouche = NULL WHERE id = %s "
+                         "AND (%s::text IS NULL OR (statut = 'en_attente' AND retouche = %s))",
+                         (contenu, Jsonb(web or []), rev_id, demande, demande)).rowcount == 1
 
 
 def marquer_fait(rev_id: int, fait: bool = True, score: dict | None = None):
@@ -1177,26 +1192,30 @@ def campagnes_en_attente():
 
 
 def maj_campagne(campagne_id: int, statut: str, programme=None, erreur=None):
+    """Un nouveau programme part sans coche : elles désignent une tâche par son numéro, donc celles de l'ancien."""
     with connect() as c:
-        c.execute("UPDATE campagnes SET statut = %s, programme = %s, erreur = %s WHERE id = %s",
+        c.execute("UPDATE campagnes SET statut = %s, programme = %s, erreur = %s, faits = '{}' WHERE id = %s",
                   (statut, Jsonb(programme) if programme is not None else None, erreur, campagne_id))
 
 
 def relancer_campagne(campagne_id: int):
+    """« Relancer ce qui a échoué » : le programme déjà prêt et les supports réussis ne bougent pas."""
     with connect() as c:
         c.execute("UPDATE campagnes SET statut = 'en_attente', erreur = NULL, "
-                  "validation = NULL, essais = 0 WHERE id = %s", (campagne_id,))
-        c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, validation = NULL "
+                  "validation = NULL, essais = 0 WHERE id = %s AND statut <> 'pret'", (campagne_id,))
+        c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, validation = NULL, essais = 0 "
                   "WHERE campagne_id = %s AND statut = 'erreur'", (campagne_id,))
 
 
-def basculer_tache(campagne_id: int, cle: str) -> bool:
-    """Coche ou décoche une tâche du programme ; renvoie vrai si elle est maintenant faite."""
+def basculer_tache(campagne_id: int, cle: str, fait: bool | None = None) -> bool:
+    """Coche (`fait` vrai), décoche (faux) ou inverse (None) une tâche ; renvoie vrai si elle est maintenant faite."""
     with connect() as c:
         r = c.execute(
-            """UPDATE campagnes SET faits = CASE WHEN %(cle)s = ANY(faits) THEN array_remove(faits, %(cle)s)
-                                                 ELSE array_append(faits, %(cle)s) END
-               WHERE id = %(id)s RETURNING %(cle)s = ANY(faits) AS fait""", {"cle": cle, "id": campagne_id}).fetchone()
+            """UPDATE campagnes SET faits = CASE WHEN coalesce(%(fait)s::boolean, NOT %(cle)s = ANY(faits))
+                                                 THEN array_append(array_remove(faits, %(cle)s), %(cle)s)
+                                                 ELSE array_remove(faits, %(cle)s) END
+               WHERE id = %(id)s RETURNING %(cle)s = ANY(faits) AS fait""",
+            {"cle": cle, "id": campagne_id, "fait": fait}).fetchone()
         return bool(r and r["fait"])
 
 
@@ -1279,17 +1298,22 @@ def carte(carte_id: int):
         return c.execute("SELECT * FROM cartes WHERE id = %s", (carte_id,)).fetchone()
 
 
-def maj_carte(carte_id: int, note: int, m: dict, quand: dt.datetime | None = None):
+def maj_carte(carte_id: int, note: int, m: dict, quand: dt.datetime | None = None, lue: dict | None = None) -> bool:
     """Enregistre la réponse (revues_cartes) et le nouvel état FSRS calculé par revision.repetition.
 
-    `quand` : instant de la réponse donnée hors ligne (hors_ligne.py), sinon maintenant."""
+    `quand` : instant de la réponse donnée hors ligne (hors_ligne.py), sinon maintenant. `lue` : la carte d'où vient
+    ce calcul ; notée entre-temps (double toucher), cette réponse-ci est ignorée (renvoie faux)."""
     with connect() as c, c.transaction():
-        c.execute("UPDATE cartes SET fsrs = %s, echeance = %s, prochaine = %s, intervalle = %s, repetitions = %s, "
-                  "vue_le = COALESCE(%s, now()) WHERE id = %s",
-                  (Jsonb(m["fsrs"]), m["echeance"], m["prochaine"], m["intervalle"], m["repetitions"], quand, carte_id))
+        if not c.execute(
+                "UPDATE cartes SET fsrs = %s, echeance = %s, prochaine = %s, intervalle = %s, repetitions = %s, "
+                "vue_le = COALESCE(%s, now()) WHERE id = %s AND (%s OR vue_le IS NOT DISTINCT FROM %s)",
+                (Jsonb(m["fsrs"]), m["echeance"], m["prochaine"], m["intervalle"], m["repetitions"], quand, carte_id,
+                 lue is None, (lue or {}).get("vue_le"))).rowcount:
+            return False
         c.execute("INSERT INTO revues_cartes (carte_id, note, retenue, stabilite, difficulte, le) "
                   "VALUES (%s, %s, %s, %s, %s, COALESCE(%s, now()))",
                   (carte_id, note, m["retenue"], m["stabilite"], m["difficulte"], quand))
+    return True
 
 
 # --- Hors ligne (hors_ligne.py) : ce que l'iPhone garde pour le lire sans réseau ----------------------------
@@ -2237,8 +2261,9 @@ def compter_essai(table: str, ligne_id: int) -> int:
     if table not in ("documents", "revisions", "campagnes"):
         raise ValueError(table)
     with connect() as c:
-        return c.execute(_q("UPDATE {table} SET essais = essais + 1 WHERE id = %s RETURNING essais", table=sql.Identifier(table)),
-                         (ligne_id,)).fetchone()["essais"]
+        ligne = c.execute(_q("UPDATE {table} SET essais = essais + 1 WHERE id = %s RETURNING essais", table=sql.Identifier(table)),
+                          (ligne_id,)).fetchone()
+        return ligne["essais"] if ligne else 0   # supprimé entre-temps : plus rien à compter
 
 
 def revisions_sans_pdf(limite: int = 5):
@@ -3881,10 +3906,10 @@ def decider_demande(quoi: str, item_id: int, oui: bool, erreur: str = ""):
         if oui:
             return c.execute("UPDATE revisions SET validation = 'acceptee' WHERE id = %s AND validation = 'attente' "
                              "RETURNING id, genre, sujet, compte_id, retouche", (item_id,)).fetchone()
-        # Refus d'une modification : la fiche reste prête, avec la raison ; sinon la révision passe en erreur
+        # Refus d'une modification (ou de « Refaire ») : la fiche reste prête, avec la raison ; sinon en erreur
         return c.execute(
             """UPDATE revisions SET validation = 'refusee', erreur = %(e)s,
-                      statut = CASE WHEN retouche IS NOT NULL AND contenu IS NOT NULL THEN 'pret' ELSE 'erreur' END,
+                      statut = CASE WHEN contenu IS NOT NULL THEN 'pret' ELSE 'erreur' END,
                       retouche = NULL
                WHERE id = %(id)s AND validation = 'attente' RETURNING id, genre, sujet, compte_id""",
             {"e": erreur, "id": item_id}).fetchone()

@@ -30,7 +30,7 @@
     <ul>{% for e in c.expression %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
   {% if c.a_revoir %}<div class="carte"><strong>{{ icone('reviser', 18) }} À retravailler</strong>
     <ul>{% for e in c.a_revoir %}<li>{{ e }}</li>{% endfor %}</ul>
-    {% if a_moi_rev %}<a class="bouton" href="/reviser/nouvelle?{{ {'sujet': ((rev.matiere ~ ' : ') if rev.matiere else '') ~ c.a_revoir[:4]|join(', '), 'matiere': rev.matiere or '', 'genre': 'fiche'}|urlencode }}">Une fiche sur ces points</a>{% endif %}</div>{% endif %}
+    {% if a_moi_rev %}<a class="bouton" href="/reviser/nouvelle?{{ {'sujet': ((rev.matiere ~ ' : ') if rev.matiere else '') ~ c.a_revoir[:4]|join(', '), 'matiere': rev.matiere or '', 'niveau': rev.niveau or '', 'genre': 'fiche'}|urlencode }}">Une fiche sur ces points</a>{% endif %}</div>{% endif %}
 </div>
 {% endif %}
 {% for q in oral.questions %}
@@ -234,8 +234,9 @@
       }
       arreterEcoute(); compterTemps(); debut = 0;
       const vides = pas.filter((p, k) => !champ(k, "texte").value.trim()).length;
-      if (vides === pas.length) { e.preventDefault(); etat.textContent = "Réponds au moins à une question avant de rendre ton oral."; return; }
+      if (vides === pas.length) { e.preventDefault(); debut = Date.now(); etat.textContent = "Réponds au moins à une question avant de rendre ton oral."; return; }
       if (vides) confirmerEnvoi(e, `${vides} question${vides > 1 ? "s" : ""} sans réponse : rendre quand même au jury ?`, { bouton: "Rendre quand même", garder: "Continuer l'oral", danger: false });
+      if (e.defaultPrevented) debut = Date.now();   // l'oral continue : le temps aussi
     });
   })();
 </script>

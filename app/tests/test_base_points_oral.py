@@ -92,8 +92,9 @@ def test_oral_blanc_reponses_rendu_et_relance(base):  # noqa: F811
     assert db.oraux_a_corriger() == []
     # Nouvelles questions : réponses effacées, les notes des passages restent ; pas de PDF à copier
     db.relancer_revision(oral)
-    assert db.revision(oral)["oral"] == {"passages": [{"le": le, "note": 14}]}
+    assert db.revision(oral)["oral"]["correction"] == {"note": 14}   # gardée tant que les nouvelles n'existent pas
     db.maj_revision(oral, "pret", contenu=contenu)
+    assert db.revision(oral)["oral"] == {"passages": [{"le": le, "note": 14}]}
     assert oral not in [r["id"] for r in db.revisions_sans_pdf()]
     # Une fiche n'est jamais touchée par les fonctions de l'oral
     fiche = db.creer_revision("fiche", "VLAN", [doc])

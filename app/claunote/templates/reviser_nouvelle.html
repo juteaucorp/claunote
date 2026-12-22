@@ -35,7 +35,7 @@
     {% else %}
       <p><label>Matière<br>
         <select name="niveau_matiere" required style="width: 100%" hx-get="/reviser/documents" hx-target="#cours" hx-trigger="change">
-          {% for c in choix %}<option value="{{ c.niveau }}|{{ c.matiere }}" {{ 'selected' if c.matiere == pre.matiere }}>{{ c.niveau }} · {{ c.matiere }} ({{ c.n }})</option>{% endfor %}
+          {% for c in choix %}<option value="{{ c.niveau }}|{{ c.matiere }}" {{ 'selected' if c.niveau ~ '|' ~ c.matiere == pre.matiere }}>{{ c.niveau }} · {{ c.matiere }} ({{ c.n }})</option>{% endfor %}
         </select></label></p>
       <details class="choix-cours" hx-get="/reviser/documents" hx-target="#cours" hx-trigger="toggle once" hx-include="[name=niveau_matiere]">
         <summary>Choisir les cours moi-même</summary>

@@ -277,10 +277,10 @@ Réponds UNIQUEMENT avec un objet JSON, sans texte autour :
 
 
 def blocs_cours(docs: list[dict]) -> tuple[list[str], dict[str, int]]:
-    """Un bloc par cours, numéroté [D1]…, et correspondance repère → id du document."""
+    """Un bloc par cours, numéroté [D1]… (ou selon son « _repere », voir retoucher), et correspondance repère → id."""
     blocs, reperes = [], {}
     for i, d in enumerate(docs, start=1):
-        repere = f"D{i}"
+        repere = d.get("_repere") or f"D{i}"
         reperes[repere] = d["id"]
         entete = f"[{repere}] {d.get('titre') or d['nom']} ({d.get('niveau')}, {d.get('matiere')}, {d.get('type')})"
         if d.get("tags"):   # thèmes du cours (tags.py) : l'IA voit d'un coup d'œil de quoi parle chaque cours
@@ -473,7 +473,7 @@ def prompt(genre: str, sujet: str, date_eval: dt.date | None = None, aujourdhui:
         raise ValueError(f"genre inconnu : {genre}")
     if genre == "plan" and date_eval is None:
         raise ValueError("un plan de révision demande une date d'évaluation")
-    aujourdhui = aujourdhui or dt.date.today()
+    aujourdhui = aujourdhui or jour_paris()
     nb, nb_cartes = profil.tailles()   # Mon profil : taille des quiz et des paquets, forme des fiches
     return PROMPTS[genre].format(sujet=sujet, nb=nb, nb_cartes=nb_cartes, nb_oral=NB_ORAL, forme=profil.consigne_fiche(), aujourdhui=date_fr(aujourdhui),
                                  date_eval=date_fr(date_eval) if date_eval else "", duree="2 heures",
@@ -545,9 +545,15 @@ def separer_corrige(texte: str) -> tuple[str, str]:
 RE_CORRIGE = re.compile(r"^[ \t]*#{1,3}[ \t]+(?:\*\*)?(?:\d+[.)][ \t]*)?corrig(?:é|e)s?(?!\w)", re.I | re.M)
 
 
+# « \n » du JSON entre deux prix (« 5 $\nVente : 10 $ ») : un retour à la ligne, sauf devant la fin d'une commande
+# LaTeX en n (\neq, \nu…). « \u00e9 » : une lettre accentuée.
+ANTISLASH_LATEX = re.compile(r"(?<!\\)\\(?!n(?!(?:abla|atural|e|earrow|eg|eq|exists|i|leq|geq|mid|ot|otin|parallel|"
+                             r"olimits|ewline|u|warrow)(?![A-Za-z]))|u[0-9a-fA-F]{4})(?=[A-Za-z])")
+
+
 def _latex_dans_json(texte: str) -> str:
     """Double les \\ des formules $…$ oubliés dans le JSON : « \\frac » y serait lu comme un saut de page + « rac »."""
-    return re.sub(r"\$[^$\n]*\$", lambda m: re.sub(r"(?<!\\)\\(?=[A-Za-z])", r"\\\\", m.group(0)), texte)
+    return re.sub(r"\$[^$\n]*\$", lambda m: ANTISLASH_LATEX.sub(r"\\\\", m.group(0)), texte)
 
 
 ECHAPPEMENT = re.compile(r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])|\\')
@@ -821,6 +827,10 @@ def retoucher(rev: dict, demande: str, docs: list[dict], pieces: list[dict] | No
     if not (rev.get("contenu") or "").strip():
         raise ErreurAgent("rien à modifier : le support n'a pas encore de contenu")
     genre = rev["genre"]
+    # Mêmes numéros qu'à la création, même si un cours ou une note a disparu depuis : [D3] reste [D3]
+    anciens = {int(i): r for r, i in (rev.get("reperes") or {}).items()}
+    if anciens:
+        docs = [{**d, "_repere": anciens[d["id"]]} for d in docs if d["id"] in anciens]
     texte_cours, _, _ = contexte(docs, rev["sujet"], demande, memoire, progres) if docs else ("", {}, 0)
     consigne = rev.get("consigne") or ""
     with tempfile.TemporaryDirectory() as dossier:
@@ -927,7 +937,7 @@ def prompt_programme(titre: str, debut: dt.date, fin: dt.date, aujourdhui: dt.da
                      fichiers: list[str] | None = None) -> str:
     return PROMPT_PROGRAMME.format(titre=titre, debut=date_fr(debut), fin=date_fr(fin),
                                    pieces=consigne_pieces(fichiers or []),
-                                   aujourdhui=date_fr(aujourdhui or dt.date.today()),
+                                   aujourdhui=date_fr(aujourdhui or jour_paris()),
                                    supports=", ".join(f'"{g}"' for g in GENRES_CAMPAGNE))
 
 
@@ -1100,6 +1110,11 @@ def corriger_oral(rev: dict, reponses: dict) -> dict:
                                  Path(vide), lire=lambda t: parse_correction_oral(t, len(questions)),
                                  entree=entree_correction_oral(questions, reponses), timeout=600)
     return correction
+
+
+def jour_paris() -> dt.date:
+    """Aujourd'hui à Paris : le serveur est à l'heure UTC, encore la veille entre minuit et 2 h."""
+    return dt.datetime.now(PARIS).date()
 
 
 # --- Répétition espacée (FSRS, comme Anki) -----------------------------------

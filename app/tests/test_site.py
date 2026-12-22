@@ -683,7 +683,7 @@ def cartes(client, monkeypatch):
     monkeypatch.setattr(db, "cartes", lambda rev_id=None: [CARTE] if rev_id in (None, 8) else [])
     monkeypatch.setattr(db, "carte", lambda i: CARTE if i == 31 else None)
     monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN", "statut": "pret"})
-    monkeypatch.setattr(db, "maj_carte", lambda *a: client.appels.append(("carte",) + a))
+    monkeypatch.setattr(db, "maj_carte", lambda *a, lue=None: client.appels.append(("carte",) + a) or True)
     return client
 
 
@@ -1208,7 +1208,7 @@ def test_page_campagne(client, monkeypatch):
     assert 'href="/revision/5"' in r.text and "Génération en cours · 1/2" in r.text and 'data-vivant="recharger"' in r.text
     assert "/campagne/9/pdf" in r.text
     vu = []
-    monkeypatch.setattr(db, "basculer_tache", lambda i, cle: vu.append(cle) or True)
+    monkeypatch.setattr(db, "basculer_tache", lambda i, cle, fait=None: vu.append(cle) or True)
     r = client.post("/campagne/9/tache", data={"cle": f"{jour}:1"}, headers={"HX-Request": "true"})
     assert r.status_code == 200 and vu == [f"{jour}:1"] and '"fait": true' in r.headers["HX-Trigger"]
     assert client.post("/campagne/9/tache", data={"cle": "x"}).status_code == 400

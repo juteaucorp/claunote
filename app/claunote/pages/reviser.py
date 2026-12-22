@@ -95,18 +95,21 @@ def _partages_utilisables() -> bool:
 
 @app.get("/reviser/nouvelle", response_class=HTMLResponse)
 def nouvelle_revision(request: Request, sujet: str = "", matiere: str = "", date_eval: str = "", genre: str = "",
-                      doc: int | None = None, note: int | None = None):
+                      doc: int | None = None, note: int | None = None, niveau: str = ""):
     """Formulaire d'une révision ; les paramètres le préremplissent (depuis l'agenda Pronote, un cours, une note)."""
     document = db.document(doc) if doc else None
     jointes = db.notes_choisies([note]) if note and comptes.peut(moi(), "notes") else []
     if document and comptes.peut(moi(), "notes"):   # ses notes sur ce cours et les publiques des autres
         jointes += [n for n in db.notes_du_document(document["id"]) + db.notes_publiques_du_document(document["id"])
                     if n["id"] != note]
+    choix = db.niveaux_matieres_comptes()
+    # Une seule année choisie d'avance : celle du lien, sinon la plus récente où la matière a des cours
+    annees = sorted((c["niveau"] for c in choix if c["matiere"] == matiere), key=lambda n: (n == niveau, _rang_niveau(n)))
     return templates.TemplateResponse(request, "reviser_nouvelle.html", {
-        "choix": db.niveaux_matieres_comptes(), "genres": revision.GENRES, "document": document,
+        "choix": choix, "genres": revision.GENRES, "document": document,
         "notes_jointes": jointes, "moi_id": (moi() or {}).get("id"),
-        "demain": dt.date.today() + dt.timedelta(days=1),
-        "pre": {"sujet": sujet, "matiere": matiere, "date_eval": date_eval, "genre": genre or "fiche"}})
+        "demain": revision.jour_paris() + dt.timedelta(days=1),
+        "pre": {"sujet": sujet, "matiere": f"{annees[-1]}|{matiere}" if annees else "", "date_eval": date_eval, "genre": genre or "fiche"}})
 
 
 @app.get("/reviser/documents", response_class=HTMLResponse)
@@ -129,7 +132,7 @@ async def demander_revision(request: Request):
         eval_le = dt.date.fromisoformat(date_eval) if date_eval else None
     except ValueError:
         raise HTTPException(400, "date invalide")
-    if genre == "plan" and (eval_le is None or eval_le <= dt.date.today()):
+    if genre == "plan" and (eval_le is None or eval_le <= revision.jour_paris()):
         raise HTTPException(400, "un plan de révision demande une date d'évaluation future")
     choisis = [int(i) for i in f.getlist("doc_ids") if str(i).isdigit()]
     if doc_id:
@@ -229,6 +232,14 @@ async def lancer_demande(request: Request):
     consigne = f"Demande de l'élève, dans ses mots : « {texte} »" if texte else ""
     choisies.sort(key=lambda nm: -_rang_niveau(nm.partition("|")[0]))  # l'année la plus récente d'abord
     concepts = {matieres.concept(nm.partition("|")[2]) for nm in choisies}
+    if genres == ["copie"] and len(concepts) == 1:   # il manque la photo : le formulaire la demande
+        niveau, _, matiere = choisies[0].partition("|")
+        params = {"genre": "copie", "niveau": niveau, "matiere": matiere, "sujet": sujet, "date_eval": f.get("date_eval") or ""}
+        return RedirectResponse(f"/reviser/nouvelle?{urlencode({k: v for k, v in params.items() if v})}", status_code=303)
+    if "copie" in genres:
+        raise HTTPException(400, "une copie corrigée a besoin de sa photo : décoche-la ici, puis demande-la seule")
+    if "oral" in genres and len(concepts) > 1:
+        raise HTTPException(400, "un oral blanc porte sur une seule matière : décoche l'oral, ou garde une seule matière")
     if len(concepts) > 1:
         # Plusieurs matières : une campagne (un jeu de supports par matière + un programme jour par jour)
         fin = eval_le if eval_le and eval_le > aujourdhui else aujourdhui + dt.timedelta(days=7)
@@ -251,13 +262,17 @@ async def lancer_demande(request: Request):
         raise HTTPException(400, "aucun cours classé pour ce choix")
     matiere = choisies[0].partition("|")[2]
     if len(niveaux) > 1:
-        consigne += (f"\n\nCe support couvre {matiere} sur plusieurs années ({', '.join(reversed(niveaux))}) : "
-                     "reprends les notions de chacune de ces années, pas seulement la plus récente.")
+        consigne += "\n\n" + _plusieurs_annees(matiere, niveaux)
     libelle = f"{matiere} : {sujet}" if sujet else f"{matiere} ({', '.join(niveaux)})"
     crees = [db.creer_revision(g, libelle, ids, eval_le, consigne=consigne.strip(), strict=bool(f.get("strict")))
              for g in genres]
     db.demander_scan(prioritaire=True)
     return RedirectResponse(f"/revision/{crees[0]}" if len(crees) == 1 else "/reviser#deja", status_code=303)
+
+
+def _plusieurs_annees(matiere: str, niveaux: list[str]) -> str:
+    return (f"Ce support couvre {matiere} sur plusieurs années ({', '.join(reversed(niveaux))}) : reprends les notions "
+            "de chacune de ces années, pas seulement la plus récente.")
 
 
 def _sources(reperes: dict) -> dict[int, str]:
@@ -440,6 +455,9 @@ def supprimer_revision(rev_id: int):
     if rev is None:
         raise HTTPException(404)
     suite = f"/campagne/{rev['campagne_id']}" if rev["campagne_id"] else "/reviser"
+    if rev["statut"] == "en_attente" and rev.get("contenu") and db.annuler_relance(rev_id):   # « Refaire » annulé : seule la nouvelle version est abandonnée
+        return _fait(RedirectResponse(f"/revision/{rev_id}", status_code=303),
+                     "Demande annulée, ta version d'avant est gardée")
     if rev["statut"] in ("en_attente", "en_cours"):   # « Annuler cette demande » : rien à garder
         db.supprimer_revision(rev_id)
         return _fait(RedirectResponse(suite, status_code=303), "Demande annulée")
@@ -515,7 +533,8 @@ def nouvelle_campagne(request: Request):
     aujourdhui = dt.datetime.now(pronote.PARIS).date()
     lundi = aujourdhui + dt.timedelta(days=7 - aujourdhui.weekday())
     return templates.TemplateResponse(request, "campagne_nouvelle.html", {
-        "par_niveau": par_niveau, "niveaux": niveaux, "genres": revision.GENRES,
+        "par_niveau": par_niveau, "niveaux": niveaux,
+        "genres": {g: revision.GENRES[g] for g in revision.GENRES if g in revision.GENRES_CAMPAGNE},
         "debut": aujourdhui, "fin": lundi + dt.timedelta(days=4)})
 
 
@@ -563,10 +582,7 @@ def _creer_campagne(f, pieces: list[dict]) -> int:
         sujet = ", ".join(g["sujets"])
         consigne_rev = consigne
         if len(g["niveaux"]) > 1:
-            annees = ", ".join(reversed(g["niveaux"]))
-            consigne_rev = (f"{consigne}\n\n" if consigne else "") + (
-                f"Ce support couvre {g['matiere']} sur plusieurs années ({annees}) : reprends les notions "
-                "de chacune de ces années, pas seulement la plus récente.")
+            consigne_rev = (f"{consigne}\n\n" if consigne else "") + _plusieurs_annees(g["matiere"], g["niveaux"])
         date_epreuve = next((dt.date.fromisoformat(e["date"]) for e in epreuves if e["cle"] == cle), fin)
         for genre in genres:
             db.creer_revision(genre, f"{g['matiere']} : {sujet}" if sujet else g["matiere"], g["ids"],
@@ -596,12 +612,14 @@ def voir_campagne(request: Request, campagne_id: int):
 
 
 @app.post("/campagne/{campagne_id}/tache", response_class=HTMLResponse)
-def cocher_tache(request: Request, campagne_id: int, cle: str = Form(...)):
+def cocher_tache(request: Request, campagne_id: int, cle: str = Form(...), etat: str = Form(""), fait: str = Form("")):
+    """`etat` : la page dit ce qu'elle veut (`fait` = 1 si la case est cochée), même ouverte sur deux appareils.
+    Une page d'avant, gardée hors ligne, ne l'envoie pas : la case est inversée."""
     if db.campagne(campagne_id) is None or not re.fullmatch(r"\d{4}-\d{2}-\d{2}:\d{1,2}", cle):
         raise HTTPException(400)
-    fait = db.basculer_tache(campagne_id, cle)
+    faite = db.basculer_tache(campagne_id, cle, bool(fait) if etat else None)
     if request.headers.get("HX-Request"):
-        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"tache": {"cle": cle, "fait": fait}})})
+        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"tache": {"cle": cle, "fait": faite}})})
     return RedirectResponse(f"/campagne/{campagne_id}", status_code=303)
 
 
@@ -925,7 +943,7 @@ def session_cartes(request: Request, paquet: int | None = None):
     carte = db.prochaine_carte(paquet, nouvelles_max=limite)
     reperes = (carte["reperes"] or {}) if carte else {}
     return templates.TemplateResponse(request, "session_cartes.html", {
-        "carte": carte, "paquet": paquet, "notes": revision.NOTES, "reperes": reperes, "fiche": fiche,
+        "carte": carte, "vue": _vue_carte(carte) if carte else "", "paquet": paquet, "notes": revision.NOTES, "reperes": reperes, "fiche": fiche,
         "reste": db.nb_cartes_a_revoir(paquet, nouvelles_max=limite),
         # Quand la carte reviendra, pour chaque bouton (FSRS)
         "apercu": {n: revision.delai(carte, n) for n in revision.NOTES} if carte else {}})
@@ -957,7 +975,7 @@ def _oral_a_moi(rev_id: int) -> dict:
 def _reponse_orale(texte, relance, duree) -> dict:
     try:
         secondes = max(0, min(int(float(duree or 0)), 3 * 3600))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError : « inf »
         secondes = 0
     return {"texte": str(texte or "")[:ORAL_MAX].strip(), "relance": str(relance or "")[:ORAL_MAX].strip(),
             "duree": secondes}
@@ -1010,13 +1028,18 @@ def oral_recommencer(rev_id: int):
     return RedirectResponse(f"/revision/{rev_id}", status_code=303)
 
 
+def _vue_carte(carte: dict) -> str:
+    return carte["vue_le"].isoformat() if carte.get("vue_le") else "jamais"
+
+
 @app.post("/cartes/{carte_id}/noter")
-def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(None)):
+def noter_carte(carte_id: int, note: int = Form(...), paquet: int | None = Form(None), vue: str = Form("")):
+    """`vue` : quand la carte affichée avait été vue. Notée depuis (double toucher, autre appareil) : pas comptée deux fois."""
     carte = db.carte(carte_id)
     if carte is None or note not in revision.NOTES:
         raise HTTPException(400, "carte ou note invalide")
-    db.maj_carte(carte_id, note, revision.repetition(carte, note))
-    memoire.essayer(memoire.apres_carte, carte_id, (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
+    if (not vue or vue == _vue_carte(carte)) and db.maj_carte(carte_id, note, revision.repetition(carte, note), lue=carte):
+        memoire.essayer(memoire.apres_carte, carte_id, (moi() or {}).get("id"))   # oubliée souvent : sa mémoire le retient
     return RedirectResponse("/cartes/session" + (f"?paquet={paquet}" if paquet else ""), status_code=303)
 
 
@@ -1037,8 +1060,7 @@ def export_anki(paquet: int | None = None):
     if not par_rev:
         raise HTTPException(404, "aucune flashcard")
     reperes = {rev_id: ks[0]["reperes"] or {} for (rev_id, _), ks in par_rev.items()}
-    titres = {d["id"]: d["titre"] or d["nom"]
-              for d in db.documents(sorted({i for r in reperes.values() for i in r.values()}))}
+    titres = _sources({f"{rev_id}:{r}": i for rev_id, rs in reperes.items() for r, i in rs.items()})   # cours et notes
     decks = [anki.paquet(rev_id, sujet, ks, {r: titres.get(i, "") for r, i in reperes[rev_id].items()})
              for (rev_id, sujet), ks in par_rev.items()]
     nom = (f"claunote-{rangement.slug(next(iter(par_rev))[1])[:40]}" if paquet else "claunote") + ".apkg"

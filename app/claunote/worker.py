@@ -792,6 +792,11 @@ def _traiter_revision(kd: KDrive, rev: dict):
             controle = {**controle, **apres, "recentre": True, "ecarts_avant": controle["ecarts"]}
         except Exception as e:
             log(f"recentrage de la révision {rev['id']} impossible : {e}")
+    actuelle = db.revision(rev["id"])
+    if not actuelle or actuelle["statut"] != "en_attente" or actuelle.get("retouche"):
+        # Demande annulée pendant la rédaction : rien à écrire, les suivantes n'attendent pas
+        log(f"révision {rev['id']} annulée entre-temps : résultat laissé de côté")
+        return
     if rev["genre"] == "cartes":
         db.creer_cartes(rev["id"], json.loads(contenu))
     elif rev["genre"] == "copie":   # ses erreurs en flashcards : elles reviennent dans « à revoir » (FSRS)
@@ -854,22 +859,26 @@ def notes_des_reperes(rev: dict) -> list[dict]:
 def retoucher_revision(kd: KDrive, rev: dict, quoi: str):
     """Modification demandée par l'élève sur un support prêt. Ratée : l'ancien contenu reste, avec l'erreur."""
     activite(f"{quoi} : modification")
+    demande = rev["retouche"]   # annulée pendant la rédaction : finir_retouche n'écrit rien
     try:
         docs = db.documents(rev["doc_ids"])
         contenu, web = revision.retoucher(
-            rev, rev["retouche"], docs + notes_des_reperes(rev) + autres_matieres.depuis_reperes(rev),
+            rev, demande, docs + notes_des_reperes(rev) + autres_matieres.depuis_reperes(rev),
             pieces=kdrive_seul.avec_contenu(db.pieces_jointes(rev["id"], rev.get("campagne_id"), contenu=True)), memoire=db.Condenses(),
             progres=lambda etape: activite(f"{quoi} : {etape}"))
     except ErreurAgent as e:
-        db.finir_retouche(rev["id"], erreur=f"La modification n'a pas marché : {e}")
+        db.finir_retouche(rev["id"], erreur=f"La modification n'a pas marché : {e}", demande=demande)
         log(f"modification de la révision {rev['id']} impossible : {e}")
         return
     except ClaudeIndisponible as e:
         if panne_sur("revisions", rev["id"], e):
-            db.finir_retouche(rev["id"], erreur=f"La modification n'a pas marché, Claude Code s'arrête à chaque essai : {e}")
+            db.finir_retouche(rev["id"], demande=demande,
+                              erreur=f"La modification n'a pas marché, Claude Code s'arrête à chaque essai : {e}")
             return
         raise
-    db.finir_retouche(rev["id"], contenu, web)
+    if not db.finir_retouche(rev["id"], contenu, web, demande=demande):
+        log(f"modification de la révision {rev['id']} annulée entre-temps : résultat laissé de côté")
+        return
     log(f"révision modifiée : {rev['genre']} « {rev['sujet']} »")
     if rev["genre"] == "fiche":
         try:   # fiche déjà testée : ses points suivent la nouvelle version (ceux qui restent gardent leur progression)
@@ -1644,7 +1653,7 @@ def revisions_en_attente(kd: KDrive):
                 if db.compter_essai("revisions", rev["id"]) >= ESSAIS_MAX:
                     erreur = f"Erreur inattendue pendant la génération : {e.__class__.__name__} : {str(e)[:200]}"
                     if rev.get("retouche") and rev.get("contenu"):
-                        db.finir_retouche(rev["id"], erreur=erreur)
+                        db.finir_retouche(rev["id"], erreur=erreur, demande=rev["retouche"])
                     else:
                         db.maj_revision(rev["id"], "erreur", erreur=erreur)
 

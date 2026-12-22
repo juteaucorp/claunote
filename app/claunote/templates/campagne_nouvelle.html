@@ -68,7 +68,7 @@
   <section>
     <h2><span class="num" aria-hidden="true"></span> Pour chaque matière</h2>
     <div class="genres-campagne">
-      {% for g, libelle in genres.items() if g not in ('plan', 'oral') %}
+      {% for g, libelle in genres.items() %}
       <label class="genre g-{{ g }}"><input type="checkbox" name="genres" value="{{ g }}" {{ 'checked' if g in ('examen', 'fiche') }}>
         <span class="pastille-genre">{{ icone(g, 20) }}</span><strong>{{ libelle }}</strong></label>
       {% endfor %}

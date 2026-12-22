@@ -94,7 +94,7 @@
       <ul class="taches">
         {% for t in j.taches %}
         <li class="{{ 'g-' ~ t.support if t.support }}">
-          <label><input type="checkbox" {{ 'checked' if t.fait }} hx-post="/campagne/{{ campagne.id }}/tache" hx-vals='{"cle": "{{ t.cle }}"}' hx-swap="none">
+          <label><input type="checkbox" name="fait" value="1" {{ 'checked' if t.fait }} hx-post="/campagne/{{ campagne.id }}/tache" hx-vals='{"cle": "{{ t.cle }}", "etat": "1"}' hx-swap="none">
             <span><span class="etiquette">{{ t.matiere or 'Général' }}</span> {{ t.quoi }} <span class="doux">· {{ t.duree }} min</span></span></label>
           {% if t.revision %}<a class="ouvrir" href="/revision/{{ t.revision.id }}">{{ icone(t.revision.genre, 16) }} {{ courts[t.revision.genre] }}{% if t.revision.statut != 'pret' %} <span class="doux">(en préparation)</span>{% endif %}</a>{% endif %}
         </li>
