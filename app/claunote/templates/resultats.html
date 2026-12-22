@@ -193,7 +193,7 @@
   {% for d in r.dernieres %}
   <li>
     <div class="corps"><strong>{{ d.matiere|matiere }}</strong>
-      <div class="doux">{{ d.le.astimezone(paris).strftime('%d/%m') if d.le }}{% if d.commentaire %} · {{ d.commentaire }}{% endif %}{% if d.coef != 1 %} · coef {{ d.coef|round(2)|string|replace('.0', '')|replace('.', ',') }}{% endif %}</div></div>
+      <div class="doux">{{ d.le.astimezone(paris).strftime('%d/%m') if d.le }}{% if d.commentaire %} · {{ d.commentaire }}{% endif %}{% if d.coef != 1 %} · coef {{ '%g'|format(d.coef|round(2))|replace('.', ',') }}{% endif %}</div></div>
     <div class="fin"><strong class="note-valeur">{{ d.brut|note(d.sur) }}</strong>
       {% if d.classe is not none %}<div class="doux">classe {{ n(d.classe) }}{% if d.sur and d.sur.points and d.sur.points != 20 %} /20{% endif %}</div>{% endif %}</div>
   </li>

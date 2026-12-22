@@ -104,5 +104,5 @@
   {% endif %}
   {% else %}
   <h2 id="emploi-du-temps">Emploi du temps</h2>
-  <p class="doux">L'emploi du temps arrive à la prochaine synchronisation.</p>
+  <p class="doux">{{ "Pas de cours dans les deux semaines qui viennent." if edt_connu else "L'emploi du temps arrive à la prochaine synchronisation." }}</p>
   {% endif %}

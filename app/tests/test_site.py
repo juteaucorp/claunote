@@ -1,4 +1,5 @@
 import base64
+import re
 from datetime import date
 
 from pathlib import Path
@@ -545,6 +546,21 @@ def test_agenda_connecte(agenda):
     assert "en analyse…" in r.text
 
 
+def test_agenda_css_sans_reste_colle(agenda):
+    """Un reste de règle collé avalait la suivante : la barre de défilement des jours n'était plus cachée."""
+    import tinycss2
+    css = re.search(r"<style>(\s*\.agenda-synchro.*?)</style>", agenda.get("/agenda").text, re.S).group(1)
+    regles = [tinycss2.serialize(r.prelude).strip() for r in tinycss2.parse_stylesheet(css, True, True)]
+    assert ".edt-jours::-webkit-scrollbar" in regles and not any(";" in r for r in regles)
+
+
+def test_agenda_coefficient_a_virgule(agenda, monkeypatch):
+    FauxPronote.etat_ = {"connecte": True}
+    [n] = db.notes_recentes()
+    monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [{**n, "coefficient": 1.0499999523162842}])   # REAL en base
+    assert "coef 1,05<" in agenda.get("/agenda").text
+
+
 def test_agenda_emploi_du_temps(agenda, monkeypatch):
     import json
     from datetime import datetime, timedelta
@@ -1050,6 +1066,9 @@ def test_page_notifications(client, monkeypatch):
     assert client.post("/notifications/abonnement", json={"endpoint": "e"}).status_code == 400
     client.post("/notifications/abonnement", json={"endpoint": "https://web.push.apple.com/x",
                                                    "keys": {"p256dh": "p", "auth": "a"}, "appareil": "iPhone (appli)"})
+    # Une adresse interne (Ollama, la base…) n'est pas un appareil : le site l'appellerait à chaque notification
+    assert client.post("/notifications/abonnement", json={"endpoint": "http://ollama:11434/api", "keys": {
+        "p256dh": "p", "auth": "a"}}).status_code == 400 and len(abos) == 1
     assert abos[0]["appareil"] == "iPhone (appli)" and "iPhone (appli)" in client.get("/notifications").text
     monkeypatch.setattr(main.notifications, "envoyer_a_tous", lambda *a: (1, []))
     assert client.post("/notifications/test").text == "Envoyée sur 1 appareil."
@@ -1939,6 +1958,10 @@ def test_agenda_pronote_bloque_et_lien_ical(agenda, monkeypatch):
     r = agenda.get("/agenda")
     assert "Pronote bloque Claunote pour le moment" in r.text and jusqu.strftime("%H:%M") in r.text
     assert "Ajoute le lien iCal de Pronote" in r.text and "disabled" in r.text
+    # 3 échecs de suite de CE compte : ni l'adresse IP de la maison, ni les autres comptes
+    valeurs["pronote_pause"] = json.dumps({"jusqu": jusqu.isoformat(), "niveau": 1, "bloque": False})
+    r = agenda.get("/agenda")
+    assert "Pronote répond mal pour le moment" in r.text and "adresse IP" not in r.text and "tous les comptes" not in r.text
     # Lien collé : vérifié, gardé, et lu tout de suite puisque Pronote est en pause
     from tests.test_ical import ICS
     monkeypatch.setattr(ical, "telecharger", lambda url, client=None: ICS)
@@ -1967,6 +1990,11 @@ def test_agenda_sans_pronote_mais_avec_lien_ical(agenda, monkeypatch):
     monkeypatch.setattr(db, "etat_valeur", lambda k: valeurs.get(k))
     r = agenda.get("/agenda")
     assert "Connecter Pronote" in r.text and "Emploi du temps" in r.text and "B12" in r.text
+    # Vacances : emploi du temps connu, mais vide sur 2 semaines
+    valeurs["pronote_edt"] = json.dumps({**edt, "creneaux": []})
+    assert "Pas de cours dans les deux semaines qui viennent." in agenda.get("/agenda").text
+    del valeurs["pronote_edt"]
+    assert "arrive à la prochaine synchronisation" in agenda.get("/agenda").text
 
 
 def test_logo_anime_pendant_une_creation(client, monkeypatch):
