@@ -79,7 +79,7 @@ def test_devoir_coche_sur_pronote(demo):  # noqa: F811
             dans(0), ["cours:", "devoir:"], None, None)
     with parcours.client("admin") as c:
         page = c.get("/agenda").text
-    assert '<li class="avenir-fait">' in page and '<li class="fait">' not in page   # .fait barre et pâlit aussi les boutons
+    assert '<li class="avenir-fait"' in page and '<li class="fait"' not in page   # .fait barre et pâlit aussi les boutons
     assert "Coché sur Pronote" in page and f"/agenda/saisie/{i[5:]}/fait" not in page
 
 

@@ -22,6 +22,9 @@ def base(monkeypatch):
     db._pool = None
     db._etat_connexion.clear()
     with db.connect() as c:
+        # Une connexion d'un fil encore en route (test précédent) lisait des tables pendant l'effacement : interblocage
+        c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() "
+                  "AND usename = current_user AND pid <> pg_backend_pid()")
         c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     db._etat["le"] = 0   # cache d'état (2 s) d'un test précédent : vide
     db.init()

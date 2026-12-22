@@ -545,14 +545,12 @@ def test_agenda_connecte(agenda, monkeypatch):
     assert r.text.index("Évaluation de Sisr") < r.text.index("Lire le dossier 4") < r.text.index('id="pronote"')
     assert "pas de cours classés pour cette matière" in r.text  # anglais
     assert "Test &lt;b&gt;unit 4&lt;/b&gt;" in r.text
-    assert "15,5/20" in r.text and "coef 2" in r.text and "ven. 23/10 à 14 h 00" in r.text
-    assert '<li class="avenir-fait">' in r.text
     # Les notes sont sous l'onglet Résultats, les profs et leurs documents restent sur la page
     assert "ven. 23/10 à 14 h 00" in r.text and 'href="/agenda/resultats"' in r.text
     monkeypatch.setattr(db, "resultats_donnees", lambda: {"periodes": [], "notes": []})
     notes = agenda.get("/agenda/resultats").text
     assert "15,5/20" in notes and "coef 2" in notes
-    assert '<li class="fait">' in r.text
+    assert '<li class="avenir-fait"' in r.text
     assert '<a href="/doc/12">Les VLAN</a>' in r.text and "classé" in r.text
     assert 'href="https://www.netacad.com/pt"' in r.text and "javascript:" not in r.text
     assert "en analyse…" in r.text
