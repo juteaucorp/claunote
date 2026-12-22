@@ -415,11 +415,12 @@ def page_reglages(request: Request):
 def page_notifications(request: Request, message: str = ""):
     # Seuls les réglages qui vont avec ses droits : sans « Scolarité », rien sur Pronote
     permis = notifications.reglages_permis(moi())
+    p = notifications.preferences()
     return templates.TemplateResponse(request, "notifications.html", {
-        "p": notifications.preferences(), "appareils": db.abonnements(), "permis": permis,
+        "p": p, "appareils": db.abonnements(), "permis": permis,
         "admin": comptes.est_admin(moi()), "pronote_a_moi": permis["pronote"],
-        "edt": emploi_du_temps.resume(dt.datetime.now(pronote.PARIS),
-                                      notifications._heure(notifications.preferences()["heure"])),
+        "edt": emploi_du_temps.resume(dt.datetime.now(pronote.PARIS), notifications._heure(p["heure"]),
+                                      notifications._avec_edt(p)),
         "recentes": db.notifications_recentes(8), "cle": notifications.cle_publique(),
         "attente": notifications.raison_attente(dt.datetime.now(pronote.PARIS)),
         "worker_a_jour": version.worker_a_jour(etat_service()),
@@ -430,6 +431,8 @@ def page_notifications(request: Request, message: str = ""):
 async def abonner(request: Request):
     try:
         d = await request.json()
+        if not await run_in_threadpool(notifications.adresse_push_sure, d["endpoint"]):
+            raise HTTPException(400, "adresse d'abonnement refusée")
         db.enregistrer_abonnement(d["endpoint"], d["keys"]["p256dh"], d["keys"]["auth"],
                                   str(d.get("appareil") or "")[:80])
     except (KeyError, TypeError, ValueError):   # ValueError : corps qui n'est pas du JSON

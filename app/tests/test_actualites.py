@@ -71,7 +71,7 @@ class Base:
             return True
         self.historique, self.horloge = [], MAINTENANT
         monkeypatch.setattr(db, "notifier", notifier)
-        monkeypatch.setattr(db, "notifications_recentes", lambda prefixe, heures=72, compte_id=None: [
+        monkeypatch.setattr(db, "notifications_par_prefixe", lambda prefixe, heures=72, compte_id=None: [
             h for h in self.historique if h["cle"].startswith(prefixe)])
         monkeypatch.setattr(db, "etat_valeur", lambda k: None)
         monkeypatch.setattr(db, "formations_actuelles", lambda: ["BTS Services informatiques aux organisations"])

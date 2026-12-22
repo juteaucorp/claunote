@@ -1995,7 +1995,7 @@ def notification_connue(cle: str) -> bool:
 
 def reserver_notifications(seulement: tuple[str, ...] | None = None):
     """Prend la file d'un coup (statut « envoi ») : un second worker, ou un tour suivant, ne peut
-    pas renvoyer les mêmes. Un arrêt en plein envoi en perd au pire une, jamais de doublon.
+    pas renvoyer les mêmes. Après un arrêt en plein envoi : reprendre_notifications.
 
     `seulement` : préfixes de clé à prendre (en cours ou au travail, seules les urgentes partent)."""
     with connect() as c, _proprietaire(c):
@@ -2009,6 +2009,15 @@ def reserver_notifications(seulement: tuple[str, ...] | None = None):
         # cree_le dans le futur : notification programmée (test « écran verrouillé »), pas encore à envoyer
         return sorted(c.execute(_q("UPDATE notifications SET statut = 'envoi' WHERE statut = 'attente' AND cree_le <= now()"
                                    "{filtre} RETURNING *", filtre=filtre), params).fetchall(), key=lambda n: n["id"])
+
+
+def reprendre_notifications() -> int:
+    """Au démarrage du worker : celles réservées par un worker arrêté en plein envoi repartent (avant, toute la file
+    prise d'un coup était perdue). Au pire, celle qui partait à cet instant arrive deux fois. Pas les alertes de
+    sécurité : le site les envoie lui-même (notification_directe)."""
+    with connect() as c, _proprietaire(c):
+        return c.execute("UPDATE notifications SET statut = 'attente' WHERE statut = 'envoi' "
+                         "AND cree_le > now() - interval '20 hours' AND NOT starts_with(cle, 'securite:')").rowcount
 
 
 def oublier_notifications(prefixe: str, raison: str) -> int:
@@ -2920,7 +2929,7 @@ def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte
                LIMIT 1""", {"cles": cles, "cves": cves, "jours": jours, "compte": compte_id}).fetchone() is not None
 
 
-def notifications_recentes(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
+def notifications_par_prefixe(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
     """Notifications de ce compte (« actuel » : le compte en cours ; None : les admins) dont la clé commence par
     `prefixe`, des dernières heures, parties ou non (statut « ignore » : notées sans sonner), les plus anciennes
     d'abord. Sert à reconnaître une histoire déjà annoncée sous une autre clé."""

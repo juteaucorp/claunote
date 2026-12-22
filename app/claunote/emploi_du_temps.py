@@ -166,8 +166,9 @@ def heure_rappel(jour: dt.date, heure_choisie: dt.time, donnees: dict | None = N
     return choisie, "heure choisie"
 
 
-def resume(maintenant: dt.datetime, heure_choisie: dt.time) -> str | None:
-    """Une phrase pour la page Notifications : ce que l'emploi du temps change aujourd'hui."""
+def resume(maintenant: dt.datetime, heure_choisie: dt.time, cale: bool = True) -> str | None:
+    """Une phrase pour la page Notifications : ce que l'emploi du temps change aujourd'hui (`cale` : le compte a gardé
+    le réglage « Caler sur l'emploi du temps »)."""
     d = _charger()
     if not d.get("creneaux") and not d.get("du"):
         return None
@@ -183,6 +184,8 @@ def resume(maintenant: dt.datetime, heure_choisie: dt.time) -> str | None:
                      f"{j['entreprise'][-1][1] - TRAJET_ENTREPRISE:%H:%M}")
     if not bouts:
         return "Pas de cours aujourd'hui : rappel à l'heure choisie."
+    if not cale:
+        return f"Aujourd'hui : {', '.join(bouts)}. Rappel du jour à {heure_choisie:%H:%M} (heure choisie)."
     moment, pourquoi = heure_rappel(m.date(), heure_choisie, d)
     return f"Aujourd'hui : {', '.join(bouts)}. Rappel du jour vers {moment:%H:%M} ({pourquoi})."
 
