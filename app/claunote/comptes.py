@@ -44,6 +44,9 @@ FORFAIT_DROIT = {"autonomie": "claude", "demande": "claude_demande", "aucun": No
 DROITS_CASES = [d for d in DROITS if d not in ("claude", "claude_demande")]   # les autres : des cases à cocher
 DROITS_INVITE = ["bibliotheque", "deposer", "organiser", "reviser", "notes", "agenda", "actualites", "essentiel", "claude_demande"]   # par défaut
 FORFAIT_INVITE = "demande"
+# Ce que devient le contenu public d'un compte supprimé, dit partout avec les mêmes mots (Tes données, Comptes, fiche).
+# À changer en même temps que le comportement : db.fermer_compte.
+PUBLIC_APRES_SUPPRESSION = "reste lisible par les autres comptes"
 ROLES = {"admin": "Admin", "invite": "Invité"}
 DUREE_JETON = 15 * 60
 CONDITIONS_VERSION = "2026-11-17"    # à changer quand les conditions changent : chacun les accepte de nouveau
@@ -366,12 +369,16 @@ def utiliser_invitation(inv: dict, identifiant: str, mdp: str, nom: str = "") ->
 def utiliser_lien_mot_de_passe(inv: dict, mdp: str) -> bool:
     if not inv.get("compte_id") or not db.utiliser_invitation(inv["id"], inv["compte_id"]):
         return False
-    changer_mot_de_passe(inv["compte_id"], mdp)
+    # Lien demandé parce que le mot de passe est perdu ou volé : une clé ajoutée par un intrus ne doit pas survivre
+    changer_mot_de_passe(inv["compte_id"], mdp, retirer_cles=True)
     db.deconnecter_compte(inv["compte_id"])
     oublier(inv["compte_id"])
     return True
 
 
-def changer_mot_de_passe(compte_id: int, mdp: str):
+def changer_mot_de_passe(compte_id: int, mdp: str, retirer_cles: bool = False):
+    """`retirer_cles` : retire aussi les clés d'accès (empreinte, visage), qui ouvrent le compte sans mot de passe."""
     db.maj_compte(compte_id, hash=auth.hacher(mdp), mdp_defaut=False)
+    if retirer_cles:
+        db.supprimer_cles_du_compte(compte_id)
     oublier(compte_id)

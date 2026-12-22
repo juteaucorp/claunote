@@ -188,6 +188,7 @@ if __name__ == "__main__":
         db.etat_ecrire("mot_de_passe", None)
         db.maj_compte(1, hash=mdp if mdp.startswith("scrypt:") else hacher(mdp), actif=True, role="admin",
                       mdp_defaut=mdp == DEFAUT_MOT_DE_PASSE, expire_le=None)
+        db.supprimer_cles_du_compte(1)   # empreinte, visage : un intrus aurait pu ajouter la sienne
         db.deconnecter_compte(1)
         raise SystemExit("Mot de passe de l'admin remis à celui du .env (CLAUNOTE_MOT_DE_PASSE) : reconnecte-toi.")
     # Génère la valeur à mettre dans CLAUNOTE_MOT_DE_PASSE pour ne pas l'écrire en clair

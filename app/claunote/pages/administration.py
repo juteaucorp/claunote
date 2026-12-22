@@ -307,7 +307,7 @@ def _contexte_comptes(**plus) -> dict:
     # Droits d'une fonctionnalité coupée (fonctions.py) : cachés ici, mais gardés sur chaque compte
     coupes = fonctions.droits_coupes()
     return {"droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES if d not in coupes}, "forfaits": comptes.FORFAIT,
-            "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
+            "public_apres_suppression": comptes.PUBLIC_APRES_SUPPRESSION, "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
             "maintenant": dt.datetime.now(dt.timezone.utc), **plus}
 
 
@@ -315,7 +315,7 @@ def _page_comptes(request: Request, statut: int = 200, **plus):
     tous = db.comptes()
     return templates.TemplateResponse(request, "comptes.html", _contexte_comptes(
         comptes=[k for k in tous if not k.get("supprime_le")], supprimes=[k for k in tous if k.get("supprime_le")],
-        appareils_internet=appareils.par_compte(), **plus), status_code=statut)
+        appareils_internet=appareils.par_compte(), copie_kdrive=reglages.stockage() == "les_deux", **plus), status_code=statut)
 
 
 # Modèles d'invitation : un choix au lieu de 8 cases (les cases restent sous « Personnaliser »)
@@ -346,7 +346,7 @@ def _page_compte(request: Request, compte_id: int, statut: int = 200, **plus):
     return templates.TemplateResponse(request, "comptes_fiche.html", _contexte_comptes(
         k=k, autres=[c for c in tous if c["id"] != compte_id and c["actif"]], plusieurs=len(tous) > 1,
         ses_appareils=appareils.par_compte().get(compte_id, []), abonnes=db.nb_appareils_par_compte().get(compte_id, 0),
-        tunnel=appareils.actif(), double_auth_k=verrou.etat(compte_id), **plus), status_code=statut)
+        tunnel=appareils.actif(), cles=db.cles_du_compte(compte_id), double_auth_k=verrou.etat(compte_id), **plus), status_code=statut)
 
 
 def _lien_jeton(request: Request, jeton: str) -> str:
@@ -431,20 +431,23 @@ def modifier_compte(request: Request, compte_id: int, role: str = Form("invite")
     cible = _cible(compte_id)
     role = role if role in comptes.ROLES else "invite"
     actif_ = actif == "1"
-    perd_admin = cible["role"] == "admin" and (role != "admin" or not actif_)
-    if perd_admin and (compte_id == moi()["id"] or db.nb_admins_actifs(sauf=compte_id) == 0):
-        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif, et tu ne peux "
-                                                             "pas te retirer tes propres droits d'admin.")
-    if compte_id == 1 and role != "admin":
-        return _page_compte(request, compte_id, 400, erreur="Le compte d'origine reste admin.")
     try:
         fin = dt.datetime.combine(dt.date.fromisoformat(expire_le), dt.time(23, 59), pronote.PARIS) if expire_le else None
     except ValueError:
         return _page_compte(request, compte_id, 400, erreur="Date de fin d'accès illisible.")
+    # Une nouvelle date de fin ferme aussi un admin dehors, tout de suite ou le jour venu
+    nouvelle_fin = fin is not None and fin != cible.get("expire_le")
+    perd_admin = cible["role"] == "admin" and (role != "admin" or not actif_ or nouvelle_fin)
+    if perd_admin and (compte_id == moi()["id"] or db.nb_admins_actifs(sauf=compte_id) == 0):
+        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif et sans fin d'accès, "
+                                                             "et tu ne peux pas te retirer tes propres droits d'admin.")
+    if compte_id == 1 and (role != "admin" or nouvelle_fin):
+        return _page_compte(request, compte_id, 400, erreur="Le compte d'origine reste admin, sans fin d'accès.")
     # Cases des fonctionnalités coupées absentes du formulaire : ses droits d'avant restent tels quels
     droits = [d for d in droits if not fonctions.droit_coupe(d)] + [
         d for d in (cible.get("droits") or []) if fonctions.droit_coupe(d)]
-    droits_ = comptes.avec_forfait(droits, forfait)
+    # La fiche d'un admin n'a pas de cases (il a tout) : ses droits d'invité restent gardés, pour le jour où il le redevient
+    droits_ = list(cible.get("droits") or []) if comptes.est_admin(cible) else comptes.avec_forfait(droits, forfait)
     db.maj_compte(compte_id, role=role, droits=droits_, actif=actif_, expire_le=fin, nom=nom.strip()[:60] or None,
                   **({"tout_voir": False} if role != "admin" else {}))
     if not actif_:
@@ -572,7 +575,7 @@ def supprimer_compte(request: Request, compte_id: int, confirmation: str = Form(
     if confirmation.strip().lower() != cible["identifiant"]:
         return _page_compte(request, compte_id, 400, erreur=f"Pour supprimer, tape exactement « {cible['identifiant']} ».")
     if cible["role"] == "admin" and db.nb_admins_actifs(sauf=compte_id) == 0:
-        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif.")
+        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif et sans fin d'accès.")
     db.fermer_compte(compte_id)
     comptes.oublier(compte_id)
     appareils.retirer_du_compte(compte_id)

@@ -188,3 +188,11 @@ def test_ma_journee_dit_les_cours_annules_et_pas_les_devoirs_faits(monkeypatch):
     assert "2 cours de 8 h à 16 h" in r["phrase"] and "ANGLAIS est annulé" in r["phrase"] and "devoir" not in r["phrase"]
     assert [(l["texte"], l["genre"]) for l in r["lignes"]] == [("RESEAUX", "cours"), ("ANGLAIS", "annule"), ("MATHS", "controle")]
     assert r["devoirs"] == []
+def test_page_dit_que_le_jeton_est_a_refaire(client):  # noqa: F811
+    _jeton(client)
+    assert "Jeton en place" in client.get("/raccourci").text
+    client.post("/compte", data={"actuel": "claunote", "nouveau": "nouveau-mdp-2026", "confirmation": "nouveau-mdp-2026"})
+    page = client.get("/raccourci").text
+    assert "Jeton en place" not in page and "ne marche plus" in page and "Nouveau jeton" in page
+    _jeton(client)
+    assert "Jeton en place" in client.get("/raccourci").text

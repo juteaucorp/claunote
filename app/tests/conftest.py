@@ -61,7 +61,8 @@ class FauxComptes:
         m(db, "fermer_compte", lambda i: self.comptes[i].update(actif=False, tout_voir=False, supprime_le=dt.datetime.now(dt.timezone.utc),
                                                               generation=self.comptes[i]["generation"] + 1))
         m(db, "nb_admins_actifs", lambda sauf=None: sum(1 for k in self.comptes.values()
-                                                        if k["role"] == "admin" and k["actif"] and k["id"] != sauf))
+                                                        if k["role"] == "admin" and k["actif"] and not k["expire_le"]
+                                                        and k["id"] != sauf))
         m(db, "creer_invitation", self.creer_invitation)
         m(db, "invitation", lambda e: next((dict(i) for i in self.invitations.values() if i["empreinte"] == e
                                             and not i["utilise_le"] and i["expire_le"] > dt.datetime.now(dt.timezone.utc)),
@@ -189,6 +190,7 @@ def sans_code_admin(monkeypatch, request):
     monkeypatch.setattr(db, "totp_bloquer", lambda i, fin: totp[i].update(bloque_jusqu=fin))
     monkeypatch.setattr(db, "totp_effacer", lambda i: totp.pop(i, None))
     monkeypatch.setattr(db, "cles_du_compte", lambda i: [])
+    monkeypatch.setattr(db, "supprimer_cles_du_compte", lambda i: None)
     verrou.oublier()
     yield
     verrou.oublier()

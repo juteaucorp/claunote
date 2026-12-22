@@ -19,6 +19,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from claunote import jsonrapide
+from claunote.duel import DECOMPTE, EXPIRE_INVITATION, REVELATION
 
 jsonrapide.installer_psycopg()   # colonnes json/jsonb lues et écrites par orjson
 
@@ -1609,7 +1610,8 @@ def cles_acces():
 
 
 def cle_acces(cle_id: str):
-    with connect() as c:
+    """En propriétaire : se connecter à un autre compte que celui déjà ouvert dans ce navigateur trouve bien sa clé."""
+    with sans_compte(), connect() as c:
         return c.execute("SELECT * FROM cles_acces WHERE id = %s", (cle_id,)).fetchone()
 
 
@@ -1620,13 +1622,19 @@ def ajouter_cle(cle: dict, nom: str):
 
 
 def cle_utilisee(cle_id: str, compteur: int):
-    with connect() as c:
+    with sans_compte(), connect() as c:
         c.execute("UPDATE cles_acces SET compteur = %s, utilisee_le = now() WHERE id = %s", (compteur, cle_id))
 
 
-def supprimer_cle(cle_id: str):
+def supprimer_cle(cle_id: str, compte_id: int):
+    """Seulement une clé de ce compte, même pour un admin en « Tout voir »."""
     with connect() as c:
-        c.execute(_q("DELETE FROM cles_acces WHERE id = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (cle_id,))
+        c.execute("DELETE FROM cles_acces WHERE id = %s AND compte_id = %s", (cle_id, compte_id))
+
+
+def supprimer_cles_du_compte(compte_id: int):
+    with sans_compte(), connect() as c:
+        c.execute("DELETE FROM cles_acces WHERE compte_id = %s", (compte_id,))
 
 
 def cles_du_compte(compte_id: int):
@@ -3505,6 +3513,11 @@ def securite_journal(gravite: str | None = None, limite: int = 100, decalage: in
     return lignes, total
 
 
+# Types du journal comptés comme « échecs de connexion » (tuile de la page Sécurité)
+TYPES_ECHEC = ["connexion_echec", "faceid_echec", "code_echec", "code_2fa_echec", "code_admin_echec", "raccourci_echec",
+               "invitation_echec"]
+
+
 def securite_bilan() -> dict:
     """Comptes des dernières 24 h et 7 jours, par gravité, et dernière alerte."""
     with sans_compte(), connect() as c:
@@ -3512,11 +3525,10 @@ def securite_bilan() -> dict:
               count(*) FILTER (WHERE le > now() - interval '24 hours' AND gravite = 'alerte') AS alertes_24h,
               count(*) FILTER (WHERE le > now() - interval '24 hours' AND gravite = 'attention') AS attention_24h,
               count(*) FILTER (WHERE le > now() - interval '7 days' AND gravite = 'alerte') AS alertes_7j,
-              count(*) FILTER (WHERE le > now() - interval '7 days' AND type IN ('connexion_echec', 'code_echec',
-                                                                               'faceid_echec')) AS echecs_7j,
+              count(*) FILTER (WHERE le > now() - interval '7 days' AND type = ANY(%s)) AS echecs_7j,
               count(DISTINCT ip) FILTER (WHERE le > now() - interval '7 days' AND internet) AS ips_internet_7j,
               max(le) FILTER (WHERE gravite = 'alerte') AS derniere_alerte
-            FROM securite""").fetchone()
+            FROM securite""", (TYPES_ECHEC,)).fetchone()
     return dict(r)
 
 
@@ -3587,7 +3599,10 @@ def deconnecter_compte(compte_id: int):
 
 def fermer_compte(compte_id: int):
     """Supprimer un compte : il ne se connecte plus (sessions coupées, plus de notifications), ses données restent.
-    Elles ne partent qu'à la demande de la personne, par effacer_compte."""
+    Elles ne partent qu'à la demande de la personne, par supprimer_compte.
+    Contenu public : il reste public, donc lisible par les autres comptes. Pour le repasser en privé à la suppression,
+    c'est ici (colonne « public » de documents, notes, revisions, campagnes ; table matieres_publiques), avec le texte
+    comptes.PUBLIC_APRES_SUPPRESSION."""
     with sans_compte(), connect() as c:
         c.execute("UPDATE comptes SET actif = false, tout_voir = false, generation = generation + 1, "
                   "supprime_le = COALESCE(supprime_le, now()) WHERE id = %s", (compte_id,))
@@ -3619,9 +3634,10 @@ def supprimer_compte(compte_id: int):
 
 
 def nb_admins_actifs(sauf: int | None = None) -> int:
+    """Admins sur qui compter : actifs et sans fin d'accès (un admin temporaire ne sera plus là le jour venu)."""
     with sans_compte(), connect() as c:
-        return c.execute("SELECT count(*) AS n FROM comptes WHERE role = 'admin' AND actif AND id IS DISTINCT FROM %s",
-                         (sauf,)).fetchone()["n"]
+        return c.execute("SELECT count(*) AS n FROM comptes WHERE role = 'admin' AND actif AND expire_le IS NULL "
+                         "AND id IS DISTINCT FROM %s", (sauf,)).fetchone()["n"]
 
 
 def creer_invitation(empreinte: str, genre: str, expire_le, role: str = "invite", droits: list[str] | None = None,
@@ -4468,18 +4484,24 @@ def duel(duel_id: int, compte_id: int):
                          (duel_id, compte_id)).fetchone()
 
 
-def duels_du_compte(compte_id: int, limite: int = 30):
+def duels_du_compte(compte_id: int, limite: int | None = 30):
     with sans_compte(), connect() as c:
         return c.execute(_q("{_DUEL} WHERE %s IN (d.createur_id, d.adversaire_id) ORDER BY d.cree_le DESC, d.id DESC "
                             "LIMIT %s", _DUEL=sql.SQL(_DUEL)), (compte_id, limite)).fetchall()
 
 
 def nb_duels_a_jouer(compte_id: int) -> int:
-    """Défis reçus pas encore acceptés, et duels prêts ou en cours (pastille, carte sur Réviser)."""
+    """Défis reçus pas encore acceptés, et duels prêts ou en cours (pastille, carte sur Réviser). Le statut ne change
+    que quand quelqu'un ouvre le duel : un défi périmé ou un duel dont le temps est écoulé ne compte pas."""
     with sans_compte(), connect() as c:
-        return c.execute("SELECT count(*) AS n FROM duels WHERE (adversaire_id = %s AND statut = 'invite') "
-                         "OR (%s IN (createur_id, adversaire_id) AND statut IN ('pret', 'en_cours'))",
-                         (compte_id, compte_id)).fetchone()["n"]
+        return c.execute(
+            """SELECT count(*) AS n FROM duels
+               WHERE (((adversaire_id = %(k)s AND statut = 'invite') OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'pret'))
+                      AND cree_le > now() - make_interval(secs => %(expire)s))
+                  OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'en_cours'
+                      AND debut_ms + 1000 * (%(decompte)s + jsonb_array_length(questions) * (duree + %(revelation)s))::bigint
+                          > extract(epoch FROM now()) * 1000)""",
+            {"k": compte_id, "expire": EXPIRE_INVITATION, "decompte": DECOMPTE, "revelation": REVELATION}).fetchone()["n"]
 
 
 def changer_statut_duel(duel_id: int, avant: tuple[str, ...], apres: str, debut_ms: int | None = None) -> bool:

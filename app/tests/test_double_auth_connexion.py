@@ -8,9 +8,11 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from claunote import auth, db, main, securite, verrou
-from tests.test_comptes import MDP, _creer, _inviter
+from claunote import auth, db, main, reglages, securite, verrou
+from tests.test_comptes import MDP, _creer, _inviter, _jeton
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
+
+VRAI_DECHIFFRER = reglages.dechiffrer   # avant le faux chiffrement ci-dessous
 
 
 @pytest.fixture(autouse=True)
@@ -163,3 +165,33 @@ def test_commande_vm_pour_tous_les_comptes(client, faux_comptes, monkeypatch, a2
     _creer(_inviter(client))
     _activer(2)
     assert "retirée" in totp.main(["camille"]) and not verrou.etat(2)
+
+
+@pytest.mark.parametrize("role", ["invite", "admin"])
+def test_lien_de_nouveau_mot_de_passe_demande_aussi_le_code(client, faux_comptes, a2f, role):
+    """Le lien remplace le mot de passe, pas le téléphone : pas de session avant le code."""
+    _creer(_inviter(client))
+    faux_comptes.comptes[2].update(role=role, totp_obligatoire=True)
+    secret = _activer(2)
+    jeton = _jeton(client.post("/comptes/2/mot-de-passe").text)
+    c = TestClient(main.app)
+    nouveau = "encore-un-mdp-solide-42"
+    r = c.post("/invitation", data={"jeton": jeton, "mot_de_passe": nouveau, "confirmation": nouveau}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/connexion/code") and auth.COOKIE not in c.cookies
+    assert c.get("/bibliotheque", follow_redirects=False).headers["location"].startswith("/connexion")
+    assert c.post("/connexion/code", data={"totp": _code(secret)}, follow_redirects=False).status_code == 303
+    assert c.get("/bibliotheque").status_code == 200
+
+
+def test_cle_de_chiffrement_changee(anonyme, faux_comptes, monkeypatch, a2f):
+    """Vrai chiffrement, puis clé perdue : le code calculable sans le téléphone est refusé, avec la marche à suivre."""
+    from cryptography.fernet import Fernet
+    cle = [Fernet(Fernet.generate_key())]
+    monkeypatch.setattr(reglages, "_fernet", lambda: cle[0])
+    monkeypatch.setattr(reglages, "chiffrer", lambda t: cle[0].encrypt(t.encode()).decode())
+    monkeypatch.setattr(reglages, "dechiffrer", VRAI_DECHIFFRER)
+    _activer(1)
+    cle[0] = Fernet(Fernet.generate_key())
+    c, _ = _connexion()
+    r = c.post("/connexion/code", data={"totp": _code("")}, follow_redirects=False)
+    assert r.status_code == 400 and verrou.COMMANDE in r.text and auth.COOKIE not in c.cookies

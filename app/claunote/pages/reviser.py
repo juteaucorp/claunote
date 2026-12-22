@@ -1174,6 +1174,10 @@ def page_duels(request: Request, quiz: int | None = None):
     db.expirer_duels(duel.EXPIRE_INVITATION)
     lignes = db.duels_du_compte(moi_["id"])
     for d in lignes:
+        if d["statut"] == "en_cours" and duel.phase(d, _maintenant_ms())["etape"] == "fini":
+            d["statut"] = "fini"   # temps écoulé, personne ne l'a rouvert : plus « À jouer »
+            if not apercu_en_cours():
+                db.changer_statut_duel(d["id"], ("en_cours",), "fini")
         if d["statut"] == "fini":
             s = duel.scores(d, d["debut_ms"] + 10**12)
             d["mes_points"], d["ses_points"] = s[moi_["id"]]["points"], s[duel.adversaire_de(d, moi_["id"])]["points"]

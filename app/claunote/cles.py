@@ -9,6 +9,7 @@ CLAUNOTE_HOTE=claunote.10.8.0.5.sslip.io (sslip.io renvoie l'IP écrite dans le 
 """
 import ipaddress
 import json
+import re
 import secrets
 import threading
 import time
@@ -19,7 +20,8 @@ from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyC
                                       ResidentKeyRequirement, UserVerificationRequirement)
 
 DUREE_DEFI = 300        # secondes pour répondre au défi
-_defis: dict[str, tuple[bytes, float]] = {}   # jeton du cookie → (défi, expiration) ; un seul processus web
+# jeton du cookie → (défi, expiration, compte qui ajoute une clé, ou None pour une connexion) ; un seul processus web
+_defis: dict[str, tuple[bytes, float, int | None]] = {}
 
 
 class CleRefusee(Exception):
@@ -59,28 +61,29 @@ DEFIS_MAX = 2000   # défis en attente au plus (les plus vieux tombent d'abord)
 _verrou_defis = threading.Lock()   # les pages tournent dans plusieurs fils : jamais deux qui parcourent et retirent
 
 
-def _nouveau_defi() -> tuple[str, bytes]:
+def _nouveau_defi(ajout_pour: int | None = None) -> tuple[str, bytes]:
     maintenant = time.time()
     jeton, defi = secrets.token_urlsafe(24), secrets.token_bytes(32)
     with _verrou_defis:
-        for perime in [j for j, (_, fin) in _defis.items() if fin < maintenant]:
+        for perime in [j for j, (_, fin, _) in _defis.items() if fin < maintenant]:
             _defis.pop(perime, None)
         while len(_defis) >= DEFIS_MAX:   # page ouverte sans connexion : pas de mémoire qui grossit sans fin
             _defis.pop(next(iter(_defis)), None)
-        _defis[jeton] = (defi, maintenant + DUREE_DEFI)
+        _defis[jeton] = (defi, maintenant + DUREE_DEFI, ajout_pour)
     return jeton, defi
 
 
-def _defi(jeton: str | None) -> bytes:
-    defi, fin = _defis.pop(jeton or "", (None, 0))
-    if defi is None or fin < time.time():
+def _defi(jeton: str | None, ajout_pour: int | None = None) -> bytes:
+    """Un défi de connexion (page publique) ne sert pas à ajouter une clé : le mot de passe retapé serait contourné."""
+    defi, fin, pour = _defis.pop(jeton or "", (None, 0, None))
+    if defi is None or fin < time.time() or pour != ajout_pour:
         raise CleRefusee("défi expiré : recommence")
     return defi
 
 
-def options_inscription(host: str, utilisateur: str, existantes: list[str]) -> tuple[str, str]:
+def options_inscription(host: str, utilisateur: str, existantes: list[str], compte_id: int) -> tuple[str, str]:
     """(jeton du défi, options JSON pour navigator.credentials.create)."""
-    jeton, defi = _nouveau_defi()
+    jeton, defi = _nouveau_defi(compte_id)
     options = webauthn.generate_registration_options(
         rp_id=hote(host), rp_name="Claunote", user_name=utilisateur, user_display_name=utilisateur,
         user_id=utilisateur.encode(), challenge=defi,
@@ -91,11 +94,11 @@ def options_inscription(host: str, utilisateur: str, existantes: list[str]) -> t
     return jeton, webauthn.options_to_json(options)
 
 
-def verifier_inscription(jeton: str | None, reponse: dict, host: str, origine: str) -> dict:
+def verifier_inscription(jeton: str | None, reponse: dict, host: str, origine: str, compte_id: int) -> dict:
     """Vérifie la clé créée par l'appareil ; renvoie ce qu'il faut garder en base."""
     try:
         v = webauthn.verify_registration_response(
-            credential=reponse, expected_challenge=_defi(jeton), expected_rp_id=hote(host),
+            credential=reponse, expected_challenge=_defi(jeton, compte_id), expected_rp_id=hote(host),
             expected_origin=origine, require_user_verification=True)
     except CleRefusee:
         raise
@@ -114,8 +117,18 @@ def options_connexion(host: str, permises: list[str] | None = None) -> tuple[str
     return jeton, webauthn.options_to_json(options)
 
 
+def reponse(corps: dict) -> dict:
+    """La réponse de l'appareil dans le corps reçu ; n'importe quoi d'autre qu'un objet est refusé (pages publiques)."""
+    cle = corps.get("cle") or {}
+    if not isinstance(cle, dict):
+        raise CleRefusee("réponse de l'appareil illisible")
+    return cle
+
+
 def identifiant(reponse: dict) -> str:
-    return str(reponse.get("id") or "")
+    """Identifiant de la clé (base64url) ; tout autre caractère : aucune clé (un octet nul ferait échouer la base)."""
+    ident = str(reponse.get("id") or "")
+    return ident if re.fullmatch(r"[A-Za-z0-9_=-]+", ident) else ""
 
 
 def verifier_connexion(jeton: str | None, reponse: dict, cle: dict, host: str, origine: str) -> int:

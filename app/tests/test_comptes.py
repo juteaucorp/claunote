@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from claunote import comptes, connexions, db, disque, main
+from claunote import auth, comptes, connexions, db, disque, main
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
 from claunote.pages import administration as pages_administration
 
@@ -503,3 +503,45 @@ def test_ranger_ses_matieres_ignore_tout_voir():
     assert "/organiser/reorganiser" in adresses and "/organiser/formation" in adresses
     admin = {"role": "admin", "tout_voir": True}
     assert [a for a in sorted(adresses) if comptes.tout_voir(admin, a)] == []
+def test_fin_d_acces_ne_ferme_pas_le_dernier_admin_dehors(client, faux_comptes):
+    for jour in ("2020-01-01", "2099-01-01"):   # tout de suite, ou le jour venu
+        r = client.post("/comptes/1/acces", data={"actif": "1", "expire_le": jour})
+        assert r.status_code == 400 and "sans fin d&#39;accès" in r.text and not db.compte(1)["expire_le"]
+    # Un autre admin : oui, tant qu'il en reste un sans date ; lui ne peut plus enlever l'admin d'origine
+    i = faux_comptes.creer_compte("dominique", auth.hacher(MDP), "admin", [])
+    faux_comptes.comptes[i]["conditions_version"] = comptes.CONDITIONS_VERSION
+    client.post(f"/comptes/{i}/acces", data={"actif": "1", "expire_le": "2099-01-01"})
+    assert db.compte(i)["expire_le"] and db.nb_admins_actifs(sauf=1) == 0
+    autre = TestClient(main.app)
+    autre.post("/connexion", data={"utilisateur": "dominique", "mot_de_passe": MDP})
+    assert autre.post("/comptes/1/acces", data={"actif": ""}).status_code == 400 and db.compte(1)["actif"]
+    assert autre.post("/comptes/1/acces", data={"actif": "1", "expire_le": "2098-01-01"}).status_code == 400
+    # Sa propre fiche s'enregistre toujours : sa date ne change pas
+    r = autre.post(f"/comptes/{i}/modifier", data={"role": "admin", "actif": "1", "nom": "Dom", "expire_le": "2099-01-01"},
+                   follow_redirects=False)
+    assert r.status_code == 303 and db.compte(i)["nom"] == "Dom"
+
+
+def test_fiche_d_un_admin_garde_ses_droits_d_invite(client, faux_comptes):
+    i = faux_comptes.creer_compte("dominique", auth.hacher(MDP), "admin", ["bibliotheque", "reviser", "claude"])
+    client.post(f"/comptes/{i}/modifier", data={"role": "admin", "actif": "1", "nom": "Dom"})
+    client.post(f"/comptes/{i}/modifier", data={"role": "invite", "actif": "1", "nom": "Dom"})
+    assert db.compte(i)["role"] == "invite" and db.compte(i)["droits"] == ["bibliotheque", "reviser", "claude"]
+
+
+def test_longueur_du_mot_de_passe_annoncee(client):
+    page = client.get("/compte").text
+    assert f"({comptes.MDP_MIN} caractères minimum)" in page and page.count(f'minlength="{comptes.MDP_MIN}"') == 2
+
+
+def test_textes_sur_un_compte_supprime(client, monkeypatch):
+    """Supprimé : données gardées, contenu public lisible ; effacé sur demande, fichiers compris (db.supprimer_compte)."""
+    _creer(_inviter(client))
+    assert comptes.PUBLIC_APRES_SUPPRESSION in client.get("/comptes/2").text
+    client.post("/comptes/2/supprimer", data={"confirmation": "camille"})
+    for chemin in ("/tes-donnees", "/comptes"):
+        page = client.get(chemin).text
+        assert comptes.PUBLIC_APRES_SUPPRESSION in page and "corbeille" in page and "copie de sauvegarde sur kDrive" not in page
+    assert "part avec lui" not in client.get("/tes-donnees").text
+    monkeypatch.setenv("STOCKAGE", "les_deux")                 # la copie sur kDrive, elle, n'est jamais effacée
+    assert all("copie de sauvegarde sur kDrive" in client.get(c).text for c in ("/tes-donnees", "/comptes"))
