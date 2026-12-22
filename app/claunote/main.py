@@ -1,41 +1,32 @@
-import base64
 import contextvars
 from contextlib import nullcontext
 import hashlib
-import hmac
 import datetime as dt
 import html
 import json
 import mimetypes
 import re
 import os
-import random
 import tempfile
 import unicodedata
-import threading
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import markdown
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.background import BackgroundTask
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
-from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
-from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
-                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
-                      ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
-                      stockage_local, tags, turnstile, verrou, version)
-from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
+from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, mesure, sante, agent, apercu, apparence, appareils, auth, carte_mentale, cles, cloudflare, comptes, connexions, db, demandes_ia, disque, formules, hors_ligne, importation, installation, kdrive_seul, local, maj, matieres, modeles, notes, notifications, pronote, profil, reglages, revision, schemas, securite, stockage_local, turnstile, verrou)
+from claunote.agent import NIVEAUX
 from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible, ou_disparu
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
 

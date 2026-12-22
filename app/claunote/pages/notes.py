@@ -11,11 +11,11 @@ from fastapi import File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from starlette.concurrency import run_in_threadpool
-from claunote import cles, collage, comptes, configs, db, lecture, notes, pdf, pronote, supprimes
+from claunote import collage, comptes, configs, db, notes, pdf, pronote, supprimes
 from claunote.agent import NIVEAUX
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
-from claunote.main import (EXTRAIT_MAX, NOTES_PAR_GROUPE, _fait, _heure_fr, _instant, _rang_niveau, _suite_sure, _visibilite, apercu_en_cours, app, matiere_lisible, moi, quand, rendu_note, templates)
+from claunote.main import (EXTRAIT_MAX, NOTES_PAR_GROUPE, _fait, _heure_fr, _instant, _rang_niveau, _suite_sure, _visibilite, apercu_en_cours, app, matiere_lisible, moi, rendu_note, templates)
 
 
 def _matieres_note() -> list[dict]:

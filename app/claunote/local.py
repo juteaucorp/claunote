@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 
 from claunote import agent, cursus, db, formations, lecture, ocr, ressources
-from claunote.agent import (NIVEAUX, SEUIL_CONFIANCE, TYPES, Analyse, ClaudeIndisponible, ErreurAgent, Interrompu,
+from claunote.agent import (SEUIL_CONFIANCE, TYPES, Analyse, ClaudeIndisponible, ErreurAgent, Interrompu,
                             LimiteAtteinte)
 
 OLLAMA_URL = (os.environ.get("OLLAMA_URL") or "http://ollama:11434").rstrip("/")

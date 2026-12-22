@@ -537,7 +537,7 @@ def test_longueur_du_mot_de_passe_annoncee(client):
 
 
 def test_textes_sur_un_compte_supprime(client, monkeypatch):
-    """Supprimé : données gardées, contenu public lisible ; effacé sur demande, fichiers compris (db.supprimer_compte)."""
+    """Supprimé : données gardées, contenu public redevenu privé ; effacé sur demande, fichiers compris (db.supprimer_compte)."""
     _creer(_inviter(client))
     assert comptes.PUBLIC_APRES_SUPPRESSION in client.get("/comptes/2").text
     client.post("/comptes/2/supprimer", data={"confirmation": "camille"})

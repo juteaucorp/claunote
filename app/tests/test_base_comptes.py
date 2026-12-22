@@ -545,11 +545,13 @@ def test_tout_voir_ne_retire_pas_la_cle_d_un_autre(base):
     with db.pour_compte(invite):
         db.ajouter_cle({"id": "k2", "cle_publique": b"x", "compteur": 0, "rp_id": "h"}, "iPhone")
     with db.pour_compte(1, tout_voir=True):
-        db.supprimer_cle("k2")
+        db.supprimer_cle("k2", 1)
     assert len(db.cles_du_compte(invite)) == 1
     with db.pour_compte(invite):
-        db.supprimer_cle("k2")
+        db.supprimer_cle("k2", invite)
     assert db.cles_du_compte(invite) == []
+
+
 def test_noms_de_matieres_gardes_par_compte(base):
     """La liste gardée une minute par le site est celle du compte, jamais celle du visiteur d'avant."""
     from claunote import main
@@ -666,3 +668,25 @@ def test_bilan_compte_tous_les_echecs_de_connexion(base):
         for t in [*db.TYPES_ECHEC, "restauration_echec", "connexion_ok"]:
             c.execute("INSERT INTO securite (type, gravite) VALUES (%s, 'attention')", (t,))
     assert db.securite_bilan()["echecs_7j"] == len(db.TYPES_ECHEC)
+
+
+def test_compte_supprime_son_contenu_public_redevient_prive(base):
+    invite, autre = (db.creer_compte(n, "h", "invite", []) for n in ("camille", "dominique"))
+    publics = {}
+    for k in (invite, autre):
+        with db.pour_compte(k):
+            publics[k] = [db.creer(100 + k, "a.pdf"), db.creer(200 + k, "b.pdf")]
+            db.maj(publics[k][0], statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+            db.maj(publics[k][1], statut="classe", niveau="BTS2", matiere="Réseaux", titre="OSPF")   # public par sa matière
+            db.rendre_matiere("BTS2", "Réseaux", True)
+            db.creer_note("Trunk", "x", "BTS2", "Réseaux")
+            db.creer_revision("fiche", "VLAN", [])
+    with db.connect() as c:
+        c.execute("UPDATE notes SET public = true; UPDATE revisions SET public = true; UPDATE documents SET public = true WHERE nom = 'a.pdf'")
+
+    db.fermer_compte(invite)
+    with db.connect() as c:
+        for t in ("documents", "notes", "revisions"):
+            assert {x["compte_id"] for x in c.execute(f"SELECT compte_id FROM {t} WHERE public").fetchall()} == {autre}, t  # noqa: S608
+        assert [x["compte_id"] for x in c.execute("SELECT compte_id FROM matieres_publiques").fetchall()] == [autre]
+        assert c.execute("SELECT count(*) AS n FROM documents WHERE compte_id = %s", (invite,)).fetchone()["n"] == 2

@@ -4,6 +4,7 @@ import datetime as dt
 
 import pytest
 
+from claunote import index, pdf
 from claunote import auth, comptes, db, main, notes, supprimes
 from tests.test_site import DOC, anonyme, client  # noqa: F401  (fixtures du site)
 from claunote.pages import reviser as pages_reviser
@@ -266,7 +267,7 @@ def test_recherche_du_site_et_chat(client, carnet, monkeypatch):
     # Chat : la note en tête des passages, son repère mène à la note
     monkeypatch.setattr(db, "chercher_passages", lambda *a, **k: [])
     monkeypatch.setattr(db, "cours_pour_question", lambda *a, **k: [])
-    monkeypatch.setattr(main.index, "vecteur_question", lambda q: None)
+    monkeypatch.setattr(index, "vecteur_question", lambda q: None)
     jeton = main._moi.set({"id": 1, "role": "admin"})
     try:
         passages = pages_reviser._passages("trunk ?", {"niveau": None, "matiere": None})
@@ -522,7 +523,7 @@ def test_dupliquer_une_note(client, carnet):
 def test_note_en_pdf(client, carnet, monkeypatch):
     i = carnet.creer("VLAN natif", "## Rappels\n- trunk")["id"]
     vues = []
-    monkeypatch.setattr(main.pdf, "note_pdf", lambda n: vues.append(n["contenu"]) or b"%PDF-1.7")
+    monkeypatch.setattr(pdf, "note_pdf", lambda n: vues.append(n["contenu"]) or b"%PDF-1.7")
     r = client.get(f"/notes/{i}/pdf")
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and vues == ["## Rappels\n- trunk"]
     assert "VLAN%20natif.pdf" in r.headers["content-disposition"]
@@ -531,7 +532,7 @@ def test_note_en_pdf(client, carnet, monkeypatch):
 def test_pdf_d_une_note_vraiment_fabrique():
     pytest.importorskip("weasyprint")
     try:
-        contenu = main.pdf.note_pdf({"titre": "VLAN", "contenu": "## Rappels\n\n| a | b |\n| - | - |\n| 1 | 2 |",
+        contenu = pdf.note_pdf({"titre": "VLAN", "contenu": "## Rappels\n\n| a | b |\n| - | - |\n| 1 | 2 |",
                                      "matiere": "Réseaux", "niveau": "BTS2"})
     except OSError:
         pytest.skip("bibliothèques de WeasyPrint absentes")

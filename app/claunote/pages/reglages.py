@@ -10,7 +10,7 @@ from urllib.parse import quote, urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-from claunote import appareils, apparence, auth, comptes, cursus, db, demandes_ia, disque, emploi_du_temps, erreurs, export, fonctions, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
+from claunote import appareils, apparence, auth, comptes, cursus, db, demandes_ia, disque, emploi_du_temps, export, fonctions, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
 from claunote.kdrive import KDrive
 
 from claunote.main import (_contexte_compte, _cookie_session, _duree_min, _echec_code, _fait, _noter_reglage, _page_installation, _refus_apercu, _sans_erreur, adresse_https, apercu_en_cours, app, bandeau_service, etat_service, moi, templates)

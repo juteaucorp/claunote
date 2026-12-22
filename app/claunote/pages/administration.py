@@ -12,7 +12,7 @@ from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
-from claunote import apercu, appareils, auth, cloudflare, comptes, cursus, db, demandes_ia, disque, erreurs, fonctions, installation, kdrive_seul, local, main, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, resultats, sante, securite, stockage_local, turnstile, verrou
+from claunote import apercu, appareils, auth, cloudflare, comptes, cursus, db, demandes_ia, disque, erreurs, fonctions, installation, kdrive_seul, local, main, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, sante, securite, stockage_local, turnstile, verrou
 from claunote.kdrive import KDrive
 
 from claunote.main import (_appliquer_reglages, _cle_sessions, _cookie_session, _heure_fr, _https, _instant, _navigation_interne, _noter_reglage, _origine, _page_installation, _premiere_page, _refus_apercu, _retour_comptes, _sans_erreur, _suite_sure, apercu_en_cours, app, etat_service, moi, templates)

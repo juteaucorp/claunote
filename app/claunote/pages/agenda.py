@@ -6,7 +6,7 @@ import datetime as dt
 from urllib.parse import urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from claunote import comptes, db, emploi_du_temps, ical, matieres, pronote, resultats
+from claunote import comptes, db, emploi_du_temps, ical, pronote, resultats
 
 from claunote.main import (_sans_erreur, app, matiere_lisible, moi, templates)
 

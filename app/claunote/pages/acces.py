@@ -19,7 +19,7 @@ from starlette.datastructures import UploadFile as FichierRecu
 from claunote import apercu, appareils, auth, cles, comptes, db, journee, raccourci, reglages, securite, turnstile, verrou
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
-from claunote.main import (EXTRAIT_MAX, GROS_FICHIER, _appareil_valable, _cle_sessions, _contexte_compte, _cookie_session, _echec_code, _envoyer_inbox, _https, _moi, _origine, _page_verrou, _refus_verrou, _retour_comptes, _suite_sure, adresse_https, apercu_en_cours, app, matiere_lisible, moi, quand, templates)
+from claunote.main import (EXTRAIT_MAX, GROS_FICHIER, _appareil_valable, _cle_sessions, _contexte_compte, _cookie_session, _echec_code, _envoyer_inbox, _https, _moi, _origine, _page_verrou, _refus_verrou, _retour_comptes, _suite_sure, adresse_https, apercu_en_cours, app, matiere_lisible, moi, templates)
 
 
 def _longueur_annoncee(request: Request) -> int:

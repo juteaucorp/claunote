@@ -653,7 +653,7 @@ def test_confirmation_maison_et_annuler(site, navigateur, ecran):
     assert feuille.is_visible() and "Supprimer ce test ?" in feuille.inner_text() and "30 jours" in feuille.inner_text()
     assert page.evaluate("document.activeElement.textContent") == "Annuler"   # jamais l'action qui détruit par défaut
     page.click("dialog.confirmation .confirmation-garder")
-    page.wait_for_timeout(250)
+    page.locator("dialog.confirmation").wait_for(state="detached")
     assert page.evaluate("window.parti || 0") == 0 and page.locator("dialog.confirmation").count() == 0
     page.click("#b-test")
     page.click("dialog.confirmation .danger-plein")

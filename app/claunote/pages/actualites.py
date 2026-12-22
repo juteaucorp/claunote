@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from claunote import actualites, apparence, article_complet, comptes, cve, db, incidents, notifications, pronote, securite
 
-from claunote.main import (_entier_ou_rien, _navigation_interne, accueil, app, moi, rendu_markdown, templates)
+from claunote.main import (_entier_ou_rien, _navigation_interne, app, moi, rendu_markdown, templates)
 
 
 # --- Actualités (flux RSS, sujets suivis) ----------------------------------------

@@ -3611,14 +3611,16 @@ def deconnecter_compte(compte_id: int):
 def fermer_compte(compte_id: int):
     """Supprimer un compte : il ne se connecte plus (sessions coupées, plus de notifications), ses données restent.
     Elles ne partent qu'à la demande de la personne, par supprimer_compte.
-    Contenu public : il reste public, donc lisible par les autres comptes. Pour le repasser en privé à la suppression,
-    c'est ici (colonne « public » de documents, notes, revisions, campagnes ; table matieres_publiques), avec le texte
-    comptes.PUBLIC_APRES_SUPPRESSION."""
+    Ce qu'il avait rendu public redevient privé (choix d'Anto, dit par comptes.PUBLIC_APRES_SUPPRESSION) : un compte
+    rétabli ne le republie pas tout seul."""
     with sans_compte(), connect() as c:
         c.execute("UPDATE comptes SET actif = false, tout_voir = false, generation = generation + 1, "
                   "supprime_le = COALESCE(supprime_le, now()) WHERE id = %s", (compte_id,))
         c.execute("DELETE FROM abonnements_push WHERE compte_id = %s", (compte_id,))
         c.execute("DELETE FROM invitations WHERE compte_id = %s AND utilise_le IS NULL", (compte_id,))
+        for table in ("documents", "notes", "revisions", "campagnes"):
+            c.execute(_q("UPDATE {t} SET public = false WHERE compte_id = %s AND public", t=sql.Identifier(table)), (compte_id,))
+        c.execute("DELETE FROM matieres_publiques WHERE compte_id = %s", (compte_id,))
 
 
 def supprimer_compte(compte_id: int):
@@ -5087,6 +5089,13 @@ def page_statut_noter(service: str, pages: list):
         c.execute("""INSERT INTO pages_statut (service, pages) VALUES (%s, %s)
                      ON CONFLICT (service) DO UPDATE SET pages = excluded.pages, cherche_le = now()""",
                   (service, Jsonb(pages)))
+
+
+def incidents_nettoyer(jours: int = 90) -> int:
+    """Worker, toutes les heures : les incidents clos depuis plus de `jours` jours partent."""
+    with sans_compte(), connect() as c:
+        return c.execute("DELETE FROM incidents WHERE statut = 'clos' AND clos_le < now() - make_interval(days => %s)",
+                         (jours,)).rowcount
 
 
 # --- Fiches des failles (cve.py) : table commune, hors règles de ligne --------------------

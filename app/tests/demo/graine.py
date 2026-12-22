@@ -15,6 +15,7 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
 from claunote import appareils, auth, comptes, db
+from claunote.stockage_local import Local
 
 GRAINE = 20261222
 MOT_DE_PASSE = "papillon-orange-42"
@@ -30,7 +31,11 @@ VOLUMES = {"documents": 600, "revisions": 160, "notes": 220, "articles": 6000, "
 
 def verifier(url: str):
     """Refuse une base dont le nom n'annonce pas qu'elle est jetable : …_demo ou …_test (…_gw0 : pytest-xdist)."""
-    nom = conninfo_to_dict(url).get("dbname") or ""   # comme PostgreSQL le lira (« ?dbname= » compris)
+    infos = conninfo_to_dict(url)   # comme PostgreSQL le lira (« ?dbname= » et « ?host= » compris)
+    nom = infos.get("dbname") or ""
+    for hote in f"{infos.get('host') or ''},{infos.get('hostaddr') or ''}".split(","):
+        if hote not in ("", "localhost", "::1") and not hote.startswith(("127.", "/")):
+            raise SystemExit(f"Base sur « {hote} » refusée : la démonstration efface tout, seulement sur cette machine.")
     if not re.fullmatch(r".+_(demo|test)\d*(_gw\d+)?", nom):
         raise SystemExit(f"Base « {nom} » refusée : la démonstration efface tout, son nom doit finir par _demo ou _test.")
 
@@ -44,6 +49,10 @@ def vider(url: str):
         c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     db._etat["le"] = 0
     db.init()
+
+
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 
 
 def _texte(h: random.Random, n: int) -> str:
@@ -77,6 +86,11 @@ def _comptes() -> dict[str, int]:
     return ids
 
 
+def _fichier(dossier_id: int, nom: str) -> int:
+    """Un vrai fichier sur la VM (STOCKAGE=local) : les pages qui l'ouvrent répondent comme en vrai."""
+    return Local.from_env().upload(dossier_id, nom, PDF)["id"]
+
+
 def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant: dt.datetime):
     """Un élément de chaque sorte pour ce compte : campagne, chat, duel, note avec son historique, corbeille…"""
     def creer(requete: str, *valeurs) -> int:
@@ -108,7 +122,7 @@ def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant
                                                                    "source": "D1"}]}), Jsonb({}), qui)
     c.execute("INSERT INTO cles_acces (id, cle_publique, rp_id, compte_id) VALUES (%s, '', 'localhost', %s)", (f"cle-demo-{qui}", qui))
     c.execute("""INSERT INTO import_fichiers (kdrive_id, lot, chemin, nom, categorie, decision, compte_id)
-                 VALUES (%s, %s, 'a/cours.pdf', 'cours.pdf', 'document', 'analyser', %s)""", (900000 + qui, f"lot-{qui}", qui))
+                 VALUES (%s, %s, 'a/cours.pdf', 'cours.pdf', 'document', 'analyser', %s)""", (_fichier(Local.from_env().racines()[1], f"a-trier-{qui}.pdf"), f"lot-{qui}", qui))
 
 
 def semer(echelle: float = 1.0) -> dict[str, int]:
@@ -117,6 +131,7 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
     maintenant = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     n = {k: max(8, int(v * echelle)) for k, v in VOLUMES.items()}
     ids = _comptes()
+    inbox = Local.from_env().racines()[1]
     # Moitié des contenus à l'admin, le reste aux deux comptes qui en créent
     auteurs = [ids["admin"]] * 5 + [ids["camille"]] * 4 + [ids["alix"]]
     with db.connect() as c:
@@ -129,7 +144,7 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
                 """INSERT INTO documents (kdrive_id, nom, statut, titre, niveau, matiere, type, chapitre, date_doc, resume,
                                           transcription, confiance, erreur, cree_le, compte_id, public, tags)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0.9, %s, %s, %s, %s, %s) RETURNING id""",
-                (1000 + i, f"scan-{i:04}.pdf", statut, f"{notion} : {_texte(h, 4)}", niveau, matiere,
+                (_fichier(inbox, f"scan-{i:04}.pdf"), f"scan-{i:04}.pdf", statut, f"{notion} : {_texte(h, 4)}", niveau, matiere,
                  h.choice(["Cours", "TP", "TD", "Devoir"]), notion, (maintenant - dt.timedelta(days=h.randrange(900))).date(),
                  _texte(h, 30), _texte(h, 500), "Lecture impossible" if statut == "erreur" else None,
                  maintenant - dt.timedelta(days=h.randrange(400)), qui, i % 6 == 0, [notion])).fetchone()["id"]

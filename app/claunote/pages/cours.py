@@ -11,7 +11,7 @@ from urllib.parse import quote, urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
-from claunote import agent, anki, apercu, comptes, db, kdrive_seul, main, notes, notions, pdf, question, rangement, recherche as recherche_globale, resultats, revision, tags
+from claunote import agent, anki, comptes, db, kdrive_seul, main, notes, notions, pdf, question, rangement, recherche as recherche_globale, revision, tags
 from claunote.agent import NIVEAUX, TYPES
 from claunote.kdrive import KDrive, ou_disparu
 

@@ -13,16 +13,31 @@ import tempfile
 from pathlib import Path
 
 # Tout ce qui n'est pas ici est retiré de l'environnement : aucun jeton réel ne peut suivre, même un nouveau
-GARDEES = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "DATABASE_URL", "PYTHONPATH", "VIRTUAL_ENV",
+GARDEES = ("PATH", "LANG", "LC_ALL", "TZ", "TMPDIR", "DATABASE_URL", "PYTHONPATH", "VIRTUAL_ENV",
            "PLAYWRIGHT_BROWSERS_PATH")
 
 
 def _sans_internet(evenement: str, arguments: tuple):
-    """Dernier filet : une connexion ailleurs que sur cette machine est refusée (flux RSS saisi à la main, webhook…)."""
-    if evenement == "socket.connect" and isinstance(arguments[1], tuple):
-        hote = str(arguments[1][0])
-        if hote not in ("localhost", "::1", "") and not hote.startswith("127."):
-            raise OSError(f"copie de démonstration : connexion à {hote} refusée")
+    """Dernier filet : rien ne part ailleurs que sur cette machine (flux RSS saisi à la main, webhook, recherche DNS…),
+    et le vrai Claude Code, s'il est installé ici, n'est jamais lancé."""
+    if evenement == "subprocess.Popen":
+        commande = arguments[1] if isinstance(arguments[1], (list, tuple)) else str(arguments[1]).split()
+        if any(os.path.basename(os.fsdecode(a)) == "claude" for a in (arguments[0] or "", *commande[:4])):
+            raise OSError("copie de démonstration : Claude n'est pas appelé")
+        return
+    if evenement in ("socket.connect", "socket.sendto") and isinstance(arguments[1], tuple):
+        hote = arguments[1][0]
+    elif evenement == "socket.getaddrinfo":
+        hote = arguments[0]
+    else:
+        return
+    if not sur_cette_machine(hote):
+        raise OSError(f"copie de démonstration : connexion à {hote} refusée")
+
+
+def sur_cette_machine(hote) -> bool:
+    hote = hote.decode() if isinstance(hote, bytes) else str(hote or "")
+    return hote in ("localhost", "::1", "") or hote.startswith(("127.", "/"))
 
 
 def preparer():
@@ -33,7 +48,7 @@ def preparer():
     dossier = Path(tempfile.gettempdir()) / "claunote-demo"
     for nom in ("cache", "fichiers/Inbox", "fichiers/Etudes", "maj"):
         (dossier / nom).mkdir(parents=True, exist_ok=True)
-    os.environ.update(CACHE_DIR=str(dossier / "cache"), FICHIERS_DIR=str(dossier / "fichiers"), STOCKAGE="local",
+    os.environ.update(HOME=str(dossier), CACHE_DIR=str(dossier / "cache"), FICHIERS_DIR=str(dossier / "fichiers"), STOCKAGE="local",
                       CLAUNOTE_CLE=str(dossier / "claunote.key"), CLAUNOTE_JETON_TUNNEL=str(dossier / "token"),
                       MAJ_DIR=str(dossier / "maj"), CLAUNOTE_SECRET="demonstration-seulement")
     sys.addaudithook(_sans_internet)

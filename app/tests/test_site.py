@@ -1,3 +1,5 @@
+import random
+import threading
 import base64
 import re
 from datetime import date
@@ -7,6 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from claunote import index, lecture, question
 from claunote import appareils, db, main, securite, supprimes
 from claunote.pages import acces as pages_acces
 from claunote.pages import reviser as pages_reviser
@@ -110,8 +113,8 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "tendances", lambda *a, **k: [])
     monkeypatch.setattr(db, "actualites_depuis", lambda depuis, limite=5: {"nouveaux": 0, "alertes": 0, "histoires": 0,
                                                                            "non_lus": 0, "a_la_une": []})
-    monkeypatch.setattr(main.lecture, "etat", lambda: {})                 # service lecture absent
-    monkeypatch.setattr(main.lecture, "classer", lambda *a, **k: None)
+    monkeypatch.setattr(lecture, "etat", lambda: {})                 # service lecture absent
+    monkeypatch.setattr(lecture, "classer", lambda *a, **k: None)
     monkeypatch.setattr(db, "pieces_jointes", lambda revision_id=None, campagne_id=None, contenu=False: [])
     monkeypatch.setattr(db, "ajouter_pieces", lambda f, revision_id=None, campagne_id=None:
                         appels.append(("pieces", [n for n, _ in f], revision_id, campagne_id)))
@@ -1408,7 +1411,7 @@ def chat(client, monkeypatch):
     monkeypatch.setattr(db, "chercher_passages", lambda q, v, niveau=None, matiere=None, limite=8, tags=None:
                         cherches.append((q, niveau, matiere)) or ([passage] if "vlan" in q else []))
     monkeypatch.setattr(db, "cours_pour_question", lambda *a, **k: [])
-    monkeypatch.setattr(main.index, "vecteur_question", lambda q: None)
+    monkeypatch.setattr(index, "vecteur_question", lambda q: None)
     monkeypatch.setattr(main.local, "disponible", lambda: "modèle local pas installé")
     monkeypatch.setattr(db, "noter_controle", lambda *a: client.appels.append(("controle",) + a))
 
@@ -1419,7 +1422,7 @@ def chat(client, monkeypatch):
         def start(self):
             self.target(*self.args)
 
-    monkeypatch.setattr(main.threading, "Thread", FilImmediat)
+    monkeypatch.setattr(threading, "Thread", FilImmediat)
     client.convs, client.msgs, client.cherches = convs, msgs, cherches
     return client
 
@@ -1445,7 +1448,7 @@ def test_demander_ia_dans_une_conversation(chat, monkeypatch):
                   brouillon=brouillon)
         return "Un trunk transporte plusieurs VLAN [D1].", {"D1": 1}, [], "sonnet", None
 
-    monkeypatch.setattr(main.question, "repondre_ia", repondre)
+    monkeypatch.setattr(question, "repondre_ia", repondre)
     r = chat.post("/demander", data={"question": "Et un trunk vlan ?", "mode": "ia", "conversation": 1},
                   headers={"HX-Request": "true"})
     assert r.status_code == 200  # fragment ajouté au fil
@@ -1459,7 +1462,7 @@ def test_demander_repli_sans_ia_si_limite(chat, monkeypatch):
     def limite(*a, **k):
         raise LimiteAtteinte("usage limit reached")
 
-    monkeypatch.setattr(main.question, "repondre_ia", limite)
+    monkeypatch.setattr(question, "repondre_ia", limite)
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     reponse = chat.msgs[2]
     assert reponse["role"] == "local" and reponse["statut"] == "pret" and "limite de ton forfait" in reponse["contenu"]
@@ -1467,7 +1470,7 @@ def test_demander_repli_sans_ia_si_limite(chat, monkeypatch):
 
 def test_demander_ia_en_pause_repond_sans_ia(chat, monkeypatch):
     patcher_site(monkeypatch, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     assert chat.msgs[2]["role"] == "local"
     assert "L'IA est en pause" in chat.get("/demander/1").text
@@ -1484,7 +1487,7 @@ def test_demander_reponse_en_attente_puis_prete(chat):
 
 def test_demander_a_l_ia_apres_reponse_locale(chat, monkeypatch):
     chat.post("/demander", data={"question": "vlan", "mode": "local"})
-    monkeypatch.setattr(main.question, "repondre_ia", lambda q, h, c, p="", a="", b=None: (f"IA : {q}", {}, [], "sonnet", None))
+    monkeypatch.setattr(question, "repondre_ia", lambda q, h, c, p="", a="", b=None: (f"IA : {q}", {}, [], "sonnet", None))
     r = chat.post("/demander/message/2/ia")
     assert "IA : vlan" in r.text and chat.msgs[3]["contenu"] == "vlan"
 
@@ -1580,14 +1583,14 @@ def test_actions_de_masse_sur_la_file(client, monkeypatch):
 
 def _local_pret(monkeypatch, reponse, confiance=0.9, aide=False):
     monkeypatch.setattr(main.local, "disponible", lambda: None)
-    monkeypatch.setattr(main.question, "repondre_local", lambda q, h, p, a="", portee="": {
+    monkeypatch.setattr(question, "repondre_local", lambda q, h, p, a="", portee="": {
         "reponse": reponse, "confiance": confiance, "aide": aide, "demande": "", "reperes": {"D1": 1}})
 
 
 def test_demander_local_d_abord_sur_de_lui(chat, monkeypatch):
     _local_pret(monkeypatch, "Un VLAN segmente un switch [D1].")
-    monkeypatch.setattr(main.random, "random", lambda: 0.99)  # pas de contrôle par échantillon
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
+    monkeypatch.setattr(random, "random", lambda: 0.99)  # pas de contrôle par échantillon
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     m = chat.msgs[2]
     assert m["modele"] == "local" and m["contenu"] == "Un VLAN segmente un switch [D1]." and "90%" in m["detail"]
@@ -1602,7 +1605,7 @@ def test_demander_local_doute_claude_verifie(chat, monkeypatch):
         vu["brouillon"] = brouillon
         return "C'est 802.1Q [D1].", {"D1": 1}, [], "sonnet", False
 
-    monkeypatch.setattr(main.question, "repondre_ia", repondre_ia)
+    monkeypatch.setattr(question, "repondre_ia", repondre_ia)
     chat.post("/demander", data={"question": "vlan norme", "mode": "ia"})
     m = chat.msgs[2]
     assert vu["brouillon"]["reponse"] == "Peut-être 802.11 ?" and m["contenu"] == "C'est 802.1Q [D1]."
@@ -1613,7 +1616,7 @@ def test_demander_local_doute_claude_verifie(chat, monkeypatch):
 def test_demander_claude_en_pause_le_local_repond(chat, monkeypatch):
     patcher_site(monkeypatch, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
     _local_pret(monkeypatch, "Je crois que oui.", confiance=0.5, aide=True)
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     m = chat.msgs[2]
     assert m["role"] == "ia" and m["modele"] == "local" and "n'est pas sûr de lui" in m["contenu"]
@@ -1622,8 +1625,8 @@ def test_demander_claude_en_pause_le_local_repond(chat, monkeypatch):
 def test_demander_reglage_claude_d_abord(chat, monkeypatch):
     _local_pret(monkeypatch, "réponse locale")
     monkeypatch.setattr(main.local, "reglages", lambda: {"mode": "auto", "relire": True, "pause": False})
-    monkeypatch.setattr(main.question, "repondre_local", lambda *a, **k: pytest.fail("pas de modèle local"))
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: ("Claude", {}, [], "sonnet", None))
+    monkeypatch.setattr(question, "repondre_local", lambda *a, **k: pytest.fail("pas de modèle local"))
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: ("Claude", {}, [], "sonnet", None))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     assert chat.msgs[2]["contenu"] == "Claude"
 

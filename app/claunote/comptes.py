@@ -46,7 +46,7 @@ DROITS_INVITE = ["bibliotheque", "deposer", "organiser", "reviser", "notes", "ag
 FORFAIT_INVITE = "demande"
 # Ce que devient le contenu public d'un compte supprimé, dit partout avec les mêmes mots (Tes données, Comptes, fiche).
 # À changer en même temps que le comportement : db.fermer_compte.
-PUBLIC_APRES_SUPPRESSION = "reste lisible par les autres comptes"
+PUBLIC_APRES_SUPPRESSION = "redevient privé : les autres comptes ne le voient plus"
 ROLES = {"admin": "Admin", "invite": "Invité"}
 DUREE_JETON = 15 * 60
 CONDITIONS_VERSION = "2026-11-17"    # à changer quand les conditions changent : chacun les accepte de nouveau

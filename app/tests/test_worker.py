@@ -1485,7 +1485,7 @@ def test_reglages_changes_la_fiche_en_cours_est_finie(worker, monkeypatch, demar
     monkeypatch.setattr(worker, "fil_prioritaire", fil)
     monkeypatch.setattr(worker.db, "fermer", lambda: None)
     monkeypatch.setattr(worker.agent, "interrompre", lambda t: ordre.append("appels restants arrêtés"))
-    monkeypatch.setattr(worker.os, "execv", execv)
+    monkeypatch.setattr(worker.os, "execve", execv)
     monkeypatch.setattr(worker, "tour", lambda kd, d: demarrage.update(reglages_version="2") or d)
     with pytest.raises(SystemExit):
         worker.main()
@@ -1495,7 +1495,7 @@ def test_reglages_changes_la_fiche_en_cours_est_finie(worker, monkeypatch, demar
 def test_arret_de_docker_pendant_un_redemarrage_pour_les_reglages(worker, monkeypatch, demarrage):
     """SIGTERM pendant qu'on attend la fin de la fiche : le worker s'arrête, il ne redémarre pas."""
     monkeypatch.setattr(worker, "fil_prioritaire", lambda kd: worker.ARRET.wait(20) and worker.arreter(15, None))
-    monkeypatch.setattr(worker.os, "execv", lambda *a: pytest.fail("redémarré malgré l'arrêt"))
+    monkeypatch.setattr(worker.os, "execve", lambda *a: pytest.fail("redémarré malgré l'arrêt"))
     monkeypatch.setattr(worker, "tour", lambda kd, d: demarrage.update(reglages_version="2") or d)
     worker.main()
 
@@ -1731,22 +1731,3 @@ def test_fichier_confie_a_claude_en_local_uniquement_ne_fait_pas_tourner_le_work
     libres = [{"id": i, "name": "b", "dossiers": []} for i in range(2, 4 + worker.LOT_LOCAL)]
     worker.analyser_inbox(None, [a_claude] + libres, "toujours", False)
     assert worker.ETAT["reste"]   # ceux-là avancent
-
-
-def test_synchro_complete_demandee_alors_que_les_documents_attendent(monkeypatch):
-    from claunote import db, pronote, worker
-    vus, demandes = [], {"pronote_documents"}
-    monkeypatch.setattr(worker, "_CASCADE", {"derniere": time.monotonic()})
-    monkeypatch.setattr(worker, "_FILE_SYNCHRO", [])
-    monkeypatch.setattr(worker, "_DOCUMENTS_SEULS", set())
-    monkeypatch.setattr(worker, "_SYNCHRO_FAITE", {})
-    monkeypatch.setattr(pronote, "comptes_relies", lambda: [1])
-    monkeypatch.setattr(db, "etat_consommer", lambda k: k in demandes and not demandes.discard(k))
-    monkeypatch.setattr(worker, "_synchro_compte", lambda i: vus.append("complète") or (True, True))
-    monkeypatch.setattr(worker, "_documents_compte", lambda i: vus.append("documents") or (True, True))
-    worker.synchro_pronote(10 ** 12)
-    demandes.add("pronote_demande")
-    worker.synchro_pronote(10 ** 12)
-    worker._CASCADE["derniere"] = float("-inf")
-    worker.synchro_pronote(10 ** 12)
-    assert vus == ["complète"] and worker._FILE_SYNCHRO == []

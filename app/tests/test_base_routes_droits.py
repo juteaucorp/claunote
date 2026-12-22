@@ -3,11 +3,14 @@
     chaque route ──► sans connexion : renvoyée à la connexion
                  ──► compte sans le droit : refusée, en lecture comme en écriture
                  ──► élément d'un autre compte : introuvable
+                 ──► listes et actions en masse : ni montrées, ni modifiées
                  ──► compte qui a le droit : jamais d'erreur 500
 
 Une nouvelle route est vérifiée d'office ; si elle est ouverte à tout compte connecté, l'ajouter à OUVERTES (et se
 demander si c'est voulu).
 """
+from pathlib import Path
+
 import pytest
 
 from claunote import appareils, comptes, db
@@ -26,6 +29,12 @@ COMMUNES = {"/actualites/incident/{incident_id}", "/actualites/incident/{inciden
 TABLES = {"documents": "id", "revisions": "id", "notes": "id", "articles": "id", "cartes": "id", "campagnes": "id",
           "conversations": "id", "messages": "id", "notes_versions": "id", "supprimes": "id", "souvenirs": "id", "flux": "id",
           "sujets": "id", "pieces_jointes": "id", "cles_acces": "id", "import_fichiers": "kdrive_id"}
+# Lues hors d'un compte (connexion, envoi des notifications, corbeille du worker, compteurs), toujours filtrées par le code
+HORS_REGLES = {"abonnements_push", "appels_ia", "depots", "erreurs", "incidents_suivis", "invitations", "notifications",
+               "sens_articles", "totp_admin"}
+SECRETS = {"documents": "titre", "revisions": "sujet", "notes": "titre", "campagnes": "titre", "conversations": "titre",
+           "articles": "titre", "flux": "titre", "sujets": "nom", "souvenirs": "texte", "supprimes": "titre",
+           "pronote_evenements": "titre", "pronote_notes": "commentaire", "import_fichiers": "nom", "cartes": "recto"}
 REFUS = {302, 303, 401, 403, 404}
 # Ouvertes à tout compte connecté, volontairement (aucun droit demandé par comptes.PAGES)
 OUVERTES = {
@@ -44,12 +53,15 @@ A_PART = ("/evenements", "/deconnexion", "/static")
 
 
 @pytest.fixture
-def demo(base, monkeypatch):  # noqa: F811
+def demo(base, monkeypatch, tmp_path):  # noqa: F811
     from claunote import verrou
     monkeypatch.setattr(verrou, "ACTIF", False)
     monkeypatch.setattr(verrou, "CONNEXION", False)
     monkeypatch.setenv("CLAUNOTE_SECRET", "demonstration-seulement")
     monkeypatch.setenv("STOCKAGE", "local")
+    monkeypatch.setenv("FICHIERS_DIR", str(tmp_path))
+    for nom in ("Inbox", "Etudes"):
+        (tmp_path / nom).mkdir()
     return graine.semer(echelle=0.06)
 
 
@@ -75,6 +87,14 @@ def test_chaque_route_demande_un_droit_ou_est_declaree_ouverte():
     sans_droit = {c for m, c in parcours.routes() if comptes.droit_requis(c, m) is None} - _publiques() - {"/static"}
     assert sans_droit == OUVERTES, (f"Nouvelles routes ouvertes à tous : {sorted(sans_droit - OUVERTES)} ; "
                                     f"disparues : {sorted(OUVERTES - sans_droit)}")
+
+
+def test_droit_de_chaque_route_inchange():
+    """tests/demo/droits.txt : le droit voulu pour chaque route, écrit en dur. Une route ajoutée ou un droit changé doit
+    s'y voir, donc être relu."""
+    voulus = set((Path(__file__).parent / "demo" / "droits.txt").read_text("utf-8").splitlines())
+    reels = {f"{comptes.droit_requis(c, m) or '-'} {m} {c}" for m, c in parcours.routes()}
+    assert reels == voulus, f"en plus : {sorted(reels - voulus)} ; en moins : {sorted(voulus - reels)}"
 
 
 def test_pages_admin_reservees_a_l_admin():
@@ -127,6 +147,65 @@ def test_element_d_un_autre_compte_introuvable(demo):
     assert not [t for t in avant if avant[t] != apres[t]], "éléments de l'admin modifiés par un autre compte"
     assert not ouvertes, ouvertes
     assert not sans_formulaire, f"jamais vérifiées, ajouter un formulaire à parcours.FORMULAIRES : {sans_formulaire}"
+
+
+def _rendre_prive(compte_id: int):
+    with db.connect() as c:
+        for table in ("documents", "revisions", "notes", "campagnes"):
+            c.execute(f"UPDATE {table} SET public = false WHERE compte_id = %s", (compte_id,))  # noqa: S608
+
+
+def test_regles_de_ligne_actives_partout(demo):
+    """Toute table avec un compte_id a ses règles de ligne, sauf celles lues hors compte, déclarées dans HORS_REGLES."""
+    with db.connect() as c:
+        sans = {x["t"] for x in c.execute(
+            """SELECT cl.relname AS t FROM pg_class cl JOIN pg_attribute a ON a.attrelid = cl.oid AND a.attname = 'compte_id'
+               WHERE cl.relkind = 'r' AND cl.relnamespace = 'public'::regnamespace AND NOT cl.relrowsecurity""").fetchall()}
+    assert sans == HORS_REGLES
+
+
+def test_aucune_liste_ne_montre_un_autre_compte(demo):
+    """Un mot secret dans tout ce que l'admin a de privé : aucune page de camille ne doit le contenir."""
+    _rendre_prive(demo["admin"])
+    with db.connect() as c:
+        for table, colonne in SECRETS.items():
+            n = c.execute(f"UPDATE {table} SET {colonne} = 'zzsecret ' || {colonne} WHERE compte_id = %s", (demo["admin"],)).rowcount  # noqa: S608
+            assert n, f"rien à cacher dans {table}"
+    with parcours.client("admin") as c:
+        assert "zzsecret" in c.get("/bibliotheque").text + c.get("/notes").text   # le mot se verrait
+    with parcours.client("camille") as c:
+        fuites = [chemin for methode, chemin in parcours.routes()
+                  if methode == "GET" and "{" not in chemin and not chemin.startswith(A_PART)
+                  and "zzsecret" in c.get(chemin).text]
+        fuites += [q for q in ("/recherche?q=VLAN", "/organiser?texte=VLAN", "/actualites?q=VLAN", "/notes?q=VLAN")
+                   if "zzsecret" in c.get(q).text]
+    assert not fuites, fuites
+
+
+def test_actions_en_masse_sans_effet_sur_un_autre_compte(demo):
+    """Les identifiants de l'admin glissés par camille dans les formulaires à cases."""
+    admin = demo["admin"]
+    with db.connect() as c:
+        c.execute("UPDATE import_fichiers SET decision = 'inutile', groupe = 'g' WHERE compte_id = %s", (admin,))
+
+        def ids(table, cle="id"):
+            return [x[cle] for x in c.execute(f"SELECT {cle} FROM {table} WHERE compte_id = %s", (admin,)).fetchall()]  # noqa: S608
+        docs, revs, camps, fichiers, cartes = ids("documents"), ids("revisions"), ids("campagnes"), \
+            ids("import_fichiers", "kdrive_id"), ids("cartes")
+    avant = _empreintes(admin)
+    cles = [f"revision:{i}" for i in revs] + [f"campagne:{i}" for i in camps]
+    envois = [("/organiser", {"ids": docs[:50], "action": "type", "nouveau_type": "TP"}),
+              ("/organiser", {"ids": docs[:50], "action": "supprimer"}), ("/import/decouper", {"groupe": "g"}),
+              *(("/import/choix", {"ids": fichiers, "action": a}) for a in ("garder", "supprimer", "analyser")),
+              *((f"/archives/{a}", {"cle": cles}) for a in ("archiver", "garder", "restaurer", "supprimer"))]
+    with parcours.client("camille") as c:
+        for chemin, champs in envois:
+            assert c.post(chemin, data=champs, headers={"origin": "http://localhost"}).status_code < 500, chemin
+            apres = _empreintes(admin)
+            assert not [t for t in avant if avant[t] != apres[t]], f"{chemin} {champs.get('action', '')}"
+        r = c.post("/cartes/synchro", json={"revues": [{"carte": i, "note": 1, "le": 1} for i in cartes[:20]]},
+                   headers={"origin": "http://localhost"})
+        assert r.status_code < 500 and _empreintes(admin)["cartes"] == avant["cartes"]
 
 
 def _empreintes(compte_id: int) -> dict:
