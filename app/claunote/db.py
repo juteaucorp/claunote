@@ -1823,8 +1823,23 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
 
 
 def enregistrer_periodes(periodes: list[dict]):
-    """Liste des périodes de notes du compte (noms, dates, ordre de Pronote), sans toucher à celles déjà lues."""
+    """Liste des périodes de notes du compte (noms, dates, ordre de Pronote), sans toucher à celles déjà lues.
+
+    Nouvelle année scolaire : le même nom revient avec d'autres dates (plus de 6 mois d'écart, un semestre décalé ne
+    suffit pas) → ses moyennes et ses notes d'avant ne valent plus rien, la période redevient « jamais lue ». Celles
+    que Pronote ne donne plus et qui étaient finies avant cette année (trimestres du lycée, puis semestres du BTS)
+    restent en base avec ordre = -1, cachées."""
+    if not periodes:
+        return
     with connect() as c, c.transaction():
+        for p in periodes:
+            if c.execute("""UPDATE pronote_periodes SET lu_le = NULL, moyenne = NULL, moyenne_classe = NULL, moyennes = '[]'
+                             WHERE nom = %s AND abs(extract(epoch FROM debut - %s::timestamptz)) > 180 * 86400
+                             RETURNING nom""", (p["nom"], p.get("debut"))).fetchone():
+                c.execute("DELETE FROM pronote_notes WHERE periode = %s", (p["nom"],))
+        c.execute("""UPDATE pronote_periodes SET ordre = -1 WHERE NOT (nom = ANY(%s))
+                       AND fin < (SELECT min(d) FROM unnest(%s::timestamptz[]) d) + interval '30 days'""",
+                  ([p["nom"] for p in periodes], [p.get("debut") for p in periodes]))
         for i, p in enumerate(periodes):
             c.execute("""INSERT INTO pronote_periodes (nom, ordre, debut, fin) VALUES (%s, %s, %s, %s)
                          ON CONFLICT (compte_id, nom) DO UPDATE SET ordre = EXCLUDED.ordre, debut = EXCLUDED.debut,
@@ -1846,17 +1861,21 @@ def enregistrer_periode_notes(bloc: dict):
 
 def periodes_notes() -> list[dict]:
     with connect() as c:
-        return c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall()
+        return c.execute("SELECT * FROM pronote_periodes WHERE ordre >= 0 ORDER BY ordre, debut NULLS LAST").fetchall()
 
 
 def resultats_donnees() -> dict:
-    """Tout ce qu'il faut à la page Résultats (resultats.py) : périodes et notes du compte."""
+    """Tout ce qu'il faut à la page Résultats (resultats.py) : périodes et notes du compte, sans celles d'une année
+    finie (ordre = -1, voir enregistrer_periodes)."""
     with connect() as c:
         return {
-            "periodes": c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall(),
+            "periodes": c.execute("SELECT * FROM pronote_periodes WHERE ordre >= 0 ORDER BY ordre, debut NULLS LAST").fetchall(),
             "notes": c.execute(
                 """SELECT matiere, le, valeur, sur, moyenne_classe, note_min, note_max, coefficient, commentaire,
-                          periode, bonus, facultative FROM pronote_notes ORDER BY le NULLS FIRST, id""").fetchall(),
+                          periode, bonus, facultative FROM pronote_notes n
+                    WHERE NOT EXISTS (SELECT 1 FROM pronote_periodes p
+                                      WHERE p.nom = n.periode AND p.compte_id = n.compte_id AND p.ordre < 0)
+                    ORDER BY le NULLS FIRST, id""").fetchall(),
         }
 
 
@@ -2015,7 +2034,7 @@ def notification_connue(cle: str) -> bool:
 
 def reserver_notifications(seulement: tuple[str, ...] | None = None):
     """Prend la file d'un coup (statut « envoi ») : un second worker, ou un tour suivant, ne peut
-    pas renvoyer les mêmes. Un arrêt en plein envoi en perd au pire une, jamais de doublon.
+    pas renvoyer les mêmes. Après un arrêt en plein envoi : reprendre_notifications.
 
     `seulement` : préfixes de clé à prendre (en cours ou au travail, seules les urgentes partent)."""
     with connect() as c, _proprietaire(c):
@@ -2029,6 +2048,15 @@ def reserver_notifications(seulement: tuple[str, ...] | None = None):
         # cree_le dans le futur : notification programmée (test « écran verrouillé »), pas encore à envoyer
         return sorted(c.execute(_q("UPDATE notifications SET statut = 'envoi' WHERE statut = 'attente' AND cree_le <= now()"
                                    "{filtre} RETURNING *", filtre=filtre), params).fetchall(), key=lambda n: n["id"])
+
+
+def reprendre_notifications() -> int:
+    """Au démarrage du worker : celles réservées par un worker arrêté en plein envoi repartent (avant, toute la file
+    prise d'un coup était perdue). Au pire, celle qui partait à cet instant arrive deux fois. Pas les alertes de
+    sécurité : le site les envoie lui-même (notification_directe)."""
+    with connect() as c, _proprietaire(c):
+        return c.execute("UPDATE notifications SET statut = 'attente' WHERE statut = 'envoi' "
+                         "AND cree_le > now() - interval '20 hours' AND NOT starts_with(cle, 'securite:')").rowcount
 
 
 def oublier_notifications(prefixe: str, raison: str) -> int:
@@ -2934,7 +2962,7 @@ def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte
                LIMIT 1""", {"cles": cles, "cves": cves, "jours": jours, "compte": compte_id}).fetchone() is not None
 
 
-def notifications_recentes(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
+def notifications_par_prefixe(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
     """Notifications de ce compte (« actuel » : le compte en cours ; None : les admins) dont la clé commence par
     `prefixe`, des dernières heures, parties ou non (statut « ignore » : notées sans sonner), les plus anciennes
     d'abord. Sert à reconnaître une histoire déjà annoncée sous une autre clé."""

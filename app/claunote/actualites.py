@@ -1888,7 +1888,7 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
                 continue
             vus.update(cles)
             if deja is None:
-                deja = list(db.notifications_recentes("actu-alerte:", HISTOIRE_HEURES, compte_id=destinataire()))
+                deja = list(db.notifications_par_prefixe("actu-alerte:", HISTOIRE_HEURES, compte_id=destinataire()))
             titre = f"🚨 {a.get('titre_ia') or a['titre']}"[:120]
             corps = f"{resume} ({a['source']})"[:300]
             note = {"cle": _cle_notif(cles[0]), "base": cles[0], "titre": titre, "corps": corps, "statut": "ignore", "cree_le": maintenant}

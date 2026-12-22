@@ -193,3 +193,9 @@ def test_periode_a_venir_ou_pas_encore_lue_le_dit(client, monkeypatch):
     d["periodes"][1]["lu_le"] = None
     r = resultats.calculer({**d, "notes": []}, "Semestre 1", MAINTENANT)
     assert r["statut"] == "a_lire"
+
+
+def test_courbe_au_jour_de_paris():
+    """La base rend de l'UTC : une note du 10/10 (minuit à Paris) était placée au 9/10."""
+    n = note("M", dt.datetime(2026, 10, 9, 22, tzinfo=dt.timezone.utc), 16)
+    assert resultats.evolution(resultats._notes20([n]))[0]["jour"] == dt.date(2026, 10, 10)

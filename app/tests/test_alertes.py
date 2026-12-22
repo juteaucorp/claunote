@@ -100,7 +100,7 @@ def base(monkeypatch):
         b["file"][cle] = {"titre": titre, "corps": corps, "statut": statut}
         return True
     monkeypatch.setattr(db, "notifier", notifier)
-    monkeypatch.setattr(db, "notifications_recentes", lambda prefixe, heures=72, compte_id="actuel": [
+    monkeypatch.setattr(db, "notifications_par_prefixe", lambda prefixe, heures=72, compte_id="actuel": [
         {"cle": k, **v} for k, v in b["file"].items() if k.startswith(prefixe)])
     return b
 
@@ -175,6 +175,44 @@ def test_plusieurs_notes_d_un_coup(base):
 def test_meme_devoir_deux_notes_distinctes():
     cles = [c for c, _ in alertes.cles_notes([note("MATHEMATIQUES", 15), note("MATHEMATIQUES", 8)])]
     assert len(set(cles)) == 2
+
+
+def test_note_corrigee_par_le_prof_ne_sonne_pas(base):
+    """Autre coefficient ou autre intitulé : la même note, déjà annoncée."""
+    maths, cejm = note("MATHEMATIQUES", 15), note("CEJM", 12)
+    suivre = lambda *n: alertes.suivre_notes({"periode": "S1", "notes": list(n)})
+    suivre(maths, cejm)
+    assert suivre({**maths, "coefficient": 2}, {**cejm, "commentaire": "Le contrat"}) == [] and envoyees(base) == []
+    # Une vraie deuxième note, même matière, même jour : c'est elle qui est annoncée, pas la note corrigée
+    [n] = suivre({**maths, "coefficient": 2}, note("MATHEMATIQUES", 8, commentaire="Interro"), {**cejm, "commentaire": "Le contrat"})
+    assert n["commentaire"] == "Interro" and envoyees(base) == ["Nouvelle note en MATHEMATIQUES"]
+
+
+def test_note_corrigee_juste_apres_la_mise_a_jour(base):
+    """Notes connues d'avant cette règle (pas de nombre gardé) : rien ne resonne, une vraie nouvelle si."""
+    maths = note("MATHEMATIQUES", 15)
+    alertes.suivre_notes({"periode": "S1", "notes": [maths]})
+    del base["etat"]["pronote_notes_nombre"]
+    alertes.suivre_notes({"periode": "S1", "notes": [maths, note("ANGLAIS", 11)]})
+    assert envoyees(base) == ["Nouvelle note en ANGLAIS"]
+
+
+def test_annule_retabli_puis_annule_de_nouveau(base):
+    r, annule = releve(*SEMAINE), [{**SEMAINE[0], "annule": True}, *SEMAINE[1:]]
+    for jours, c in enumerate((SEMAINE, annule, SEMAINE, annule)):
+        alertes.suivre_cours(c, r["du"], r["au"], VENDREDI + dt.timedelta(hours=20 * jours))
+    assert [t.split(" : ")[0] for t in envoyees(base)] == ["Cours annulé", "Cours rétabli", "Cours annulé"]
+
+
+def test_cours_repousse_de_plus_d_une_semaine(base):
+    au = dt.date(2026, 12, 18)
+    apres = [SEMAINE[0], *SEMAINE[2:], cours(dt.date(2026, 12, 1), 10, "MATHEMATIQUES", "A01")]
+    [c] = alertes.changements(releve(*SEMAINE, au=au), releve(*apres, au=au), VENDREDI)
+    assert c["titre"] == "Cours déplacé : MATHEMATIQUES" and c["corps"].startswith("Mar. 01/12 10:00 · au lieu de lun. 23/11 10:00")
+    # Un cours déjà prévu plus loin n'est pas celui qui a été déplacé
+    fixe = cours(dt.date(2026, 12, 1), 10, "MATHEMATIQUES")
+    [c] = alertes.changements(releve(*SEMAINE, fixe, au=au), releve(SEMAINE[0], *SEMAINE[2:], fixe, au=au), VENDREDI)
+    assert c["titre"] == "Cours retiré : MATHEMATIQUES"
 
 
 def test_changement_de_cours_passe_en_cours():

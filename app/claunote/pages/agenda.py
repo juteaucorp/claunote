@@ -60,7 +60,7 @@ def _emploi_du_temps(evaluations: list[dict]) -> dict:
         for c in j["creneaux"]:
             c["controle"] = (c.get("matiere"), c["debut"].replace(second=0, microsecond=0)) in controles
             c["maintenant"] = c["debut"] <= maintenant < c["fin"]
-    return {"edt_jours": jours, "maintenant": maintenant,
+    return {"edt_jours": jours, "edt_connu": emploi_du_temps.connu(maintenant.date()), "maintenant": maintenant,
             "avance": _sans_erreur(lambda: emploi_du_temps.avant_les_cours(maintenant.date()))}
 
 

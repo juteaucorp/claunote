@@ -30,12 +30,12 @@ def test_alerte_deja_decidee_reste_candidate_jusqu_a_sa_notification(base):
     assert db.alerte_deja_envoyee(["actu-alerte:cisco-expressway"], [])
 
 
-def test_notifications_recentes_par_compte_avec_les_silencieuses(base):
+def test_notifications_par_prefixe_par_compte_avec_les_silencieuses(base):
     db.notifier("actu-alerte:fuite-free", "🚨 Fuite chez Free", "x")
     db.notifier("actu-alerte:free-cyberattaque", "🚨 Free confirme", "y", statut="ignore")
     db.notifier("edt:a", "Cours annulé : Maths")
-    assert db.notifications_recentes("actu-alerte:", compte_id=999) == []   # celles d'un autre compte : non
-    vues = db.notifications_recentes("actu-alerte:")
+    assert db.notifications_par_prefixe("actu-alerte:", compte_id=999) == []   # celles d'un autre compte : non
+    vues = db.notifications_par_prefixe("actu-alerte:")
     assert [(n["cle"], n["statut"]) for n in vues] == [("actu-alerte:fuite-free", "attente"),
                                                      ("actu-alerte:free-cyberattaque", "ignore")]
 

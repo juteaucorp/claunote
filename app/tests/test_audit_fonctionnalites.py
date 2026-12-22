@@ -27,7 +27,7 @@ def file_alertes(monkeypatch):
         b["file"][cle] = {"titre": titre, "corps": corps, "statut": statut}
         return True
     monkeypatch.setattr(db, "notifier", notifier)
-    monkeypatch.setattr(db, "notifications_recentes", lambda prefixe, heures=72, compte_id="actuel": [
+    monkeypatch.setattr(db, "notifications_par_prefixe", lambda prefixe, heures=72, compte_id="actuel": [
         {"cle": k, **v} for k, v in b["file"].items() if k.startswith(prefixe)])
     return b
 

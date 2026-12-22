@@ -47,8 +47,13 @@ def valider(url: str) -> str:
     url = (url or "").strip().strip("<>\"'")
     if url.lower().startswith("webcal://"):
         url = "https://" + url[9:]
-    p = urlsplit(url)
-    if p.scheme.lower() != "https" or not p.hostname or len(url) > 2000 or p.username or p.password:
+    try:
+        p = urlsplit(url)
+        p.port   # lève une erreur si le port n'est pas un nombre
+    except ValueError:
+        p = None
+    if (not p or re.search(r"\s", url) or p.scheme.lower() != "https" or not p.hostname or len(url) > 2000
+            or p.username or p.password):
         raise ErreurIcal("Colle le lien iCal donné par Pronote : il commence par https:// (ou webcal://).")
     return urlunsplit((p.scheme.lower(), p.netloc, p.path, p.query, ""))
 
@@ -101,6 +106,8 @@ def telecharger(url: str, client: httpx.Client | None = None) -> str:
                     raise ErreurIcal("Le fichier iCal est trop gros pour un emploi du temps.")
     except httpx.HTTPError as e:
         raise ErreurIcal(f"Lien iCal injoignable ({e.__class__.__name__}).") from e
+    except (httpx.InvalidURL, ValueError) as e:   # nom trop long, caractère interdit…
+        raise ErreurIcal("Ce lien est mal écrit : recopie-le en entier depuis Pronote.") from e
     finally:
         if client is None:
             c.close()

@@ -16,6 +16,11 @@ import socket
 
 import httpcore
 import httpx
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPSConnection
+from urllib3.connectionpool import HTTPSConnectionPool
+from urllib3.exceptions import NewConnectionError
 
 
 def adresse_publique(adresse: str) -> bool:
@@ -42,6 +47,34 @@ class BackendInternet(httpcore.SyncBackend):
             except httpcore.ConnectError as e:
                 erreur = e
         raise erreur
+
+
+class _ConnexionPublique(HTTPSConnection):
+    def _new_conn(self):
+        s = super()._new_conn()
+        if not adresse_publique(s.getpeername()[0]):   # avant le TLS et la requête : rien n'est envoyé
+            s.close()
+            raise NewConnectionError(self, "adresse du réseau local refusée : seulement des sites sur Internet")
+        return s
+
+
+class _PoolPublic(HTTPSConnectionPool):
+    ConnectionCls = _ConnexionPublique
+
+
+class SessionInternet(requests.Session):
+    """La même garde pour pywebpush, qui passe par requests : https seulement, adresse publique vérifiée une fois
+    connecté, redirections jamais suivies (elles mèneraient ailleurs que l'adresse vérifiée)."""
+
+    def __init__(self):
+        super().__init__()
+        adaptateur = HTTPAdapter()
+        adaptateur.poolmanager.pool_classes_by_scheme = {"https": _PoolPublic}
+        self.adapters.clear()   # plus de http://
+        self.mount("https://", adaptateur)
+
+    def request(self, method, url, **options):
+        return super().request(method, url, **{**options, "allow_redirects": False})
 
 
 def transport() -> httpx.HTTPTransport:

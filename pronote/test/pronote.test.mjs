@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -139,7 +139,11 @@ test("synchro : jeton renouvelé, contrôles, devoirs et notes de la période en
   assert.equal(JSON.parse(await readFile(fichier, "utf8")).refresh.token, "jeton-2");
   const jeton = pawnote.appels.find((a) => a[0] === "jeton")[1];
   assert.equal(jeton.token, "jeton-1");
-  assert.ok(jeton.deviceUUID);
+  // Même appareil à l'appairage, dans le fichier et à la reconnexion : sinon Pronote voit un inconnu et refuse
+  const appairage = pawnote.appels.find((a) => a[0] === "qr")[1].deviceUUID;
+  assert.ok(appairage);
+  assert.equal(jeton.deviceUUID, appairage);
+  assert.equal(JSON.parse(await readFile(fichier, "utf8")).deviceUUID, appairage);
   assert.deepEqual(r.controles.map((c) => c.id), ["c1"]);
   assert.equal(r.controles[0].matiere, "SISR - RESEAUX");
   // Emploi du temps : sans les cours annulés ni les créneaux sans heure ; « Dispensé » = en entreprise
@@ -157,7 +161,7 @@ test("synchro : jeton renouvelé, contrôles, devoirs et notes de la période en
   assert.equal((fin - debut) / 86400000, 14);
 });
 
-test("notes : moyennes officielles, périodes, et autres périodes seulement sur demande (2 au plus)", async () => {
+test("notes : moyennes officielles, périodes, et autres périodes seulement sur demande (4 au plus)", async () => {
   const { compte, pawnote } = await nouveau();
   await compte.connexionQr({ qr: QR, pin: "1234" });
   const maintenant = new Date("2027-03-01T12:00:00");
@@ -231,6 +235,18 @@ test("jeton refusé : la connexion passe en expirée", async () => {
   assert.deepEqual((await compte.etat()).connecte, false);
   assert.equal((await compte.etat()).expire, true);
   await assert.rejects(compte.synchro(), /expiré/);
+});
+
+test("compte déjà relié : reconnecté avec l'identifiant de son fichier, jamais remplacé", async () => {
+  const { compte, pawnote, fichier } = await nouveau({}, { reutilisation: SANS_REUTILISATION });
+  // Fichier écrit par une version d'avant (l'identifiant n'est pas forcément celui de l'appairage)
+  await writeFile(fichier, JSON.stringify({ deviceUUID: "appareil-d-avant", expire: false, profil: { nom: "X" },
+    refresh: { url: "https://x/pronote", token: "t", username: "u", kind: 6, navigatorIdentifier: "nav" } }));
+  await compte.synchro();
+  await compte.synchro();
+  assert.deepEqual(pawnote.appels.filter((a) => a[0] === "jeton").map((a) => a[1].deviceUUID), ["appareil-d-avant", "appareil-d-avant"]);
+  assert.equal(JSON.parse(await readFile(fichier, "utf8")).deviceUUID, "appareil-d-avant");
+  assert.equal((await compte.etat()).connecte, true);
 });
 
 test("une section en erreur n'empêche pas les autres", async () => {
@@ -465,6 +481,64 @@ test("documents : télécharge les nouveaux, saute ceux déjà vus, respecte la 
   assert.equal(limite.restant, 2);
 });
 
+/** Compte relié dont les profs ont déposé `n` fichiers ; `fetch` répond aux téléchargements. */
+async function avecFichiers(n, fetch, options = {}) {
+  const r = await nouveau({}, { fetch, reutilisation: { duree: 1e9, inactivite: 1e9, presence: 0, entreTelechargements: 0 }, ...options });
+  r.pawnote.resourcesFromIntervals = async () => [{ subject: reseau, startDate: new Date("2026-10-06T08:00:00Z"), contents: [
+    { title: "Cours", files: Array.from({ length: n }, (_, i) => ({ kind: 1, name: `f${i}.pdf`, url: `https://x/${i}` })) }] }];
+  r.pawnote.assignmentsFromIntervals = async () => [];
+  await r.compte.connexionQr({ qr: QR, pin: "1234" });
+  return r;
+}
+
+test("documents : un lot s'arrête au bout de 5 min, le reste vient au lot suivant", async () => {
+  let t = 0;
+  const { compte } = await avecFichiers(450, async () => { t += 1500; return new Response("%PDF"); }, { maintenant: () => t });
+  const deja = [];
+  const lots = [];
+  let r;
+  do {
+    r = await compte.documents({ deja });
+    deja.push(...r.documents.map((d) => d.cle));
+    lots.push(r.documents.length);
+  } while (r.restant);
+  assert.deepEqual(lots, [200, 200, 50]);
+});
+
+test("documents : le lot cède la place à une synchro demandée pendant ce temps", async () => {
+  let synchro;
+  const { compte } = await avecFichiers(5, async () => { synchro ??= compte.synchro(); return new Response("%PDF"); });
+  const r = await compte.documents({});
+  assert.equal(r.documents.length, 1);
+  assert.equal(r.restant, 4);
+  assert.deepEqual((await synchro).erreurs, []);
+});
+
+test("documents : session éteinte sans le dire (tout en 403) → reconnexion, aucun fichier en échec", async () => {
+  let eteinte = false;
+  const { compte, pawnote } = await avecFichiers(3, async () => new Response("x", { status: eteinte ? 403 : 200 }));
+  const lister = pawnote.resourcesFromIntervals, jeton = pawnote.loginToken;
+  pawnote.resourcesFromIntervals = async (...a) => {
+    if (eteinte) throw Object.assign(new Error("expirée"), { name: "SessionExpiredError" });
+    return lister(...a);
+  };
+  pawnote.loginToken = async (...a) => { eteinte = false; return jeton(...a); };
+  const cles = (await compte.documents({})).documents.map((d) => d.cle);   // la liste est gardée
+  eteinte = true;
+  const r = await compte.documents({ deja: cles.slice(0, 1) });
+  assert.deepEqual(r.documents.map((d) => [d.cle, d.erreur]), cles.slice(1).map((c) => [c, undefined]));
+  assert.deepEqual(r.erreurs, []);
+  assert.equal(connexions(pawnote), 2);
+});
+
+test("documents : un seul fichier interdit, session vivante → échec noté, pas de reconnexion", async () => {
+  const { compte, pawnote } = await avecFichiers(1, async () => new Response("x", { status: 403 }));
+  await compte.documents({});
+  const r = await compte.documents({});
+  assert.match(r.documents[0].erreur, /HTTP 403/);
+  assert.equal(connexions(pawnote), 1);
+});
+
 test("un fichier de jeton par compte Claunote", async () => {
   const { creerComptes, fichierDuCompte } = await import("../comptes.mjs");
   assert.equal(fichierDuCompte("/data/compte.json", null), "/data/compte.json");
@@ -488,8 +562,10 @@ test("blocage par Pronote (IP suspendue, trop de requêtes, HTTP 403/429) : erre
   e.name = "PageUnavailableError";
   assert.equal(traduire(e, { dernier: { methode: "GET", url: "https://x/", statut: 429 } }).bloque, true);
   assert.equal(traduire(e, { dernier: { methode: "GET", url: "https://x/", statut: 302 } }).bloque, false);
+  assert.equal(traduire(e).statut, 502);
   e.name = "BadCredentialsError";
   assert.equal(traduire(e).bloque, false);
+  assert.equal(traduire(e).statut, 401);   // PIN faux : la personne corrige, ce n'est pas une panne de Pronote
 });
 
 test("adresse du réseau local refusée (SSRF vers les services Docker)", async () => {

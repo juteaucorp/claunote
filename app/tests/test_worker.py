@@ -1229,9 +1229,9 @@ def test_referentiels_en_attente(worker, monkeypatch):
 
 
 def test_synchro_pronote_en_cascade(monkeypatch):
-    """Une connexion à Pronote par passage, 2 min au moins entre deux, la demande du site passe devant."""
+    """Une connexion à Pronote par passage, 2 min au moins entre deux, les documents demandés par le site d'abord."""
     from claunote import db, pronote, worker
-    vus, demandes = [], {"pronote_demande:3"}
+    vus, demandes = [], {"pronote_documents:3"}
     horloge = [1000.0]
     monkeypatch.setattr(worker.time, "monotonic", lambda: horloge[0])
     monkeypatch.setattr(worker, "_CASCADE", {"derniere": float("-inf")})
@@ -1239,6 +1239,9 @@ def test_synchro_pronote_en_cascade(monkeypatch):
     monkeypatch.setattr(worker, "_SYNCHRO_FAITE", {})
     monkeypatch.setattr(pronote, "comptes_relies", lambda: [1, 3, 4, 5])
     monkeypatch.setattr(db, "etat_consommer", lambda k: k in demandes and not demandes.discard(k))
+    monkeypatch.setattr(worker, "_DOCUMENTS_SEULS", set())
+    monkeypatch.setattr(worker, "_documents_compte", lambda i: vus.append(i) or (True, True))
+    monkeypatch.setattr(worker, "_synchro_deja_faite", lambda i: i == 3)   # le site vient de synchroniser le 3
     # 5 n'a pas relié son Pronote : passé sans compter comme une connexion ; 4 rate
     monkeypatch.setattr(worker, "_synchro_compte", lambda i: vus.append(i) or (i != 4, i != 5))
     prochaine = horloge[0] + 999
@@ -1375,3 +1378,33 @@ def test_verification_jamais_sous_30_min(monkeypatch):
     finally:
         monkeypatch.delenv("PRONOTE_VERIF_MIN")
         importlib.reload(worker)
+
+
+def test_kdrive_en_panne_les_controles_sont_annonces_quand_meme(monkeypatch):
+    from claunote import notifications, pronote, worker
+    annonces = []
+
+    def panne():
+        raise RuntimeError("kDrive en panne")
+    monkeypatch.setattr(pronote, "pause", lambda i=None, m=None: None)
+    monkeypatch.setattr(worker.KDrive, "from_env", staticmethod(panne))
+    monkeypatch.setattr(worker.fonctions, "active", lambda f: True)
+    monkeypatch.setattr(pronote, "synchroniser", lambda compte_id=None: {
+        "connecte": True, "evenements": 1, "preparees": [], "erreurs": []})
+    monkeypatch.setattr(notifications, "apres_synchro_pronote", lambda n=0, compte_id=None: annonces.append((n, compte_id)))
+    assert worker._synchro_compte(1) == (True, True)   # la synchro a réussi : pas refaite dans 15 min
+    assert annonces == [(0, 1)]
+
+
+def test_documents_annonces_sauf_au_premier_passage(monkeypatch):
+    from claunote import notifications, pronote, worker
+    annonces, actif = [], [False]
+    monkeypatch.setattr(worker.KDrive, "from_env", staticmethod(lambda: None))
+    monkeypatch.setattr(worker.fonctions, "active", lambda f: True)
+    monkeypatch.setattr(pronote, "importer_documents", lambda *a, **k: {"deposes": 40, "liens": 0, "erreurs": [], "restant": 0})
+    monkeypatch.setattr(notifications, "apres_synchro_pronote", lambda n=0, compte_id=None: annonces.append(n) or actif[0])
+    worker._documents(1, "")
+    assert annonces == [0]
+    actif[0] = True
+    worker._documents(1, "")
+    assert annonces == [0, 0, 40]

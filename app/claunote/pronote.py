@@ -63,8 +63,8 @@ PARIS = ZoneInfo("Europe/Paris")
 
 # Un devoir qui annonce une évaluation (le contrôle n'est pas toujours marqué dans l'emploi du temps)
 MOTS_EVALUATION = re.compile(
-    r"\b(controle|ds|dst|devoir surveille|devoir sur table|evaluation|eval|interro\w*|examen|"
-    r"partiel|bac blanc|bts blanc|epreuve|ccf|qcm)\b")
+    r"\b(controles?|dst?\d*|devoirs? surveilles?|devoirs? sur table|evaluations?|evals?|interro\w*|examens?|"
+    r"partiels?|bacs? blancs?|bts blancs?|epreuves?|ccf|qcm)\b")
 
 # Matières Pronote courantes → nom court utilisé par l'agent de classement
 ALIAS = {
@@ -88,7 +88,8 @@ LIBELLES_NOTE = {1: "Abs", 2: "Disp", 3: "N.Not", 4: "Inapte", 5: "N.Rdu", 6: "A
 
 class ErreurPronote(Exception):
     """`bloque` : Pronote refuse Claunote (trop de connexions vues comme une attaque). `statut` : HTTP du service
-    (502 = Pronote a mal répondu ; 409 = pas connecté ; 429 = limite de Claunote ; None = le service ne répond pas)."""
+    (502 = Pronote a mal répondu ; 401 = identifiants ou PIN refusés ; 409 = pas connecté ; 429 = limite de Claunote ;
+    None = le service ne répond pas)."""
     def __init__(self, message: str, bloque: bool = False, statut: int | None = None):
         super().__init__(message)
         self.bloque, self.statut = bloque, statut
@@ -171,7 +172,7 @@ class Client:
         return self._appel("POST", "/verification", {"jours": jours})
 
     def documents(self, deja: list[str]) -> dict:
-        """Documents des profs pas encore récupérés (contenu en base64), par lots de 40 Mo."""
+        """Documents des profs pas encore récupérés (contenu en base64), par lots de 40 Mo ou de 5 min."""
         return self._appel("POST", "/documents", {"deja": deja}, timeout=600)
 
 
@@ -204,7 +205,8 @@ def _garde(i: int, faire):
     """Appel à Pronote sous la pause du compte : refusé pendant la pause, échec compté, succès qui la lève."""
     p = pause(i)
     if p:
-        raise PronoteEnPause(f"Pronote bloque les connexions de Claunote : pause jusqu'à {p['jusqu']:%H:%M}"
+        raise PronoteEnPause(("Pronote bloque les connexions de Claunote" if p["bloque"] else "Pronote répond mal")
+                             + f" : pause jusqu'à {p['jusqu']:%H:%M}"
                              + (f" le {p['jusqu']:%d/%m}" if p["jusqu"].date() != dt.datetime.now(PARIS).date() else "")
                              + ", l'emploi du temps vient du lien iCal en attendant.")
     if _pause_lue(i).get("jusqu") or _pause_lue(None, CLE_IP).get("jusqu"):
@@ -219,10 +221,10 @@ def _garde(i: int, faire):
         pose = noter_echec(e, i)
         if pose and pose["premiere"]:
             from claunote import notifications
-            notifications.pronote_bloque(i, pose["jusqu"])
+            notifications.pronote_bloque(i, pose["jusqu"], bool(pose["bloque"]))
         raise
     if r is not None and r.get("connecte", True):
-        noter_succes(i)
+        noter_succes(i, releve_frais=True)
     return r
 
 
@@ -289,20 +291,28 @@ def noter_echec(e: Exception, compte_id: int | None = None, maintenant: dt.datet
     return None
 
 
-def noter_succes(compte_id: int | None = None, maintenant: dt.datetime | None = None):
-    """Pronote a répondu (il ne bloque donc plus l'IP) : fin de la pause du compte et de celle de l'IP. Le niveau reste 3 jours (un nouveau blocage repart plus long). Le relevé
-    du lien iCal est oublié : à la prochaine pause, il repart de zéro (sans annoncer de vieux changements)."""
+def noter_succes(compte_id: int | None = None, maintenant: dt.datetime | None = None, releve_frais: bool = False):
+    """Pronote a répondu (il ne bloque donc plus l'IP) : fin de la pause du compte et de celle de l'IP. Le niveau
+    reste 3 jours (un nouveau blocage repart plus long).
+
+    Les relevés de cours d'avant la pause sont oubliés (celui de Pronote et celui du lien iCal), sinon des
+    changements déjà annoncés sonneraient une deuxième fois. La pause de l'IP est commune : ceux de tous les comptes,
+    car elle n'existera plus quand leur tour viendra. `releve_frais` : ce compte vient d'être relevé, le sien reste."""
     maintenant = maintenant or dt.datetime.now(PARIS)
-    revenu = False
+    i = int(compte_id or compte_courant())
+    revenus = set()
     for nom in ("pronote_pause", CLE_IP):
         d = _pause_lue(compte_id, nom)
         if not d:
             continue
-        revenu = revenu or bool(d.get("jusqu"))
+        if d.get("jusqu"):
+            revenus |= {i, *comptes_relies()} if nom == CLE_IP else {i}
         garde = {k: d[k] for k in ("niveau", "dernier_blocage") if d.get(k)} if _niveau(d, maintenant) else {}
         _ecrire_pause(garde, compte_id, nom)
-    if revenu:
-        db.etat_ecrire(cle("ical_cours", compte_id), None)
+    for j in revenus:
+        db.etat_ecrire(cle("ical_cours", j), None)
+        if j != i or not releve_frais:
+            db.etat_ecrire(cle("pronote_cours", j), None)
 
 
 def prudence(maintenant: dt.datetime | None = None) -> bool:
@@ -366,9 +376,9 @@ def trouver_matiere(nom_pronote: str, matieres: list[str]) -> str | None:
 
 
 def niveau_actuel(niveaux_matieres: list[dict], matiere: str, ordre: list[str]) -> str | None:
-    """Le niveau le plus avancé qui a des cours dans cette matière."""
+    """Le niveau le plus avancé qui a des cours dans cette matière (une année retirée du cursus passe après)."""
     niveaux = [r["niveau"] for r in niveaux_matieres if r["matiere"] == matiere]
-    return max(niveaux, key=ordre.index) if niveaux else None
+    return max(niveaux, key=lambda n: ordre.index(n) if n in ordre else -1) if niveaux else None
 
 
 def libelle_note(valeur: dict | None, sur: dict | None = None) -> str:
@@ -426,9 +436,8 @@ def peut_reviser(compte_id: int | None = None) -> bool:
     return comptes.peut(db.compte(int(compte_id or compte_courant())), "reviser")
 
 
-def preparer(ev: dict, aujourd_hui: dt.date | None = None) -> int | None:
+def preparer(ev: dict) -> int | None:
     """Crée la révision d'une évaluation Pronote à partir des cours classés ; None si pas de cours."""
-    aujourd_hui = aujourd_hui or dt.date.today()
     choix = db.niveaux_matieres()
     matiere = trouver_matiere(ev["matiere"], sorted({r["matiere"] for r in choix}))
     if matiere is None:
@@ -447,7 +456,7 @@ def preparer(ev: dict, aujourd_hui: dt.date | None = None) -> int | None:
     return rev_id
 
 
-def preparer_a_venir(aujourd_hui: dt.date | None = None) -> list[int]:
+def preparer_a_venir() -> list[int]:
     """Préparation auto : une révision par évaluation proche (même matière, même jour = une seule)."""
     faits, crees = set(), []
     evaluations = db.evenements_a_venir("evaluation", JOURS_AUTO)
@@ -458,7 +467,7 @@ def preparer_a_venir(aujourd_hui: dt.date | None = None) -> list[int]:
         cle = (ev["matiere"], ev["le"].astimezone(PARIS).date())
         if ev["revision_id"] or cle in faits:
             continue
-        rev_id = preparer(ev, aujourd_hui)
+        rev_id = preparer(ev)
         if rev_id:
             faits.add(cle)
             crees.append(rev_id)
@@ -637,7 +646,7 @@ def _verifier(client: Client) -> dict:
     return {"connecte": True, "changements": len(cours), "notes": len(nouvelles), "erreurs": d.get("erreurs") or []}
 
 
-LOTS_DOCUMENTS = 5  # lots de 40 Mo au plus par passage
+LOTS_DOCUMENTS = 5  # lots de 40 Mo (ou 5 min) au plus par passage
 
 
 def nom_sur(nom: str) -> str:
@@ -663,8 +672,9 @@ def _importer_documents(kd, inbox_id: int, client: Client, compte_id: int) -> di
     classe = nom_sur(etat.get("classe") or "Pronote")
     dossiers: dict[str, int] = {}
     bilan = {"deposes": 0, "liens": 0, "erreurs": [], "restant": 0}
+    rates: list[str] = []   # pas redemandés dans ce passage : une panne d'une minute userait les 3 essais d'un coup
     for _ in range(LOTS_DOCUMENTS):
-        r = client.documents(db.cles_documents_pronote())
+        r = client.documents(db.cles_documents_pronote() + rates)
         bilan["erreurs"] += r.get("erreurs") or []
         for d in r["documents"]:
             if d.get("contenu") is not None:
@@ -682,6 +692,7 @@ def _importer_documents(kd, inbox_id: int, client: Client, compte_id: int) -> di
                 bilan["liens"] += 1
             else:
                 db.enregistrer_document_pronote(d, "erreur", erreur=d.get("erreur"))
+                rates.append(d["cle"])
                 bilan["erreurs"].append(f"{d['nom']} : {d.get('erreur')}")
         bilan["restant"] = r.get("restant", 0)
         if not bilan["restant"]:

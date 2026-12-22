@@ -16,8 +16,9 @@
 {% endif %}
 
 {% if pause %}
-<div class="carte accent" id="pause-pronote"><strong>Pronote bloque Claunote pour le moment</strong> (il prend les connexions répétées pour une attaque, et bloque toute l'adresse IP de la maison).
-  Claunote arrête d'insister pour tous les comptes et réessaiera une seule fois vers <strong>{{ pause.jusqu.strftime('%H:%M') }}</strong>{% if pause.autre_jour %} le {{ pause.jusqu.strftime('%d/%m') }}{% endif %}.
+<div class="carte accent" id="pause-pronote">{% if pause.bloque %}<strong>Pronote bloque Claunote pour le moment</strong> (il prend les connexions répétées pour une attaque, et bloque toute l'adresse IP de la maison).
+  Claunote arrête d'insister pour tous les comptes et réessaiera{% else %}<strong>Pronote répond mal pour le moment</strong> (plusieurs essais ratés de suite pour ton compte).
+  Claunote arrête d'insister et réessaiera{% endif %} une seule fois vers <strong>{{ pause.jusqu.strftime('%H:%M') }}</strong>{% if pause.autre_jour %} le {{ pause.jusqu.strftime('%d/%m') }}{% endif %}.
   {% if ical.actif %}En attendant, <strong>l'emploi du temps vient du lien iCal</strong> : pas de nouvelles notes, devoirs ni documents, mais l'agenda et les alertes de cours modifiés continuent.
   {% else %}<a href="#ical">Ajoute le lien iCal de Pronote</a> pour garder ton emploi du temps en attendant.{% endif %}</div>
 {% endif %}
@@ -42,7 +43,7 @@
   <div class="agenda-synchro">
     <span class="doux">{{ icone('relancer', 15) }} Pronote · {{ synchro|quand if synchro else 'jamais synchronisé' }}</span>
     {% if erreurs_synchro %}<a class="alerte" href="#pronote">{{ erreurs_synchro }}</a>{% endif %}
-    <form method="post" action="/agenda/synchroniser"><button class="petit" {{ "disabled title=\"Pronote bloque Claunote : nouvel essai automatique plus tard\"" if pause else "disabled title=\"Pronote ne répond pas pour le moment\"" if etat.injoignable }}>Synchroniser</button></form>
+    <form method="post" action="/agenda/synchroniser"><button class="petit" {{ "disabled title=\"Nouvel essai automatique plus tard\"" if pause else "disabled title=\"Pronote ne répond pas pour le moment\"" if etat.injoignable }}>Synchroniser</button></form>
   </div>
 
   {% include "_agenda_edt.html" %}
@@ -101,7 +102,7 @@
     {% for n in notes %}
     <li>
       <div class="corps"><strong>{{ n.matiere|matiere }}</strong>
-        <div class="doux">{{ n.le.astimezone(paris).strftime('%d/%m') if n.le }}{% if n.commentaire %} · {{ n.commentaire }}{% endif %}{% if n.coefficient and n.coefficient != 1 %} · coef {{ n.coefficient|round(2)|replace('.0', '') }}{% endif %}</div></div>
+        <div class="doux">{{ n.le.astimezone(paris).strftime('%d/%m') if n.le }}{% if n.commentaire %} · {{ n.commentaire }}{% endif %}{% if n.coefficient and n.coefficient != 1 %} · coef {{ '%g'|format(n.coefficient|round(2))|replace('.', ',') }}{% endif %}</div></div>
       <div class="fin"><strong class="note-valeur">{{ n.valeur|note(n.sur) }}</strong>
         <div class="doux">classe {{ n.moyenne_classe|note }}</div></div>
     </li>
@@ -191,7 +192,7 @@
   .edt-demain { display: flex; align-items: flex-start; gap: 8px; padding-top: 10px; border-top: 1px solid var(--bord); font-size: .94rem; }
   .edt-demain > svg { flex: none; margin-top: 3px; color: var(--doux); }
   /* Bande des jours */
-  .edt-jours { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; align-items: stretch; } display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; }
+  .edt-jours { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; align-items: stretch; }
   .edt-jours::-webkit-scrollbar { display: none; }
   .edt-onglet { flex: none; display: flex; flex-direction: column; align-items: center; min-width: 52px; padding: 6px 8px;
     border-radius: 14px; line-height: 1.2; }
