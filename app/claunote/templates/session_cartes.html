@@ -19,15 +19,7 @@
 <p class="doux">{{ reste }} {{ mot }}{{ 's' if reste > 1 }} à revoir{% if carte.repetitions == 0 and not carte.vue_le %} · {{ 'nouveau point' if fiche else 'nouvelle carte' }}{% endif %}
   {%- if carte.origine == 'fiche' and not fiche %} · <span class="etiquette-point">point de ta fiche « {{ carte.sujet|truncate(40) }} »</span>{% endif %}</p>
 {% if fiche and carte.repetitions == 0 and not carte.vue_le %}<p class="doux aide-point">Dis la réponse de tête (à voix haute, c'est mieux), puis retourne et sois honnête : « À revoir » le fera revenir vite.</p>{% endif %}
-<div class="carte flashcard" hx-disable>
-  <div class="recto"><strong>{{ carte.recto|maths }}</strong></div>
-  <details id="reponse">
-    <summary>Voir la réponse <span class="doux clavier">(espace)</span></summary>
-    <div class="verso">{{ carte.verso|maths }}
-      {% if carte.source in reperes %}<p class="doux"><a href="{{ reperes[carte.source]|lien_source }}">[{{ carte.source }}] voir {{ 'la note' if reperes[carte.source] < 0 else 'le cours' }}</a></p>{% endif %}
-    </div>
-  </details>
-</div>
+{% include "_flashcard.html" %}
 <div class="notes-carte">
   {% for n, libelle in notes.items() %}
   <form method="post" action="/cartes/{{ carte.id }}/noter" data-carte="{{ carte.id }}">

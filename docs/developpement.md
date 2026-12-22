@@ -51,6 +51,7 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | `app/claunote/temps_reel.py` | Temps réel : `NOTIFY claunote_maj` (déclencheurs de `migrations/0002_temps_reel.sql`) poussé aux pages ouvertes par `GET /evenements` (SSE) |
 | `app/claunote/static/site.js` | Scripts communs à toutes les pages (rafraîchissement, temps réel, logo animé…), sortis de `base.html` ; la page lui passe ses valeurs par `#donnees-page` (JSON) |
 | `app/claunote/points_faibles.py` | Points faibles par notion : réponses de quiz question par question (`reponses_quiz`) + flashcards (`revues_cartes`), groupées par tag ou titre du cours cité ; carte de Réviser, quiz ciblé, rappel du jour |
+| `app/claunote/seance.py` | Session de 10 minutes (Réviser) : cartes dues, questions ratées et programme du jour à la suite, sans IA ; état dans `etat` (`seance:<compte>`), réponses dans `revues_cartes` et `reponses_quiz` |
 | `app/claunote/configs.py` | Carnet de configs SISR : notes de genre `config` (Notes › Configs), « Explique cette config » (fiche) et « Flashcards des commandes », avec la config comme seule source |
 | `app/claunote/pages/*.py` | Les routes, une page par domaine : `acces` (connexion, appareils), `actualites`, `administration` (comptes, serveur, état), `agenda`, `cours`, `notes`, `ranger`, `reglages`, `reviser`. Une page importe ses aides depuis `main` ; dans un test, remplacer une aide partagée avec `patcher_site(monkeypatch, "nom", valeur)` (conftest) |
 | `app/claunote/worker.py` | Worker : un **fil prioritaire** (oraux, fiches, quiz, campagnes, référentiels ; réveillé par le site via `NOTIFY claunote_travaux`, `db.demander_scan(prioritaire=True)`) et le **tour de fond** (inbox, tri, analyses, rangement, Pronote, pause et arrêt) |
@@ -76,6 +77,7 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | `app/claunote/maj.py`, `infra/maj/` | Mise à jour depuis le site : le site dépose la demande, le service `maj` l'exécute |
 | `app/claunote/appareils.py` | Accès par Internet : appareils approuvés par code |
 | `app/claunote/static/animations.js` | Animations (Anime.js embarqué) : arrivée des pages, onglets, boutons, menus, chargements, quiz ; coupées si l'appareil demande moins d'animations ; aussi Progression, schémas qui se dessinent, papillon qui vole |
+| `app/claunote/static/schema_trous.js` | Schéma à trous : les légendes (texte du SVG) cachées puis révélées une par une, dans les fiches, cours et notes (aperçu) ; sur sa fiche, le résultat va dans les points faibles |
 | `app/claunote/static/gestes.js` | Gestes au doigt : flashcards à glisser, article glissé (lu/favori), À vérifier rangé par glisser-déposer, tirer pour actualiser (Actualités, Scolarité) ; marchent aussi sans animations |
 | `infra/` | Caddy (HTTPS local), service de mise à jour et guide d'installation |
 

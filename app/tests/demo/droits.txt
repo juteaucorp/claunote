@@ -268,6 +268,11 @@ reviser GET /reviser/documents
 reviser POST /reviser/lancer
 reviser GET /reviser/nouvelle
 reviser POST /reviser/points-faibles
+reviser GET /reviser/seance
+reviser POST /reviser/seance
+reviser POST /reviser/seance/arreter
+reviser POST /reviser/seance/repondre
+reviser POST /reviser/seance/tache
 reviser GET /revision/{rev_id}
 reviser POST /revision/{rev_id}/annuler-modification
 reviser POST /revision/{rev_id}/archiver
@@ -281,6 +286,7 @@ reviser GET /revision/{rev_id}/pdf
 reviser POST /revision/{rev_id}/points
 reviser POST /revision/{rev_id}/relancer
 reviser POST /revision/{rev_id}/renommer
+reviser POST /revision/{rev_id}/schema
 reviser POST /revision/{rev_id}/supprimer
 reviser POST /revision/{rev_id}/visibilite
 admin POST /scan

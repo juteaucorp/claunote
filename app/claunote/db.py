@@ -1430,6 +1430,54 @@ def prochaine_carte(rev_id: int | None = None, nouvelles_max: int | None = None)
             (rev_id, rev_id)).fetchone()
 
 
+def cartes_a_revoir(limite: int, rev_id: int | None = None, nouvelles_max: int | None = None) -> list[dict]:
+    """Les `limite` prochaines cartes, dans l'ordre de prochaine_carte (session de 10 minutes) : au plus
+    `nouvelles_max` nouvelles par jour ; avec `rev_id`, celles de ce paquet ou de cette fiche seulement."""
+    with connect() as c:
+        reste = _nouvelles_restantes(c, nouvelles_max)
+        return c.execute(
+            _q("""SELECT id, vue_le FROM (
+                    SELECT k.id, k.vue_le, COALESCE(k.echeance, k.prochaine::timestamptz) AS le,
+                           row_number() OVER (PARTITION BY k.vue_le IS NULL ORDER BY COALESCE(k.echeance, k.prochaine::timestamptz), k.id) AS rang
+                      FROM cartes k WHERE {A_REVOIR} AND ((%(r)s::int IS NULL AND {ACTIVE}) OR k.revision_id = %(r)s)) x
+                   WHERE vue_le IS NOT NULL OR %(n)s::int IS NULL OR rang <= %(n)s
+                   ORDER BY le > now(), vue_le IS NULL, le, vue_le NULLS FIRST, id LIMIT %(l)s""",
+               A_REVOIR=sql.SQL(A_REVOIR), ACTIVE=sql.SQL(ACTIVE)), {"r": rev_id, "n": reste, "l": limite}).fetchall()
+
+
+def cartes_encore_dues(ids: list[int]) -> set[int]:
+    """Parmi ces cartes, celles qui sont toujours à revoir : ni supprimées, ni archivées, ni revues ailleurs depuis."""
+    with connect() as c:
+        return {r["id"] for r in c.execute(
+            _q("SELECT k.id FROM cartes k JOIN revisions r ON r.id = k.revision_id "
+               "WHERE k.id = ANY(%s) AND r.archive_le IS NULL AND {A_REVOIR}", A_REVOIR=sql.SQL(A_REVOIR)), (ids,)).fetchall()}
+
+
+def carte_en_session(carte_id: int):
+    """Une carte avec le sujet et les repères de son paquet, comme prochaine_carte."""
+    with connect() as c:
+        return c.execute("SELECT k.*, r.sujet, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id "
+                         "WHERE k.id = %s", (carte_id,)).fetchone()
+
+
+def prochaine_echeance():
+    """Quand la prochaine carte suivie reviendra ; None s'il n'y en a pas."""
+    with connect() as c:
+        return c.execute(_q("SELECT min(COALESCE(k.echeance, k.prochaine::timestamp AT TIME ZONE 'Europe/Paris')) AS le "
+                            "FROM cartes k WHERE {ACTIVE} AND k.vue_le IS NOT NULL", ACTIVE=sql.SQL(ACTIVE))).fetchone()["le"]
+
+
+def supports_a_essayer() -> dict:
+    """{"quiz", "fiche"} : son dernier quiz jamais fait et sa dernière fiche jamais testée (ou None)."""
+    with connect() as c:
+        return {
+            "quiz": c.execute("SELECT id, sujet FROM revisions WHERE genre = 'quiz' AND statut = 'pret' AND fait_le IS NULL "
+                              "AND score IS NULL AND archive_le IS NULL ORDER BY cree_le DESC, id DESC LIMIT 1").fetchone(),
+            "fiche": c.execute("SELECT id, sujet FROM revisions r WHERE genre = 'fiche' AND statut = 'pret' AND archive_le IS NULL "
+                               "AND NOT EXISTS (SELECT 1 FROM cartes k WHERE k.revision_id = r.id AND k.vue_le IS NOT NULL) "
+                               "ORDER BY cree_le DESC, id DESC LIMIT 1").fetchone()}
+
+
 def carte(carte_id: int):
     with connect() as c:
         return c.execute("SELECT * FROM cartes WHERE id = %s", (carte_id,)).fetchone()
@@ -1932,6 +1980,25 @@ def etat_ecrire(cle: str, valeur: str | None):
             else:
                 c.execute("INSERT INTO etat VALUES (%s, %s) ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur",
                           (cle, valeur))
+    finally:
+        _etat_perime()
+
+
+def etat_modifier(cle: str, f):
+    """Remplace la valeur par f(valeur actuelle ou None), sous verrou : deux réponses envoyées en même temps (double
+    toucher, deux appareils) ne s'effacent pas. Renvoie la valeur gardée ; f rend None ou la même valeur : rien ne change."""
+    _etat_perime()
+    try:
+        with connect() as c, _proprietaire(c), c.transaction():
+            c.execute("SELECT pg_advisory_xact_lock(hashtextextended('etat:' || %s, 0))", (cle,))
+            r = c.execute("SELECT valeur FROM etat WHERE cle = %s", (cle,)).fetchone()
+            avant = r["valeur"] if r else None
+            apres = f(avant)
+            if apres is None or apres == avant:
+                return avant
+            c.execute("INSERT INTO etat VALUES (%s, %s) ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur",
+                      (cle, apres))
+            return apres
     finally:
         _etat_perime()
 
@@ -5100,6 +5167,21 @@ def points_faibles(compte_id: int, jours: int = 60, minimum: int = 3, limite: in
                 ORDER BY count(*) FILTER (WHERE NOT x.juste)::float / count(*) DESC,
                          count(*) FILTER (WHERE NOT x.juste) DESC, 2
                 LIMIT %(l)s""", {"c": compte_id, "j": jours, "m": minimum, "l": limite}).fetchall()
+
+
+def questions_ratees(compte_id: int, jours: int = 60, limite: int = 60) -> list[dict]:
+    """Questions de quiz dont la DERNIÈRE réponse est fausse : {revision_id, question, doc_id}, la plus récente d'abord.
+    Sans score, le quiz a été refait par l'IA depuis (maj_revision) : ses anciens numéros visent d'autres questions."""
+    with connect() as c:
+        return c.execute(
+            """SELECT x.revision_id, x.question, x.doc_id FROM (
+                   SELECT DISTINCT ON (q.revision_id, q.question) q.revision_id, q.question, q.doc_id, q.juste, q.le, q.id
+                     FROM reponses_quiz q JOIN revisions r ON r.id = q.revision_id
+                    WHERE q.compte_id = %s AND r.compte_id = q.compte_id AND q.le > now() - make_interval(days => %s)
+                      AND r.genre = 'quiz' AND r.statut = 'pret' AND r.archive_le IS NULL AND r.score IS NOT NULL
+                    ORDER BY q.revision_id, q.question, q.le DESC, q.id DESC) x
+                WHERE NOT x.juste ORDER BY x.le DESC, x.revision_id, x.question LIMIT %s""",
+            (compte_id, jours, limite)).fetchall()
 
 
 # --- Incidents suivis en direct (incidents.py) : tables communes, toujours en propriétaire --------------------------

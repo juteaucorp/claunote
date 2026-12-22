@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% from "_icones.html" import icone %}
+{% block titre %}Session de 10 minutes{% endblock %}
+{% block contenu %}
+{# Session de 10 minutes (seance.py) : départ, une étape à la fois, correction d'une question, bilan, ou rien à réviser #}
+{% include "_reviser.html" %}
+{% include "_revision_style.html" %}
+<p class="fil"><a href="/reviser">Réviser</a> › Session de 10 minutes</p>
+
+{% if etape %}
+{# Avancement : nombre de réponses données sur ce qui est encore prévu #}
+{% set faites = s.faits|length %}
+{% set total = faites + reste %}
+<div class="tete-seance">
+  <div class="corps">
+    <div class="doux" id="avancement">{{ etape.partie }}{% if etape.encore %} · deuxième essai{% endif %} · {{ faites }} sur {{ total }}</div>
+    <div class="barre-progres" role="progressbar" aria-labelledby="avancement" aria-valuemin="0" aria-valuemax="{{ total }}" aria-valuenow="{{ faites }}"><span style="width: {{ (100 * faites / total)|round|int if total else 100 }}%"></span></div>
+  </div>
+  <form method="post" action="/reviser/seance/arreter"><button>Arrêter</button></form>
+</div>
+{% if depasse and reste %}<p class="carte accent dix-minutes" role="status">Tes 10 minutes sont passées. Tu peux arrêter ici, ou finir les {{ reste }} qui restent.</p>{% endif %}
+
+{% if carte %}
+<h1 class="sr-seulement">Carte : {{ carte.sujet }}</h1>
+{% include "_flashcard.html" %}
+<div class="notes-carte">
+  {% for n, libelle in notes.items() %}
+  <form method="post" action="/reviser/seance/repondre" data-reponse-seance>
+    <input type="hidden" name="seance" value="{{ s.id }}"><input type="hidden" name="n" value="{{ etape.n }}">
+    <input type="hidden" name="note" value="{{ n }}"><input type="hidden" name="vue" value="{{ vue }}">
+    <button class="n{{ n }}" data-touche="{{ loop.index }}">{{ libelle }}<br><span class="doux">{{ apercu[n] }}</span></button>
+  </form>
+  {% endfor %}
+</div>
+<p class="doux clavier">Raccourcis : espace pour retourner, 1 à 4 pour noter.</p>
+
+{% else %}
+{% set q = etape.question %}
+<h1 class="sr-seulement">Question : {{ etape.rev.sujet }}</h1>
+<form class="quiz" method="post" action="/reviser/seance/repondre" data-reponse-seance hx-disable>
+  <input type="hidden" name="seance" value="{{ s.id }}"><input type="hidden" name="n" value="{{ etape.n }}">
+  <fieldset class="carte question{% if correction %} {{ 'reussie' if correction.juste else 'ratee' }}{% endif %}">
+    <legend><span class="num-q" aria-hidden="true">?</span> <span>{{ q.question|maths }}</span></legend>
+    {% if q.schema %}{{ q.schema|schema }}{% endif %}
+    {% for c in q.choix %}
+    {% set i = loop.index0 %}
+    <label class="choix-q{% if correction and i == q.reponse %} bonne{% elif correction and i == correction.choix %} fausse{% endif %}">
+      <input type="radio" name="choix" value="{{ i }}" required{% if correction %} disabled{{ ' checked' if i == correction.choix }}{% endif %}><span class="lettre">{{ 'ABCDEFGH'[i] }}</span><span>{{ c|maths }}
+      {%- if correction and i == q.reponse %} <span class="sr-seulement">(bonne réponse)</span>{% elif correction and i == correction.choix %} <span class="sr-seulement">(ta réponse)</span>{% endif %}</span></label>
+    {% endfor %}
+    {% if correction %}
+    <div class="explication-seance" role="status">
+      <strong class="{{ 'juste' if correction.juste else 'faux' }}">{{ icone('check' if correction.juste else 'relancer', 18) }} {{ 'Bonne réponse' if correction.juste else 'Raté : la bonne réponse est ' ~ 'ABCDEFGH'[q.reponse] }}</strong>
+      <p>{{ q.explication|maths }}
+      {% if q.source in reperes %}<a href="{{ reperes[q.source]|lien_source }}">[{{ q.source }}]</a>
+      {% elif q.source in web %}<a class="web" href="{{ web[q.source].url }}" target="_blank" rel="noopener noreferrer">[{{ q.source }}]</a>
+      {% elif q.source == 'IA' %}{{ HORS_COURS }}{% endif %}</p>
+    </div>
+    {% endif %}
+    <p class="doux">Quiz « {{ etape.rev.sujet|truncate(70) }} »</p>
+  </fieldset>
+  {% if correction %}<a class="bouton principal large-seance" id="suite" href="/reviser/seance">{{ 'Continuer' if reste else 'Voir le bilan' }}</a>
+  {% else %}<button class="principal large-seance">Valider</button>{% endif %}
+</form>
+{% endif %}
+<div class="carte" id="pas-parti" role="alert" hidden><strong>Pas de réseau : ta réponse n'est pas partie.</strong>
+  <p class="doux">Elle reste à l'écran. Les réponses d'avant sont enregistrées.</p>
+  <div class="actions"><button type="button" class="principal" id="reessayer">Réessayer</button>
+    <a class="bouton" href="/cartes/hors-ligne">Réviser les flashcards hors ligne</a></div></div>
+<script>
+  (() => {
+    let envoi = null;   // double toucher : une seule réponse (le serveur le vérifie aussi)
+    addEventListener("pageshow", (e) => { if (e.persisted) envoi = null; });
+    const erreur = document.getElementById("pas-parti");
+    const partir = (f, donnees) => {
+      envoi = [f, donnees]; erreur.hidden = true;
+      fetch(f.action, { method: "POST", body: donnees, credentials: "same-origin", redirect: "manual" }).then((r) => {
+        if (r.type === "opaqueredirect" || r.ok) location.href = "/reviser/seance" + (donnees.has("choix") ? "?vu=" + donnees.get("n") : "");
+        else f.submit();   // refus du serveur : la page d'erreur habituelle
+      }).catch(() => {
+        erreur.hidden = false; erreur.scrollIntoView({ block: "center" });
+        // La carte glissée est partie hors de l'écran : elle revient
+        const c = document.querySelector(".flashcard"); if (c) { c.style.transform = ""; c.style.opacity = ""; }
+      });
+    };
+    document.querySelectorAll("[data-reponse-seance]").forEach((f) => f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (envoi && erreur.hidden) return;
+      partir(f, new FormData(f));
+    }));
+    document.getElementById("reessayer").addEventListener("click", () => partir(...envoi));
+    const carte = document.querySelector(".flashcard"), reponse = document.getElementById("reponse");
+    if (carte) carte.addEventListener("click", (e) => { if (!e.target.closest("a, summary")) reponse.open = !reponse.open; });
+    document.addEventListener("keydown", (e) => {
+      if (!carte || e.target.matches("input, textarea, select, button, a")) return;
+      if (e.key === " ") { e.preventDefault(); reponse.open = !reponse.open; }
+      const b = document.querySelector(`button[data-touche="${e.key}"]`);
+      if (b && reponse.open) b.click();
+    });
+    const suite = document.getElementById("suite");
+    if (suite) suite.focus({ preventScroll: true });
+  })();
+</script>
+
+{% elif bilan %}
+<h1>{{ 'Session en pause' if reste else 'Session terminée' }}</h1>
+{% if bilan.total %}
+<div class="carte accent" id="bilan">
+  <p class="score-seance"><strong>{{ bilan.sues }}/{{ bilan.total }}</strong> su{{ 's' if bilan.sues > 1 }} du premier coup, en {{ bilan.minutes }} min</p>
+  <p class="doux">{% for nom, n in bilan.parties %}{{ nom }} : {{ n }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+  {% if not bilan.a_revoir and not bilan.autres %}<p>Rien de raté : tes cartes reviendront plus tard, au bon moment.</p>{% endif %}
+</div>
+{% else %}
+<div class="carte">Aucune réponse pour l'instant{% if not reste %} : ce qui était prévu a été révisé ou retiré ailleurs{% endif %}.</div>
+{% endif %}
+<div class="actions suites">
+  <form method="post" action="/reviser/seance"><button class="{{ 'principal' if reste }}">{{ 'Reprendre (' ~ reste ~ ' à faire)' if reste else 'Encore 10 minutes' }}</button></form>
+  <a class="bouton{{ ' principal' if not reste }}" href="/reviser">{{ 'Plus tard' if reste else 'Terminer' }}</a>
+</div>
+{% if bilan.a_revoir %}
+<h2>À revoir</h2>
+<ul class="carte lignes" hx-disable>
+  {% for l in bilan.a_revoir %}<li><div class="corps">{{ l.texte|maths }}<div class="doux">{% if l.lien %}<a href="{{ l.lien }}">{{ l.sujet }}</a>{% else %}{{ l.sujet }}{% endif %}</div></div></li>{% endfor %}
+</ul>
+<p class="doux">{% if bilan.autres %}Et {{ bilan.autres }} autre{{ 's' if bilan.autres > 1 }}. {% endif %}Tout ça reviendra dans une prochaine session, sans rien faire.</p>
+{% endif %}
+{% if bilan.taches %}
+<h2>Ton programme du jour</h2>
+<ul class="carte lignes">
+  {% for t in bilan.taches %}
+  <li class="tache-seance"><div class="corps">{{ t.quoi }}<div class="doux">{{ t.matiere }}{% if t.duree %} · {{ t.duree }} min prévues{% endif %}{% if t.entamee %} · commencé dans cette session{% endif %}</div></div>
+    <div class="fin">{% if t.revision %}<a class="bouton" href="/revision/{{ t.revision.id }}">Ouvrir</a>{% endif %}
+      <form method="post" action="/reviser/seance/tache"><input type="hidden" name="campagne" value="{{ t.campagne }}"><input type="hidden" name="cle" value="{{ t.cle }}">
+        <button aria-label="C'est fait : {{ t.quoi }}">C'est fait</button></form></div></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% elif vide %}
+<h1>Rien à réviser pour l'instant</h1>
+<div class="carte accent">
+  <p><strong>{% if vide.prochaine %}Tu es à jour : ta prochaine carte revient le {{ (vide.prochaine|paris)[:5] }} à {{ (vide.prochaine|paris)[11:] }}.{% else %}Pas encore de cartes, de questions ratées ni de programme aujourd'hui.{% endif %}</strong></p>
+  {% if not vide.prochaine %}<p class="doux">Dès que tu auras des flashcards ou un quiz corrigé, ce bouton choisira pour toi ce qu'il faut revoir.</p>{% endif %}
+</div>
+{% if vide.idees %}
+<h2>En attendant</h2>
+<div class="idees-seance">
+  {% for ic, titre, detail, lien in vide.idees %}
+  <a class="carte" href="{{ lien }}"><span class="pastille-genre">{{ icone(ic) }}</span>
+    <span class="corps"><strong>{{ titre }}</strong><span class="doux">{{ detail|truncate(90) }}</span></span>{{ icone('fleche', 18) }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+<p><a href="/reviser">Retour à Réviser</a></p>
+
+{% else %}
+<h1>Session de 10 minutes</h1>
+{% set seance = none %}
+{% include "_seance.html" %}
+{% endif %}
+<style>
+  .sr-seulement { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tete-seance { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; }
+  .tete-seance .corps { flex: 1; min-width: 0; display: grid; gap: 6px; }
+  .tete-seance form { margin: 0; flex: none; }
+  .tete-seance button, .large-seance, .suites .bouton, .suites button, .tache-seance button, .tache-seance .bouton { min-height: 44px; }
+  .dix-minutes { padding: 10px 16px; }
+  .large-seance { width: 100%; justify-content: center; text-align: center; box-sizing: border-box; }
+  .choix-q { min-height: 44px; box-sizing: border-box; }
+  .choix-q:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Corrigé : la couleur de la réponse passe avant celle du choix ; lettres lisibles en sombre (fonds clairs) */
+  .choix-q.fausse:has(input:checked) { border-color: var(--alerte); background: color-mix(in srgb, var(--alerte) 10%, var(--carte)); }
+  .choix-q.fausse:has(input:checked) .lettre { background: var(--alerte); border-color: var(--alerte); }
+  .choix-q.bonne:has(input:checked) { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--carte)); }
+  .choix-q.bonne:has(input:checked) .lettre { background: var(--ok); border-color: var(--ok); }
+  .choix-q:has(input:checked) .lettre, .choix-q.bonne .lettre, .question.reussie .num-q, .question.ratee .num-q { color: var(--carte); }
+  a.large-seance:focus-visible { border-radius: 10px; }
+  @media (max-width: 760px) { a.large-seance:focus-visible { border-radius: 999px; } }
+  .explication-seance { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--bord); }
+  .explication-seance strong { display: inline-flex; align-items: center; gap: 6px; }
+  .explication-seance .juste { color: var(--ok); } .explication-seance .faux { color: var(--alerte); }
+  .score-seance { font-size: 1.1rem; margin: 0; }
+  .score-seance strong { font: 600 1.8rem ui-serif, Georgia, serif; margin-right: 6px; }
+  .suites { display: flex; flex-wrap: wrap; gap: 8px; } .suites form { margin: 0; }
+  .suites .bouton { display: inline-flex; align-items: center; }
+  .tache-seance { align-items: center; } .tache-seance .fin { display: flex; gap: 8px; align-items: center; } .tache-seance form { margin: 0; }
+  .idees-seance { display: grid; gap: 10px; } .idees-seance .carte { margin: 0; display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--texte); }
+  .idees-seance .corps { flex: 1; min-width: 0; display: grid; } .idees-seance > a > svg { flex: none; color: var(--doux); }
+  @media (max-width: 480px) { .tache-seance { flex-wrap: wrap; } .tache-seance .fin { width: 100%; } }
+  @media (pointer: coarse) {
+    .clavier { display: none; }
+    .flashcard { min-height: 40vh; cursor: pointer; }
+    .notes-carte { position: sticky; bottom: calc(80px + env(safe-area-inset-bottom)); }
+    .notes-carte button { padding: 14px 4px; font-size: .95rem; }
+  }
+</style>
+{% endblock %}
