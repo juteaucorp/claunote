@@ -2686,13 +2686,15 @@ def conversations(limite: int = 20):
 
 
 def ajouter_message(conv_id: int, role: str, contenu: str = "", statut: str = "pret", reperes=None, web=None,
-                    modele: str | None = None) -> int:
+                    modele: str | None = None, passage: dict | None = None) -> int:
+    """`passage` : extrait d'un cours à expliquer, {"doc", "titre", "texte"} (question.py), à part de la question."""
     with connect() as c, c.transaction():
         c.execute("UPDATE conversations SET maj_le = now() WHERE id = %s", (conv_id,))
         return c.execute(
-            "INSERT INTO messages (conversation_id, role, contenu, statut, reperes, sources_web, modele) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (conv_id, role, contenu, statut, Jsonb(reperes or {}), Jsonb(web or []), modele)).fetchone()["id"]
+            "INSERT INTO messages (conversation_id, role, contenu, statut, reperes, sources_web, modele, passage) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (conv_id, role, contenu, statut, Jsonb(reperes or {}), Jsonb(web or []), modele,
+             Jsonb(passage) if passage else None)).fetchone()["id"]
 
 
 def message(msg_id: int):

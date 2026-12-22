@@ -20,6 +20,14 @@ H = {"origin": "http://localhost"}
 J = {**H, "accept": "application/json"}
 
 
+@pytest.fixture(autouse=True)
+def _fonctions_relues():
+    """Une fonction coupée par un test reste 10 s en mémoire : pas pour le suivant."""
+    fonctions.oublier()
+    yield
+    fonctions.oublier()
+
+
 def _ajouter(c, recto="Port de SSH ?", verso="22", **champs):
     r = c.post("/cartes/nouvelle", data={"recto": recto, "verso": verso, **champs}, headers=J)
     assert r.status_code == 200, r.text
