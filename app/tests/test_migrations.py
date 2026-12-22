@@ -10,8 +10,9 @@ from tests.test_base_comptes import URL, base  # noqa: F401 (fixture)
 
 # Empreinte de 0001_socle.sql : il ne doit plus jamais changer (une base qui l'a déjà ne le rejouerait pas).
 SOCLE = "129b430b732ececb0784449f01b78be0fc9980d5fcabefe07c2ca6dcb0ec7a9f"
-DESTRUCTIF = re.compile(r"\b(DROP\s+(TABLE|COLUMN|SCHEMA|TYPE|VIEW)|RENAME|ALTER\s+COLUMN\s+\w+\s+(SET\s+DATA\s+)?TYPE|TRUNCATE)\b",
-                        re.IGNORECASE)
+# DROP : tout, sauf ce qui se recrée ou relâche une règle (« DROP y » sans COLUMN retire aussi une colonne)
+DESTRUCTIF = re.compile(r"\b(DROP\s+(?!(POLICY|TRIGGER|INDEX|DEFAULT|NOT\s+NULL)\b)\w+|RENAME|SET\s+NOT\s+NULL|TRUNCATE"
+                        r"|ALTER\s+(COLUMN\s+)?\w+\s+(SET\s+DATA\s+)?TYPE)\b", re.IGNORECASE)
 
 
 def test_numeros_qui_se_suivent_et_noms_valables():
@@ -39,9 +40,12 @@ def test_aucune_migration_n_enleve_rien():
 
 
 def test_le_garde_fou_voit_les_formes_destructives():
-    for sql in ("ALTER TABLE x DROP COLUMN y", "drop table x", "ALTER TABLE x RENAME TO y", "ALTER TABLE x ALTER COLUMN y TYPE int"):
+    for sql in ("ALTER TABLE x DROP COLUMN y", "drop table x", "ALTER TABLE x RENAME TO y", "ALTER TABLE x ALTER COLUMN y TYPE int",
+                "ALTER TABLE x DROP y", "ALTER TABLE x ALTER y TYPE int", "ALTER TABLE x ALTER COLUMN y SET NOT NULL",
+                "ALTER TABLE x DROP CONSTRAINT k", "DROP FUNCTION f()"):
         assert DESTRUCTIF.search(sql), sql
     assert not DESTRUCTIF.search("ALTER TABLE x ADD COLUMN IF NOT EXISTS y INT; DROP POLICY IF EXISTS p ON x")
+    assert not DESTRUCTIF.search("DROP TRIGGER t ON x; DROP INDEX IF EXISTS i; ALTER TABLE x ALTER COLUMN y DROP NOT NULL")
 
 
 def _versions():
