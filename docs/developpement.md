@@ -34,6 +34,8 @@ python -m tests.demo.lancer                  # http://localhost:8123 ; comptes a
 python -m tests.demo.mesurer apres.json --contre avant.json   # temps, poids et requêtes SQL de chaque page
 ```
 
+Les modèles (`templates/`) sont lus une fois ; `CLAUNOTE_DEV=1` les relit dès qu'ils changent.
+
 `tests/test_base_routes_droits.py` essaie **chaque adresse avec chaque type de compte** : une nouvelle route sans droit
 déclaré fait échouer la CI.
 
@@ -50,6 +52,8 @@ verte peut être fusionnée, puis installée par Réglages → Mise à jour.
 | `app/claunote/main.py` | Site FastAPI : application, middlewares, connexion, aides communes aux pages (modèles, droits, bandeaux) |
 | `app/claunote/temps_reel.py` | Temps réel : `NOTIFY claunote_maj` (déclencheurs de `migrations/0002_temps_reel.sql`) poussé aux pages ouvertes par `GET /evenements` (SSE) |
 | `app/claunote/static/site.js` | Scripts communs à toutes les pages (rafraîchissement, temps réel, logo animé…), sortis de `base.html` ; la page lui passe ses valeurs par `#donnees-page` (JSON) |
+| `app/claunote/templates/_style_commun.html` | Style commun à toutes les pages, servi à part (`/static/style-<variante>.css?v=…`, une variante par style ou saison) et gardé par le navigateur |
+| `app/claunote/rendus.py` | Rendus gardés en mémoire (PDF, Markdown, extraits, paquets Anki) : la clé est le contenu exact, jamais un identifiant ni une durée. Les droits se vérifient avant |
 | `app/claunote/points_faibles.py` | Points faibles par notion : réponses de quiz question par question (`reponses_quiz`) + flashcards (`revues_cartes`), groupées par tag ou titre du cours cité ; carte de Réviser, quiz ciblé, rappel du jour |
 | `app/claunote/seance.py` | Session de 10 minutes (Réviser) : cartes dues, questions ratées et programme du jour à la suite, sans IA ; état dans `etat` (`seance:<compte>`), réponses dans `revues_cartes` et `reponses_quiz` |
 | `app/claunote/configs.py` | Carnet de configs SISR : notes de genre `config` (Notes › Configs), « Explique cette config » (fiche) et « Flashcards des commandes », avec la config comme seule source |
@@ -74,7 +78,7 @@ verte peut être fusionnée, puis installée par Réglages → Mise à jour.
 | `app/claunote/pronote.py`, `pronote/` | Client Python et service Node (Pawnote) |
 | `app/claunote/saisie.py`, `simulateur.py` | Contrôles et devoirs ajoutés à la main, fondus avec ceux de Pronote à la lecture ; simulateur de moyenne |
 | `app/claunote/controle_pret.py` | Contrôle qui approche : la fiche, le quiz, les flashcards et les cours déjà prêts pour sa matière |
-| `app/claunote/db.py` | Requêtes (composées avec `psycopg.sql`, jamais de texte fabriqué : `tests/test_requetes_sures.py`) |
+| `app/claunote/db.py` | Requêtes (composées avec `psycopg.sql`, jamais de texte fabriqué : `tests/test_requetes_sures.py`). `memoire_requete()` et `@une_fois` : une lecture répétée dans une page n'est faite qu'une fois, oubliée dès une écriture ; `precharger_pastilles()` lit les compteurs du menu ensemble |
 | `app/claunote/migrations/` | Schéma de la base : `00NN_quoi.sql` appliqués une fois, jamais destructifs, `entretien.sql` à chaque démarrage (voir son README) |
 | `app/claunote/maj.py`, `infra/maj/` | Mise à jour depuis le site : le site dépose la demande, le service `maj` l'exécute |
 | `app/claunote/appareils.py` | Accès par Internet : appareils approuvés par code |

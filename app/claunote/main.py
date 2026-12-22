@@ -549,7 +549,7 @@ async def tous_les_etages(request: Request, call_next):
 
 
 # Compression des réponses (HTML, JSON, CSS, JS, SVG) : par le tunnel Cloudflare, elles sortaient de la VM sans
-# compression (Caddy, qui compresse, n'est que sur le chemin du VPN) ; une page avec ses 68 Ko de style passe à
+# compression (Caddy, qui compresse, n'est que sur le chemin du VPN) ; une page de 60 à 100 Ko passe à
 # ~15 Ko sur la connexion montante de la VM. Ajoutée après tous les autres : la plus à l'extérieur, elle compresse
 # la réponse finale. Déjà compressé (Caddy reçoit Content-Encoding) ou petit (< 1 Ko) : rien ne change.
 # PDF et fichiers téléchargés exclus : peu compressibles, et la lecture par morceaux (Range) des PDF doit rester
