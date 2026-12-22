@@ -120,3 +120,36 @@ def test_demandes_d_arret_lues_a_l_instant(demo):  # noqa: F811
     db.etat_ecrire("analyses_arreter", "oui")
     assert db.demandes_analyses() == {"analyses_pause": "oui", "analyses_arreter": "oui"}
     assert db.etat_consommer("analyses_arreter") and "analyses_arreter" not in db.demandes_analyses()
+
+
+def test_passages_a_vectoriser_deduits(demo):  # noqa: F811
+    with db.connect() as c:
+        r = c.execute("SELECT count(*) AS n, count(vecteur) AS v FROM passages").fetchone()
+    b = db.bilan_index()
+    assert b["passages"] == r["n"] and b["vecteurs"] == (r["v"] if db.vecteurs_possibles() else None)
+
+
+def test_reviser_compte_comme_avant(demo):  # noqa: F811
+    """Filtres, compteurs et total de Réviser, tirés d'une seule lecture, égaux au calcul direct."""
+    with db.pour_compte(1):
+        with db.connect() as c:
+            genres = {r["genre"]: r["n"] for r in c.execute(
+                "SELECT genre, count(*) AS n FROM revisions WHERE archive_le IS NULL GROUP BY genre").fetchall()}
+            matieres = [r["matiere"] for r in c.execute(
+                "SELECT DISTINCT matiere FROM revisions WHERE matiere IS NOT NULL ORDER BY matiere").fetchall()]
+        k = db.compte_revisions()
+        assert k["genres"] == genres and k["total"] == sum(genres.values()) and db.matieres_revisions() == matieres
+        premiers, total = db.historique(limite=3)
+        assert total == k["total"] and len(premiers) == 3 and "total_" not in premiers[0]
+        assert db.historique(limite=3, decalage=total + 5) == ([], total)
+
+
+def test_evenements_a_la_meme_heure_toujours_dans_le_meme_ordre(demo):  # noqa: F811
+    with db.pour_compte(1):
+        evs = [(e["le"], e["matiere"], e["id"]) for e in db._evenements_lus(None, 60)]
+        with db.connect() as c:
+            c.execute("SET enable_seqscan = off")
+        autre = [(e["le"], e["matiere"], e["id"]) for e in db._evenements_lus(None, 60)]
+        with db.connect() as c:
+            c.execute("RESET enable_seqscan")
+    assert evs and evs == autre

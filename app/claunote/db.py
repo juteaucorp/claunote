@@ -2284,7 +2284,7 @@ def _evenements_lus(genre: str | None, jours: int) -> list[dict]:
                LEFT JOIN revisions r ON r.id = e.revision_id
                WHERE (claunote_compte() IS NULL OR e.compte_id = claunote_compte()) AND e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
                  AND e.le < now() + make_interval(days => %s) AND (%s::text IS NULL OR e.genre = %s)
-               ORDER BY e.le""", (jours, genre, genre)).fetchall()
+               ORDER BY e.le, e.matiere, e.id""", (jours, genre, genre)).fetchall()
     le = next((e["lu_a"] for e in lignes), dt.datetime.now(dt.timezone.utc))
     for e in lignes:
         del e["lu_a"]
@@ -3155,8 +3155,9 @@ def bilan_index() -> dict:
                       (SELECT count(*) FROM documents WHERE statut = ANY(%(s)s) AND coalesce(transcription, '') <> ''
                         AND indexe_le IS NOT NULL AND indexe_le >= maj_le) AS indexes,
                       (SELECT count(*) FROM passages) AS passages""", {"s": list(STATUTS_UTILES)}).fetchone()
-        r["vecteurs"] = c.execute("SELECT count(vecteur) AS n FROM passages").fetchone()["n"] \
-            if vecteurs else None
+        # Ceux qui manquent ont leur index (passages_sans_vecteur) : compter les autres ouvrait chaque passage
+        r["vecteurs"] = r["passages"] - c.execute("SELECT count(*) AS n FROM passages WHERE vecteur IS NULL"
+                                                  ).fetchone()["n"] if vecteurs else None
     return r
 
 

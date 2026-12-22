@@ -112,7 +112,7 @@ def test_fiche_dense_aux_couleurs_de_claunote():
     finally:
         pdf.rendre = rendre
     assert "Claunote · fiche synthèse" in vus[0] and "logo.svg" in vus[0] and "= pas dans tes cours" in vus[0]
-    assert "table-layout: fixed" in vus[0]
+    assert "table-layout: fixed" in pdf.style()
     # Ailleurs (épreuve, plan), le badge « pas dans tes cours » reste
     assert "pas dans tes cours" in str(pdf.md("x [IA]"))
 
