@@ -540,7 +540,7 @@ def test_agenda_connexion_qr(agenda):
 def test_agenda_connecte(agenda):
     FauxPronote.etat_ = {"connecte": True, "nom": "MARTIN Camille", "classe": "BTS SIO 2"}
     r = agenda.get("/agenda")
-    assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours : Réseaux" in r.text
+    assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours&nbsp;: Réseaux" in r.text
     # Refonte : évaluations et devoirs sur une seule frise, compte Pronote replié en bas
     assert r.text.index("Évaluation de Sisr") < r.text.index("Lire le dossier 4") < r.text.index('id="pronote"')
     assert "pas de cours classés pour cette matière" in r.text  # anglais

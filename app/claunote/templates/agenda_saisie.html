@@ -23,7 +23,7 @@
     <input type="date" name="date" required min="{{ aujourd_hui }}" max="{{ date_max }}" value="{{ v.date|default('', true) }}"{{ etat('date') }}>{{ souci('date') }}</label>
   <label>Titre
     <input name="titre" required maxlength="{{ tailles.titre }}" autocomplete="off" placeholder="Contrôle sur les VLAN" value="{{ v.titre|default('', true) }}"{{ etat('titre') }}>{{ souci('titre') }}</label>
-  <label>Détail <span class="doux">(facultatif)</span>
+  <label><span>Détail <span class="doux">(facultatif)</span></span>
     <textarea name="description" rows="4" maxlength="{{ tailles.description }}" placeholder="Chapitres, exercices, matériel à apporter…"{{ etat('description') }}>{{ v.description|default('', true) }}</textarea>{{ souci('description') }}</label>
   <div class="actions"><button class="principal">{{ 'Enregistrer' if existe else 'Ajouter' }}</button>
     <a class="bouton" href="/agenda">{{ 'Annuler' }}</a></div>

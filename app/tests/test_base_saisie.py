@@ -154,7 +154,7 @@ def test_parcours_sans_pronote(demo, monkeypatch):  # noqa: F811
         assert sorted(e["titre"] for e in evs) == ["Suites & <b>limites</b>", "Un autre"]
         assert {e["matiere"] for e in evs} == {"Mathématiques"}   # « maths » → le nom de ses cours
         page = c.get("/agenda").text
-        assert "Suites &amp; &lt;b&gt;limites" in page and "tes cours : Mathématiques" in page
+        assert "Suites &amp; &lt;b&gt;limites" in page and "tes cours&nbsp;: Mathématiques" in page
         assert "Suites &amp;" in c.get("/reviser").text
         adresse = f"/agenda/saisie/{f['ident']}"
         assert 'value="Suites &amp; ' in c.get(adresse).text

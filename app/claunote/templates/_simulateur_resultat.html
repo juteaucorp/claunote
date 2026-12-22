@@ -9,5 +9,5 @@
 {% endfor %}
 {% if s.il_faut %}{{ reponse(s.il_faut) }}{% endif %}
 {% if s.si_jai %}{{ reponse(s.si_jai) }}{% endif %}
-{% if not s.il_faut and not s.si_jai and not s.erreurs %}<p class="doux">Écris la moyenne que tu vises, ou une note, pour voir la réponse ici.</p>{% endif %}
+{% if not s.il_faut and not s.si_jai and not s.erreurs %}<p class="doux">Écris la moyenne que tu vises, ou la note que tu penses avoir.</p>{% endif %}
 {% endif %}

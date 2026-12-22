@@ -5,12 +5,12 @@
       hx-get="/agenda/resultats/simuler" hx-target="#simu-reponse" hx-sync="this:replace"
       hx-trigger="input delay:300ms, submit">
   <input type="hidden" name="periode" value="{{ s.cle }}">
-  <label class="simu-large">Matière{% if r.cle == 'annee' %} <span class="doux">· {{ s.periode }}</span>{% endif %}
+  <label class="simu-large"><span>Matière{% if r.cle == 'annee' %} <span class="doux">· {{ s.periode }}</span>{% endif %}</span>
     <select name="matiere">{% for m in s.matieres %}<option value="{{ m }}"{{ ' selected' if m == s.matiere }}>{{ m|matiere }}</option>{% endfor %}</select></label>
   <label>Coefficient <input name="coef" inputmode="decimal" maxlength="6" value="{{ s.v.coef }}"></label>
   <label>Noté sur <input name="sur" inputmode="decimal" maxlength="6" value="{{ s.v.sur }}"></label>
-  <label>Je vise une moyenne de <input name="vise" inputmode="decimal" maxlength="6" placeholder="12" value="{{ s.v.vise }}"></label>
-  <label>Et si j'ai <span class="doux">(note)</span> <input name="note" inputmode="decimal" maxlength="6" placeholder="14" value="{{ s.v.note }}"></label>
+  <label>Moyenne visée <input name="vise" inputmode="decimal" maxlength="6" placeholder="12" value="{{ s.v.vise }}"></label>
+  <label>Et si j'ai <input name="note" inputmode="decimal" maxlength="6" placeholder="14" value="{{ s.v.note }}"></label>
   <noscript><button class="principal">Calculer</button></noscript>
   <div class="simu-large" id="simu-reponse" role="status">{% include "_simulateur_resultat.html" %}</div>
 </form>
@@ -26,7 +26,6 @@
   #simu-reponse p:last-child { margin-bottom: 0; }
   .simu-actuelle { font-size: .88rem; }
   .simu-rep strong { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
-  .simu-rep.oui strong { color: var(--accent-fonce); }
   .simu-rep.non strong { color: var(--alerte); font-size: 1.05rem; }
 </style>
 <script>

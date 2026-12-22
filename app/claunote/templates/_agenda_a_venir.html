@@ -20,7 +20,7 @@
         {% if e.genre == 'evaluation' %}
           <span class="edt-badge{{ ' devoir' if e.fait and main }}">{{ 'Fait' if e.fait and main else 'Évaluation' }}</span> <strong>{{ e.titre }}</strong>
           <div class="doux">{{ e.matiere|matiere }}{% if e.id.startswith('cours:') or (main and le.strftime('%H%M') != '0000') %} · {{ le.strftime('%Hh%M') }}{% endif %}
-            {% if e.cours %} · tes cours : {{ e.cours }}{% else %} · <span class="alerte">pas de cours classés pour cette matière</span>{% endif %}</div>
+            {% if e.cours %} · tes cours&nbsp;: {{ e.cours }}{% else %} · <span class="alerte">pas de cours classés pour cette matière</span>{% endif %}</div>
           {% if e.description %}<div class="doux" style="white-space:pre-line">{{ e.description }}</div>{% endif %}
         {% else %}
           <span class="edt-badge devoir">{{ 'Fait' if e.fait else 'Devoir' }}</span> <strong>{{ e.matiere|matiere }}</strong>
@@ -73,5 +73,7 @@
   .avenir-gestes button, .avenir-gestes .bouton { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px;
     padding: 6px 14px; font-size: .9rem; white-space: nowrap; }
   .avenir-gestes .avenir-icone { padding: 6px; }
+  /* Téléphone : « Préparer » passe dessous, sinon le texte et les trois gestes tiennent dans une demi-largeur */
+  @media (max-width: 560px) { .avenir li:has(.avenir-gestes) { flex-wrap: wrap; } .avenir li:has(.avenir-gestes) > .corps { flex: 1 0 100%; } }
 </style>
 {% include "_hors_ligne_formulaire.html" %}

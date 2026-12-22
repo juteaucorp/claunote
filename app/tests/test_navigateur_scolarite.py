@@ -64,9 +64,9 @@ def test_simulateur_repond_pendant_la_frappe(page):  # noqa: F811
     page.locator(".simu select").select_option(matieres[0])
     page.get_by_label("Et si j'ai").fill("14,5")
     expect(zone).to_contain_text("Ta moyenne devient")
-    page.get_by_label("Je vise une moyenne de").fill("20")
+    page.get_by_label("Moyenne visée").fill("20")
     expect(zone).to_contain_text("Impossible en un seul contrôle")
-    page.get_by_label("Je vise une moyenne de").press("Enter")   # Entrée : pas de rechargement
+    page.get_by_label("Moyenne visée").press("Enter")   # Entrée : pas de rechargement
     expect(page.get_by_label("Et si j'ai")).to_have_value("14,5")
     assert page.url.endswith("/agenda/resultats")
     page.locator(".simu select").select_option(matieres[-1])        # la graine y met une moyenne inexplicable

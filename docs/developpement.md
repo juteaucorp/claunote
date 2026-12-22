@@ -70,6 +70,7 @@ verte peut être fusionnée, puis installée par Réglages → Serveur → Mise 
 | `app/claunote/installation.py`, `stockage_local.py`, `disque.py` | Assistant d'installation (jetons chiffrés), stockage sur la VM, espace disque |
 | `app/claunote/securite.py`, `notifications.py` | Journal de sécurité et alertes, file des notifications push |
 | `app/claunote/pronote.py`, `pronote/` | Client Python et service Node (Pawnote) |
+| `app/claunote/saisie.py`, `simulateur.py` | Contrôles et devoirs ajoutés à la main, fondus avec ceux de Pronote à la lecture ; simulateur de moyenne |
 | `app/claunote/db.py` | Requêtes (composées avec `psycopg.sql`, jamais de texte fabriqué : `tests/test_requetes_sures.py`) |
 | `app/claunote/migrations/` | Schéma de la base : `00NN_quoi.sql` appliqués une fois, jamais destructifs, `entretien.sql` à chaque démarrage (voir son README) |
 | `app/claunote/maj.py`, `infra/maj/` | Mise à jour depuis le site : le site dépose la demande, le service `maj` l'exécute |

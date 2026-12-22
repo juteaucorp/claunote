@@ -37,7 +37,7 @@ def test_note_qu_il_faut_et_ce_qu_elle_donne():
     s = simuler([n(10), n(14, coef=2)], 12.67, vise="13", note="14,5", coef="1")
     assert "refus" not in s and s["actuelle"] == "12,67"
     assert s["il_faut"]["chiffre"] == "Au moins 14/20"            # (10 + 28 + 14) / 4 = 13
-    assert s["si_jai"]["chiffre"] == "Ta moyenne devient 13,13" and s["si_jai"]["texte"] == "0,46 de plus que maintenant."
+    assert s["si_jai"]["chiffre"] == "Ta moyenne devient 13,13" and s["si_jai"]["texte"] == "Avec 14,5/20 : 0,46 de plus que maintenant."
     # L'aller-retour tombe juste : la note annoncée suffit, un centième de moins ne suffit pas
     s = simuler([n(10), n(13)], 11.5, vise="12,2", coef="3")
     x = float(s["il_faut"]["chiffre"].split()[-1].split("/")[0].replace(",", "."))
@@ -49,7 +49,7 @@ def test_impossible_et_deja_assure_dits_clairement():
     assert s["il_faut"] == {"ton": "non", "chiffre": "Impossible en un seul contrôle",
                             "texte": "Même avec 20/20, ta moyenne serait de 12,33."}
     assert simuler([n(18), n(18)], 18, vise="12")["il_faut"]["chiffre"] == "C'est déjà assuré"
-    assert simuler([n(12)], 12, note="12")["si_jai"]["texte"] == "Elle ne bouge pas."
+    assert simuler([n(12)], 12, note="12")["si_jai"]["texte"] == "Avec 12/20 : elle ne bouge pas."
 
 
 @pytest.mark.parametrize("notes, officielle", [

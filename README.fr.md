@@ -109,9 +109,9 @@ seulement ce qui compte.
 <tr>
 <td valign="top">
 
-- **Pronote** : contrôles, devoirs, notes, documents des profs
+- **Pronote** : contrôles, devoirs, notes, documents des profs ; contrôles et devoirs ajoutables à la main, même sans Pronote
 - Emploi du temps (iCal) avec les **jours en entreprise**, alerte si un cours bouge ou est annulé
-- **Résultats** : statistiques des notes par période avec la moyenne de la classe
+- **Résultats** : statistiques des notes par période avec la moyenne de la classe ; simulateur (« quelle note me faut-il pour avoir 12 ? »)
 - Une fiche **préparée toute seule avant chaque contrôle**
 
 </td>

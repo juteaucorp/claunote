@@ -142,15 +142,15 @@ def _condition(minima: list[tuple]) -> str:
 
 
 def si_jai(hypotheses: list[tuple], note: float, bareme: float, officielle: float) -> dict:
-    moyennes = [f(note) for _, f in hypotheses]
+    moyennes, avec = [f(note) for _, f in hypotheses], f"Avec {fr(note)}/{fr(bareme)}"
     texte = _entre(moyennes)
     if texte.startswith("entre"):
         return {"ton": "oui", "chiffre": f"Ta moyenne serait {texte}",
-                "texte": "selon que ton prof ramène la note sur 20 ou non." if len({r for r, _ in hypotheses}) > 1
-                else "selon la façon dont ton prof compte tes notes."}
+                "texte": f"{avec}, selon que ton prof ramène la note sur 20 ou non." if len({r for r, _ in hypotheses}) > 1
+                else f"{avec}, selon la façon dont ton prof compte tes notes."}
     ecart = _centieme(moyennes[0]) - _centieme(officielle)
-    sens = "Elle ne bouge pas." if abs(ecart) < 0.005 else f"{fr(abs(ecart))} de {'plus' if ecart > 0 else 'moins'} que maintenant."
-    return {"ton": "oui", "chiffre": f"Ta moyenne devient {texte}", "texte": sens}
+    sens = "elle ne bouge pas." if abs(ecart) < 0.005 else f"{fr(abs(ecart))} de {'plus' if ecart > 0 else 'moins'} que maintenant."
+    return {"ton": "oui", "chiffre": f"Ta moyenne devient {texte}", "texte": f"{avec} : {sens}"}
 
 
 # --- Le formulaire --------------------------------------------------------------------------------------------
