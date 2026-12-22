@@ -17,7 +17,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from claunote import lecture, profil, revision
+from claunote import db, lecture, profil, revision
 from claunote.agent import ErreurAgent, demander
 
 MODES = {"ia": "IA", "local": "Rapide, sans IA"}
@@ -51,7 +51,7 @@ Règles :
   au moins, rien qui se chevauche). Le site le dessine. Pas de schéma pour une réponse d'une ligne.
 - Si ses documents (y compris ceux d'autres matières) ne suffisent pas, ou si c'est une info pratique ou
   récente, tu peux chercher sur le web
-  (WebSearch, WebFetch), sur des sources fiables ; marque chaque apport du web [W1], [W2]…
+  ({outils_web}), sur des sources fiables ; marque chaque apport du web [W1], [W2]…
 {brouillon}Réponds uniquement avec ta réponse{web_md}.
 """
 
@@ -221,9 +221,12 @@ def repondre_ia(question: str, historique: list[dict], passages: list[dict], por
     if brouillon:
         demande = f" et te demande : « {brouillon['demande']} »" if brouillon.get("demande") else ""
         consigne = BROUILLON.format(demande=demande)
+    # Les anciennes réponses de la discussion comptent aussi : elles recopient les sources qu'elles citent
+    citees = [i for m in historique[-HISTORIQUE:] for i in (m.get("reperes") or {}).values()]
+    outils = revision.outils_web(db.d_un_autre(passages) or not db.tous_a_moi(citees))
     prompt = PROMPT.format(portee=f"\nL'élève a choisi de parler de : {portee}." if portee else "",
-                           brouillon=consigne, web_md=revision.WEB_MD)
+                           brouillon=consigne, web_md=revision.WEB_MD, outils_web=revision.nom_outils_web(outils))
     with tempfile.TemporaryDirectory() as vide:
         (contenu, web, verdict), modele = demander("question", prompt, Path(vide), lire=lire,
-                                                   outils=revision.OUTILS_WEB, entree=texte, timeout=300)
+                                                   outils=outils, entree=texte, timeout=300)
     return contenu, reperes, web, modele, verdict

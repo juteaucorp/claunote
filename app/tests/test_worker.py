@@ -113,7 +113,7 @@ def test_flashcards_enregistrees(worker, monkeypatch):
                                                    "contenu": json.dumps(cartes), "reperes": {"D1": 3},
                                                    "matiere": "Réseaux", "niveau": "BTS1", "campagne_titre": None})
     monkeypatch.setattr(notifications, "revision_prete", lambda rev: vu.update(notif=rev["id"]))
-    monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("", []))
+    monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("", [], False))
     monkeypatch.setattr(worker.coherence, "controler", lambda *a: None)
 
     class FauxKD:
@@ -987,7 +987,7 @@ def _revision_simple(worker, monkeypatch, vu):
     monkeypatch.setattr(worker, "copier_pdf", lambda kd, rev: None)
     monkeypatch.setattr(db, "revision", lambda i: {"id": i})
     monkeypatch.setattr(worker.notifications, "revision_prete", lambda rev: None)
-    monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("\n\nREPERES", [{"id": 1}]))
+    monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("\n\nREPERES", [{"id": 1}], False))
 
 
 def test_fiche_hors_sujet_refaite_une_fois(worker, monkeypatch):

@@ -67,7 +67,7 @@ def _comme_documents(passages: list[dict], limite: int = DOCS_MAX) -> list[dict]
             d = docs[p["document_id"]] = {
                 "id": p["document_id"], "nom": p.get("nom"), "titre": p.get("titre"), "niveau": p.get("niveau"),
                 "matiere": p.get("matiere"), "type": " — ".join(x for x in (p.get("type"), TYPE) if x),
-                "autre_matiere": True, "_extraits": []}
+                "autre_matiere": True, "compte_id": p.get("compte_id"), "_extraits": []}
         if len(d["_extraits"]) < PASSAGES_PAR_DOC:
             d["_extraits"].append(((p.get("rang") or 0), (p.get("texte") or "").strip()))
     for d in docs.values():
