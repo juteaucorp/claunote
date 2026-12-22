@@ -218,6 +218,53 @@ Une image à la fois, comme le fait le service `maj` : `docker compose up -d --b
 images en même temps**, à côté d'Ollama ; PyTorch + apt + modèle chargé peuvent saturer 8 Go et faire échouer
 une construction.
 
+### Passage de PostgreSQL 16 à 19 (une seule fois)
+
+La mise à jour qui apporte PostgreSQL 19 convertit la base **toute seule**, avant de démarrer le site :
+
+```
+volume pgdata (16) ──lecture seule──► copie jetable ──► base neuve, volume pgdata19 (19) ──► comparée ──► site démarré
+        └── jamais modifié : si quoi que ce soit rate, l'ancienne version repart dessus
+```
+
+- **Durée** : quelques minutes, site coupé (2 min pour une base de 500 Mo avec 30 000 passages à chercher par le sens ;
+  compte 5 à 15 min pour 1 à 3 Go). Le temps restant affiché par la page de maintenance ne le compte pas.
+  Pour suivre : `docker compose logs -f conversion`.
+- **Place** : deux fois la taille du volume `pgdata`, plus 1 Go. Il en manque ? La conversion refuse avant de commencer.
+- **Vérifié avant de démarrer le site** : nombre de lignes et contenu de chaque table, numérotation, index, séparation des
+  comptes (règles et droits). Une différence, une coupure, une base illisible : le site neuf ne démarre pas.
+- **Raté depuis le site** : retour automatique à la version d'avant, rien n'est perdu. La raison :
+  `docker compose exec web cat /maj/conversion.log`. Dans le journal de mise à jour, `conversion … exit 3` veut dire
+  « pas assez de place » ; `4` ancienne base illisible ; `5` copie incomplète ; `6` voir juste en dessous ; `7` un autre
+  PostgreSQL se sert de l'ancienne base ; `8` PostgreSQL 19 ne répond pas.
+- **À la main, revenir à la version d'avant** : `git reset --keep <version>` puis
+  `docker compose up -d --build --remove-orphans`. L'ancienne base repart comme elle était au moment de la conversion :
+  ce qui a été ajouté depuis reste dans `pgdata19`.
+
+**« Les bases en 16 et en 19 ont toutes les deux servi »** (code 6) : tu es revenu en arrière après plus d'une heure en 19,
+puis tu as remis la version neuve. Claunote ne choisit pas à ta place. Avec le code à jour (`git pull`) :
+
+```bash
+docker compose stop web worker
+docker compose run --rm conversion garder-19     # la base en 19 ; ce qui a été ajouté en 16 depuis est ignoré
+docker compose run --rm conversion refaire       # OU la base en 16 ; celle en 19 est gardée sous <base>_ecartee_<date>
+docker compose up -d
+```
+
+**Rendre la place de l'ancienne base**, quand tout marche depuis quelques semaines et que *État → Sauvegardes* est au vert.
+Après ça, plus de retour possible à une version en PostgreSQL 16 :
+
+```bash
+docker compose rm -f conversion                  # il tient l'ancien volume
+docker volume ls | grep pgdata                   # vérifie les noms : on efface pgdata, JAMAIS pgdata19
+docker volume rm claunote_pgdata
+docker compose up -d
+```
+
+Un essai raté puis réussi a pu laisser une base `<base>_ecartee_<date>` à côté de la bonne :
+`docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -l postgres'` la montre, `dropdb` à la place de `psql … -l postgres`,
+suivi de son nom, l'efface.
+
 **Dépôt privé → `GITHUB_TOKEN`** : sans lui, la mise à jour affiche « GitHub refuse l'accès ».
 
 1. [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new)
@@ -293,6 +340,7 @@ Disque de la VM (≈ 60 Go)
 ├── Modèles Ollama (qwen2.5:3b + nomic-embed-text)    ~2,5 Go
 ├── Modèles du service lecture (Docling, formules)    ~1,5 Go
 ├── Base de données (transcriptions, Actualités)      1-3 Go
+├── Ancienne base en PostgreSQL 16 (volume pgdata)    1-3 Go    ← à effacer à la main (« Passage de PostgreSQL 16 à 19 »)
 └── Cache kDrive (fichiers ouverts)                   ≤ 2 Go
 ```
 

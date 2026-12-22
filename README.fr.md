@@ -13,6 +13,7 @@ plus ta veille d'actualités triée pour toi. Sur ton propre serveur.**
 <br>
 [![Python 3.15](https://img.shields.io/badge/python-3.15-3776ab?logo=python&logoColor=white)](app/Dockerfile)
 [![Node 26 LTS](https://img.shields.io/badge/node-26_LTS-5fa04e?logo=nodedotjs&logoColor=white)](pronote/Dockerfile)
+[![PostgreSQL 19](https://img.shields.io/badge/postgresql-19-4169e1?logo=postgresql&logoColor=white)](docker-compose.yml)
 [![Docker Compose](https://img.shields.io/badge/docker-compose-2496ed?logo=docker&logoColor=white)](docker-compose.yml)
 [![Claude](https://img.shields.io/badge/IA-Claude_Opus_5.6-d97757)](https://claude.ai)
 [![Auto-hébergé](https://img.shields.io/badge/auto--h%C3%A9berg%C3%A9-oui-111)](docs/installation.md)
