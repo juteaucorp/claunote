@@ -109,8 +109,8 @@ def conteneurs(chemin=None) -> dict:
         memoire_ = (s.get("MemUsage") or "").split("/")[0].strip()
         etat = (c.get("State") or "").lower()
         sante = (c.get("Health") or "").lower()
-        if c.get("Service") == "permissions" and etat == "exited" and int(c.get("ExitCode") or 0) == 0:
-            continue   # tâche de démarrage (droits des volumes) : arrêtée une fois finie, c'est normal
+        if c.get("Service") in ("permissions", "conversion") and etat == "exited" and int(c.get("ExitCode") or 0) == 0:
+            continue   # tâches de démarrage (droits des volumes, passage à PostgreSQL 19) : arrêtées une fois finies
         probleme = None
         if etat == "restarting":
             probleme = "redémarre en boucle"

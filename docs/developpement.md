@@ -15,6 +15,7 @@ cd ../pronote && npm ci && npm test   # service Pronote
 | Outil | À quoi il sert |
 | --- | --- |
 | **pytest-xdist** (`-n auto`) | Tests en parallèle. Avec `CLAUNOTE_TEST_DB`, chaque worker a sa propre base jetable (`<base>_gw0`, `_gw1`…) |
+| **PostgreSQL 19 + pgvector** (`CLAUNOTE_TEST_DB=postgresql://…/claunote_test`) | Tests sur une vraie base jetable (`tests/test_base_*.py`), avec un `pg_dump` 19. `test_base_conversion_pg.py` (passage de 16 à 19) demande en plus les programmes de PostgreSQL 16 (`apt install postgresql-16`) ; sauté sinon |
 | **Hypothesis** (`tests/test_proprietes.py`) | Milliers d'entrées générées pour le rendu Markdown, les formules, le collage Word, « Réviser en une phrase ». Plus fouillé : `HYPOTHESIS_EXEMPLES=5000 pytest tests/test_proprietes.py` |
 | **pytest-playwright** (`tests/test_navigateur.py`) | Vrai Chromium : aucune erreur JavaScript, rien ne déborde sur iPhone 390 px, mode sombre. Sauté sans Chromium |
 | **pip-audit** | `pip-audit -r requirements.txt` : failles connues dans les dépendances |

@@ -13,6 +13,7 @@ plus a news feed sorted for you. Self-hosted on your own server.**
 <br>
 [![Python 3.15](https://img.shields.io/badge/python-3.15-3776ab?logo=python&logoColor=white)](app/Dockerfile)
 [![Node 26 LTS](https://img.shields.io/badge/node-26_LTS-5fa04e?logo=nodedotjs&logoColor=white)](pronote/Dockerfile)
+[![PostgreSQL 19](https://img.shields.io/badge/postgresql-19-4169e1?logo=postgresql&logoColor=white)](docker-compose.yml)
 [![Docker Compose](https://img.shields.io/badge/docker-compose-2496ed?logo=docker&logoColor=white)](docker-compose.yml)
 [![Claude](https://img.shields.io/badge/AI-Claude_Opus_5.6-d97757)](https://claude.ai)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-yes-111)](docs/installation.md)

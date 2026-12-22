@@ -2,7 +2,9 @@ FROM python:3.15-slim
 # Pango + polices : WeasyPrint, pour les PDF des révisions ; catdoc : texte des vieux .doc/.xls/.ppt ;
 # poppler + Tesseract : lecture locale (sans IA) des scans, pour le garde-fou et le découpage des gros scans
 # Graphviz : schémas des fiches et épreuves (blocs ```dot), dessinés en SVG pour le site et le PDF
-# postgresql-client : pg_dump, pour la sauvegarde de la base sur kDrive chaque nuit (stockage « kDrive seul »)
+# postgresql-client-19 : pg_dump, pour la sauvegarde de la base sur kDrive chaque nuit (stockage « kDrive seul »). Jamais
+# plus ancien que la base (docker-compose.yml, service db) : pg_dump refuserait. Debian s'arrête à une version d'avant :
+# il vient du dépôt officiel de PostgreSQL, dont la clé est prise dans un paquet signé par Debian (jamais téléchargée à part)
 # Robuste : 5 essais par téléchargement, délai de 30 s, aucune question ; paquets .deb gardés en cache entre
 # deux constructions (BuildKit), donc un nouvel essai ne retélécharge rien
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -13,7 +15,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates \
        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
-       catdoc poppler-utils tesseract-ocr tesseract-ocr-fra graphviz postgresql-client
+       catdoc poppler-utils tesseract-ocr tesseract-ocr-fra graphviz \
+    && cd /tmp && apt-get download postgresql-common && dpkg-deb -x postgresql-common_*.deb pgdg \
+    && install -Dm644 pgdg/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc /usr/share/keyrings/pgdg.asc \
+    && rm -r pgdg postgresql-common_*.deb \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main 19" \
+       > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-client-19 \
+    && pg_dump --version | grep -F ' 19.'
 # Sécurité (ANSSI, « pas de root dans le conteneur ») : le site et le worker tournent sous un compte sans droits,
 # claunote (uid 10001). Piraté, le site ne peut ni modifier son propre code (il appartient à root) ni toucher au
 # système de l'image. Les volumes lui sont donnés au démarrage par le service « permissions » (docker-compose.yml).

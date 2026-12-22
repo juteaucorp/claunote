@@ -20,7 +20,7 @@ x-journaux: &journaux
 #   │ caddy   relais          web ─────┼──┐               ┌──┼─ worker  pronote  ollama  lecture │  (+ maj)
 #   └──────────────────────────────────┘  │               │  └────────────────────────────────┘
 #                     ┌──────── base (interne, sans Internet) ────────┐
-#                     │  web   worker   db                            │
+#                     │  web   worker   db   conversion               │
 #                     └───────────────────────────────────────────────┘
 #                     ┌──────── services (interne, sans Internet) ────┐
 #                     │  web   worker   pronote   ollama   lecture    │
@@ -59,7 +59,7 @@ services:
       - lecture:/modeles
 
   db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg19
     restart: unless-stopped
     logging: *journaux
     <<: *durci
@@ -73,7 +73,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
-      - pgdata:/var/lib/postgresql/data   # disque local de la VM, jamais sur kDrive
+      # Disque local de la VM, jamais sur kDrive. Depuis la 18, l'image range la base dans <version>/docker sous ce dossier
+      - pgdata19:/var/lib/postgresql
+      # Premier démarrage : la base du site n'existe qu'une fois mise en place par le service « conversion »
+      - ./infra/postgres/00-base-absente.sh:/docker-entrypoint-initdb.d/00-base-absente.sh:ro
     # Mémoire de la base : 128 Mo par défaut, moins que la table des articles d'Actualités, relue alors sur le disque
     # à chaque page. 512 Mo gardent les articles récents et les index en mémoire (VM de 8 Go) ; DB_MEMOIRE=256MB
     # pour une petite VM. Disque SSD : lectures au hasard presque aussi rapides que d'affilée (random_page_cost).
@@ -89,10 +92,37 @@ services:
       - work_mem=16MB
     shm_size: 256mb   # requêtes parallèles de PostgreSQL (64 Mo par défaut dans Docker)
     healthcheck:   # web et worker attendent que la base accepte les connexions (démarrage de la VM)
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # Par le réseau (-h) : pendant sa préparation, l'image lance un serveur provisoire qui ne répond qu'en local
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 20
+
+  conversion:
+    # PostgreSQL 16 → 19 : recopie l'ancienne base (volume pgdata, en lecture seule) dans la neuve, la vérifie, puis la
+    # met en place ; ensuite s'arrête (normal : « exited (0) »). Le site et le worker ne démarrent que s'il a réussi.
+    # Déjà fait, ou installation neuve : une seconde. Détail et cas particuliers : infra/postgres/convertir.sh.
+    # Le suivre pendant l'attente : docker compose logs -f conversion
+    image: pgvector/pgvector:pg16   # la version de l'ANCIENNE base : ne pas la monter
+    restart: "no"
+    logging: *journaux
+    <<: *durci
+    user: postgres
+    group_add: ["0"]   # écrire son compte rendu dans /maj (voir infra/permissions.sh)
+    pids_limit: 256
+    networks: [base]
+    entrypoint: ["bash", "/postgres/convertir.sh"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data:ro   # jamais modifié : un retour à l'ancienne version la retrouve telle quelle
+      - ./infra/postgres:/postgres:ro
+      - maj:/maj
+    depends_on:
+      permissions: {condition: service_completed_successfully}
+      db: {condition: service_healthy}
 
   web:
     build: ./app
@@ -124,6 +154,7 @@ services:
     depends_on:
       permissions: {condition: service_completed_successfully}
       db: {condition: service_healthy}
+      conversion: {condition: service_completed_successfully}   # jamais sur une base vide ou incomplète
       pronote: {condition: service_started}
 
   caddy:
@@ -217,6 +248,7 @@ services:
     depends_on:
       permissions: {condition: service_completed_successfully}
       db: {condition: service_healthy}
+      conversion: {condition: service_completed_successfully}   # jamais sur une base vide ou incomplète
       pronote: {condition: service_started}
 
   ollama:
@@ -351,7 +383,8 @@ volumes:
   lecture:
   maj:
   ollama:
-  pgdata:
+  pgdata19:  # la base (PostgreSQL 19)
+  pgdata:    # l'ancienne, en PostgreSQL 16 : gardée pour revenir en arrière ; l'effacer : docs/installation.md
   cache:
   pronote:
   caddy:

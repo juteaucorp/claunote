@@ -603,7 +603,9 @@ les 6 h, badge sur le menu Réglages) et quatre actions **réservées à l'admin
   affiche « Mise à jour en cours » tant qu'elle tourne. Pour limiter la mémoire, les services sont construits un
   par un, et Ollama et le service lecture sont mis en pause pendant la construction si la VM a moins de 3 Go
   libres (relancés à la fin, même en cas d'échec). Le site se coupe environ une minute : la page se reconnecte
-  toute seule. Si la construction échoue, l'ancienne version continue de tourner.
+  toute seule. Si la construction échoue, l'ancienne version continue de tourner. Une seule fois, la mise à jour
+  qui passe la base de PostgreSQL 16 à 19 coupe le site plus longtemps (quelques minutes) :
+  [détail](../docs/installation.md#passage-de-postgresql-16-à-19-une-seule-fois).
 - **Redémarrer** : site et worker, sans changer de version.
 - **Libérer de la place** : supprime les anciennes images Docker, les modèles Ollama qui ne servent plus et le cache de
   construction, sauf 1 Go parmi le plus récent (sans lui, la mise à jour suivante retéléchargerait tout).
