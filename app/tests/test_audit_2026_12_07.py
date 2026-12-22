@@ -93,8 +93,10 @@ def test_nom_qui_change_d_adresse_entre_verification_et_connexion(monkeypatch, s
 def test_adresse_publique():
     assert reseau.adresse_publique("93.184.215.14") and reseau.adresse_publique("2606:4700::1111")
     for ip in ("127.0.0.1", "10.0.0.2", "192.168.1.1", "172.17.0.1", "169.254.169.254", "::1", "fe80::1%eth0",
-               "100.64.0.1", "0.0.0.0", "pas une ip"):
+               "100.64.0.1", "0.0.0.0", "pas une ip", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::c0a8:101", "::192.168.1.1",
+               "fec0::1", "224.0.0.1", "ff02::1"):
         assert not reseau.adresse_publique(ip), ip
+    assert reseau.adresse_publique("64:ff9b::5db8:d70e")   # NAT64 vers un vrai site : un réseau en IPv6 seul en a besoin
 
 
 # --- Corps des requêtes bornés -------------------------------------------------------------------------------------

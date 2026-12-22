@@ -1628,7 +1628,6 @@ def elaguer_vignettes(maximum: int = VIGNETTES_MAX, dossier: Path | None = None)
 
 def _hote_public(url: str) -> bool:
     """Jamais une adresse du réseau local (la VM, le routeur…) : seulement des sites sur Internet."""
-    import ipaddress
     import socket
     hote = urlsplit(url).hostname
     if not hote:
@@ -1637,7 +1636,7 @@ def _hote_public(url: str) -> bool:
         adresses = {i[4][0] for i in socket.getaddrinfo(hote, None)}
     except OSError:
         return False
-    return bool(adresses) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in adresses)
+    return bool(adresses) and all(reseau.adresse_publique(a) for a in adresses)
 
 
 def telecharger_image(url: str, client: httpx.Client | None = None, verifier_hote=_hote_public) -> bytes | None:

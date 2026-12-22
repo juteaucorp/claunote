@@ -23,11 +23,20 @@ from urllib3.connectionpool import HTTPSConnectionPool
 from urllib3.exceptions import NewConnectionError
 
 
+# IPv6 qui portent une IPv4 dans leurs 32 derniers bits, et qu'ipaddress dit publiques : NAT64 (un réseau en IPv6 seul
+# envoie 64:ff9b::7f00:1 à 127.0.0.1 de sa passerelle, 64:ff9b::c0a8:101 au routeur) et ancienne forme « ::192.168.1.1 »
+IPV4_DEDANS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("::/96"))
+
+
 def adresse_publique(adresse: str) -> bool:
     try:
-        return ipaddress.ip_address(adresse.split("%")[0]).is_global
+        ip = ipaddress.ip_address(adresse.split("%")[0])
     except ValueError:
         return False
+    if any(ip in r for r in IPV4_DEDANS):
+        ip = ipaddress.ip_address(int(ip) & 0xffffffff)
+    # fec0::/10 (ancien réseau local IPv6) et multidiffusion : « globales » pour ipaddress, jamais un site
+    return ip.is_global and not ip.is_multicast and not getattr(ip, "is_site_local", False)
 
 
 class BackendInternet(httpcore.SyncBackend):
