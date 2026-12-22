@@ -541,9 +541,15 @@ href="/actualites/{{ x.id }}/lire"
 <script>
   // Point du jour sur téléphone : un point s'ouvre (texte, sources) au toucher de son titre
   // (écouté sur la page entière : les points remplacés par la mise à jour automatique s'ouvrent aussi)
+  const pointsOuverts = new Set();   // titres : la mise à jour automatique ne referme pas ce que tu lis
+  const deplier = (b, oui) => { b.closest("li").classList.toggle("ouvert", oui); b.setAttribute("aria-expanded", String(oui)); };
+  const titrePoint = (b) => b.querySelector("strong").textContent;
   document.addEventListener("click", (e) => {
     const b = e.target.closest && e.target.closest(".essentiel .titre-point");
-    if (b) b.setAttribute("aria-expanded", String(b.closest("li").classList.toggle("ouvert")));
+    if (!b) return;
+    const oui = !b.closest("li").classList.contains("ouvert");
+    deplier(b, oui);
+    pointsOuverts[oui ? "add" : "delete"](titrePoint(b));
   });
   // Image refusée ou introuvable : la place est rendue au texte
   document.addEventListener("error", (e) => {
@@ -577,9 +583,10 @@ href="/actualites/{{ x.id }}/lire"
     try { await fetch(`/actualites/${b.dataset.histoire}/histoire-lue`, { method: "POST", credentials: "same-origin" }); } catch (_) {}
   });
   // Résumés ou titres seuls (retenu sur cet appareil)
+  const boutonsAffichage = (mode) => document.querySelectorAll("[data-affichage]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.affichage === mode)));
   const affichage = (mode) => {
     document.documentElement.classList.toggle("actu-titres", mode === "titres");
-    document.querySelectorAll("[data-affichage]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.affichage === mode)));
+    boutonsAffichage(mode);
     try { localStorage.setItem("claunote-actu-affichage", mode); } catch (_) {}
   };
   let modeAffichage = "cartes";
@@ -592,10 +599,13 @@ href="/actualites/{{ x.id }}/lire"
       const r = document.querySelector(".raccourcis"); if (r) r.hidden = !r.hidden;
     }
   });
-  // La page se met à jour toute seule : on remet l'affichage choisi
-  new MutationObserver(() => {
-    document.querySelectorAll("[data-affichage]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.affichage === modeAffichage)));
-  }).observe(document.getElementById("contenu") || document.body, { childList: true });
+  // La page se met à jour toute seule (static/site.js) : l'affichage choisi, les points ouverts et l'article du clavier restent
+  let articleClavier = "";
+  document.addEventListener("claunote:contenu", () => {
+    boutonsAffichage(modeAffichage);
+    document.querySelectorAll(".essentiel .titre-point").forEach((b) => deplier(b, pointsOuverts.has(titrePoint(b))));
+    if (articleClavier) document.getElementById(articleClavier)?.classList.add("focus-clavier");
+  });
   // Recherche repliée sur « Pour toi » : le bouton (ou /) la déplie
   const ouvrirRecherche = () => {
     const f = document.querySelector(".recherche-actu");
@@ -637,6 +647,7 @@ href="/actualites/{{ x.id }}/lire"
       i = Math.max(0, Math.min(items.length - 1, i));
       items.forEach((li) => li.classList.remove("focus-clavier"));
       items[i].classList.add("focus-clavier");
+      articleClavier = items[i].id;
       items[i].scrollIntoView({ block: "nearest", behavior: "smooth" });
       courant = i;
     };

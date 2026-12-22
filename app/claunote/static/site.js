@@ -220,7 +220,7 @@ if (DONNEES.nav) (() => {
       if (attente > voulu) { attente = voulu; planifier(Date.now() - derniere > voulu ? 300 : voulu); }
     }, { passive: true, capture: true }));
   const modifie = (zone) => {
-    if (zone.querySelector("audio, video")) return true;   // un épisode en écoute : la page ne bouge pas
+    if (zone.querySelector("audio, video, .lecteur-pdf-pages")) return true;   // un épisode en écoute, un PDF ouvert : la page ne bouge pas
     const actif = document.activeElement;
     if (actif && zone.contains(actif) && actif.matches("input, textarea, select, [contenteditable]")) return true;
     const sel = window.getSelection && window.getSelection();
@@ -241,12 +241,26 @@ if (DONNEES.nav) (() => {
     if (en_cours) { voulue = Math.min(voulue, ms); return; }
     clearTimeout(minuteur); minuteur = setTimeout(rafraichir, ms);
   };
+  // Menu « ••• », question de confirmation ou carte tenue à la souris (À vérifier) : rien ne bouge dessous. Le contenu change sur place, donc le
+  // formulaire qui attend ton « oui » pouvait devenir celui de la ligne suivante
+  const enSuspens = () => !!document.querySelector("dialog[open], details[data-menu][open], details.menu-actions[open], .en-glisse");
+  // Blocs dépliés : reconnus à leur titre (sans les nombres : « Pas encore lus · 3 » puis « · 2 ») et à l'élément nommé
+  // qui les contient ; plusieurs au même titre : dans l'ordre, tant que leur nombre ne change pas
+  const depliants = (zone) => {
+    const parTitre = new Map();
+    zone.querySelectorAll("details").forEach((d) => {
+      const s = d.querySelector(":scope > summary"), hote = d.closest("[id]");
+      const cle = `${hote ? hote.id : ""}|${d.className}|${s ? s.textContent.replace(/\d+/g, "").replace(/\s+/g, " ").trim() : ""}`;
+      parTitre.set(cle, [...(parTitre.get(cle) || []), d]);
+    });
+    return parTitre;
+  };
   // Rechargement invisible : la page revient telle quelle, sans l'animation d'arrivée
   const sansEntree = () => { try { sessionStorage.setItem("claunote-sans-entree", "1"); } catch (_) {} };
   async function rafraichir() {
     if (document.hidden) { manquee = true; return; }
     if (en_cours) return;
-    if (Date.now() - geste < 4000) { planifier(5000); return; }  // tu es en train de toucher la page
+    if (Date.now() - geste < 4000 || enSuspens()) { planifier(5000); return; }  // tu es en train de toucher la page
     en_cours = true; manquee = false; voulue = Infinity; derniere = Date.now();
     try {
       const r = await fetch(location.href, { credentials: "same-origin", cache: "no-store", headers: { "X-Rafraichir": "1" } });
@@ -273,19 +287,22 @@ if (DONNEES.nav) (() => {
       const zone = document.getElementById("contenu"), nouvelle = doc.getElementById("contenu");
       const mode = zone && zone.dataset.vivant;
       if (mode && nouvelle && nouvelle.dataset.empreinte && nouvelle.dataset.empreinte !== zone.dataset.empreinte
-          && !modifie(zone) && Date.now() - geste > 4000) {
+          && !modifie(zone) && !enSuspens() && Date.now() - geste > 4000) {
         if (mode === "recharger" || nouvelle.dataset.vivant !== mode) { sansEntree(); location.reload(); return; }
-        const ouverts = [...zone.querySelectorAll("details")].map((d) => d.open);
+        const ouverts = new Map([...depliants(zone)].map(([cle, l]) => [cle, l.map((d) => d.open)]));
         const y = window.scrollY;
         // childNodes : avec l'élément lui-même, Idiomorph mettait le nouveau #contenu DANS l'ancien et recréait tout
         if (morph) morph(zone, nouvelle.childNodes, "innerHTML"); else zone.innerHTML = nouvelle.innerHTML;
         zone.dataset.empreinte = nouvelle.dataset.empreinte;
-        const details = zone.querySelectorAll("details");
-        if (details.length === ouverts.length) details.forEach((d, i) => { d.open = ouverts[i]; });
+        depliants(zone).forEach((l, cle) => {
+          const avant = ouverts.get(cle);
+          if (avant && avant.length === l.length) l.forEach((d, i) => { d.open = avant[i]; });
+        });
         if (window.htmx) htmx.process(zone);
-        window.scrollTo(0, y);
-        // Contenu neuf : les gestes (article glissé, poignées d'À vérifier) se reposent dessus (static/gestes.js)
+        // Contenu neuf : les gestes (article glissé, poignées d'À vérifier) se reposent dessus (static/gestes.js), et la
+        // page remet ce que tu y avais ouvert (Actualités)
         document.dispatchEvent(new CustomEvent("claunote:contenu", { detail: zone }));
+        window.scrollTo(0, y);
       }
       attente = rythme();
     } catch (_) {
