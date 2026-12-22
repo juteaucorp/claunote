@@ -238,6 +238,7 @@ def page_tes_donnees(request: Request, erreur_export: str = ""):
         "utilisateur": (compte or {}).get("identifiant", "")})
 
 
+        "public_apres_suppression": comptes.PUBLIC_APRES_SUPPRESSION, "copie_kdrive": reglages.stockage() == "les_deux",
 @app.get("/reglages/apparence", response_class=HTMLResponse)
 def page_apparence(request: Request, message: str = ""):
     return templates.TemplateResponse(request, "apparence.html", {

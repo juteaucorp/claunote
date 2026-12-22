@@ -37,13 +37,14 @@
 <details class="carte supprimes">
   <summary><strong>Comptes supprimés ({{ supprimes|length }})</strong>
     <br><span class="doux">Ils ne peuvent plus se connecter ; leurs données restent.</span></summary>
-  <p class="doux"><strong>Efface leurs données seulement si la personne te le demande.</strong> Ce qu'ils avaient rendu public reste partagé.</p>
+  <p class="doux"><strong>Efface leurs données seulement si la personne te le demande.</strong> Ce qu'ils avaient rendu public {{ public_apres_suppression }}.</p>
   {% for k in supprimes %}
   <form method="post" action="/comptes/{{ k.id }}/effacer" class="supprimer" id="compte-{{ k.id }}">
     <p><strong>{{ k.nom or k.identifiant }}</strong> <span class="doux">@{{ k.identifiant }}</span>
       <span class="etiquette eteint">supprimé le {{ k.supprime_le|paris }}</span>
       <br><span class="doux">{{ k.nb_documents }} document(s), {{ k.nb_revisions }} révision(s) gardés. Effacer : toutes ses données
-        sur le site ; ses fichiers restent dans kDrive (Etudes/comptes/{{ k.identifiant }}).</span></p>
+        sur le site, et ses fichiers partent à la corbeille.{% if copie_kdrive %} Leur copie de sauvegarde sur kDrive reste
+        (Etudes/comptes/{{ k.identifiant }}) : à effacer à la main.{% endif %}</span></p>
     <input name="confirmation" placeholder="tape effacer {{ k.identifiant }}" autocomplete="off" autocapitalize="none" aria-label="Confirmation">
     <button class="lien-danger">Effacer ses données</button>
   </form>

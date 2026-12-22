@@ -3485,7 +3485,10 @@ def deconnecter_compte(compte_id: int):
 
 def fermer_compte(compte_id: int):
     """Supprimer un compte : il ne se connecte plus (sessions coupées, plus de notifications), ses données restent.
-    Elles ne partent qu'à la demande de la personne, par effacer_compte."""
+    Elles ne partent qu'à la demande de la personne, par supprimer_compte.
+    Contenu public : il reste public, donc lisible par les autres comptes. Pour le repasser en privé à la suppression,
+    c'est ici (colonne « public » de documents, notes, revisions, campagnes ; table matieres_publiques), avec le texte
+    comptes.PUBLIC_APRES_SUPPRESSION."""
     with sans_compte(), connect() as c:
         c.execute("UPDATE comptes SET actif = false, tout_voir = false, generation = generation + 1, "
                   "supprime_le = COALESCE(supprime_le, now()) WHERE id = %s", (compte_id,))

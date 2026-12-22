@@ -84,10 +84,11 @@
 
 <h2>Combien de temps</h2>
 <ul>
-  <li>Tant que ton compte existe. À sa <strong>suppression</strong>, tout ce qui est sur le site part avec lui
-    (documents, fiches, cartes, questions).</li>
-  <li>Tes fichiers dans kDrive (Etudes/comptes/&lt;ton identifiant&gt;/) restent jusqu'à ce que l'admin les efface :
-    demande-le-lui en même temps.</li>
+  <li>Tant que ton compte existe, et <strong>aussi après sa suppression</strong> : tu ne peux plus te connecter, mais tes
+    données sont gardées. Ce que tu as rendu public {{ public_apres_suppression }}.</li>
+  <li>Pour tout <strong>effacer</strong>, demande-le à l'admin : tes données partent du site (documents, fiches, cartes,
+    questions, notes) et tes fichiers vont à la corbeille.{% if copie_kdrive %} Leur copie de sauvegarde sur kDrive
+    (Etudes/comptes/&lt;ton identifiant&gt;/) reste : demande-lui de l'effacer aussi.{% endif %}</li>
   <li>Journal de sécurité : 180 jours. Jetons d'invitation : 15 minutes, puis gardés 30 jours comme trace.</li>
 </ul>
 

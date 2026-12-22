@@ -287,7 +287,7 @@ def _contexte_comptes(**plus) -> dict:
     # Droits d'une fonctionnalité coupée (fonctions.py) : cachés ici, mais gardés sur chaque compte
     coupes = fonctions.droits_coupes()
     return {"droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES if d not in coupes}, "forfaits": comptes.FORFAIT,
-            "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
+            "public_apres_suppression": comptes.PUBLIC_APRES_SUPPRESSION, "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
             "maintenant": dt.datetime.now(dt.timezone.utc), **plus}
 
 
@@ -295,7 +295,7 @@ def _page_comptes(request: Request, statut: int = 200, **plus):
     tous = db.comptes()
     return templates.TemplateResponse(request, "comptes.html", _contexte_comptes(
         comptes=[k for k in tous if not k.get("supprime_le")], supprimes=[k for k in tous if k.get("supprime_le")],
-        appareils_internet=appareils.par_compte(), **plus), status_code=statut)
+        appareils_internet=appareils.par_compte(), copie_kdrive=reglages.stockage() == "les_deux", **plus), status_code=statut)
 
 
 # Modèles d'invitation : un choix au lieu de 8 cases (les cases restent sous « Personnaliser »)

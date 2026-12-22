@@ -94,7 +94,7 @@ serveur, avec alertes (Actualités au-delà de `SANTE_ACTUALITES_MS=2000` ms, m�
 > les sauvegardes kDrive sont **illisibles** (exprès : kDrive ne voit jamais la base, ni les empreintes des mots
 > de passe, ni les cours et notes de chaque compte).
 > `docker compose cp worker:/secrets/claunote.key ./claunote.key` puis range-la dans ton gestionnaire de mots de passe.
-> **Plus simple : depuis le site**, Réglages → Sécurité → **Clé de sauvegarde** (admin seul, mot de passe redemandé,
+> **Plus simple : depuis le site**, Réglages → Serveur → Sauvegardes → **Clé de sauvegarde** (admin seul, mot de passe redemandé,
 > noté au journal avec une alerte). Sur une installation neuve, remets-la **avant** de restaurer :
 > `docker compose cp ./claunote.key worker:/secrets/claunote.key`.
 
@@ -181,8 +181,10 @@ Schéma des invitations et des droits : [schémas → plusieurs comptes](schemas
 - **Droits par fonctionnalité** : Bibliothèque, Déposer, Organiser, Réviser, Scolarité (Pronote), Actualités, et
   **« Forfait Claude de l'admin »**. Sans ce dernier, le compte ne consomme jamais ton abonnement : ses scans sont
   lus par les modèles locaux, et les fiches ou quiz (qui demandent Claude) lui sont refusés.
-- L'admin désactive, déconnecte, limite dans le temps ou supprime un compte (avec ses données sur le site ; ses
-  fichiers restent dans kDrive, sous `Etudes/comptes/<identifiant>/`). Un mot de passe oublié se refait avec un
+- L'admin désactive, déconnecte, limite dans le temps ou supprime un compte. Supprimé, il ne se connecte plus mais ses
+  données restent (ce qu'il a rendu public aussi) ; si la personne le demande, **Effacer ses données** les retire du
+  site et met ses fichiers à la corbeille (stockage « Les deux » : la copie sur kDrive, sous
+  `Etudes/comptes/<identifiant>/`, reste à effacer à la main). Un mot de passe oublié se refait avec un
   lien de 15 min : l'admin ne connaît jamais le mot de passe.
 - Pages publiques **Conditions d'utilisation** (`/conditions`) et **Tes données** (`/tes-donnees`, RGPD) :
   acceptées à la création du compte et redemandées quand elles changent. Elles ne sont pas un conseil juridique.
