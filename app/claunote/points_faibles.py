@@ -43,7 +43,8 @@ def reponses_du_quiz(rev: dict, ratees: list[int], total: int) -> list[dict]:
 
 
 def noter_quiz(compte_id: int | None, rev: dict, ratees: list[int], total: int):
-    if compte_id and rev.get("genre") == "quiz":
+    # Le quiz d'un autre compte (admin en « Tout voir ») : ce n'est pas un point faible de celui qui regarde
+    if compte_id and rev.get("genre") == "quiz" and rev.get("compte_id") in (None, compte_id):
         db.reponses_quiz_noter(compte_id, rev["id"], reponses_du_quiz(rev, ratees, total))
 
 
