@@ -28,6 +28,9 @@ donner 10002 /modeles                                       # service lecture (u
 # construit/ (versions en service) et sauvegardes/ (copies de la base) : à root seul, créés ici avant que le site ne démarre.
 if [ -d /maj ]; then
   chown 0:0 /maj; chmod 1777 /maj
+  # Aucun lien n'a de raison d'être ici. Laissé, il passerait à root plus bas et le site ne pourrait plus l'enlever : un
+  # « vu » ou un « demande.tmp » qui mène ailleurs bloquait la page Mise à jour pour de bon.
+  find /maj -xdev -type l -exec rm -f {} + || true
   for d in construit sauvegardes; do
     if [ -L "/maj/$d" ]; then rm -f "/maj/$d"; fi
     mkdir -p "/maj/$d"

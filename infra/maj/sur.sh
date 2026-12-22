@@ -9,7 +9,10 @@ sur() {  # commande | sur /maj/fichier
   _d=$(mktemp -d /maj/.ecriture.XXXXXX) || return 1
   if cat > "$_d/f"; then
     if [ -L "$1" ] || [ -d "$1" ]; then rm -rf "$1"; fi   # un lien est retiré lui-même, jamais sa cible
-    mv -f "$_d/f" "$1"
+    # -T : un lien vers un dossier, reposé par le site entre ces deux lignes, est remplacé ; sans -T, mv rangerait le
+    # fichier DANS ce dossier. Essayé d'abord : un mv trop ancien pour -T garde l'écriture simple.
+    : > "$_d/a"
+    if mv -fT "$_d/a" "$_d/b" 2>/dev/null; then mv -fT "$_d/f" "$1"; else mv -f "$_d/f" "$1"; fi
   fi
   rm -rf "$_d"
 }

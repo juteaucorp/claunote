@@ -8,6 +8,7 @@ sante=0
 # Le site écrit aussi dans /maj : jamais de « > /maj/fichier » qui suivrait un lien posé là (voir infra/maj/sur.sh)
 signer() {   # /maj/vu : fichier créé à neuf puis renommé (un lien est remplacé, jamais suivi)
   # lisible par le site (mktemp crée en 600 ; le site ne tourne plus en root)
+  [ -L /maj/vu ] && rm -f /maj/vu   # lien vers un dossier : mv rangerait le fichier dedans, le site nous croirait arrêtés
   f=$(mktemp /maj/.vu.XXXXXX) && date -Iseconds > "$f" && chmod 644 "$f" && mv -f "$f" /maj/vu
 }
 lancer() {

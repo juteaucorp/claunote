@@ -125,11 +125,13 @@ def test_maj_au_service_maj_seulement(tmp_path):
     for f in [dossier, *dossier.rglob("*")]:   # l'état laissé par les versions d'avant : tout au site
         os.chown(f, 10001, 0)
         f.chmod(0o775 if f.is_dir() else 0o664)
+    os.symlink(tmp_path, dossier / "vu")   # laissé là : une fois à root, le site ne pourrait plus l'enlever
     script = (RACINE / "infra" / "permissions.sh").read_text().replace("/maj", str(dossier))
     for d in ("/cache", "/secrets", "/jeton", "/tunnel", "/fichiers", "/modeles"):
         script = script.replace(f" {d}", f" {tmp_path}/absent")
     for _ in range(2):   # rejouable
         subprocess.run(["sh", "-c", script], check=True, capture_output=True)
+    assert not (dossier / "vu").is_symlink()
     (dossier / ".ecriture.abc").mkdir(mode=0o700)   # le dossier provisoire de sur()
 
     def site(commande: str) -> bool:
@@ -143,6 +145,23 @@ def test_maj_au_service_maj_seulement(tmp_path):
         assert site(permis), permis
     (dossier / "demande").unlink()   # root retire la demande une fois lue
     assert (dossier / "conversion.log").stat().st_uid == 999   # le service conversion peut remplacer son compte rendu
+
+
+def test_ecritures_du_service_maj_jamais_dans_le_dossier_d_un_lien(tmp_path):
+    """« action-vu » est effacé après chaque action : le site peut le recréer. S'il y remet un lien vers un dossier juste
+    après la vérification de sur(), mv rangeait le fichier DANS ce dossier (du dépôt, par exemple), en root."""
+    maj, depot = tmp_path / "maj", tmp_path / "depot"
+    maj.mkdir(), depot.mkdir()
+    sur = (RACINE / "infra/maj/sur.sh").read_text().replace("/maj/", f"{maj}/")
+    pirate = f'rm() {{ command rm "$@"; case "$2" in {maj}/action-vu) ln -s {depot} {maj}/action-vu ;; esac; }}\n'
+    os.symlink(depot, maj / "action-vu")
+    subprocess.run(["sh", "-c", f"{sur}\n{pirate}echo contenu | sur {maj}/action-vu"], check=True)
+    assert list(depot.iterdir()) == [] and (maj / "action-vu").read_text() == "contenu\n"
+    boucle = (RACINE / "infra/maj/boucle.sh").read_text().replace("/maj/", f"{maj}/")
+    signer = boucle[boucle.index("signer() {"):boucle.index("lancer() {")]
+    os.symlink(depot, maj / "vu")
+    subprocess.run(["sh", "-c", f"{signer}\nsigner"], check=True)
+    assert list(depot.iterdir()) == [] and not (maj / "vu").is_symlink() and (maj / "vu").read_text()
 
 
 def test_jeton_github_au_service_maj_seulement():
