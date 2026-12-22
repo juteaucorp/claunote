@@ -475,9 +475,10 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
       const refresh = await pawnote.loginToken(session, { ...etat.refresh, deviceUUID: etat.deviceUUID });
       await ecrire(memoriser(refresh, etat.deviceUUID, session));
     } catch (e) {
-      // Jeton refusé (ou Pronote qui exige désormais la double authentification) : il faut se reconnecter,
-      // le site le montre et propose le QR code
-      if (["BadCredentialsError", "SecurityError"].includes(e?.name)) await ecrire({ ...etat, expire: true });
+      // Jeton refusé, compte désactivé (ou Pronote qui exige désormais la double authentification) : il faut se
+      // reconnecter, le site le montre et propose le QR code. Tout REFUS s'arrête ici : Claunote ne les compte pas
+      // comme des pannes, il réessaierait donc sans fin
+      if (REFUS.includes(e?.name)) await ecrire({ ...etat, expire: true });
       throw traduire(e, fetcher);
     }
     garder(session, fetcher);

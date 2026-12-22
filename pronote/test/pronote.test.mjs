@@ -237,6 +237,18 @@ test("jeton refusé : la connexion passe en expirée", async () => {
   await assert.rejects(compte.synchro(), /expiré/);
 });
 
+test("compte Pronote désactivé : un seul essai, puis « reconnecte-toi »", async () => {
+  const { compte, pawnote } = await nouveau({}, { reutilisation: SANS_REUTILISATION });
+  await compte.connexionQr({ qr: QR, pin: "1234" });
+  pawnote.loginToken = async () => {
+    pawnote.appels.push(["jeton"]);
+    throw Object.assign(new Error("x"), { name: "AccountDisabledError" });
+  };
+  await assert.rejects(compte.synchro(), (e) => e.statut === 401 && /désactivé/.test(e.message));
+  await assert.rejects(compte.synchro(), (e) => e.statut === 409);
+  assert.equal(pawnote.appels.filter((a) => a[0] === "jeton").length, 1);
+});
+
 test("compte déjà relié : reconnecté avec l'identifiant de son fichier, jamais remplacé", async () => {
   const { compte, pawnote, fichier } = await nouveau({}, { reutilisation: SANS_REUTILISATION });
   // Fichier écrit par une version d'avant (l'identifiant n'est pas forcément celui de l'appairage)

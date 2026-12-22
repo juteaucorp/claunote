@@ -718,6 +718,107 @@ def test_rafraichissement_garde_les_elements_en_place(site, navigateur, monkeypa
     contexte.close()
 
 
+def test_confirmation_ouverte_jamais_pour_la_ligne_suivante(site, navigateur, monkeypatch):
+    """« Supprimer pour de bon ? » reste à l'écran pendant que la liste change (autre appareil). Le contenu change sur
+    place : le formulaire qui attendait le « oui » devenait celui d'un autre élément, effacé à sa place."""
+    import datetime as dt
+
+    from claunote import supprimes
+    liste, effaces = [], []
+
+    def element(i, titre):
+        return {"id": i, "genre": "note", "genre_affiche": "Note", "titre": titre, "jours_restants": 20,
+                "le": dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)}
+    liste[:] = [element(1, "Ancienne note")]
+    monkeypatch.setattr(supprimes, "liste", lambda: list(liste))
+    monkeypatch.setattr(supprimes, "effacer", lambda sid: effaces.append(sid) or True)
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _en_direct(contexte, site, "/supprimes")
+    page.locator("[aria-label='Supprimer pour de bon']").first.click()
+    page.locator("dialog.confirmation[open]").wait_for()
+    liste.insert(0, element(2, "Note à garder"))
+    page.wait_for_timeout(4200)
+    page.evaluate("__direct.onmessage()")
+    page.wait_for_timeout(1500)
+    page.locator("dialog.confirmation .danger-plein").click()
+    page.wait_for_url("**/supprimes")
+    page.wait_for_timeout(500)
+    assert effaces == [1]
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_menu_ouvert_pas_referme_par_un_rechargement(site, navigateur, monkeypatch):
+    """Page « recharger » (Réviser) : un menu ouvert plus de 4 s ne se referme pas sous le doigt ; la page suit après."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+    page, erreurs = _en_direct(contexte, site, "/reviser")
+    page.locator("details.menu-plus > summary").click()
+    page.evaluate("window.temoin = 1; document.getElementById('contenu').dataset.empreinte = 'avant'")
+    page.wait_for_timeout(4200)
+    page.evaluate("__direct.onmessage()")
+    page.wait_for_timeout(1500)
+    assert page.evaluate("window.temoin === 1 && document.querySelector('details.menu-plus').open")
+    page.keyboard.press("Escape")
+    _attendre(page, "window.temoin === undefined", 12)
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+@pytest.mark.parametrize("ecran", ["pc", "iphone"])
+def test_actualites_garde_ce_que_tu_lis_apres_un_rafraichissement(site, navigateur, monkeypatch, ecran):
+    """La mise à jour automatique ne referme ni « Pas encore lus » (même quand son nombre, ou un autre bloc, change), ni
+    le point ouvert, et n'éteint pas le bouton « Titres »."""
+    import datetime as dt
+
+    from claunote import actualites, db
+    maintenant = time.time()
+    anciens = ["Ancien A", "Ancien B"]
+    monkeypatch.setattr(actualites, "point", lambda: {"le": maintenant, "ids": [1, 2, 3], "en_bref": f"Bref {len(anciens)}.", "points": [
+        {"titre": "Du jour", "texte": "Texte du jour", "ids": [1]},
+        *({"titre": t, "texte": f"Texte {t}", "ids": [2 + i], "garde": True, "ajoute_le": maintenant - 3600} for i, t in enumerate(anciens))]})
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [
+        {"id": i, "titre": "F", "lien": f"https://ex.fr/{i}", "lu": False, "alerte": False, "source": "Ex",
+         "cree_le": dt.datetime.now(dt.timezone.utc)} for i in ids])
+    contexte = navigateur.new_context(**(IPHONE if ecran == "iphone" else {"viewport": {"width": 1280, "height": 800}}))
+    page, erreurs = _en_direct(contexte, site, "/actualites")
+    page.locator("details.anciens > summary").click()
+    page.locator(".titre-point", has_text="Ancien B").click()
+    if page.locator("[data-affichage=titres]").count():
+        page.locator("[data-affichage=titres]").click()
+    # Un autre bloc dépliant disparaît aussi : le nombre total de blocs change
+    page.evaluate("document.getElementById('contenu').append(Object.assign(document.createElement('details'), {innerHTML: '<summary>Autre</summary>'}))")
+    del anciens[0]
+    page.wait_for_timeout(4200)
+    page.evaluate("__direct.onmessage()")
+    page.get_by_text("Bref 1.").wait_for(timeout=8000)
+    page.wait_for_timeout(100)
+    assert page.locator("details.anciens > summary").inner_text().strip() == "Pas encore lus · 1"
+    assert page.get_by_text("Texte Ancien B").is_visible()
+    assert page.locator(".titre-point", has_text="Ancien B").get_attribute("aria-expanded") == "true"
+    assert page.locator(".titre-point", has_text="Du jour").get_attribute("aria-expanded") == "false"
+    if page.locator("[data-affichage=titres]").count():
+        assert page.locator("[data-affichage=titres]").get_attribute("aria-pressed") == "true"
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_rafraichissement_attend_pdf_ouvert_et_carte_tenue(site, navigateur):
+    """Un PDF ouvert dans la page, ou une carte d'« À vérifier » tenue à la souris : le contenu ne change pas dessous."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+    page, erreurs = _en_direct(contexte, site, "/bibliotheque")
+    for classe in ("lecteur-pdf-pages", "en-glisse"):
+        page.evaluate("""(c) => { const z = document.getElementById('contenu'); z.dataset.empreinte = 'avant';
+                                  z.insertAdjacentHTML('beforeend', `<div class="${c} temoin"></div>`); }""", classe)
+        page.evaluate("__direct.onmessage()")
+        page.wait_for_timeout(1200)
+        assert page.locator(".temoin").count() == 1, classe
+        page.evaluate("document.querySelector('.temoin').className = 'temoin'")
+        page.evaluate("__direct.onmessage()")
+        _attendre(page, "!document.querySelector('.temoin')")
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
 def test_changement_pendant_une_relecture_pas_oublie(site, navigateur):
     """Une fiche finit pendant que la page se relit : elle se relit encore juste après, pas une minute plus tard."""
     contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
