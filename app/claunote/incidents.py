@@ -22,6 +22,7 @@
 """
 import datetime as dt
 import html as html_mod
+import io
 import os
 import re
 import statistics
@@ -269,8 +270,12 @@ def detecter() -> int:
     Renvoie le nombre d'incidents ouverts."""
     ouverts = None
     nouveaux = 0
-    for a in db.articles_incidents(DETECTION_HEURES, MOTIF_SQL):
-        if (a["cle"]) in _RATTACHES:
+    articles = [a for a in db.articles_incidents(DETECTION_HEURES, MOTIF_SQL) if a["cle"] not in _RATTACHES]
+    # Après un redémarrage, la mémoire est vide : un article déjà rattaché ne rouvre pas sa panne close
+    deja = des_cles([a["cle"] for a in articles])
+    for a in articles:
+        if a["cle"] in deja:
+            _RATTACHES.add(a["cle"])
             continue
         s = service_de(a)
         if not s:
@@ -400,7 +405,7 @@ def lire_instatus(base: str, c: httpx.Client) -> dict:
 def lire_rss(url: str, c: httpx.Client) -> dict:
     r = _get(c, url)
     r.raise_for_status()
-    f = feedparser.parse(r.content)
+    f = feedparser.parse(io.BytesIO(r.content))   # jamais les octets seuls : pris pour un nom de fichier du serveur
     if not f.entries and f.bozo:
         raise ValueError("flux illisible")
     incidents = []
@@ -1224,7 +1229,7 @@ def prevenir(inc: dict, maintenant: dt.datetime | None = None) -> int:
 _demarre = False
 
 
-def surveiller(maintenant: float | None = None) -> int:
+def surveiller() -> int:
     """Relève les incidents dont c'est le tour (au plus 10 par passage). Renvoie le nombre relevé."""
     global _demarre
     if not _demarre:   # démarrage du worker (mise à jour, FlareSolverr activé…) : tout est relevé tout de suite

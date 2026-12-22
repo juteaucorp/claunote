@@ -138,6 +138,39 @@ def test_pc_et_mode_sombre(site, navigateur):
     contexte.close()
 
 
+def test_essentiel_s_ouvre_apres_la_mise_a_jour_automatique(site, navigateur, monkeypatch):
+    """Téléphone : un point de « L'essentiel » s'ouvre au toucher, même recréé par la mise à jour automatique ; le bloc
+    « Pas encore lus » est replié, s'ouvre au clavier et fait 44 px de haut."""
+    import datetime as dt
+
+    from claunote import actualites, db
+    maintenant = time.time()
+    monkeypatch.setattr(actualites, "point", lambda: {"le": maintenant, "ids": [1, 2], "en_bref": "Bref.", "points": [
+        {"titre": "Du jour", "texte": "Texte du jour", "ids": [1]},
+        {"titre": "Ancien", "texte": "Texte ancien", "ids": [2], "garde": True, "ajoute_le": maintenant - 3600}]})
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [
+        {"id": i, "titre": "F", "lien": f"https://ex.fr/{i}", "lu": False, "alerte": False, "source": "Ex",
+         "cree_le": dt.datetime.now(dt.timezone.utc)} for i in ids])
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/actualites")
+    page.wait_for_load_state("networkidle")
+    for _ in range(2):   # au chargement, puis après un remplacement complet du contenu
+        assert not page.get_by_text("Texte du jour").is_visible() and not page.get_by_text("Texte ancien").is_visible()
+        page.locator(".titre-point", has_text="Du jour").click()
+        assert page.get_by_text("Texte du jour").is_visible()
+        resume = page.locator("details.anciens > summary")
+        assert resume.bounding_box()["height"] >= 44
+        resume.focus()
+        page.keyboard.press("Enter")
+        page.locator(".titre-point", has_text="Ancien").click()
+        assert page.get_by_text("Texte ancien").is_visible()
+        page.evaluate("""() => { const z = document.getElementById("contenu"), s = z.querySelector("details.anciens");
+          s.open = false; z.querySelectorAll(".ouvert").forEach((l) => l.classList.remove("ouvert")); z.innerHTML = z.innerHTML; }""")
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
 def test_note_overtype_et_formule(site, navigateur):
     """OverType : le Markdown se met en forme en écrivant, le champ garde son nom ; ∑ ouvre le clavier MathLive."""
     contexte = navigateur.new_context(**IPHONE)

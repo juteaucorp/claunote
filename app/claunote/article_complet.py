@@ -52,7 +52,7 @@ def telecharger(url: str, client: httpx.Client | None = None) -> str | None:
                 if len(donnees) > TAILLE_MAX:
                     return None
             return bytes(donnees).decode(r.encoding or "utf-8", errors="replace")
-    except httpx.HTTPError:
+    except (httpx.HTTPError, *actualites.ADRESSE_INVALIDE):
         return None
     finally:
         if client is None:
@@ -64,7 +64,8 @@ def extraire(page: str, url: str = "") -> dict | None:
     import trafilatura
     texte = trafilatura.extract(page, url=url or None, output_format="markdown", include_comments=False,
                                 include_tables=True, include_images=False, include_links=False,
-                                favor_precision=True, deduplicate=True)
+                                favor_precision=True)
+    # (pas de deduplicate=True : sa mémoire dure autant que le site, une dépêche reprise partout finissait vide)
     if not texte or len(texte) < TEXTE_MIN:
         return None
     meta = trafilatura.extract_metadata(page, default_url=url or None)
