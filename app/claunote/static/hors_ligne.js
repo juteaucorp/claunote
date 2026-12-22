@@ -11,17 +11,19 @@
 
   // Réponses gardées en double : IndexedDB (idb-keyval : sans la limite de ~5 Mo, écritures sûres, demandé
   // « persistant » au navigateur) et localStorage (lisible tout de suite, au chargement de la page).
-  //   lecture : mémoire ◄── localStorage (immédiat) ∪ IndexedDB (dès qu'il répond : HorsLigne.pret)
-  //   écriture : mémoire ──► localStorage + IndexedDB
+  //   lecture : localStorage, relu à chaque fois (un autre onglet a pu y écrire) ; mémoire s'il est plein
+  //   changement : la même modification appliquée à la liste enregistrée de chacun, jamais la copie d'un onglet
   // Si l'un des deux a été vidé ou plein, l'autre suffit : aucune réponse donnée sans réseau ne se perd.
   const IDB = window.idbKeyval;
   const memoire = new Map();
   const lireLocal = (cle, defaut) => { try { return JSON.parse(localStorage.getItem(cle)) ?? defaut; } catch (e) { return defaut; } };
   const lire = (cle, defaut) => (memoire.has(cle) ? memoire.get(cle) : lireLocal(cle, defaut));
   const ecrire = (cle, v) => {
-    memoire.set(cle, v);
-    try { localStorage.setItem(cle, JSON.stringify(v)); } catch (e) {}
-    if (IDB) IDB.set(cle, v).catch(() => {});
+    try { localStorage.setItem(cle, JSON.stringify(v)); memoire.delete(cle); } catch (e) { memoire.set(cle, v); }
+  };
+  const modifier = (cle, f) => {
+    ecrire(cle, f(lire(cle, [])));
+    if (IDB) IDB.update(cle, (v) => f(v || [])).catch(() => {});
   };
   // Deux listes de réponses réunies sans doublon (même carte, même instant = même réponse)
   const reunir = (a, b) => {
@@ -39,10 +41,8 @@
 
   // IndexedDB relu une fois : ce qu'il a en plus (localStorage vidé par iOS, ou plein) revient dans les listes
   const pret = (IDB && CLE) ? Promise.all([IDB.get(CLE), IDB.get(CLE_JOURNAL)]).then(([enAttente, faites]) => {
-    if (enAttente && enAttente.length) memoire.set(CLE, reunir(lireLocal(CLE, []), enAttente));
-    if (faites && faites.length) memoire.set(CLE_JOURNAL, reunir(lireLocal(CLE_JOURNAL, []), faites));
-    if (memoire.has(CLE)) ecrire(CLE, memoire.get(CLE));
-    if (memoire.has(CLE_JOURNAL)) ecrire(CLE_JOURNAL, memoire.get(CLE_JOURNAL));
+    if (enAttente && enAttente.length) modifier(CLE, (l) => reunir(l, enAttente));
+    if (faites && faites.length) modifier(CLE_JOURNAL, (l) => reunir(l, faites));
   }).catch(() => {}) : Promise.resolve();
   // Le navigateur garde ces données même quand la place manque (Safari : appli sur l'écran d'accueil)
   if (CLE && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -50,8 +50,8 @@
   function ajouter(carte, note) {
     if (!CLE) return;
     const r = { carte, note, le: Date.now() };
-    ecrire(CLE, attente().concat([r]));
-    ecrire(CLE_JOURNAL, journal().filter((x) => r.le - x.le < 3 * 864e5).concat([r]));
+    modifier(CLE, (l) => reunir(l, [r]));
+    modifier(CLE_JOURNAL, (l) => reunir(l.filter((x) => r.le - x.le < 3 * 864e5), [r]));
   }
 
   // Les réponses données sans réseau partent dès que le site répond ; gardées tant qu'il ne répond pas
@@ -67,7 +67,7 @@
       .then((res) => {
         // Seulement celles envoyées : une réponse donnée pendant l'envoi reste pour la prochaine fois
         const envoyees = new Set(l.map((x) => `${x.carte}:${x.le}`));
-        ecrire(CLE, attente().filter((x) => !envoyees.has(`${x.carte}:${x.le}`)));
+        modifier(CLE, (a) => a.filter((x) => !envoyees.has(`${x.carte}:${x.le}`)));
         return res;
       })
       .finally(() => { envoi = null; });

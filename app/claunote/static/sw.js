@@ -53,7 +53,10 @@ async function ranger(url, rep) {
 }
 
 const gardable = (rep) => rep.ok && !rep.redirected && rep.headers.get("X-Claunote-Hors-Ligne") === "1";
-const versConnexion = (rep) => rep.redirected && new URL(rep.url).pathname.startsWith("/connexion");
+// Page de connexion servie par le réseau, sans compte : la session est finie. Une page ouverte n'y arrive pas
+// « redirigée » (le navigateur suit lui-même le renvoi et demande /connexion à part) : on regarde donc l'adresse
+const versConnexion = (rep) => (rep.redirected || rep.ok) && !!rep.url && new URL(rep.url).pathname.startsWith("/connexion")
+  && !rep.headers.get("X-Claunote-Compte");
 
 function garder(url, rep) {
   return enFile(async () => {
@@ -76,8 +79,8 @@ async function marquer(rep) {
 async function horsLigne(url) {
   const pages = await caches.open(PAGES);
   const u = new URL(url);
-  // Réviser les cartes sans réseau : la page qui sait le faire, avec le même paquet (?paquet=…)
-  const cle = u.pathname === "/cartes/session" ? new URL("/cartes/hors-ligne", u).href : sansAncre(url);
+  // Réviser les cartes sans réseau : la page qui sait le faire, gardée sans ?paquet=… (elle le lit dans son adresse)
+  const cle = ["/cartes/session", "/cartes/hors-ligne"].includes(u.pathname) ? new URL("/cartes/hors-ligne", u).href : sansAncre(url);
   const gardee = await pages.match(cle, { ignoreVary: true });
   if (gardee) return marquer(gardee);
   return (await caches.match("/hors-ligne")) || new Response("Hors ligne", { status: 503 });
@@ -91,6 +94,9 @@ async function telecharger() {
   if (versConnexion(r)) { await enFile(effacer); return; }
   if (!r.ok || r.redirected) return;
   await enFile(() => memeCompte(r));
+  // La page « Pas de connexion » suit les mises à jour du site (ses scripts changent d'adresse, sw.js rarement)
+  await fetch("/hors-ligne", { credentials: "same-origin", cache: "no-store" })
+    .then((rep) => rep.ok && !rep.redirected && caches.open(VERSION).then((c) => c.put("/hors-ligne", rep))).catch(() => {});
   const paquet = await r.json();
   const pages = await caches.open(PAGES);
   const ancien = await pages.match(MANIFESTE).then((m) => (m ? m.json() : null)).catch(() => null);
@@ -161,6 +167,7 @@ self.addEventListener("message", (e) => {
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
+  if (req.method !== "GET") precharges.clear();   // une action change les pages : celles demandées avant datent d'avant
   if (req.method === "POST" && url.pathname === "/deconnexion") {
     e.waitUntil(enFile(effacer));  // rien ne reste lisible après la déconnexion
     return;
@@ -180,7 +187,8 @@ self.addEventListener("fetch", (e) => {
           .map((k) => c.delete(k)))));
       }
       return rep;
-    })));
+    // Page gardée avant une mise à jour : elle demande l'ancienne version du script, l'appareil n'a que la nouvelle
+    }).catch(() => caches.match(req, { ignoreSearch: true }).then((r2) => r2 || Response.error()))));
     return;
   }
   if (url.pathname === "/cartes/hors-ligne.json") {

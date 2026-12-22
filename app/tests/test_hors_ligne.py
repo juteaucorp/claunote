@@ -11,7 +11,6 @@ from tests.test_site import CARTE, anonyme, cartes, client  # noqa: F401  (fixtu
 
 APP = Path(__file__).resolve().parent.parent / "claunote"
 SW = (APP / "static" / "sw.js").read_text()
-JS = (APP / "static" / "hors_ligne.js").read_text()
 UTC = dt.timezone.utc
 
 
@@ -199,23 +198,11 @@ def test_delai_identique_avec_l_heure_de_la_reponse():
     assert a["echeance"] > quand and a["echeance"] - quand < dt.timedelta(hours=1)
 
 
-# --- Service worker et page : effacement par compte, rien de sensible ---------------------------------------
+# --- Service worker et page : le vrai comportement est vérifié dans tests/test_navigateur_hors_ligne.py ---------
 
-def test_service_worker():
+def test_version_du_service_worker():
+    # À remonter seulement quand le contenu gardé change de forme : tout le cache « claunote-vNN » est refait
     assert 'const VERSION = "claunote-v12"' in SW
-    # Ne garde que ce que le site autorise, efface au changement de compte, à la déconnexion et à la session expirée
-    assert 'rep.headers.get("X-Claunote-Hors-Ligne") === "1"' in SW
-    assert 'rep.headers.get("X-Claunote-Compte")' in SW and "await effacer();" in SW
-    assert 'url.pathname === "/deconnexion"' in SW and 'startsWith("/connexion")' in SW
-    assert '"/cartes/session"' in SW and '"/cartes/hors-ligne"' in SW
-    assert '"/hors-ligne/paquet.json"' in SW and '"X-Claunote-Prechargement": "1"' in SW
-    # L'ancien service worker gardait toutes les pages : la première réponse sans compte connu efface tout
-    assert "if (avant && (await avant.text()) === e) return true;" in SW
-
-
-def test_page_cote_navigateur():
-    assert 'meta("claunote-hors-ligne")' in JS and '"/cartes/synchro"' in JS
-    assert "claunote-revues-${compte}" in JS and "{ synchroniser: true }" in JS
 
 
 def test_page_pas_de_connexion(client):
