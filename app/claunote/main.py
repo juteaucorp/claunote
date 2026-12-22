@@ -25,7 +25,7 @@ from starlette.background import BackgroundTask
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from claunote import recherche as recherche_globale
-from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, mesure, sante, agent, apercu, apparence, appareils, auth, carte_mentale, cles, cloudflare, comptes, connexions, db, demandes_ia, disque, formules, hors_ligne, importation, installation, kdrive_seul, local, maj, matieres, modeles, notes, notifications, pronote, profil, reglages, revision, schemas, securite, stockage_local, turnstile, verrou)
+from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, mesure, sante, agent, apercu, apparence, appareils, auth, carte_mentale, cles, cloudflare, comptes, connexions, db, demandes_ia, disque, formules, hors_ligne, importation, installation, kdrive_seul, local, maj, matieres, modeles, notes, notifications, pronote, profil, reglages, rendus, revision, schemas, securite, stockage_local, turnstile, verrou)
 from claunote.agent import NIVEAUX
 from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible, ou_disparu
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
@@ -883,6 +883,7 @@ templates.env.filters["surligner"] = surligner
 templates.env.filters["surligner_md"] = lambda extrait: surligner(re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", extrait or ""))
 
 
+@rendus.garde(16 * 1024 * 1024)   # ne dépend que du texte : rendus.py
 def rendu_markdown(texte: str | None) -> str:
     # Formules mises à l'abri du Markdown, puis rendues par KaTeX dans le navigateur (voir formules.py)
     # Schémas (blocs ```dot / ```svg) dessinés ici en SVG, les mêmes que dans le PDF (voir schemas.py)

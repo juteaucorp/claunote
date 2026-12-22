@@ -520,9 +520,10 @@ def partage_revision_anki(rev_id: int):
     if not cartes:
         raise HTTPException(404, "aucune flashcard")
     titres = _sources_partagees(rev["reperes"])
-    deck = anki.paquet(rev_id, rev["sujet"], cartes, {r: titres.get(int(i), "") for r, i in (rev["reperes"] or {}).items()})
+    contenu = anki.fichier([(rev_id, rev["sujet"], cartes,
+                             {r: titres.get(int(i), "") for r, i in (rev["reperes"] or {}).items()})])
     nom = f"claunote-{rangement.slug(rev['sujet'])[:40]}.apkg"
-    return Response(anki.exporter([deck]), media_type="application/apkg",
+    return Response(contenu, media_type="application/apkg",
                     headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 
 

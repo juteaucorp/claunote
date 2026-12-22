@@ -78,7 +78,7 @@ def cartes(rendu, lien, maintenant: dt.datetime | None = None, nouvelles_max: in
 
     `rendu` : texte → HTML (formules comprises, filtre « maths ») ; `lien` : repère → adresse du cours/de la note."""
     maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
-    res = []
+    res, neuve = [], {}
     for k in db.cartes_hors_ligne():
         echeance = k.get("echeance") or dt.datetime.combine(k["prochaine"], dt.time(), revision.PARIS)
         reperes = k.get("reperes") or {}
@@ -89,7 +89,7 @@ def cartes(rendu, lien, maintenant: dt.datetime | None = None, nouvelles_max: in
             "echeance": echeance.astimezone(dt.timezone.utc).isoformat(), "nouvelle": k.get("vue_le") is None,
             "source": ({"repere": source, "url": lien(reperes[source]),
                         "quoi": "la note" if int(reperes[source]) < 0 else "le cours"} if source in reperes else None),
-            "apercu": {str(n): revision.delai(k, n, maintenant) for n in revision.NOTES}})
+            "apercu": {str(n): d for n, d in revision.delais(k, maintenant, neuve).items()}})
     return {"cartes": res, "notes": {str(n): l for n, l in revision.NOTES.items()},
             "nouvelles_max": nouvelles_max or 0,
             "nouvelles_vues": db.nouvelles_vues_aujourdhui() if nouvelles_max else 0,

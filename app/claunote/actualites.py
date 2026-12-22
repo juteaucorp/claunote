@@ -32,6 +32,7 @@
 """
 import contextvars
 import datetime as dt
+import functools
 import hashlib
 import html
 import io
@@ -1509,6 +1510,7 @@ ETIQUETTE_PROCHE = 88   # rapidfuzz token_sort_ratio, sur 100 : mêmes mots, ord
 TITRE_PROCHE = 92
 
 
+@functools.lru_cache(maxsize=4096)   # un fil compare et recompare les mêmes titres à chaque affichage
 def _titre_comparable(titre) -> str:
     return re.sub(r"[^a-z0-9]+", " ", _sans_accents(str(titre or ""))).strip()
 

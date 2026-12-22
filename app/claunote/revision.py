@@ -24,6 +24,7 @@ Des pièces jointes (emploi du temps, dates d'épreuves…) peuvent accompagner 
 c'est du contexte, pas des cours.
 """
 import datetime as dt
+import functools
 import hashlib
 import json
 import os
@@ -1132,6 +1133,7 @@ RETENTION = float(os.environ.get("FSRS_RETENTION") or 0.9)
 PARIS = ZoneInfo("Europe/Paris")
 
 
+@functools.lru_cache(maxsize=2)   # un réglage, pas un état : le même sert à toutes les cartes
 def planificateur(hasard: bool = True) -> fsrs.Scheduler:
     """FSRS (l'algorithme d'Anki depuis 2023) : moins de répétitions que SM-2 pour la même mémoire."""
     return fsrs.Scheduler(desired_retention=RETENTION, enable_fuzzing=hasard)
@@ -1167,8 +1169,25 @@ def repetition(k: dict, note: int, maintenant: dt.datetime | None = None, hasard
 
 def delai(k: dict, note: int, maintenant: dt.datetime | None = None) -> str:
     """Quand la carte reviendra avec cette réponse : « 10 min », « demain », « 4 j », « 3 mois »."""
+    if note not in NOTES:
+        raise ValueError(f"note inconnue : {note}")
     maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
-    ecart = repetition(k, note, maintenant, hasard=False)["echeance"] - maintenant
+    # Même calcul que repetition(…, hasard=False), sans ce qui ne sert qu'à enregistrer la réponse
+    apres, _ = planificateur(False).review_card(carte_fsrs(k), NOTE_FSRS[note], maintenant)
+    return _ecart_lisible(apres.due - maintenant)
+
+
+def delais(k: dict, maintenant: dt.datetime, neuve: dict | None = None) -> dict[int, str]:
+    """Les délais des quatre réponses. `neuve` : dictionnaire vide, le même pour toute une liste au même instant ; les
+    cartes jamais vues y ont toutes les mêmes délais (FSRS ne connaît encore rien d'elles), calculés une fois."""
+    if neuve is None or k.get("fsrs") or k.get("repetitions"):
+        return {n: delai(k, n, maintenant) for n in NOTES}
+    if not neuve:
+        neuve.update({n: delai(k, n, maintenant) for n in NOTES})
+    return neuve
+
+
+def _ecart_lisible(ecart: dt.timedelta) -> str:
     minutes = ecart.total_seconds() / 60
     if minutes < 60:
         return f"{max(1, round(minutes))} min"

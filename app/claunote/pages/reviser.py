@@ -1360,10 +1360,10 @@ def export_anki(paquet: int | None = None):
         raise HTTPException(404, "aucune flashcard")
     reperes = {rev_id: ks[0]["reperes"] or {} for (rev_id, _), ks in par_rev.items()}
     titres = _sources({f"{rev_id}:{r}": i for rev_id, rs in reperes.items() for r, i in rs.items()})   # cours et notes
-    decks = [anki.paquet(rev_id, sujet, ks, {r: titres.get(i, "") for r, i in reperes[rev_id].items()})
-             for (rev_id, sujet), ks in par_rev.items()]
+    contenu = anki.fichier([(rev_id, sujet, ks, {r: titres.get(i, "") for r, i in reperes[rev_id].items()})
+                            for (rev_id, sujet), ks in par_rev.items()])
     nom = (f"claunote-{rangement.slug(next(iter(par_rev))[1])[:40]}" if paquet else "claunote") + ".apkg"
-    return Response(anki.exporter(decks), media_type="application/apkg",
+    return Response(contenu, media_type="application/apkg",
                     headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 
 

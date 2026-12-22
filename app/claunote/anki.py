@@ -10,7 +10,7 @@ from pathlib import Path
 
 import genanki
 
-from claunote import formules
+from claunote import formules, rendus
 
 MODELE = genanki.Model(
     1_607_392_319,  # identifiant fixe du modèle « Claunote »
@@ -55,6 +55,21 @@ def paquet(rev_id: int, sujet: str, cartes: list[dict], sources: dict[str, str])
             model=MODELE, fields=[_texte(k["recto"]), _texte(k["verso"]), _texte(source)],
             guid=genanki.guid_for("claunote", k["id"])))
     return deck
+
+
+# Fichiers déjà fabriqués : la clé est tout ce qui y entre (paquets, cartes, réponses, titres des cours)
+_FAITS = rendus.Garde(16 * 1024 * 1024)
+
+
+def fichier(paquets: list[tuple[int, str, list[dict], dict[str, str]]]) -> bytes:
+    """Le .apkg de ces paquets (mêmes arguments que `paquet`), refait seulement si une carte a changé."""
+    cle = tuple((r, sujet, tuple((k["id"], k["recto"], k["verso"], sources.get(k.get("source") or "", "")) for k in cartes))
+                for r, sujet, cartes, sources in paquets)
+    fait = _FAITS.lire(cle)
+    if fait is None:
+        fait = exporter([paquet(*p) for p in paquets])
+        _FAITS.garder(cle, fait, len(fait) + sum(200 + 4 * (len(c[1] or "") + len(c[2] or "") + len(c[3] or "")) for p in cle for c in p[2]))
+    return fait
 
 
 def exporter(paquets: list[genanki.Deck]) -> bytes:

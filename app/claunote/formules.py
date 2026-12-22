@@ -27,6 +27,8 @@ def proteger(texte: str) -> tuple[str, list[tuple[str, bool]]]:
 
     Rattrape aussi les commandes LaTeX connues écrites hors des $ (« a + \\overline{a} = 1 ») : sans
     ça, elles sortiraient en texte brut. Les antislashs doublés (« \\\\frac ») sont ramenés à un seul."""
+    if "$" not in texte and "\\" not in texte:   # ni formule ni commande LaTeX (presque tous les textes) : rien à chercher
+        return texte, []
     formules: list[tuple[str, bool]] = []
 
     def ajouter(latex: str, bloc: bool) -> str:
