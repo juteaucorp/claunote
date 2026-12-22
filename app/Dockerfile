@@ -21,7 +21,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # à jour revient en arrière toute seule (#211). Le groupe 0 ne donne aucun droit système.
 RUN useradd --uid 10001 --gid 0 --no-user-group --create-home --shell /usr/sbin/nologin claunote
 # Claude Code : l'agent IA, authentifié par CLAUDE_CODE_OAUTH_TOKEN (forfait Pro). Installé pour claunote (dans son
-# dossier personnel), qui s'en sert et peut le mettre à jour
+# dossier personnel). La dernière version au moment de la construction, puis plus aucune mise à jour toute seule : celle
+# qui tourne est celle qui a démarré, jamais une autre arrivée en pleine analyse
+ENV DISABLE_AUTOUPDATER=1
 USER claunote
 RUN curl -fsSL https://claude.ai/install.sh | bash
 USER root

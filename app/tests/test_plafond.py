@@ -76,3 +76,11 @@ def test_mots_de_passe_trop_simples():
         assert comptes.trop_simple(m), m
     assert not comptes.trop_simple("juteau-velo-42-pluie")
     assert comptes.verifier_mot_de_passe("11 lettres!", "11 lettres!") and comptes.MDP_MIN == 12
+
+
+def test_atteint_sans_alerte(compte):
+    assert not plafond.atteint(2)
+    compte["n"] = 40
+    assert plafond.atteint(2) and not plafond.atteint(1) and not plafond.atteint(None)
+    compte["role"] = "admin"
+    assert not plafond.atteint(2) and compte["alertes"] == []
