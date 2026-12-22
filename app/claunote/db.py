@@ -1720,15 +1720,19 @@ def _cours_carte(avec_matiere: bool = True) -> sql.Composed:
 
 
 def signature_carte_notions() -> str:
-    """Change dès qu'un passage de ses cours est vectorisé ou retiré : la carte en cache est alors refaite."""
+    """Change dès qu'un passage de ses cours est vectorisé ou retiré, ou qu'un cours change de titre, d'année, de matière
+    ou de mots-clés : la carte en cache est alors refaite."""
     with connect() as c:
         try:
-            r = c.execute(_q("""SELECT count(*) AS n, coalesce(max(p.id), 0) AS m FROM passages p
+            r = c.execute(_q("""SELECT count(*) AS n, coalesce(max(p.id), 0) AS m,
+                                    md5(string_agg(DISTINCT to_jsonb(ARRAY[d.id::text, d.titre, d.nom, d.niveau, d.matiere,
+                                                                           d.mots_cles::text])::text, '')) AS empreinte
+                             FROM passages p
                              JOIN documents d ON d.id = p.document_id
                              WHERE {cours}""", cours=_cours_carte(False))).fetchone()
         except psycopg.Error:
             return ""
-    return f"{r['n']}:{r['m']}"
+    return f"{r['n']}:{r['m']}-{r['empreinte'] or ''}"
 
 
 def cle_du_compte(nom: str, compte_id: int | None = None) -> str:
@@ -2630,7 +2634,8 @@ def passages_sans_vecteur(limite: int = 64):
     if not vecteurs_possibles():
         return []
     with connect() as c:
-        return c.execute("SELECT id, texte FROM passages WHERE vecteur IS NULL ORDER BY id LIMIT %s",
+        return c.execute("SELECT p.id, p.texte, d.titre, d.nom FROM passages p JOIN documents d ON d.id = p.document_id "
+                         "WHERE p.vecteur IS NULL ORDER BY p.id LIMIT %s",
                          (limite,)).fetchall()
 
 
@@ -3664,11 +3669,12 @@ def copie_kdrive_faite(chemin: str, taille: int, mtime: float, kdrive_id: int | 
 
 # --- « kDrive seul » (kdrive_seul.py) ------------------------------------------------------
 
-def pieces_a_ranger(limite: int = 20) -> list[dict]:
-    """Pièces jointes encore gardées dans la base (contenu compris), les plus anciennes d'abord."""
+def pieces_a_ranger(limite: int = 20, sauf: list[int] | None = None) -> list[dict]:
+    """Pièces jointes encore gardées dans la base (contenu compris), les plus anciennes d'abord ; `sauf` : celles que
+    kDrive a refusées."""
     with sans_compte(), connect() as c:
         return c.execute("SELECT id, nom, contenu, compte_id FROM pieces_jointes WHERE contenu IS NOT NULL "
-                         "ORDER BY id LIMIT %s", (limite,)).fetchall()
+                         "AND NOT (id = ANY(%s::bigint[])) ORDER BY id LIMIT %s", (list(sauf or []), limite)).fetchall()
 
 
 def piece_rangee(piece_id: int, kdrive_id: int) -> bool:
@@ -3694,12 +3700,12 @@ def compacter_pieces():
         c.execute("VACUUM FULL pieces_jointes")
 
 
-def notes_a_copier(limite: int = 30) -> list[dict]:
-    """Notes jamais copiées sur kDrive, ou modifiées depuis la dernière copie."""
+def notes_a_copier(limite: int = 30, sauf: list[int] | None = None) -> list[dict]:
+    """Notes jamais copiées sur kDrive, ou modifiées depuis la dernière copie ; `sauf` : celles que kDrive a refusées."""
     with sans_compte(), connect() as c:
         return c.execute("SELECT id, compte_id, titre, contenu, niveau, matiere, maj_le, kdrive_id FROM notes "
-                         "WHERE kdrive_copie_le IS NULL OR maj_le > kdrive_copie_le ORDER BY maj_le LIMIT %s",
-                         (limite,)).fetchall()
+                         "WHERE (kdrive_copie_le IS NULL OR maj_le > kdrive_copie_le) AND NOT (id = ANY(%s::bigint[])) "
+                         "ORDER BY maj_le LIMIT %s", (list(sauf or []), limite)).fetchall()
 
 
 def note_copiee(note_id: int, kdrive_id: int, version) -> bool:

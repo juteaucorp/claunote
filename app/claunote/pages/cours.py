@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from claunote import agent, anki, apercu, comptes, db, kdrive_seul, main, notes, notions, pdf, question, rangement, recherche as recherche_globale, resultats, revision, tags
 from claunote.agent import NIVEAUX, TYPES
-from claunote.kdrive import KDrive
+from claunote.kdrive import KDrive, ou_disparu
 
 from claunote.main import (NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_citees, _page_carte_mentale, _pdf, _servir, _suite_sure, _supprimer, _visibilite, app, avec_sources, genre_apercu, moi, rendu_markdown, rendu_note, templates)
 
@@ -21,7 +21,7 @@ from claunote.main import (NOTES_PAR_GROUPE, _entier_ou_rien, _fait, _notes_cite
 @app.get("/bibliotheque/carte", response_class=HTMLResponse)
 def page_carte_notions(request: Request):
     """Carte des notions : tes cours reliés par le sens, d'une année à l'autre (notions.py, pgvector + d3)."""
-    return templates.TemplateResponse(request, "carte_notions.html", {"carte": notions.carte(), "niveaux_ordre": NIVEAUX})
+    return templates.TemplateResponse(request, "carte_notions.html", {"carte": notions.carte()})
 
 
 @app.get("/bibliotheque", response_class=HTMLResponse)
@@ -293,7 +293,13 @@ def reessayer(doc_id: int, retour: str = Form("/a-verifier")):
     if doc is None:
         raise HTTPException(404)
     if doc["statut"] != "erreur":  # déjà rangé ailleurs : on le remet dans l'inbox
-        KDrive.from_env().move(doc["kdrive_id"], main.INBOX_ID)
+        kd = KDrive.from_env()
+        try:
+            kd.move(doc["kdrive_id"], main.INBOX_ID)
+        except httpx.HTTPStatusError:
+            with ou_disparu(doc["nom"]):   # le fichier a disparu, ou c'est l'inbox qui est introuvable ?
+                kd.stat(doc["kdrive_id"])
+            raise   # le fichier est là : l'inbox manque ou est mal réglée, une vraie panne
     db.maj(doc_id, statut="nouveau", erreur=None)
     db.demander_scan()
     return RedirectResponse(_suite_sure(retour), status_code=303)

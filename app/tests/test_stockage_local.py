@@ -88,7 +88,7 @@ def test_corbeille_videe_apres_30_jours(local):
     _, inbox = local.racines()
     local.delete(local.upload(inbox, "vieux.pdf", b"x")["id"])
     vieux = next((local.racine / ".corbeille").iterdir())
-    os.utime(vieux, (time.time() - 31 * 86400,) * 2)
+    vieux.rename(vieux.with_name(f"{int(time.time()) - 31 * 86400}-vieux.pdf"))   # supprimé il y a 31 jours
     local.delete(local.upload(inbox, "recent.pdf", b"x")["id"])
     assert local.purger_corbeille() == 1
     assert [p.name.split("-", 1)[1] for p in (local.racine / ".corbeille").iterdir()] == ["recent.pdf"]
@@ -128,3 +128,20 @@ def test_le_stockage_choisi_decide(monkeypatch, local):
     monkeypatch.setenv("KDRIVE_ID", "1")
     assert isinstance(KDrive.from_env(), KDrive)
     assert stockage_local.nom_sur("a/b") == "a_b"
+
+
+def test_corbeille_compte_depuis_la_suppression_pas_depuis_la_date_du_cours(local):
+    _, inbox = local.racines()
+    f = local.upload(inbox, "cours-de-l-an-dernier.pdf", b"x")["id"]
+    os.utime(local.racine / "Inbox" / "cours-de-l-an-dernier.pdf", (time.time() - 60 * 86400,) * 2)
+    local.delete(f)
+    assert local.purger_corbeille() == 0 and len(list((local.racine / ".corbeille").iterdir())) == 1
+
+
+def test_nom_trop_long_pour_le_disque_coupe_et_supprimable(local):
+    _, inbox = local.racines()
+    f = local.upload(inbox, "é" * 130 + ".pdf", b"x")
+    assert f["name"].endswith("é.pdf") and len(f["name"].encode()) <= stockage_local.NOM_MAX
+    assert local.upload(inbox, "é" * 130 + ".pdf", b"y", conflict="rename")["name"].endswith(" (1).pdf")
+    local.delete(f["id"])
+    assert stockage_local.nom_sur("a" * 300) == "a" * stockage_local.NOM_MAX
