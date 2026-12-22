@@ -90,3 +90,13 @@ def test_semestre_decale_garde_ses_notes(base):
         db.enregistrer_periodes([periode("Semestre 1", "2026-10-15", "2027-02-28")])
         d = db.resultats_donnees()
     assert d["periodes"][0]["moyenne"] == v(14) and len(d["notes"]) == 1
+
+
+def test_ramenee_sur_20_gardee_avec_le_bareme(base):  # noqa: F811
+    """Un vieux service Pronote ne la donne pas : on garde « pas su », sans la dire fausse."""
+    b = bloc("Semestre 1", ("a", 12), ("c", 18), ("d", 9), moyenne=13)
+    b["notes"][0]["ramenee"], b["notes"][1]["ramenee"] = True, False
+    with db.pour_compte(1):
+        db.enregistrer_periode_notes(b)
+        assert sorted((n["valeur"]["points"], n["sur"].get("ramenee")) for n in db.resultats_donnees()["notes"]) == [
+            (9, None), (12, True), (18, False)]

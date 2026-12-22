@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titre %}{{ 'Modifier' if existe else 'Ajouter un contrôle ou un devoir' }}{% endblock %}
+{% block largeur %}etroite{% endblock %}
+{% from "_icones.html" import icone %}
+{% macro souci(nom) %}{% if champ == nom %}<span class="alerte" id="souci-{{ nom }}">{{ erreur }}</span>{% endif %}{% endmacro %}
+{% macro etat(nom) %}{% if champ == nom %} aria-invalid="true" aria-describedby="souci-{{ nom }}" autofocus{% endif %}{% endmacro %}
+{% block contenu %}
+<p class="fil"><a href="/agenda">Scolarité</a> › {{ 'Modifier' if existe else 'Ajouter' }}</p>
+<h1>{{ 'Modifier' if existe else 'Ajouter un contrôle ou un devoir' }}</h1>
+{% if erreur %}<div class="carte accent" role="alert">{{ erreur }}{% if champ != 'genre' %} Le reste de ta saisie est gardé.{% endif %}</div>{% endif %}
+<form method="post" action="/agenda/saisie{{ '/' ~ ident if existe }}" class="carte saisie" data-reseau>
+  {% if not existe %}<input type="hidden" name="ident" value="{{ ident }}">{% endif %}
+  <fieldset><legend>C'est</legend>
+    <div class="saisie-genres">
+    {% for cle, nom in genres.items() %}
+      <label><input type="radio" name="genre" value="{{ cle }}" required {{ 'checked' if v.genre == cle }}> {{ 'un contrôle' if cle == 'evaluation' else 'un devoir' }}</label>
+    {% endfor %}
+    </div></fieldset>
+  <label>Matière
+    <input name="matiere" list="matieres-saisie" required maxlength="{{ tailles.matiere }}" autocomplete="off" value="{{ v.matiere|default('', true)|matiere }}"{{ etat('matiere') }}>{{ souci('matiere') }}</label>
+  <datalist id="matieres-saisie">{% for m in matieres %}<option value="{{ m }}">{% endfor %}</datalist>
+  <label>Date
+    <input type="date" name="date" required min="{{ aujourd_hui }}" max="{{ date_max }}" value="{{ v.date|default('', true) }}"{{ etat('date') }}>{{ souci('date') }}</label>
+  <label>Titre
+    <input name="titre" required maxlength="{{ tailles.titre }}" autocomplete="off" placeholder="Contrôle sur les VLAN" value="{{ v.titre|default('', true) }}"{{ etat('titre') }}>{{ souci('titre') }}</label>
+  <label><span>Détail <span class="doux">(facultatif)</span></span>
+    <textarea name="description" rows="4" maxlength="{{ tailles.description }}" placeholder="Chapitres, exercices, matériel à apporter…"{{ etat('description') }}>{{ v.description|default('', true) }}</textarea>{{ souci('description') }}</label>
+  <div class="actions"><button class="principal">{{ 'Enregistrer' if existe else 'Ajouter' }}</button>
+    <a class="bouton" href="/agenda">{{ 'Annuler' }}</a></div>
+</form>
+<p class="doux">Il compte partout comme ceux de Pronote : Réviser, rappels, Siri. Si Pronote annonce le même contrôle (même matière, même jour),
+  tu n'en vois qu'un, avec ton texte.</p>
+<style>
+  .saisie { display: grid; gap: 14px; }
+  .saisie > label { display: grid; gap: 5px; font-weight: 600; }
+  .saisie label .doux, .saisie label .alerte { font-weight: 400; }
+  .saisie input:not([type=radio]), .saisie textarea { width: 100%; box-sizing: border-box; min-height: 44px; font-weight: 400; }
+  .saisie input[type=date] { -webkit-appearance: none; appearance: none; text-align: left; }
+  .saisie textarea { font: inherit; font-weight: 400; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); resize: vertical; }
+  .saisie textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .saisie [aria-invalid] { border-color: var(--alerte); }
+  .saisie fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .saisie legend { font-weight: 600; padding: 0; margin-bottom: 5px; }
+  .saisie-genres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .saisie-genres label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--bord); border-radius: 12px; cursor: pointer; }
+  .saisie-genres label:has(:checked) { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); font-weight: 600; }
+  .saisie-genres label:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+</style>
+{% include "_hors_ligne_formulaire.html" %}
+{% endblock %}

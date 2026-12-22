@@ -21,7 +21,7 @@ from claunote import db
 # clé : (nom, ce que ça couvre, droits des comptes qu'elle porte)
 FONCTIONS = {
     "actualites": ("Actualités", "Fil d'actualités, alertes, L'essentiel du jour", ("actualites", "essentiel")),
-    "scolarite": ("Scolarité", "Pronote : emploi du temps, contrôles, notes, alertes de cours modifiés", ("agenda",)),
+    "scolarite": ("Scolarité", "Contrôles et devoirs, Pronote : emploi du temps, notes, alertes de cours modifiés", ("agenda",)),
     "cours": ("Cours", "Déposer, ranger et lire ses cours", ("bibliotheque", "deposer", "organiser")),
     "notes": ("Notes", "Prise de notes par matière ou par cours", ("notes",)),
     "revisions": ("Révisions", "Fiches, quiz, campagnes, flashcards, oral, duels, questions à l'IA", ("reviser",)),

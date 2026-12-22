@@ -136,6 +136,8 @@
 </section>
 {% endif %}
 
+{% include "_simulateur.html" %}
+
 {% if r.forts or r.faibles %}
 <div class="duo">
   {% if r.forts %}<section class="carte"><h3>{{ icone('etoile', 16) }} Points forts</h3>

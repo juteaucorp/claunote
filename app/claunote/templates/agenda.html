@@ -22,77 +22,34 @@
   {% if ical.actif %}En attendant, <strong>l'emploi du temps vient du lien iCal</strong> : pas de nouvelles notes, devoirs ni documents, mais l'agenda et les alertes de cours modifiés continuent.
   {% else %}<a href="#ical">Ajoute le lien iCal de Pronote</a> pour garder ton emploi du temps en attendant.{% endif %}</div>
 {% endif %}
-{% if not etat.connecte %}
-  {% if etat.injoignable %}
-  {% if est_admin() %}<div class="carte">Le service <code>pronote</code> ne tourne pas. Sur la VM : <code>docker compose up -d --build</code>.</div>
-  {% else %}<div class="carte">Pronote est momentanément indisponible. Réessaie plus tard.</div>{% endif %}
-  {% else %}
-  <p class="doux">Relie <strong>ton</strong> compte Pronote : Claunote récupère tes évaluations, devoirs, notes et ton emploi du temps
-    toutes les 3 heures, te prévient d'un cours modifié et prépare tes révisions. Rien que pour toi : les autres comptes ne voient pas ton Pronote.</p>
-  {% if etat.expire %}<div class="carte accent" id="reconnexion"><strong>Pronote s'est déconnecté.</strong> Ça arrive (mot de passe changé, jeton périmé côté Pronote) :
-    reconnecte-toi ci-dessous, en une minute, avec le QR code. Ton agenda et tes notes restent là en attendant.</div>{% endif %}
-
-  {% include "_pronote_connexion.html" %}
-  {% endif %}
-  {% if ical.actif %}
-  {% include "_agenda_edt.html" %}
-  {% endif %}
-
-{% else %}
+{% set deja_lu = etat.connecte or notes or documents %}
+{% if etat.connecte %}
   {# En haut : la synchro en une ligne (la gestion du compte Pronote est en bas, dans « Compte Pronote ») #}
   <div class="agenda-synchro">
     <span class="doux">{{ icone('relancer', 15) }} Pronote · {{ synchro|quand if synchro else 'jamais synchronisé' }}</span>
     {% if erreurs_synchro %}<a class="alerte" href="#pronote">{{ erreurs_synchro }}</a>{% endif %}
     <form method="post" action="/agenda/synchroniser"><button class="petit" {{ "disabled title=\"Nouvel essai automatique plus tard\"" if pause else "disabled title=\"Pronote ne répond pas pour le moment\"" if etat.injoignable }}>Synchroniser</button></form>
   </div>
+{% elif etat.expire %}
+  <div class="carte accent"><strong>Pronote s'est déconnecté.</strong> Ça arrive (mot de passe changé, jeton périmé côté Pronote).
+    <a href="#reconnexion">Reconnecte-toi en une minute</a> ; en attendant, ce que tu avais reste là.</div>
+{% endif %}
 
-  {% include "_agenda_edt.html" %}
+  {% if etat.connecte or ical.actif %}{% include "_agenda_edt.html" %}{% endif %}
 
-  {% set nb_venir = a_venir|map(attribute=1)|map('length')|sum %}
-  <nav class="onglets-page agenda-vues" role="tablist" aria-label="Pronote">
+    {% if deja_lu %}
+  <nav class="onglets-page agenda-vues" role="tablist" aria-label="Scolarité">
     <button type="button" role="tab" data-vue="a-venir" aria-selected="true" class="actif">À venir{% if nb_venir %} <span class="badge">{{ nb_venir }}</span>{% endif %}</button>
     <button type="button" role="tab" data-vue="notes" aria-selected="false">Notes</button>
     <button type="button" role="tab" data-vue="documents" aria-selected="false">Documents des profs</button>
   </nav>
+  {% endif %}
 
-  <section class="agenda-vue" data-vue="a-venir" aria-label="Évaluations et devoirs à venir">
-  {% for jour, evs in a_venir %}
-  <div class="carte evenement">
-    <div class="jour">{{ JOURS[jour.weekday()] }}<strong>{{ jour.day }}</strong>{{ MOIS[jour.month - 1] }}</div>
-    <ul class="corps lignes avenir">
-    {% for e in evs %}
-      {% set le = e.le.astimezone(paris) %}
-      <li class="{{ 'fait' if e.fait }}">
-        <div class="corps">
-        {% if e.genre == 'evaluation' %}
-          <span class="edt-badge">Évaluation</span> <strong>{{ e.titre }}</strong>
-          <div class="doux">{{ e.matiere|matiere }}{% if e.id.startswith('cours:') %} · {{ le.strftime('%Hh%M') }}{% endif %}
-            {% if e.cours %} · tes cours : {{ e.cours }}{% else %} · <span class="alerte">pas de cours classés pour cette matière</span>{% endif %}</div>
-          {% if e.description %}<div class="doux" style="white-space:pre-line">{{ e.description }}</div>{% endif %}
-        {% else %}
-          <span class="edt-badge devoir">{{ 'Fait' if e.fait else 'Devoir' }}</span> <strong>{{ e.matiere|matiere }}</strong>
-          <div style="white-space:pre-line">{{ e.description }}</div>
-        {% endif %}
-        </div>
-        {% if e.genre == 'evaluation' %}
-        <div class="fin">
-        {% if e.revision_id %}
-          <a href="/revision/{{ e.revision_id }}">{{ 'En préparation…' if e.revision_statut == 'en_attente' else 'Voir la révision' }}</a>
-        {% elif peut('reviser') %}
-          <form method="post" action="/agenda/preparer"><input type="hidden" name="ev_id" value="{{ e.id }}">
-            <button class="principal" title="Fiche synthèse et questions à partir de tes cours">Préparer</button></form>
-        {% endif %}
-        </div>
-        {% endif %}
-      </li>
-    {% endfor %}
-    </ul>
-  </div>
-  {% else %}
-  <p class="doux">Aucune évaluation ni devoir annoncé sur Pronote pour les prochaines semaines.</p>
-  {% endfor %}
+  <section class="agenda-vue" id="a-venir" data-vue="a-venir" aria-label="Évaluations et devoirs à venir">
+  {% include "_agenda_a_venir.html" %}
   </section>
 
+  {% if deja_lu %}
   <section class="agenda-vue" data-vue="notes" aria-label="Dernières notes">
   <a class="carte lien-resultats" href="/agenda/resultats">{{ icone('graphique', 20) }}
     <span><strong>Statistiques de tes notes</strong><span class="doux">Moyennes par semestre, évolution, comparaison avec la classe</span></span>
@@ -135,6 +92,9 @@
   {% endif %}
   </section>
 
+  {% endif %}
+
+{% if etat.connecte %}
   <details class="carte" id="pronote" {{ 'open' if erreurs_synchro }}>
     <summary><strong>Compte Pronote</strong>{% if etat.nom %} <span class="doux">· {{ etat.nom }}{% if etat.classe %} · {{ etat.classe }}{% endif %}</span>{% endif %}</summary>
     {% if etat.etablissement %}<p class="doux">{{ etat.etablissement }}</p>{% endif %}
@@ -148,6 +108,17 @@
       <p class="doux">Si la synchronisation échoue, refais la connexion ici : rien n'est perdu.</p>
       {% include "_pronote_connexion.html" %}
     </details>
+  </details>
+{% elif etat.injoignable %}
+  {% if est_admin() %}<div class="carte">Le service <code>pronote</code> ne tourne pas. Sur la VM : <code>docker compose up -d --build</code>.</div>
+  {% else %}<p class="doux">Pronote est momentanément indisponible : tu pourras le relier plus tard. Le reste de la page marche sans lui.</p>{% endif %}
+{% else %}
+  <details class="carte" id="reconnexion" {{ 'open' if etat.expire or erreur }}>
+    <summary><strong>{{ 'Se reconnecter à Pronote' if etat.expire else 'Relier Pronote' }}</strong> <span class="doux">· facultatif</span></summary>
+    <p class="doux">Claunote récupère tes évaluations, devoirs, notes et ton emploi du temps
+      toutes les 3 heures, te prévient d'un cours modifié et prépare tes révisions. Rien que pour toi : les autres comptes ne voient pas ton Pronote.
+      Ce que tu as ajouté à la main reste, sans doublon.</p>
+    {% include "_pronote_connexion.html" %}
   </details>
 {% endif %}
 
@@ -215,7 +186,6 @@
   .edt-creneau.passe .edt-heure, .edt-creneau.passe strong { color: var(--doux); }
   .edt-badge.devoir { background: var(--fond-doux, #eee); color: var(--texte); border: 1px solid var(--bord); margin-left: 0; }
   .avenir li .edt-badge:first-child { margin-left: 0; }
-  .avenir li.fait { opacity: .55; }
   .carte.evenement .lignes.avenir { margin: 0; padding: 0; }
   .carte.evenement .lignes.avenir > li { padding: 6px 0 10px; }
   .lien-resultats { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--texte); min-height: 44px; }
@@ -247,6 +217,9 @@
   }
   for (const b of vues) b.addEventListener("click", () => montrer(b.dataset.vue));
   if (vues.length) montrer("a-venir");
+  // Un lien vers un bloc replié (« Reconnecte-toi ») l'ouvre
+  const ouvrirAncre = () => { const d = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); if (d && d.tagName === "DETAILS") d.open = true; };
+  addEventListener("hashchange", ouvrirAncre); ouvrirAncre();
   // Onglets de l'emploi du temps : un jour à la fois (sans JavaScript, le premier jour seulement)
   for (const b of document.querySelectorAll(".edt-onglet")) {
     b.addEventListener("click", () => {

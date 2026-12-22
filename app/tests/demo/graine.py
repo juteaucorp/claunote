@@ -14,7 +14,8 @@ import re
 from psycopg.conninfo import conninfo_to_dict
 from psycopg.types.json import Jsonb
 
-from claunote import appareils, auth, comptes, db
+from claunote import appareils, auth, comptes, db, simulateur
+from claunote.emploi_du_temps import PARIS
 from claunote.stockage_local import Local
 from tests.demo.lancer import sur_cette_machine
 
@@ -92,6 +93,34 @@ def _fichier(dossier_id: int, nom: str) -> int:
     return Local.from_env().upload(dossier_id, nom, PDF)["id"]
 
 
+def dans(jours: int) -> str:
+    """Date de Paris dans `jours` jours, comme l'envoie un champ date."""
+    return (dt.datetime.now(PARIS).date() + dt.timedelta(days=jours)).isoformat()
+
+
+def _notes_pronote(c, h: random.Random, qui: int, combien: int, maintenant: dt.datetime):
+    """Notes au format de Pronote et moyennes officielles qui en découlent, sauf pour la dernière matière : un réglage du
+    prof que Claunote ne voit pas, et le simulateur doit refuser d'y prévoir quoi que ce soit."""
+    v = lambda x: {"genre": 0, "points": x}   # noqa: E731
+    par_matiere: dict[str, list] = {}
+    for i in range(combien):
+        matiere, bareme = h.choice(MATIERES).upper(), h.choice((20, 20, 20, 10))
+        note = {"valeur": v(h.randrange(bareme, bareme * 4 - 3) / 4), "sur": v(bareme) | {"ramenee": bareme != 20 and i % 2 == 0},
+                "coefficient": h.choice((1, 1, 2, 0.5))}
+        par_matiere.setdefault(matiere, []).append(note)
+        c.execute("""INSERT INTO pronote_notes (id, matiere, le, valeur, sur, moyenne_classe, coefficient, commentaire, periode,
+                                               compte_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'Semestre 1', %s)""",
+                  (f"demo:{qui}:{i}", matiere, maintenant - dt.timedelta(days=h.randrange(100)), Jsonb(note["valeur"]),
+                   Jsonb(note["sur"]), Jsonb(v(bareme * h.randrange(40, 70) / 100)), note["coefficient"], h.choice(NOTIONS), qui))
+    moyennes = [{"matiere": m, "eleve": v(round(simulateur.moyenne(simulateur.comptees(notes)), 2)), "classe": v(11.2), "min": v(5.5),
+                 "max": v(17.4), "sur": v(20)} for m, notes in sorted(par_matiere.items())]
+    if len(moyennes) > 1:
+        moyennes[-1]["eleve"]["points"] -= 1
+    c.execute("""INSERT INTO pronote_periodes (nom, ordre, debut, fin, moyennes, lu_le, compte_id)
+                 VALUES ('Semestre 1', 0, %s, %s, %s, %s, %s)""",
+              (maintenant - dt.timedelta(days=110), maintenant + dt.timedelta(days=60), Jsonb(moyennes), maintenant, qui))
+
+
 def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant: dt.datetime):
     """Un élément de chaque sorte pour ce compte : campagne, chat, duel, note avec son historique, corbeille…"""
     def creer(requete: str, *valeurs) -> int:
@@ -115,6 +144,13 @@ def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant
     creer("INSERT INTO notes_versions (note_id, compte_id, titre, contenu, le) VALUES (%s, %s, 'Avec historique', 'Version 1', %s)",
           note, qui, maintenant)
     creer("INSERT INTO supprimes (compte_id, genre, titre, lignes) VALUES (%s, 'note', 'Note jetée', '[]')", qui)
+    for i, (genre, matiere, titre, detail, jours) in enumerate((
+            ("evaluation", "Réseaux", "Contrôle sur les VLAN", "Chapitres 3 et 4, calculatrice interdite.", 3),
+            ("devoir", "Anglais", "Rédiger la lettre de motivation", "", 2),
+            ("evaluation", "CEJM", "Oral de présentation", "Dix minutes, avec un support.", 75))):
+        creer("INSERT INTO pronote_evenements (id, genre, matiere, titre, description, le, compte_id) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+              f"main:{qui:030x}{i:02x}", genre, matiere, titre, detail,
+              dt.datetime.combine(dt.date.fromisoformat(dans(jours)), dt.time(0), PARIS), qui)
     creer("INSERT INTO souvenirs (compte_id, cle, genre, texte, source) VALUES (%s, 'demo', 'difficulte', 'Confond VLAN et VPN', 'quiz')", qui)
     creer("INSERT INTO pieces_jointes (revision_id, nom, contenu, taille, compte_id) VALUES (%s, 'dates.txt', 'lundi', 5, %s)", fiche, qui)
     creer("""INSERT INTO revisions (genre, sujet, doc_ids, statut, contenu, oral, compte_id)
@@ -200,11 +236,7 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
                              VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                           (f"demo:{qui}:{i}", "evaluation" if i % 4 == 0 else "devoir", h.choice(MATIERES).upper(),
                            h.choice(NOTIONS), _texte(h, 12), le, qui))
-            for i in range(n["notes_pronote"]):
-                c.execute("""INSERT INTO pronote_notes (id, matiere, le, valeur, sur, moyenne_classe, coefficient, commentaire, periode,
-                                                       compte_id) VALUES (%s, %s, %s, %s, '20', %s, 1, %s, 'Semestre 1', %s)""",
-                          (f"demo:{qui}:{i}", h.choice(MATIERES).upper(), maintenant - dt.timedelta(days=h.randrange(100)),
-                           Jsonb(h.randrange(6, 20)), Jsonb(h.randrange(8, 14)), h.choice(NOTIONS), qui))
+            _notes_pronote(c, h, qui, n["notes_pronote"], maintenant)
         for nom in ("admin", "camille", "alix"):
             qui = ids[nom]
             fiche = c.execute("SELECT id FROM revisions WHERE compte_id = %s AND genre = 'fiche' ORDER BY id LIMIT 1", (qui,)).fetchone()

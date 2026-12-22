@@ -20,12 +20,15 @@ from claunote import db
 
 GARDE_JOURS = 30
 GENRES = {"note": "Note", "revision": "Fiche", "campagne": "Campagne", "conversation": "Conversation",
-          "carte": "Flashcard"}
+          "carte": "Flashcard", "saisie": "Échéance"}
 # Ce qu'on peut retrouver après restauration (lien du message « Restaurée »)
 LIENS = {"note": "/notes/{id}", "revision": "/revision/{id}", "campagne": "/campagne/{id}",
-         "conversation": "/demander/{id}", "carte": "/cartes/{id}/voir"}
+         "conversation": "/demander/{id}", "carte": "/cartes/{id}/voir",
+         "saisie": "/agenda"}
 TABLES = {"note": "notes", "revision": "revisions", "campagne": "campagnes", "conversation": "conversations",
-          "carte": "cartes"}
+          "carte": "cartes", "saisie": "pronote_evenements"}
+# Références qu'une ligne remise peut perdre sans perdre son sens (ON DELETE SET NULL pendant sa mise de côté)
+LIENS_FACULTATIFS = {"pronote_evenements": ("revision_id",)}
 
 
 def _cles_etrangeres(c, table: str) -> list[dict]:
@@ -96,7 +99,7 @@ def _photographier(c, table: str, filtre: dict, lignes: list, liens: list, vues:
                     liens.append({"table": fk["enfant"], "pk": dict(r), "valeurs": sous_filtre})
 
 
-def mettre_de_cote(genre: str, titre: str, ids: list[tuple[str, int]]) -> int:
+def mettre_de_cote(genre: str, titre: str, ids: list[tuple[str, int | str]]) -> int:
     """Garde puis supprime, dans l'ordre donné, les lignes (table, id) : l'élément et, pour une campagne, ses fiches.
     Le tout dans une seule transaction : soit c'est gardé ET supprimé, soit rien ne change. Rend l'id à restaurer."""
     # Au nom du compte : ce qu'il ne voit pas, il ne le supprime pas
@@ -188,7 +191,10 @@ def restaurer(sid: int) -> str:
                         c.execute(requete, (Jsonb(x["ligne"]),))
                 except errors.ForeignKeyViolation as e:
                     echecs.append((x, e))
-            if len(echecs) == len(restantes):
+            if len(echecs) == len(restantes) and any(x["ligne"].get(k) for x, _ in echecs for k in LIENS_FACULTATIFS.get(x["table"], ())):
+                for x, _ in echecs:   # sa fiche a été supprimée entre-temps : l'échéance revient sans elle
+                    x["ligne"] |= dict.fromkeys(LIENS_FACULTATIFS.get(x["table"], ()))
+            elif len(echecs) == len(restantes):
                 raise RestaurationImpossible(
                     "ce à quoi il était relié n'existe plus" if echecs else "rien à remettre")
             restantes = [x for x, _ in echecs]

@@ -35,7 +35,7 @@ from py_vapid.utils import b64urlencode
 from cryptography.hazmat.primitives import serialization
 from pywebpush import WebPushException, webpush
 
-from claunote import archivage, db, journal, emploi_du_temps, points_faibles, profil, pronote, reseau, revision
+from claunote import archivage, db, journal, emploi_du_temps, points_faibles, profil, pronote, reseau, revision, saisie
 
 PARIS = pronote.PARIS
 CONTACT = os.environ.get("CLAUNOTE_PUSH_CONTACT") or "mailto:claunote@example.com"
@@ -407,7 +407,7 @@ def _points_faibles() -> tuple[str, str, str] | None:
 def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
     """Le rappel quotidien le plus utile : (titre, texte, page à ouvrir), ou None s'il n'y a rien."""
     evals = [(e, (e["le"].astimezone(PARIS).date() - aujourd_hui).days)
-             for e in db.evenements_a_venir("evaluation", 8)]
+             for e in db.evenements_a_venir("evaluation", 8, a_faire=True)]
     detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max())   # flashcards + points de fiches oubliés
     dues = detail["cartes"] + detail["points"]
     sans_fiche = [(e, j) for e, j in evals if not e["revision_id"]]
@@ -484,7 +484,7 @@ def _controles_du_jour(maintenant: dt.datetime) -> list[tuple[str, str, str, str
     Un contrôle annoncé dans le travail à faire n'a pas d'heure (minuit) : rappelé le matin seulement, et pas si
     l'emploi du temps donne déjà l'heure du même contrôle."""
     sortie = []
-    du_jour = [(e, e["le"].astimezone(PARIS)) for e in db.evenements_a_venir("evaluation", 1, meme_passes=True)]
+    du_jour = [(e, e["le"].astimezone(PARIS)) for e in db.evenements_a_venir("evaluation", 1, meme_passes=True, a_faire=True)]
     du_jour = [(e, le) for e, le in du_jour if le.date() == maintenant.date()]
     avec_heure = {e["matiere"] for e, le in du_jour if le.time() != dt.time(0)}
     for e, le in du_jour:
@@ -617,12 +617,16 @@ def apres_synchro_pronote(documents_deposes: int = 0, compte_id: int | None = No
     if not db.etat_valeur(premier):
         actif = False
         db.etat_ecrire(premier, "1")
-    for e in db.evenements_a_venir("evaluation", 60):
+    # Un contrôle saisi à la main n'est pas une nouvelle pour celui qui l'a saisi ; le même annoncé ensuite par Pronote
+    # non plus : noté comme connu, sans sonner (ni maintenant, ni s'il supprime sa saisie plus tard)
+    annonces = [(x, saisie.a_la_main(e)) for e in db.evenements_a_venir("evaluation", 60) for x in e.get("pronote") or [e]
+                if not saisie.a_la_main(x)]
+    for e, connu in annonces:
         le = e["le"].astimezone(PARIS)
         # Clé tirée du contenu (matière + date), jamais d'un id Pronote : ceux-là changent à chaque connexion.
         db.notifier(f"nouvelle:{e['matiere']}:{le:%Y-%m-%dT%H:%M}{suffixe}", f"Nouveau contrôle : {e['matiere']}",
                     f"{JOURS[le.weekday()]} {le:%d/%m} · {e['titre']}", "/agenda",
-                    statut="attente" if actif else "ignore")
+                    statut="attente" if actif and not connu else "ignore")
     if actif and documents_deposes:
         db.notifier(f"documents:{int(time.time())}{suffixe}", "Nouveaux documents des profs",
                     f"{documents_deposes} document{'s' if documents_deposes > 1 else ''} récupéré"

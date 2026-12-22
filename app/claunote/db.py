@@ -1972,6 +1972,8 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
     """Les notes d'une période remplacent celles d'avant (les ids Pronote changent à chaque connexion)."""
     c.execute("DELETE FROM pronote_notes WHERE periode IS NOT DISTINCT FROM %s", (periode,))
     for n in notes:
+        # « Ramenée sur 20 » voyage avec le barème : c'est lui qu'elle concerne (simulateur.py). Absente = pas encore su
+        sur = n["sur"] if n.get("ramenee") is None or not isinstance(n["sur"], dict) else {**n["sur"], "ramenee": bool(n["ramenee"])}
         c.execute(
             """INSERT INTO pronote_notes (id, matiere, le, valeur, sur, moyenne_classe, coefficient,
                  commentaire, periode, note_min, note_max, bonus, facultative)
@@ -1980,7 +1982,7 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
                  moyenne_classe = EXCLUDED.moyenne_classe, commentaire = EXCLUDED.commentaire,
                  periode = EXCLUDED.periode, note_min = EXCLUDED.note_min, note_max = EXCLUDED.note_max,
                  bonus = EXCLUDED.bonus, facultative = EXCLUDED.facultative""",
-            (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(n["sur"]),
+            (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(sur),
              Jsonb(n["moyenne_classe"]), n["coefficient"], n["commentaire"], periode,
              Jsonb(n.get("min")), Jsonb(n.get("max")), bool(n.get("bonus")), bool(n.get("facultative"))))
 
@@ -2042,30 +2044,73 @@ def resultats_donnees() -> dict:
         }
 
 
-# Encore « à venir » : l'heure n'est pas passée. Un événement sans heure (minuit à Paris : devoir à rendre, évaluation
-# datée du jour seulement) le reste jusqu'au soir. Un contrôle de 08h10 ne compte plus à 19h (pastille de Scolarité).
-PAS_PASSE = """(e.le >= now() OR (e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
-                 AND (e.le AT TIME ZONE 'Europe/Paris')::time = '00:00'))"""
+def _fondre(lignes: list[dict]) -> list[dict]:
+    """Un contrôle saisi à la main et annoncé aussi par Pronote : une seule ligne (saisie.py)."""
+    from claunote import saisie   # saisie importe ce module
+    return saisie.fondre(lignes, matieres)
 
 
-def evenements_a_venir(genre: str | None = None, jours: int = 60, *, meme_passes: bool = False):
-    """Évaluations/devoirs pas encore passés (meme_passes : tous ceux d'aujourd'hui, pour raconter la journée)."""
-    debut = sql.SQL("e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'"
-                    if meme_passes else PAS_PASSE)
+def evenements_a_venir(genre: str | None = None, jours: int = 60, *, meme_passes: bool = False, a_faire: bool = False):
+    """Évaluations/devoirs pas encore passés (meme_passes : tous ceux d'aujourd'hui, pour raconter la journée), de
+    Pronote et saisis à la main. `a_faire` : sans les saisies marquées « fait ».
+
+    Encore « à venir » : l'heure n'est pas passée ; sans heure (minuit à Paris : devoir à rendre, évaluation datée du
+    jour seulement), jusqu'au soir. Un contrôle de 08h10 ne compte plus à 19h (pastille de Scolarité). Décidé après la
+    fusion : c'est Pronote qui donne l'heure d'un contrôle saisi sans heure."""
+    from claunote import saisie
     with connect() as c:
-        return c.execute(
-            _q("""SELECT e.*, r.statut AS revision_statut, r.genre AS revision_genre FROM pronote_evenements e
+        lignes = c.execute(
+            """SELECT e.*, r.statut AS revision_statut, r.genre AS revision_genre FROM pronote_evenements e
                LEFT JOIN revisions r ON r.id = e.revision_id
-               WHERE {debut} AND e.le < now() + make_interval(days => %s)
-                 AND (%s::text IS NULL OR e.genre = %s)
-               ORDER BY e.le""", debut=debut), (jours, genre, genre)).fetchall()
+               WHERE e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
+                 AND e.le < now() + make_interval(days => %s) AND (%s::text IS NULL OR e.genre = %s)
+               ORDER BY e.le""", (jours, genre, genre)).fetchall()
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    return [e for e in _fondre(lignes) if (meme_passes or not saisie.passee(e, maintenant))
+            and not (a_faire and saisie.finie(e))]
 
 
 def evenement(ev_id: str):
     """Son évaluation. Deux élèves de la même classe ont le même id (tiré du contenu) : avec « Tout voir », l'admin
-    tombait sur celle d'un autre et la liait à sa propre révision."""
+    tombait sur celle d'un autre et la liait à sa propre révision. Une saisie arrive avec ce que Pronote en dit."""
     with connect() as c:
-        return c.execute(_q("SELECT * FROM pronote_evenements WHERE id = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (ev_id,)).fetchone()
+        e = c.execute(_q("SELECT * FROM pronote_evenements WHERE id = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (ev_id,)).fetchone()
+        if e is None or not ev_id.startswith("main:"):
+            return e
+        voisins = c.execute(_q("""SELECT * FROM pronote_evenements WHERE genre = %s AND id NOT LIKE 'main:%%' AND {A_MOI}
+                                   AND le >= %s AND le < %s ORDER BY le""", A_MOI=sql.SQL(A_MOI)),
+                            (e["genre"], e["le"], e["le"] + dt.timedelta(days=1))).fetchall()
+    return next(x for x in _fondre([e, *voisins]) if x["id"] == ev_id)
+
+
+def saisie(ev_id: str):
+    """Un contrôle ou un devoir saisi à la main par le compte, tel qu'écrit (sans ce que Pronote y ajoute)."""
+    with connect() as c:
+        return c.execute(_q("SELECT * FROM pronote_evenements WHERE id = %s AND id LIKE 'main:%%' AND {A_MOI}",
+                            A_MOI=sql.SQL(A_MOI)), (ev_id,)).fetchone()
+
+
+def creer_saisie(ev_id: str, champs: dict) -> bool:
+    """Faux si cet id existe déjà (formulaire envoyé deux fois)."""
+    with connect() as c:
+        return c.execute("""INSERT INTO pronote_evenements (id, genre, matiere, titre, description, le)
+                            VALUES (%(id)s, %(genre)s, %(matiere)s, %(titre)s, %(description)s, %(le)s)
+                            ON CONFLICT (compte_id, id) DO NOTHING""", {**champs, "id": ev_id}).rowcount == 1
+
+
+def maj_saisie(ev_id: str, **champs) -> bool:
+    if not champs or not set(champs) <= {"genre", "matiere", "titre", "description", "le", "fait"}:
+        raise ValueError(f"colonnes inattendues : {sorted(champs)}")
+    with connect() as c:
+        return c.execute(_q("UPDATE pronote_evenements SET {champs} WHERE id = %s AND id LIKE 'main:%%' AND {A_MOI}",
+                            champs=_colonnes(champs), A_MOI=sql.SQL(A_MOI)), (*champs.values(), ev_id)).rowcount == 1
+
+
+def matieres_pronote() -> list[str]:
+    """Noms de matières connus par Scolarité (Pronote et saisies), pour les proposer."""
+    with connect() as c:
+        return [r["matiere"] for r in c.execute(
+            "SELECT matiere FROM pronote_evenements UNION SELECT matiere FROM pronote_notes ORDER BY 1").fetchall()]
 
 
 def lier_revision(ev_id: str, rev_id: int):
@@ -2079,10 +2124,7 @@ def notes_recentes(limite: int = 20):
 
 
 def nb_evaluations_proches(jours: int = 7) -> int:
-    with connect() as c:
-        return c.execute(_q("SELECT count(*) AS n FROM pronote_evenements e WHERE genre = 'evaluation' "
-                            "AND {PAS_PASSE} AND e.le < now() + make_interval(days => %s)", PAS_PASSE=sql.SQL(PAS_PASSE)),
-                         (jours,)).fetchone()["n"]
+    return len(evenements_a_venir("evaluation", jours, a_faire=True))
 
 
 ESSAIS_DOCUMENT = 3
@@ -2268,10 +2310,15 @@ def nouveaux_cours_sans_revision(jours: int = 7, minimum: int = 3):
 
 
 def evenements_entre(debut, fin):
-    """Évaluations et devoirs Pronote entre deux dates (incluses), pour le programme d'une campagne."""
-    with connect() as c:
-        return c.execute("SELECT genre, matiere, titre, le FROM pronote_evenements "
-                         "WHERE le >= %s AND le < %s::date + 1 ORDER BY le", (debut, fin)).fetchall()
+    """Évaluations et devoirs (Pronote et saisis à la main) entre deux dates incluses, pour le programme d'une campagne."""
+    from claunote import saisie as saisies
+    with connect() as c:   # jours de Paris : un devoir du 12 est rangé à minuit, soit le 11 à 23 h en UTC
+        lignes = c.execute("""SELECT id, compte_id, genre, matiere, titre, description, le, fait, revision_id
+                                FROM pronote_evenements
+                               WHERE le >= %s::date::timestamp AT TIME ZONE 'Europe/Paris'
+                                 AND le < (%s::date + 1)::timestamp AT TIME ZONE 'Europe/Paris' ORDER BY le""",
+                           (debut, fin)).fetchall()
+    return [e for e in _fondre(lignes) if not saisies.finie(e)]
 
 
 # --- Import de dossiers entiers ------------------------------------------------

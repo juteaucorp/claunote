@@ -37,7 +37,9 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "nb_hors_cours", lambda: 2)
     monkeypatch.setattr(db, "nb_documents", lambda: 8)
     monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60, **_: [])
-    monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])
+    monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])   # Scolarité les lit même sans Pronote relié
+    monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [])
+    monkeypatch.setattr(db, "matieres_pronote", lambda: [])
     monkeypatch.setattr(db, "nb_cartes_a_revoir", lambda rev_id=None, nouvelles_max=None: 0)
     monkeypatch.setattr(db, "points_fiche", lambda rev_id: {"total": 0, "vus": 0, "a_revoir": 0})
     monkeypatch.setattr(db, "noter_ouverture", lambda rev_id: None)
@@ -538,7 +540,7 @@ def test_agenda_connexion_qr(agenda):
 def test_agenda_connecte(agenda):
     FauxPronote.etat_ = {"connecte": True, "nom": "MARTIN Camille", "classe": "BTS SIO 2"}
     r = agenda.get("/agenda")
-    assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours : Réseaux" in r.text
+    assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours&nbsp;: Réseaux" in r.text
     # Refonte : évaluations et devoirs sur une seule frise, compte Pronote replié en bas
     assert r.text.index("Évaluation de Sisr") < r.text.index("Lire le dossier 4") < r.text.index('id="pronote"')
     assert "pas de cours classés pour cette matière" in r.text  # anglais

@@ -965,8 +965,8 @@ def entree_programme(consigne: str, matieres: list[dict], evenements: list[dict]
         parties += [f"- {e['matiere']} : {date_fr(dt.date.fromisoformat(e['date']))}"
                     + (f" à {e['heure'].replace(':', ' h ')}" if e.get("heure") else "") for e in epreuves]
     if evenements:
-        parties.append("Évaluations et devoirs Pronote sur la période :")
-        parties += [f"- {date_fr(e['le'].date())} : {e['matiere']} ({e['genre']}) {e['titre']}" for e in evenements]
+        parties.append("Évaluations et devoirs de l'élève sur la période :")
+        parties += [f"- {date_fr(e['le'].astimezone(PARIS).date())} : {e['matiere']} ({e['genre']}) {e['titre']}" for e in evenements]
     return "\n".join(parties)
 
 

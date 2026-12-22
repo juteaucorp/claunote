@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-from claunote import alertes, db, emploi_du_temps, fonctions, profil
+from claunote import alertes, db, emploi_du_temps, fonctions, profil, saisie
 
 PARIS = ZoneInfo("Europe/Paris")
 BASCULE = dt.time(18, 0)          # à partir de 18 h, « ma journée » = demain
@@ -57,10 +57,10 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
     def du_jour(genre: str) -> list[dict]:
         if not scolarite:
             return []
-        return [e for e in db.evenements_a_venir(genre, delta + 2, meme_passes=True) if e["le"].astimezone(PARIS).date() == jour]
+        return [e for e in db.evenements_a_venir(genre, delta + 2, meme_passes=True, a_faire=True)
+                if e["le"].astimezone(PARIS).date() == jour]
 
     evals, devoirs = du_jour("evaluation"), [d for d in du_jour("devoir") if not d.get("fait")]
-    heures_controles = {(e.get("matiere"), e["le"]) for e in evals}
     a_revoir = 0
     if fonctions.active("revisions"):
         detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max(compte_id))
@@ -88,8 +88,8 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
         bouts.append(f"{a_revoir} carte{'s' if a_revoir > 1 else ''} à revoir, environ {max(1, round(a_revoir * 12 / 60))} minutes")
     phrase = f"{libelle}, {date_longue} : " + (" ; ".join(bouts) if bouts else "rien de prévu") + "."
 
-    lignes = []
-    for c in creneaux:
+    lignes, controles = [], saisie.creneaux_de_controle(evals, creneaux)
+    for i, c in enumerate(creneaux):
         if c.get("dispense"):
             lignes.append({"heure": f"{c['debut']:%H:%M}", "texte": "En entreprise", "genre": "entreprise"})
         else:
@@ -97,7 +97,7 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
             lignes.append({"heure": f"{c['debut']:%H:%M}", "texte": matiere(c.get("matiere")) or "Cours",
                            "detail": " · ".join(x for x in (c.get("salle"), statut) if x),
                            "genre": "annule" if c in annules else "controle" if c.get("controle")
-                           or (c.get("matiere"), c["debut"]) in heures_controles else "cours"})
+                           or i in controles else "cours"})
     return {
         "date": jour.isoformat(), "libelle": libelle, "date_longue": date_longue, "entreprise": entreprise,
         "lignes": lignes,

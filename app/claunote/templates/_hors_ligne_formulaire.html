@@ -1,0 +1,10 @@
+{# Un formulaire marqué data-reseau ne part pas sans réseau : le navigateur montrerait sa page d'erreur et la saisie
+   serait perdue. On le dit, et tout reste à l'écran. #}
+<script>
+  document.querySelectorAll("form[data-reseau]").forEach((f) => f.addEventListener("submit", (e) => {
+    if (navigator.onLine !== false) return;
+    e.preventDefault();
+    const texte = "Pas de réseau : rien n'est parti, réessaie une fois connecté";
+    window.montrerFait && window.montrerFait(texte);
+  }));
+</script>

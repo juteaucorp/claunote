@@ -436,6 +436,21 @@ def peut_reviser(compte_id: int | None = None) -> bool:
     return comptes.peut(db.compte(int(compte_id or compte_courant())), "reviser")
 
 
+def sujet_evaluation(ev: dict) -> str:
+    """Ce sur quoi porte l'évaluation, ou "" si le titre ne le dit pas (« Contrôle prévu à l'emploi du temps »,
+    « DS n° 2 »). Saisi à la main : « Contrôle sur les VLAN » → « VLAN », ce que la recherche dans les cours trouve."""
+    if ev["id"].startswith("devoir:"):
+        return ev["titre"]
+    if not ev["id"].startswith("main:"):
+        return ""
+    creux = {"sur", "de", "du", "des", "d", "l", "la", "le", "les", "un", "une", "en", "et", "a", "au", "aux", "n", "no", "table"}
+    creux |= set(normaliser(ev["matiere"]).split())
+    mots = re.findall(r"[^\W_]+(?:[-./][^\W_]+)*", ev["titre"])
+    utiles = [i for i, m in enumerate(mots) if (n := normaliser(m)) and n not in creux and not n.isdigit()
+              and not MOTS_EVALUATION.search(n)]
+    return " ".join(mots[utiles[0]:]) if utiles else ""
+
+
 def preparer(ev: dict) -> int | None:
     """Crée la révision d'une évaluation Pronote à partir des cours classés ; None si pas de cours."""
     choix = db.niveaux_matieres()
@@ -443,7 +458,7 @@ def preparer(ev: dict) -> int | None:
     if matiere is None:
         return None
     niveau = niveau_actuel(choix, matiere, NIVEAUX)
-    sujet = ev["titre"] if ev["id"].startswith("devoir:") else ""
+    sujet = sujet_evaluation(ev)
     ids = db.choisir_documents(niveau, matiere, sujet) or db.choisir_documents(niveau, matiere)
     if not ids:
         return None
@@ -459,7 +474,7 @@ def preparer(ev: dict) -> int | None:
 def preparer_a_venir() -> list[int]:
     """Préparation auto : une révision par évaluation proche (même matière, même jour = une seule)."""
     faits, crees = set(), []
-    evaluations = db.evenements_a_venir("evaluation", JOURS_AUTO)
+    evaluations = db.evenements_a_venir("evaluation", JOURS_AUTO, a_faire=True)
     for ev in evaluations:
         if ev["revision_id"]:
             faits.add((ev["matiere"], ev["le"].astimezone(PARIS).date()))
