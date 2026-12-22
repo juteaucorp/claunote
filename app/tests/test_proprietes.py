@@ -76,7 +76,6 @@ def test_formules_proteger_restaurer_ne_perd_pas_de_formule(texte):
 @given(TEXTE)
 def test_collage_word_ne_plante_jamais(texte):
     assert isinstance(collage.html_en_markdown(texte), str)
-    collage.utile(texte)
 
 
 @REGLAGES

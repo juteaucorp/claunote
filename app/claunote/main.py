@@ -19,7 +19,6 @@ from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-import httpx
 import markdown
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
@@ -37,7 +36,7 @@ from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_cou
                       ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
                       stockage_local, tags, turnstile, verrou, version)
 from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
-from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible
+from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible, ou_disparu
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
 
 INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID") or 0)   # vide dans .env.example : à régler sur le site
@@ -557,7 +556,7 @@ def kdrive_indisponible(request: Request, e: KDriveIndisponible):
 @app.exception_handler(FichierDisparu)
 def fichier_disparu(request: Request, e: FichierDisparu):
     """Fichier supprimé ou déplacé à la main (kDrive ou VM) alors que Claunote le connaît encore : on le dit, au lieu
-    d'une erreur du serveur. Levée seulement en ouvrant un document (_servir) : un dossier introuvable reste une panne."""
+    d'une erreur du serveur. Levée seulement pour le fichier lui-même (kdrive.ou_disparu) : un dossier introuvable reste une panne."""
     texte = "Ce fichier n'est plus à sa place : il a été supprimé ou déplacé en dehors de Claunote."
     if request.headers.get("HX-Request") or request.query_params.get("paquet"):
         return JSONResponse({"erreur": texte}, status_code=404)
@@ -1088,12 +1087,8 @@ def genre_apercu(nom: str | None) -> str | None:
 
 def _servir(kdrive_id: int, nom: str) -> FileResponse:
     """Affiché dans le navigateur s'il sait le lire ; sinon téléchargé (jamais ouvert de force dans la page)."""
-    try:
+    with ou_disparu(nom):
         return _reponse_fichier(kdrive_id, nom)
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code in (404, 410):
-            raise FichierDisparu(nom) from e
-        raise
 
 
 def _reponse_fichier(kdrive_id: int, nom: str) -> FileResponse:
@@ -1403,7 +1398,7 @@ templates.env.globals["jour_humain"] = jour_humain
 
 
 def rendu_note(texte: str | None, cochables: bool = False) -> Markup:
-    return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))
+    return Markup(notes.cases_a_cocher(rendu_markdown(notes.marquer_cases(texte) if cochables else texte), cochables))
 NOTES_PAR_GROUPE = 6   # au-delà, la section d'une matière se replie (« Voir les N autres »)
 EXTRAIT_MAX = 5000
 

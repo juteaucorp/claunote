@@ -117,3 +117,9 @@ def test_renommer_un_tag_de_la_matiere(client, monkeypatch):
     client.post("/liste/tags/renommer", data={**base, "nouveau": "Réseaux", "retirer": "1"}, follow_redirects=False)
     assert faits == [("Réseaux", "Réseau"), ("Réseaux", None)]           # fusion, puis retrait
 
+
+def test_c_cpp_et_csharp_sont_trois_tags():
+    assert tags.depuis_saisie("C#, C++, C ; #Droit#VPN") == ["C#", "C++", "C", "Droit", "VPN"]
+    vocab = ["C", "C++", "C#", "OSPF"]
+    assert tags.dans_texte("c'est quoi OSPF ?", vocab) == ["OSPF"]
+    assert tags.dans_texte("un TP de C++, puis de C#", vocab) == ["C++", "C#"] and tags.dans_texte("le C", vocab) == ["C"]

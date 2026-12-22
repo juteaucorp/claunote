@@ -3,6 +3,7 @@ import re
 from datetime import date
 
 from pathlib import Path
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -1011,6 +1012,45 @@ def test_documents_en_erreur(client, monkeypatch):
     assert moves[-1] == (77, 502)
     monkeypatch.setattr(db, "reessayer_erreurs", lambda: 2)
     assert client.post("/a-verifier/reessayer-tout", follow_redirects=False).status_code == 303
+
+
+def _introuvable(code=404):
+    demande = httpx.Request("GET", "https://kdrive")
+    return httpx.HTTPStatusError(str(code), request=demande, response=httpx.Response(code, request=demande))
+
+
+def test_reessayer_un_document_disparu_de_kdrive(client, monkeypatch):
+    present = []
+
+    class KD:
+        def move(self, fid, dest):
+            raise _introuvable()
+
+        def stat(self, fid):
+            if not present:
+                raise _introuvable()
+            return {"id": fid}
+    monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: KD()))
+    monkeypatch.setattr(db, "document", lambda i: DOC)
+    r = client.post("/doc/1/reessayer")
+    assert r.status_code == 404 and "plus à sa place" in r.text
+    assert not any(a[0] == "maj" for a in client.appels)   # rien relancé : il n'y a plus de fichier
+    present.append(1)   # le fichier est là : c'est l'inbox qui est introuvable, une panne à voir comme telle
+    assert client.post("/doc/1/reessayer").status_code == 500
+
+
+def test_apercu_import_d_une_image_disparue(client, monkeypatch):
+    class KD:
+        def download(self, fid, dest):
+            raise _introuvable(codes[0])
+    codes = [404]
+    monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: KD()))
+    monkeypatch.setattr(db, "import_connus", lambda ids: {7: "document"})
+    monkeypatch.setattr(db, "import_fichiers", lambda d, ids=None: [{"nom": "page1.jpg"}])
+    r = client.get("/import/fichier/7")
+    assert r.status_code == 404 and "plus à sa place" in r.text
+    codes[0] = 403   # un refus n'est pas un fichier disparu
+    assert client.get("/import/fichier/7").status_code == 500
 
 
 def test_explication_erreur():

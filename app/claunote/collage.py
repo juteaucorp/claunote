@@ -48,8 +48,9 @@ RE_STYLE_PAS_SOULIGNE = re.compile(r"text-decoration(?:-line)?\s*:\s*none|text-u
 RE_NUMERO_WORD = re.compile(r"^\(?(\d{1,4})[.)]")
 RE_STYLE_MONO = re.compile(r"font-family\s*:[^;]*\b(courier|consolas|monospace|menlo|monaco|source code)", re.I)
 RE_STYLE_CACHE = re.compile(r"display\s*:\s*none|mso-hide\s*:\s*all", re.I)
-RE_COMMENTAIRES = re.compile(r"<!--.*?-->|<!\[if[^\]]*\]>|<!\[endif\]>", re.S | re.I)
-RE_FRAGMENT = re.compile(r"<!--\s*StartFragment\s*-->(.*)<!--\s*EndFragment\s*-->", re.S | re.I)
+RE_CONDITIONS = re.compile(r"<!\[if[^\]<]*\]>|<!\[endif\]>", re.I)
+RE_DEBUT_FRAGMENT = re.compile(r"<!--\s*StartFragment\s*-->", re.I)
+RE_FIN_FRAGMENT = re.compile(r"<!--\s*EndFragment\s*-->", re.I)
 
 
 class Noeud:
@@ -119,9 +120,25 @@ class _Arbre(HTMLParser):
             self.pile[-1].enfants.append(data)
 
 
+def _fragment(source: str) -> str:
+    """Windows : seul le morceau copié, pas l'en-tête du presse-papiers."""
+    debut = RE_DEBUT_FRAGMENT.search(source)
+    fins = [m.start() for m in RE_FIN_FRAGMENT.finditer(source, debut.end())] if debut else []
+    return source[debut.end():fins[-1]] if fins else source
+
+
+def _sans_commentaires(source: str) -> str:
+    """Sans expression régulière : des milliers de « <!-- » jamais fermés la faisaient tourner des minutes."""
+    morceaux, i = [], 0
+    while (debut := source.find("<!--", i)) >= 0 and (fin := source.find("-->", debut + 4)) >= 0:
+        morceaux.append(source[i:debut])
+        i = fin + 3
+    morceaux.append(source[i:])
+    return RE_CONDITIONS.sub("", "".join(morceaux))
+
+
 def _arbre(source: str) -> Noeud:
-    m = RE_FRAGMENT.search(source)        # Windows : seul le morceau copié, pas l'en-tête du presse-papiers
-    source = RE_COMMENTAIRES.sub("", m.group(1) if m else source)
+    source = _sans_commentaires(_fragment(source))
     p = _Arbre()
     p.feed(source)
     p.close()
@@ -399,17 +416,34 @@ def _liste(n: Noeud, niveau: int, forme: dict) -> list[str]:
             continue
         if ordonnee and (e.attrs.get("value") or "").strip().isdigit():   # <li value="8"> : la liste reprend à 8
             numero = int(e.attrs["value"])
-        ecrivain, sous = _Ecrivain(), []
+        ecrivain, texte, sous, fond = _Ecrivain(), "", [], retrait   # fond : décalage de la dernière puce écrite
+
+        def vider():
+            """Ce qui vient d'être lu : à la suite de la puce, ou en paragraphe décalé après une sous-liste ou du code.
+            Le code est décalé de 8 espaces : des ``` dans une puce ne sont pas reconnus au rendu."""
+            nonlocal texte, fond
+            ecrivain.finir()
+            for b in ecrivain.blocs:
+                if b.startswith("```\n"):
+                    sous.extend(["", *(f"{fond}        {l}" if l.strip() else "" for l in b.split("\n")[1:-1])])
+                elif sous:
+                    sous.extend(["", f"{retrait}    " + b.replace("\n", " ")])
+                    fond = retrait
+                else:
+                    texte = f"{texte} {b}".strip().replace("\n", " ")
+            ecrivain.blocs = []
         for x in e.enfants:
             if isinstance(x, Noeud) and x.balise in ("ul", "ol"):
-                ecrivain.finir()
+                vider()
                 sous += _liste(x, niveau + 1, forme)
-            elif not sous:
+                fond = next((re.match(" *", l).group() for l in reversed(sous) if RE_LIGNE_PUCE.match(l)), retrait)
+            else:
                 ecrivain.parcourir(x, forme)
-        ecrivain.finir()
-        texte = " ".join(b.replace("\n", " ") for b in ecrivain.blocs)
+        vider()
         puce = f"{numero}. " if ordonnee else "- "
         numero += 1
+        if (texte or sous) and "" in lignes:   # un paragraphe ou du code plus haut : la puce suivante s'en détache
+            lignes.append("")
         if texte or sous:
             lignes.append(retrait + puce + texte)
         lignes += sous
@@ -552,13 +586,6 @@ def _renumeroter(bloc: str) -> str:
             compteurs.pop(retrait, None)
         lignes.append(l)
     return "\n".join(lignes)
-
-
-def utile(source: str) -> bool:
-    """Le HTML apporte-t-il une mise en forme ? Sinon le texte brut du presse-papiers suffit."""
-    return bool(re.search(r"<(h[1-6]|table|ul|ol|li|b|strong|i|em|u|ins|pre|code|a)\b|font-weight|mso-list|font-style"
-                          r"|underline",
-                          source or "", re.I))
 
 
 # --- Fichier .docx ---------------------------------------------------------------------------------------

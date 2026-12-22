@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlparse
 
@@ -39,6 +40,8 @@ REESSAI_SAUVEGARDE = dt.timedelta(hours=1)
 COMPACTER_APRES = 8 * 1024 * 1024        # place encore prise par la table des pièces : au-delà, rendue au disque
 NOM_SAUVEGARDE = re.compile(r"claunote-\d{4}-\d{2}-\d{2}\.dump(\.chiffre)?")   # avant décembre 2026 : en clair
 _verrou = threading.Lock()
+REESSAI_REFUS = 3600                     # secondes avant de reproposer à kDrive un fichier qu'il a refusé
+_refus: dict[tuple[str, int], float] = {}   # (« pièce » ou « note », numéro) → heure du refus
 
 
 def actif() -> bool:
@@ -92,7 +95,7 @@ def en_cache(kd, kdrive_id: int, nom: str, verifier: bool = True) -> Path:
         os.replace(tmp, chemin)   # d'un coup : un autre lecteur ne voit jamais un fichier à moitié écrit
     finally:
         tmp.unlink(missing_ok=True)
-    elaguer()
+    elaguer(sauf=chemin)
     return chemin
 
 
@@ -107,9 +110,9 @@ def garder(kdrive_id: int, nom: str, contenu: bytes):
         pass
 
 
-def elaguer(maximum: int | None = None) -> int:
+def elaguer(maximum: int | None = None, sauf: Path | None = None) -> int:
     """Cache plein : les fichiers les moins récemment servis sont effacés jusqu'à 80 % de la limite
-    (ils restent sur kDrive). Renvoie le nombre de fichiers effacés."""
+    (ils restent sur kDrive). `sauf` : celui qu'on va servir, même plus gros que le cache. Renvoie le nombre de fichiers effacés."""
     maximum = CACHE_MAX if maximum is None else maximum
     racine = cache_dir()
     if not racine.is_dir():
@@ -130,10 +133,25 @@ def elaguer(maximum: int | None = None) -> int:
         for _, taille, f in sorted(fichiers, key=lambda x: x[0]):
             if total <= maximum * 0.8:
                 break
+            if f == sauf:
+                continue
             f.unlink(missing_ok=True)
             total -= taille
             effaces += 1
         return effaces
+
+
+# --- Fichiers refusés par kDrive (erreur 4xx) : mis de côté une heure, sans bloquer les suivants ---------------
+
+def _refuses(genre: str) -> list[int]:
+    for cle in [k for k, le in _refus.items() if time.monotonic() - le > REESSAI_REFUS]:
+        del _refus[cle]
+    return [i for g, i in _refus if g == genre]
+
+
+def _refuser(genre: str, i: int, e: httpx.HTTPStatusError, log):
+    _refus[(genre, i)] = time.monotonic()
+    log(f"kDrive seul : {genre} {i} refusée par kDrive ({e.response.status_code}), nouvel essai dans 1 h")
 
 
 # --- Pièces jointes -----------------------------------------------------------------------------
@@ -163,17 +181,21 @@ def avec_contenu(pieces: list[dict], kd=None) -> list[dict]:
     return resultat
 
 
-def ranger_pieces(kd, etudes_id: int, racine, limite: int = 20) -> int:
+def ranger_pieces(kd, etudes_id: int, racine, limite: int = 20, log=print) -> int:
     """Pièces encore gardées dans la base → Etudes/Claunote/Pièces jointes/ ; la base n'en garde que le nom.
     `racine(compte_id)` : le sous-dossier du compte. Renvoie le nombre de pièces rangées."""
     dossiers, n = {}, 0
-    for p in db.pieces_a_ranger(limite):
+    for p in db.pieces_a_ranger(limite, _refuses("pièce")):
         r = tuple(racine(p["compte_id"]))
-        if r not in dossiers:
-            dossiers[r] = kd.ensure_path(etudes_id, [*r, DOSSIER, "Pièces jointes"])
         contenu = bytes(p["contenu"])
-        # Le numéro devant le nom : deux pièces du même nom ne s'écrasent pas
-        info = kd.upload(dossiers[r], _court(f"{p['id']}-{p['nom']}", 200), contenu, conflict="version")
+        try:
+            if r not in dossiers:
+                dossiers[r] = kd.ensure_path(etudes_id, [*r, DOSSIER, "Pièces jointes"])
+            # Le numéro devant le nom : deux pièces du même nom ne s'écrasent pas
+            info = kd.upload(dossiers[r], _court(f"{p['id']}-{p['nom']}", 200), contenu, conflict="version")
+        except httpx.HTTPStatusError as e:
+            _refuser("pièce", p["id"], e, log)
+            continue
         if db.piece_rangee(p["id"], info["id"]):
             garder(info["id"], p["nom"], contenu)
         n += 1
@@ -194,16 +216,20 @@ def chemin_note(note: dict) -> tuple[list[str], str]:
     return dossiers, _court(f"{_court(titre, 120)} ({note['id']}).md", 200)
 
 
-def copier_notes(kd, etudes_id: int, racine, limite: int = 30) -> int:
+def copier_notes(kd, etudes_id: int, racine, limite: int = 30, log=print) -> int:
     """Notes nouvelles ou modifiées → copie .md sur kDrive. Une note renommée ou changée de matière : l'ancienne
     copie part à la corbeille kDrive. Renvoie le nombre de notes copiées."""
     dossiers, n = {}, 0
-    for note in db.notes_a_copier(limite):
+    for note in db.notes_a_copier(limite, _refuses("note")):
         parties, nom = chemin_note(note)
         cle = (*racine(note["compte_id"]), DOSSIER, *parties)
-        if cle not in dossiers:
-            dossiers[cle] = kd.ensure_path(etudes_id, list(cle))
-        info = kd.upload(dossiers[cle], nom, (note.get("contenu") or "").encode(), conflict="version")
+        try:
+            if cle not in dossiers:
+                dossiers[cle] = kd.ensure_path(etudes_id, list(cle))
+            info = kd.upload(dossiers[cle], nom, (note.get("contenu") or "").encode(), conflict="version")
+        except httpx.HTTPStatusError as e:
+            _refuser("note", note["id"], e, log)
+            continue
         if note.get("kdrive_id") and int(note["kdrive_id"]) != int(info["id"]):
             db.mettre_a_la_corbeille([note["kdrive_id"]])
         db.note_copiee(note["id"], info["id"], note["maj_le"])
@@ -276,7 +302,10 @@ def sauvegarder_base(kd, etudes_id: int, maintenant: dt.datetime | None = None, 
                             if i.get("type") == "file" and NOM_SAUVEGARDE.fullmatch(i.get("name") or "")),
                            key=lambda i: i["name"], reverse=True)[SAUVEGARDES_GARDEES:]
         for i in anciennes:
-            kd.delete(i["id"])
+            try:
+                kd.delete(i["id"])
+            except (httpx.HTTPError, KDriveIndisponible):
+                pass   # la nouvelle est déjà envoyée : le ménage se refera demain
         etat.update(jour=jour, le=etat["essai"], taille=taille, erreur=None)
     except KDriveIndisponible:
         etat.update(_garder_reussite(), erreur="kDrive indisponible")
@@ -304,18 +333,33 @@ def _garder_reussite() -> dict:
 # --- Un tour du worker ---------------------------------------------------------------------------
 
 def entretien(kd, etudes_id: int, racine, log=print, arret=None) -> None:
-    """Appelé à chaque tour du worker (kDrive joignable). Rien si un autre stockage est choisi."""
+    """Appelé à chaque tour du worker (kDrive joignable). Rien si un autre stockage est choisi.
+    Une étape ratée n'empêche pas les suivantes (surtout la sauvegarde) ; l'erreur est rendue au worker à la fin."""
     if not actif() or not isinstance(kd, KDrive):
         return
-    n = ranger_pieces(kd, etudes_id, racine)
-    if n:
-        log(f"kDrive seul : {n} pièce(s) jointe(s) rangée(s) sur kDrive")
-    if arret is not None and arret.is_set():
-        return
-    n = copier_notes(kd, etudes_id, racine)
-    if n:
-        log(f"kDrive seul : {n} note(s) copiée(s) sur kDrive")
-    if (arret is None or not arret.is_set()) and sauvegarde_due():
-        etat = sauvegarder_base(kd, etudes_id)
-        log("sauvegarde de la base sur kDrive : " + (f"{etat['taille'] / 1e6:.1f} Mo" if not etat.get("erreur")
-                                                       else f"ratée ({etat['erreur']}), nouvel essai dans 1 h"))
+
+    def pieces():
+        if n := ranger_pieces(kd, etudes_id, racine, log=log):
+            log(f"kDrive seul : {n} pièce(s) jointe(s) rangée(s) sur kDrive")
+
+    def copies():
+        if n := copier_notes(kd, etudes_id, racine, log=log):
+            log(f"kDrive seul : {n} note(s) copiée(s) sur kDrive")
+
+    def sauvegarde():
+        if sauvegarde_due():
+            etat = sauvegarder_base(kd, etudes_id)
+            log("sauvegarde de la base sur kDrive : " + (f"{etat['taille'] / 1e6:.1f} Mo" if not etat.get("erreur")
+                                                           else f"ratée ({etat['erreur']}), nouvel essai dans 1 h"))
+    erreur = None
+    for faire in (pieces, copies, sauvegarde):
+        if arret is not None and arret.is_set():
+            break
+        try:
+            faire()
+        except KDriveIndisponible:   # kDrive en panne : la suite échouerait aussi
+            raise
+        except Exception as e:
+            erreur = erreur or e
+    if erreur:
+        raise erreur

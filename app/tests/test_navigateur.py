@@ -551,6 +551,40 @@ def test_note_mise_en_forme_sans_remonter(site, navigateur, ecran):
     contexte.close()
 
 
+def _note_ouverte(site, navigateur, monkeypatch, contenu):
+    from tests.test_notes import FaussesNotes
+    carnet = FaussesNotes()
+    carnet.installer(monkeypatch)
+    i = carnet.creer("Titre", contenu)["id"]
+    contexte = navigateur.new_context(service_workers="block")
+    page, _ = _connecter(contexte, site)
+    page.goto(f"{site}/notes/{i}")
+    page.wait_for_load_state("networkidle")
+    return carnet.notes[i], page, contexte
+
+
+def test_grosse_note_s_enregistre(site, navigateur, monkeypatch):
+    """Plus de 64 Ko : le navigateur refuse un envoi « keepalive », la note ne s'enregistrait plus jamais."""
+    note, page, contexte = _note_ouverte(site, navigateur, monkeypatch, "mot " * 20_000)
+    page.fill("[name=titre]", "Import Word")
+    page.locator("#etat-note", has_text="Enregistrée ·").wait_for(timeout=8000)
+    assert note["titre"] == "Import Word"
+    contexte.close()
+
+
+def test_ctrl_s_pendant_un_envoi_lent_n_oublie_rien(site, navigateur, monkeypatch):
+    note, page, contexte = _note_ouverte(site, navigateur, monkeypatch, "début")
+    page.evaluate("""() => { const f = window.fetch;   // connexion lente
+      window.fetch = (u, o) => o && o.method === 'POST' ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, o)) : f(u, o); }""")
+    page.fill("#texte-note", "un")
+    page.wait_for_timeout(1200)   # l'envoi de « un » est en route
+    page.fill("#texte-note", "un DEUX")
+    page.keyboard.press("Control+s")
+    page.wait_for_timeout(5000)
+    assert note["contenu"] == "un DEUX"
+    contexte.close()
+
+
 @pytest.mark.parametrize("ecran", ["pc", "iphone"])
 def test_confirmation_maison_et_annuler(site, navigateur, ecran):
     """static/controle.js : data-confirmer ouvre la feuille de l'appli (pas la fenêtre du navigateur), « Annuler » ne

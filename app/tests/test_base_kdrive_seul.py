@@ -18,6 +18,7 @@ def test_pieces_videes_de_la_base_et_corbeille(base):
         rev = db.creer_revision("fiche", "VLAN", [])
         db.ajouter_pieces([("edt.pdf", b"%PDF" * 1000), ("sujet.png", b"png")], revision_id=rev)
     a_ranger = db.pieces_a_ranger()
+    assert [p["nom"] for p in db.pieces_a_ranger(sauf=[a_ranger[0]["id"]])] == ["sujet.png"]   # refusée par kDrive
     assert [p["nom"] for p in a_ranger] == ["edt.pdf", "sujet.png"] and bytes(a_ranger[0]["contenu"])[:4] == b"%PDF"
     assert db.piece_rangee(a_ranger[0]["id"], 5001) and db.piece_rangee(a_ranger[1]["id"], 5002)
     assert db.pieces_a_ranger() == []
@@ -40,6 +41,7 @@ def test_notes_a_copier_puis_suivies(base):
     with db.pour_compte(invite):
         b = db.creer_note("", "OSPF")
     assert {n["id"] for n in db.notes_a_copier()} == {a["id"], b["id"]}   # le worker voit celles de tous
+    assert [n["id"] for n in db.notes_a_copier(sauf=[a["id"]])] == [b["id"]]
     for n in db.notes_a_copier():
         assert db.note_copiee(n["id"], 7000 + n["id"], n["maj_le"])
     assert db.notes_a_copier() == []

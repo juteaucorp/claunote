@@ -359,7 +359,8 @@ def copie_de_version(note_id: int, version_id: int):
     if v is None:
         raise HTTPException(404)
     titre = f"{v['titre'] or notes.titre_affiche(n)} (version du {v['le'].astimezone(pronote.PARIS):%d/%m})"
-    copie = db.creer_note(titre[:notes.TITRE_MAX], v["contenu"], n["niveau"], n["matiere"], n["document_id"])
+    copie = db.creer_note(titre[:notes.TITRE_MAX], v["contenu"], n["niveau"], n["matiere"], n["document_id"],
+                          n.get("genre") or "note")   # une config garde « Expliquer » et « Flashcards »
     return RedirectResponse(f"/notes/{copie['id']}", status_code=303)
 
 

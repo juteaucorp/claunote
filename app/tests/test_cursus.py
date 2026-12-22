@@ -111,3 +111,14 @@ def test_cursus_illisible_revient_au_defaut(etat):
     assert cursus.codes()[-1] == "BTS2"
     etat[cursus.CLE] = json.dumps({"formations": []})
     assert cursus.codes()[0] == "6e"
+
+
+def test_vrai_cursus_juste_apres_l_allumage_de_la_vm(etat, monkeypatch):
+    """time.monotonic() part de l'allumage : les 30 premières secondes passaient pour une panne de la base."""
+    import importlib
+    import types
+    frais = importlib.util.module_from_spec(importlib.util.find_spec("claunote.cursus"))
+    frais.__spec__.loader.exec_module(frais)
+    monkeypatch.setattr(frais, "time", types.SimpleNamespace(monotonic=lambda: 10.0))
+    etat[cursus.CLE] = json.dumps(LICENCE)
+    assert "L1" in [a["code"] for f in frais.lire()["formations"] for a in f["annees"]]

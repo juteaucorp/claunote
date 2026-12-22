@@ -43,11 +43,15 @@ def cle(tag: str) -> str:
     return re.sub(r"\s+", " ", t).strip().lower()
 
 
+DIESE = r"(?<!\b[A-Za-z])#"   # un « # » qui n'est pas celui de C# ou F#
+
+
 def propre(tag) -> str | None:
     """Un tag lisible : sans # ni ponctuation autour, une majuscule au début (les sigles restent en majuscules)."""
     if not isinstance(tag, str):
         return None
-    t = re.sub(r"\s+", " ", tag).strip().strip("#,;.:!?\"'«»()[]{}").strip()
+    t = re.sub(r"\s+", " ", tag).strip().strip(",;.:!?\"'«»()[]{}").lstrip("# ")
+    t = re.sub(rf"{DIESE}+$", "", t).strip(" ,;.:!?\"'«»()[]{}")
     if not t or len(t) > LONGUEUR_MAX or not re.search(r"\w", t):
         return None
     return t[0].upper() + t[1:]
@@ -74,17 +78,22 @@ def nettoyer(tags, vocab: list[str] | None = None, matiere: str | None = None, m
 
 def depuis_saisie(texte: str) -> list[str]:
     """« Réseau, VPN ; #Droit » → ['Réseau', 'VPN', 'Droit'] (champ de la page du cours)."""
-    return nettoyer(re.split(r"[,;\n#]+", texte or ""), maximum=8)
+    return nettoyer(re.split(rf"(?:[,;\n]|{DIESE})+", texte or ""), maximum=8)
+
+
+def _mots(texte: str) -> str:
+    """Les mots d'un texte, « C++ » et « C# » entiers, sans l'article élidé (« c'est » ne parle pas de C)."""
+    return " " + " ".join(re.findall(r"\w+(?:(?:\+\+|#)(?!\w))?", re.sub(r"\b\w['’]", " ", cle(texte)))) + " "
 
 
 def dans_texte(texte: str, vocab) -> list[str]:
     """Tags du vocabulaire écrits dans un texte (sujet d'une révision, question du chat), mots entiers, sans
     tenir compte des accents ni des majuscules. Les plus longs d'abord (« Windows Server » avant « Windows »)."""
-    t = " " + re.sub(r"[^\w]+", " ", cle(texte)) + " "
+    t = _mots(texte)
     trouves = []
     for v in sorted({v for v in vocab if v}, key=lambda v: -len(v)):
-        k = re.sub(r"[^\w]+", " ", cle(v)).strip()
-        if k and f" {k} " in t:
+        k = _mots(v)
+        if k.strip() and k in t:
             trouves.append(v)
     return trouves
 

@@ -128,7 +128,7 @@ def test_pieces_rangees_sur_kdrive_puis_relues(cache, monkeypatch):
     base = {1: {"id": 1, "nom": "emploi du temps.pdf", "contenu": b"%PDF edt", "compte_id": 1, "kdrive_id": None},
             2: {"id": 2, "nom": "sujet.png", "contenu": memoryview(b"png"), "compte_id": 2, "kdrive_id": None}}
     compacte = []
-    monkeypatch.setattr(db, "pieces_a_ranger", lambda limite=20: [dict(p) for p in base.values()
+    monkeypatch.setattr(db, "pieces_a_ranger", lambda limite=20, sauf=(): [dict(p) for p in base.values()
                                                                    if p["contenu"] is not None][:limite])
     monkeypatch.setattr(db, "piece_rangee", lambda i, k: base[i].update(kdrive_id=k, contenu=None) or True)
     monkeypatch.setattr(db, "compacter_pieces", lambda: compacte.append(1))
@@ -163,7 +163,7 @@ def test_notes_copiees_et_suivies(cache, monkeypatch):
     libre = {"id": 8, "compte_id": 1, "titre": "", "contenu": "# Idées / projet\nà faire", "niveau": None,
              "matiere": None, "maj_le": maj, "kdrive_id": None}
     a_copier, copiees, corbeille = [note, libre], {}, []
-    monkeypatch.setattr(db, "notes_a_copier", lambda limite=30: [dict(n) for n in a_copier])
+    monkeypatch.setattr(db, "notes_a_copier", lambda limite=30, sauf=(): [dict(n) for n in a_copier])
     monkeypatch.setattr(db, "note_copiee", lambda i, k, v: copiees.update({i: (k, v)}) or True)
     monkeypatch.setattr(db, "mettre_a_la_corbeille", lambda ids: corbeille.extend(ids))
     assert kdrive_seul.copier_notes(kd, 1, lambda c: []) == 2
@@ -268,3 +268,75 @@ def test_sauvegarde_ratee_garde_la_derniere_reussie(cache, monkeypatch):
                                         executer=rate)
     assert etat["erreur"] == "pg_dump : pg_dump: error: connection refused"
     assert etat["le"] == "2026-11-25T03:30:00+01:00" and "jour" not in etat   # nouvel essai dans 1 h
+
+
+def _refuse(code):
+    req = httpx.Request("POST", "https://kdrive")
+    return httpx.HTTPStatusError(str(code), request=req, response=httpx.Response(code, request=req))
+
+
+def test_un_fichier_refuse_ne_bloque_ni_les_suivants_ni_la_sauvegarde(cache, monkeypatch):
+    _kdrive_seul(monkeypatch)
+    monkeypatch.setattr(kdrive_seul, "_refus", {})
+    maj = dt.datetime(2026, 11, 26, tzinfo=dt.timezone.utc)
+    notes_ = {i: {"id": i, "compte_id": 1, "titre": t, "contenu": "x", "niveau": None, "matiere": None, "maj_le": maj,
+                  "kdrive_id": None} for i, t in ((1, "Mauvaise"), (2, "Bonne"))}
+    pieces = {i: {"id": i, "nom": n, "contenu": b"x", "compte_id": 1} for i, n in ((1, "Mauvaise.pdf"), (2, "ok.pdf"))}
+    monkeypatch.setattr(db, "notes_a_copier", lambda limite=30, sauf=(): [n for i, n in notes_.items() if i not in sauf][:1])
+    monkeypatch.setattr(db, "note_copiee", lambda i, k, v: notes_.pop(i))
+    monkeypatch.setattr(db, "pieces_a_ranger", lambda limite=20, sauf=(): [p for i, p in pieces.items() if i not in sauf][:1])
+    monkeypatch.setattr(db, "piece_rangee", lambda i, k: pieces.pop(i))
+    monkeypatch.setattr(db, "place_pieces", lambda: 0)
+    monkeypatch.setattr(kdrive_seul, "sauvegarde_due", lambda: True)
+    sauvegardes, lignes = [], []
+    monkeypatch.setattr(kdrive_seul, "sauvegarder_base", lambda *a: sauvegardes.append(1) or {"taille": 1})
+
+    class Difficile(FauxKDrive):
+        def upload(self, dir_id, name, content, conflict="version"):
+            if "Mauvaise" in name:
+                raise _refuse(422)
+            return super().upload(dir_id, name, content, conflict)
+    kd = Difficile()
+    for _ in range(2):   # une seule par tour : la refusée ne repasse pas en premier
+        kdrive_seul.entretien(kd, 1, lambda c: [], lignes.append)
+    assert list(notes_) == [1] and list(pieces) == [1] and len(sauvegardes) == 2
+    assert sum("refusée par kDrive (422)" in l for l in lignes) == 2   # une fois chacune, pas à chaque tour
+
+
+def test_une_etape_ratee_laisse_partir_la_sauvegarde(monkeypatch):
+    _kdrive_seul(monkeypatch)
+    faits = []
+    monkeypatch.setattr(kdrive_seul, "ranger_pieces", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(kdrive_seul, "copier_notes", lambda *a, **k: 0)
+    monkeypatch.setattr(kdrive_seul, "sauvegarde_due", lambda: True)
+    monkeypatch.setattr(kdrive_seul, "sauvegarder_base", lambda *a: faits.append(1) or {"taille": 1})
+    with pytest.raises(ZeroDivisionError):   # l'erreur reste visible du worker
+        kdrive_seul.entretien(FauxKDrive(), 1, lambda c: [], lambda t: None)
+    assert faits == [1]
+
+
+def test_vieille_sauvegarde_ineffacable_la_nouvelle_est_reussie(cache, monkeypatch):
+    from claunote import reglages
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db/claunote")
+    monkeypatch.setattr(reglages, "chiffrer_fichier", lambda a, b: b.write_bytes(b"x"))
+    monkeypatch.setattr(db, "etat_ecrire", lambda cle, v: None)
+    monkeypatch.setattr(db, "etat_valeur", lambda cle: None)
+
+    class Tenace(FauxKDrive):
+        def delete(self, file_id):
+            raise _refuse(404)
+    kd = Tenace()
+    dossier = kd.ensure_path(1, ["Claunote", "Sauvegardes"])
+    for j in range(1, 21):
+        kd.upload(dossier, f"claunote-2026-10-{j:02d}.dump", b"vieux")
+    etat = kdrive_seul.sauvegarder_base(kd, 1, dt.datetime(2026, 11, 26, 4, tzinfo=dt.timezone.utc), executer=lambda *a, **k: None)
+    assert etat["erreur"] is None and etat["jour"] == "2026-11-26"
+
+
+def test_fichier_plus_gros_que_le_cache_servi_quand_meme(cache, monkeypatch):
+    kd = FauxKDrive()
+    i, j = kd.upload(1, "gros.pdf", b"x" * 100)["id"], kd.upload(1, "autre.pdf", b"y" * 100)["id"]
+    monkeypatch.setattr(kdrive_seul, "CACHE_MAX", 0)
+    assert kdrive_seul.en_cache(kd, i, "gros.pdf").read_bytes() == b"x" * 100
+    assert kdrive_seul.en_cache(kd, j, "autre.pdf").exists()
+    assert len(list(cache.iterdir())) == 1   # le précédent est parti

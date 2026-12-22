@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from claunote import comptes, db, decoupage, formations, importation, local, matieres, pronote, sensible
 from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVEAUX, TYPES
 from claunote.jsonrapide import ReponseJSON as JSONResponse
-from claunote.kdrive import KDrive
+from claunote.kdrive import KDrive, ou_disparu
 
 from claunote.main import (AUTRE, EXTENSIONS, GARDER, _claude_en_pause, _envoyer_inbox, _propositions_matieres, _servir, _supprimer, app, moi, templates)
 
@@ -273,7 +273,8 @@ def fichier_import(kdrive_id: int):
         return _servir(kdrive_id, nom)
     # Miniature légère : une page de scan pèse souvent plusieurs Mo
     with tempfile.TemporaryDirectory() as tmp:
-        chemin = KDrive.from_env().download(kdrive_id, Path(tmp) / PurePosixPath(nom).name)
+        with ou_disparu(nom):
+            chemin = KDrive.from_env().download(kdrive_id, Path(tmp) / PurePosixPath(nom).name)
         return Response(importation.miniature(chemin), media_type="image/jpeg",
                         headers={"Cache-Control": "private, max-age=3600"})
 
