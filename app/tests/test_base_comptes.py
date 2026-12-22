@@ -732,3 +732,37 @@ def test_compte_desactive_ou_expire_cache_son_contenu_partage(base, coupe):
     with db.pour_compte(dominique):
         assert [d["nom"] for d in db.partages_documents()] == ["vlan.pdf"]
         assert [n["id"] for n in db.partages_notes()] == [note]
+
+
+def test_compte_coupe_ne_cache_pas_la_recherche_des_autres_ni_ne_reste_chez_l_admin(base):
+    """La recherche globale choisit d'abord 40 éléments sans la règle de la base : ceux d'un compte coupé prenaient toutes
+    les places, puis étaient cachés, et dominique ne trouvait plus sa propre note. Et l'admin en « Tout voir » voit sur
+    « Partagés » la même chose que les autres : rien d'un compte coupé."""
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    dominique = db.creer_compte("dominique", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    with db.pour_compte(camille), db.connect() as c:
+        doc = db.creer(300, "vlan.pdf")
+        db.maj(doc, statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+        assert db.changer_visibilite("documents", doc, True)
+        c.execute("INSERT INTO notes (titre, contenu, matiere, public) SELECT 'vlan vlan', 'vlan vlan', 'Réseaux', true FROM generate_series(1, 45)")
+        c.execute("INSERT INTO revisions (doc_ids, genre, sujet, contenu, statut, public) "
+                  "SELECT '{}', 'fiche', 'vlan vlan', 'vlan vlan', 'pret', true FROM generate_series(1, 45)")
+        campagne = c.execute("INSERT INTO campagnes (titre, debut, fin, public) VALUES ('Partiel', current_date, current_date, true) "
+                             "RETURNING id").fetchone()["id"]
+    with db.pour_compte(dominique), db.connect() as c:
+        note = c.execute("INSERT INTO notes (titre, contenu) VALUES ('Mon cours', 'un mot sur le vlan, parmi beaucoup d''autres') "
+                         "RETURNING id").fetchone()["id"]
+        rev = c.execute("INSERT INTO revisions (doc_ids, genre, sujet, contenu, statut) VALUES ('{}', 'fiche', 'Mon sujet', "
+                        "'un mot sur le vlan, parmi beaucoup d''autres', 'pret') RETURNING id").fetchone()["id"]
+    with db.connect() as c:
+        c.execute("UPDATE comptes SET actif = false WHERE id = %s", (camille,))
+    with db.pour_compte(dominique):
+        assert list(db.global_lignes("note", db.global_mots("note", "vlan"))) == [note]
+        assert list(db.global_lignes("revision", db.global_mots("revision", "vlan"))) == [rev]
+    with db.pour_compte(1, tout_voir=True):
+        assert db.document(doc)["nom"] == "vlan.pdf"          # il garde l'accès par ses propres pages
+        assert db.partages_documents() == [] and db.document_partage(doc) is None and db.bibliotheque_partagee() == []
+        assert camille not in {n["compte_id"] for n in db.partages_notes() + db.notes(publiques_des_autres=True)}
+        assert camille not in {n["compte_id"] for n in db.notes_pour_question("vlan", None, None)}
+        assert not any(m["publiques"] for m in db.notes_par_matiere().values())
+        assert db.partages_revisions() == [] and db.partages_campagnes() == [] and db.campagne_partagee(campagne) == (None, [])

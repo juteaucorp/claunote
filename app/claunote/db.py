@@ -3891,12 +3891,13 @@ def plusieurs_comptes() -> bool:
 
 
 # Pages « Partagés » : ce que les AUTRES comptes ont rendu public, en lecture seule. Les conditions sont redites
-# ici (pas seulement dans la base) : avec « Tout voir », l'admin y voit la même chose que les autres.
+# ici (pas seulement dans la base) : avec « Tout voir », l'admin y voit la même chose que les autres (rien d'un compte
+# coupé ou expiré, claunote_compte_actif), et une recherche qui choisit sans la règle ne garde pas ses éléments cachés.
 _AUTEUR = "coalesce(nullif(a.nom, ''), a.identifiant) AS auteur"
 _DOC_PUBLIC = ("d.statut = 'classe' AND d.compte_id <> claunote_compte() "
-               "AND claunote_document_public(d.compte_id, d.public, d.niveau, d.matiere)")
+               "AND claunote_compte_actif(d.compte_id) AND claunote_document_public(d.compte_id, d.public, d.niveau, d.matiere)")
 _REV_PUBLIQUE = ("r.statut = 'pret' AND r.compte_id <> claunote_compte() "
-                 "AND (r.public OR claunote_campagne_publique(r.campagne_id))")
+                 "AND claunote_compte_actif(r.compte_id) AND (r.public OR claunote_campagne_publique(r.campagne_id))")
 
 
 def partages_documents():
@@ -3920,7 +3921,7 @@ def partages_campagnes():
         return c.execute(
             _q("""SELECT k.id, k.titre, k.debut, k.fin, k.compte_id, {_AUTEUR}
                 FROM campagnes k JOIN comptes a ON a.id = k.compte_id
-                WHERE k.public AND k.compte_id <> claunote_compte() ORDER BY k.debut DESC, k.id DESC""", _AUTEUR=sql.SQL(_AUTEUR))).fetchall()
+                WHERE k.public AND k.compte_id <> claunote_compte() AND claunote_compte_actif(k.compte_id) ORDER BY k.debut DESC, k.id DESC""", _AUTEUR=sql.SQL(_AUTEUR))).fetchall()
 
 
 def document_partage(doc_id: int):
@@ -3945,7 +3946,7 @@ def campagne_partagee(campagne_id: int):
     """La campagne publique et ses révisions prêtes."""
     with partages(), connect() as c:
         k = c.execute(_q("SELECT k.*, {_AUTEUR} FROM campagnes k JOIN comptes a ON a.id = k.compte_id "
-                         "WHERE k.id = %s AND k.public AND k.compte_id <> claunote_compte()", _AUTEUR=sql.SQL(_AUTEUR)), (campagne_id,)).fetchone()
+                         "WHERE k.id = %s AND k.public AND k.compte_id <> claunote_compte() AND claunote_compte_actif(k.compte_id)", _AUTEUR=sql.SQL(_AUTEUR)), (campagne_id,)).fetchone()
         if k is None:
             return None, []
         revs = c.execute("SELECT id, genre, sujet, matiere, niveau FROM revisions WHERE campagne_id = %s "
@@ -4193,7 +4194,8 @@ def notes(q: str = "", niveau: str | None = None, matiere: str | None = None, li
     from claunote import notes as n_
     conditions = [sql.SQL("n.archive_le IS NOT NULL" if archivees and not publiques_des_autres else "n.archive_le IS NULL")]
     if publiques_des_autres:
-        conditions += [sql.SQL("n.public"), sql.SQL("n.compte_id <> claunote_compte()")]
+        conditions += [sql.SQL("n.public"), sql.SQL("n.compte_id <> claunote_compte()"),
+                       sql.SQL("claunote_compte_actif(n.compte_id)")]
     params: list = []
     if genre:   # « Configs » : seulement le carnet de configs
         conditions.append(sql.SQL("n.genre = %s"))
@@ -4239,7 +4241,7 @@ def notes_par_matiere() -> dict:
             par.setdefault((r["niveau"], r["matiere"]), {"miennes": 0, "publiques": 0})["miennes"] = r["n"]
     with partages(), connect() as c:
         for r in c.execute("SELECT niveau, matiere, count(*) AS n FROM notes WHERE archive_le IS NULL AND public "
-                           "AND matiere IS NOT NULL AND compte_id <> claunote_compte() GROUP BY niveau, matiere").fetchall():
+                           "AND matiere IS NOT NULL AND compte_id <> claunote_compte() AND claunote_compte_actif(compte_id) GROUP BY niveau, matiere").fetchall():
             par.setdefault((r["niveau"], r["matiere"]), {"miennes": 0, "publiques": 0})["publiques"] = r["n"]
     return par
 
@@ -4270,7 +4272,7 @@ def notes_publiques_du_document(doc_id: int):
     """Les notes que les autres comptes ont rendues publiques sur ce cours (lecture seule)."""
     with partages(), connect() as c:
         return c.execute(_q("SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.document_id = %s AND n.public "
-                            "AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() ORDER BY n.maj_le DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE)),
+                            "AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() AND claunote_compte_actif(n.compte_id) ORDER BY n.maj_le DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE)),
                          (doc_id,)).fetchall()
 
 
@@ -4315,7 +4317,7 @@ def notes_pour_revision(doc_ids: list[int], matieres: list[tuple[str | None, str
         return c.execute(
             _q("""SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE}
                WHERE n.archive_le IS NULL AND length(btrim(n.contenu)) > 0
-                 AND (n.compte_id = claunote_compte() OR n.public) AND NOT (n.id = ANY(%(exclues)s))
+                 AND (n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id))) AND NOT (n.id = ANY(%(exclues)s))
                  AND (n.id = ANY(%(choisies)s) OR n.document_id = ANY(%(docs)s)
                       OR (EXISTS (SELECT 1 FROM unnest(%(niveaux)s::text[], %(noms)s::text[]) AS m(niv, mat)
                                   WHERE n.matiere = m.mat AND coalesce(n.niveau, '') = m.niv)
@@ -4334,7 +4336,7 @@ def notes_lisibles(ids: list[int]):
         return []
     with partages(), connect() as c:
         lignes = c.execute(_q("SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} "
-                              "WHERE n.id = ANY(%s) AND (n.compte_id = claunote_compte() OR n.public)", _NOTE_DE=sql.SQL(_NOTE_DE)),
+                              "WHERE n.id = ANY(%s) AND (n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id)))", _NOTE_DE=sql.SQL(_NOTE_DE)),
                            (list(ids),)).fetchall()
     par_id = {n["id"]: n for n in lignes}
     return [par_id[i] for i in ids if i in par_id]
@@ -4356,7 +4358,7 @@ def notes_pour_question(q: str, niveau: str | None, matiere: str | None, limite:
     requete = n_.requete_prefixe(q)
     if not requete:
         return []
-    conditions = [sql.SQL("(n.compte_id = claunote_compte() OR n.public)"), sql.SQL("n.archive_le IS NULL"),
+    conditions = [sql.SQL("(n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id)))"), sql.SQL("n.archive_le IS NULL"),
                   sql.SQL("n.recherche @@ to_tsquery('french', %s)")]
     params = [requete]
     if matiere:
@@ -4403,13 +4405,13 @@ def cours_lisible(doc_id: int):
 def partages_notes():
     with partages(), connect() as c:
         return c.execute(_q("SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.public AND n.archive_le IS NULL "
-                            "AND n.compte_id <> claunote_compte() ORDER BY n.maj_le DESC, n.id DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE))).fetchall()
+                            "AND n.compte_id <> claunote_compte() AND claunote_compte_actif(n.compte_id) ORDER BY n.maj_le DESC, n.id DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE))).fetchall()
 
 
 def note_partagee(note_id: int):
     with partages(), connect() as c:
         return c.execute(_q("SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} "
-                            "WHERE n.id = %s AND n.public AND n.archive_le IS NULL AND n.compte_id <> claunote_compte()", _NOTE_DE=sql.SQL(_NOTE_DE)),
+                            "WHERE n.id = %s AND n.public AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() AND claunote_compte_actif(n.compte_id)", _NOTE_DE=sql.SQL(_NOTE_DE)),
                          (note_id,)).fetchone()
 
 
@@ -4580,9 +4582,9 @@ _ART_SENS = "left(coalesce(nullif(a.titre_ia, ''), a.titre) || E'\\n' || a.extra
 # Même expression que l'index revisions_recherche (sinon la base relit chaque révision)
 _REV_MOTS = ("(setweight(to_tsvector('french', coalesce(r.sujet, '')), 'A') || "
              "setweight(to_tsvector('french', left(coalesce(r.contenu, ''), 200000)), 'C'))")
-_NOTE_VISIBLE = "n.archive_le IS NULL AND (n.compte_id = claunote_compte() OR n.public)"
+_NOTE_VISIBLE = "n.archive_le IS NULL AND (n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id)))"
 _REV_VISIBLE = ("r.statut = 'pret' AND r.archive_le IS NULL AND (r.compte_id = claunote_compte() "
-                "OR r.public OR claunote_campagne_publique(r.campagne_id))")
+                "OR (claunote_compte_actif(r.compte_id) AND (r.public OR claunote_campagne_publique(r.campagne_id))))")
 
 
 def sens_a_calculer(genre: str, limite: int, apres: int = 0) -> list[dict]:
