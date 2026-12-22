@@ -8,11 +8,12 @@
   {% set j1 = suivants[0] if suivants else none %}
 
   {# Plus rien aujourd'hui : une seule ligne, tournée vers la suite #}
-  {% set fini = j1 and not (j0 and j0.creneaux[-1].fin > maintenant) %}
+  {# Le dernier commencé n'est pas toujours le dernier fini (deux cours à la même heure) : la fin la plus tardive compte #}
+  {% set fini = j1 and not (j0 and j0.creneaux|map(attribute='fin')|max > maintenant) %}
   <section class="carte edt-maintenant{{ ' entreprise' if j0 and j0.entreprise and not fini }}{{ ' fini' if fini }}" aria-label="Aujourd'hui">
     {% if fini %}
     {% elif j0 and j0.entreprise %}
-      {% set debut, fin = j0.creneaux[0].debut, j0.creneaux[-1].fin %}
+      {% set debut, fin = j0.creneaux[0].debut, j0.creneaux|map(attribute='fin')|max %}
       <div class="edt-gros">{{ icone('mallette', 26) }}
         <div><strong>{{ "Journée en entreprise terminée" if maintenant >= fin else "En entreprise aujourd'hui" }}</strong>
           <div class="doux">{{ debut.strftime('%H:%M') }} → {{ fin.strftime('%H:%M') }}</div></div></div>

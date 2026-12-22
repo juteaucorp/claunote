@@ -82,6 +82,7 @@
   @media (max-width: 640px) { .form-recherche input[type=search] { flex-basis: 100%; } .form-recherche button { flex: 1; } }
   .puces { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
   .puces a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-size: .9rem; }
+  @media (max-width: 640px) { .puces a { min-height: 44px; box-sizing: border-box; } }
   .puces a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   .puces .nb { font-size: .78rem; opacity: .75; font-variant-numeric: tabular-nums; }
   .titre-rubrique { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }

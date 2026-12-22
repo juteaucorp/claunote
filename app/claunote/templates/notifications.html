@@ -62,8 +62,8 @@
       pendant le silence, au lieu d'attendre le matin.</span></span>
     <input type="checkbox" name="alertes_nuit" value="true" {{ 'checked' if p.alertes_nuit }}></label>
   {% endif %}
-  <p class="heure">Silence de <input type="time" name="silence_debut" value="{{ p.silence_debut }}" required>
-    à <input type="time" name="silence_fin" value="{{ p.silence_fin }}" required></p>
+  <p class="heure">Silence de <input type="time" name="silence_debut" aria-label="Début du silence" value="{{ p.silence_debut }}" required>
+    à <input type="time" name="silence_fin" aria-label="Fin du silence" value="{{ p.silence_fin }}" required></p>
   {% if permis.edt %}
   <label class="interrupteur"><span><strong>Caler sur l'emploi du temps Pronote</strong><br>
     <span class="doux">Rien ne sonne en cours ni en entreprise (heures « Dispensé ») : ça attend la pause, midi
