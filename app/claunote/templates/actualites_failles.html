@@ -3,16 +3,12 @@
 {% block titre %}Failles{% endblock %}
 {% block vivant %}remplacer{% endblock %}
 {% block contenu %}
-<p class="retour"><a href="/actualites">‹ Actualités</a></p>
-<div class="entete-failles">
-  <h1>Failles</h1>
-  <p class="doux">Les failles dont parlent tes sources depuis {{ jours }} jours, et celles que l'agence américaine CISA vient de confirmer comme attaquées. <strong>Les plus urgentes pour toi en premier.</strong></p>
-</div>
-{% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
+{% with ici = 'failles', articles = false %}{% include "_actu_haut.html" %}{% endwith %}
+{% if message %}<p class="carte" style="color: var(--ok)" role="status">{{ message }}</p>{% endif %}
 
-<details class="carte parc"{% if not parc %} open{% endif %}>
-  <summary><span>{{ icone('bouclier', 18) }}<strong>Ton parc</strong></span>
-    <span class="doux">{% if parc %}{{ parc|join(', ')|truncate(60) }}{% else %}à remplir{% endif %}</span></summary>
+<details class="carte parc">
+  <summary><span class="nom"><strong>Ton parc</strong>
+    <span class="doux">{% if parc %}{{ parc|join(', ')|truncate(60) }}{% else %}à remplir : tes produits passent en tête{% endif %}</span></span><span class="chevron">{{ icone('fleche', 14) }}</span></summary>
   <p class="doux">Les produits que tu utilises ou administres. Une faille <strong>exploitée</strong> qui les touche passe en tête et t'envoie une notification, une seule fois.</p>
   <form method="post" action="/actualites/parc">
     <textarea name="produits" rows="3" maxlength="4000" placeholder="Fortinet, Proxmox, pfSense, Windows Server, Synology…" autocomplete="off" spellcheck="false" aria-label="Produits de ton parc, séparés par des virgules">{{ parc|join(', ') }}</textarea>
@@ -20,11 +16,11 @@
   </form>
 </details>
 
-<nav class="onglets-page" aria-label="Filtrer les failles">
-  <a href="/actualites/failles" class="{{ 'actif' if not filtre }}">Toutes<span class="nb">{{ compte.tout }}</span></a>
-  <a href="/actualites/failles?filtre=exploitees" class="{{ 'actif' if filtre == 'exploitees' }}">Attaquées<span class="nb">{{ compte.exploitees }}</span></a>
-  <a href="/actualites/failles?filtre=critiques" class="{{ 'actif' if filtre == 'critiques' }}">Critiques<span class="nb">{{ compte.critiques }}</span></a>
-  {% if parc %}<a href="/actualites/failles?filtre=parc" class="{{ 'actif' if filtre == 'parc' }}">Ton parc<span class="nb">{{ compte.parc }}</span></a>{% endif %}
+<h2 class="titre-liste">Les plus urgentes d'abord</h2>
+<nav class="filtres-failles" aria-label="Filtrer les failles">
+  {% for cle, libelle, n in (('', 'Toutes', compte.tout), ('exploitees', 'Attaquées', compte.exploitees), ('critiques', 'Critiques', compte.critiques), ('parc', 'Ton parc', compte.parc)) %}
+  {% if cle != 'parc' or parc %}<a href="/actualites/failles{{ '?filtre=' ~ cle if cle }}" class="{{ 'actif' if filtre == cle }}"{{ ' aria-current=true' if filtre == cle }}>{{ libelle }} <span class="nb">{{ n }}</span></a>{% endif %}
+  {% endfor %}
 </nav>
 
 {% if not failles %}
@@ -61,6 +57,7 @@
 
 <details class="comment-lire doux">
   <summary>Comment lire ces données</summary>
+  <p>Cette page montre les failles dont parlent tes sources depuis {{ jours }} jours, et celles que l'agence américaine CISA vient de confirmer comme attaquées.</p>
   <p><strong>Gravité</strong> : note CVSS sur 10 donnée par l'éditeur (9 et plus : critique). <strong>Attaques confirmées</strong> : la CISA (agence de cybersécurité américaine) a vu des attaques réelles, c'est le signal le plus fiable pour corriger en priorité. <strong>Risque d'attaque sous 30 jours</strong> : probabilité calculée chaque jour par le FIRST (score EPSS). <strong>Nouvelle</strong> : publiée depuis moins de 60 jours ou ajoutée par la CISA cette quinzaine ; une faille ancienne apparaît quand un article la cite.</p>
 </details>
 
@@ -68,24 +65,24 @@
   :root { --urgence: #c42b1c; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { --urgence: #ff7a6b; } }
   :root[data-theme="sombre"] { --urgence: #ff7a6b; }
-  .entete-failles h1 { margin-bottom: 2px; }
-  .entete-failles p { margin: 0 0 12px; font-size: .9rem; line-height: 1.45; }
-  .parc summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; }
+  .parc { padding-top: 4px; padding-bottom: 4px; margin-bottom: 0; }
+  .parc[open] { padding-bottom: 16px; }
+  .parc summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; color: var(--texte); }
   .parc summary::-webkit-details-marker { display: none; }
-  .parc summary > span:first-child { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
-  .parc summary .doux { font-size: .85rem; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .parc summary .nom { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 6px 0; line-height: 1.3; }
+  .parc summary .doux { font-size: .85rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .parc summary .chevron { flex: none; display: inline-flex; color: var(--doux); transition: transform .2s; }
+  .parc[open] summary .chevron { transform: rotate(90deg); }
   .parc form { display: grid; gap: 8px; }
   .parc textarea { width: 100%; box-sizing: border-box; font: inherit; }
   .parc button { justify-self: start; min-height: 44px; }
-  /* Mêmes onglets que les pages regroupées (_onglets.html) */
-  .onglets-page { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 6px 0 14px; padding: 2px 0; }
-  .onglets-page::-webkit-scrollbar { display: none; }
-  .onglets-page a { flex: none; display: inline-flex; align-items: center; padding: 7px 14px; border-radius: 999px; min-height: 44px; box-sizing: border-box;
-    border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
-  .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
-  @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; }
-    .onglets-page a { padding: 7px 13px; } }
-  .onglets-page .nb { margin-left: 6px; color: var(--doux); font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .titre-liste { margin: 18px 0 0; font-family: inherit; font-size: 1rem; font-weight: 600; color: var(--doux); }
+  /* Filtres en texte : la page n'a qu'une rangée de pastilles, ses onglets */
+  .filtres-failles { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 0 0 4px; }
+  .filtres-failles a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--doux); text-decoration: none; font-size: .92rem; font-weight: 500; }
+  .filtres-failles a:hover { color: var(--texte); }
+  .filtres-failles a.actif { color: var(--accent-fonce); font-weight: 600; }
+  .filtres-failles .nb { font-size: .8rem; font-variant-numeric: tabular-nums; }
   .failles > li { display: grid; gap: 4px; padding-top: 14px; padding-bottom: 14px; scroll-margin-top: 80px; }
   .failles > li.separation { padding-top: 16px; padding-bottom: 2px; }
   .failles .separation h2 { margin: 0; font-family: inherit; font-size: .78rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--doux); }

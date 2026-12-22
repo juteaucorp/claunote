@@ -183,9 +183,18 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
             if inc and inc["statut"] != "en_cours":
                 x["urgent"] = False   # rétablie depuis : plus de « ! »
     en_direct = _en_direct() if accueil else []
+    # « Pour toi » : ce qui était déjà lu en arrivant se replie en bas. Restent à leur place une alerte, un favori,
+    # l'article visé par une notification et, à la mise à jour automatique, ce qui est déjà affiché (static/site.js)
+    lus: list[dict] = []
+    if accueil and vue == "pour_toi":
+        en_place = {i for i in map(_entier_ou_rien, request.headers.get("x-en-place", "")[:4000].split(",")) if i} | {article}
+        lus = [a for a in liste if a["lu"] and not a.get("alerte") and not a.get("favori") and not en_place & set(a["ids"])]
+    ranges = {a["id"] for a in lus}
     groupes: list[tuple[str, list]] = []
     for a in liste:
-        jour = _jour_actu(a["publie_le"], aujourdhui)
+        a["jour"] = jour = _jour_actu(a["publie_le"], aujourdhui)
+        if a["id"] in ranges:
+            continue
         if not groupes or groupes[-1][0] != jour:
             groupes.append((jour, []))
         groupes[-1][1].append(a)
@@ -203,7 +212,8 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
     return templates.TemplateResponse(request, "actualites.html", {
         "recherche": recherche, "filtres": filtres, "types": TYPES_ACTU, "periodes": PERIODES_ACTU,
         "categories": _categories_actu(flux_l),
-        "vue": vue, "vues": VUES_ACTU, "sujet": sujet, "flux": flux, "groupes": groupes, "total": total,
+        "vue": vue, "vues": VUES_ACTU, "sujet": sujet, "flux": flux, "groupes": groupes, "lus": lus,
+        "groupes_ou_lus": bool(groupes or lus), "total": total,
         "page": page, "pages": -(-total // PAR_PAGE_ACTU),
         "total_txt": _total_actu(total, page), "par": PAR_PAGE_ACTU, "lien_page": lien_page,
         "sujets": sujets, "flux_liste": flux_l, "article": article, "paris": pronote.PARIS,

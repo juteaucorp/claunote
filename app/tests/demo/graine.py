@@ -162,6 +162,60 @@ def _un_de_chaque(c, qui: int, adversaire: int, doc: int, fiche: int, maintenant
                  VALUES (%s, %s, 'a/cours.pdf', 'cours.pdf', 'document', 'analyser', %s)""", (_fichier(Local.from_env().racines()[1], f"a-trier-{qui}.pdf"), f"lot-{qui}", qui))
 
 
+# (minutes, source, titre, résumé, note, lu, alerte, favori, histoire, notion) : un matin d'actualités comme en vrai
+ACTUALITES = [
+    (14, 3, "Une faille critique touche les pare-feu FortiOS", "Attaques en cours (CVE-2026-90001) ; un correctif existe.", .97, False, True, False, "faille-fortios", "Pare-feu"),
+    (32, 6, "FortiOS : le correctif est publié en urgence", "Même faille, avec les versions touchées.", .9, False, False, False, "faille-fortios", None),
+    (41, 9, "Pare-feu : ce qu'on sait de l'attaque", "Des milliers d'équipements visés.", .88, False, False, False, "faille-fortios", None),
+    (55, 1, "Panne chez Nuage Exemple : les sites reviennent peu à peu", "Une erreur de routage BGP a coupé deux centres de données.", .93, False, False, False, "panne-nuage", "OSPF"),
+    (70, 4, "Boutique Lumen : 2 millions de comptes clients dans la nature", "E-mails et adresses, pas les mots de passe.", .9, False, False, False, "fuite-lumen", "RGPD"),
+    (95, 7, "Windows Server : la fin du support est datée", "Migration à prévoir avant octobre 2027.", .84, False, False, False, None, "Active Directory"),
+    (120, 10, "OpenSSH corrige une fuite de mémoire (CVE-2026-90003)", "Mise à jour simple, pas d'attaque connue.", .8, False, False, False, None, None),
+    (150, 0, "Proxmox 10 simplifie la sauvegarde des machines", "Restauration fichier par fichier dans l'interface.", .78, False, False, False, None, "Virtualisation"),
+    (30, 3, "Le Wi-Fi 8 se précise", "Moins de coupures annoncées, premiers appareils en 2028.", .92, True, False, False, None, None),
+    (62, 6, "La CNIL rappelle les règles du télétravail", "Trois points à vérifier dans une entreprise.", .89, True, False, True, None, "RGPD"),
+    (80, 9, "Un nouveau modèle d'IA tourne sur un PC portable", "Libre, et utilisable sans connexion.", .87, True, False, False, None, None),
+    (110, 1, "Kerberos : Microsoft coupe un vieux chiffrement", "RC4 disparaît par défaut au printemps.", .86, True, False, False, None, "Kerberos")]
+FAILLES = [  # (CVE, note, vendeur, produit, nom, exploitée, EPSS, âge en jours)
+    ("CVE-2026-90001", 9.8, "Fortinet", "FortiOS", "Fortinet FortiOS Authentication Bypass Vulnerability", "kev", .94, 2),
+    ("CVE-2026-90002", 8.1, "Microsoft", "Windows Server", "Microsoft Windows Server Privilege Escalation Vulnerability", "kev", .41, 4),
+    ("CVE-2026-90003", 7.5, "OpenBSD", "OpenSSH", "OpenSSH Information Disclosure Vulnerability", None, .06, 3)]
+
+
+def _matin_d_actualites(c, qui: int, flux: list[int], sujets: list[int], maintenant: dt.datetime) -> dict:
+    """Une alerte, une histoire reprise par trois sites, une panne, une fuite, des articles déjà lus ; et L'essentiel qui
+    en parle (renvoyé : il s'écrit hors de cette connexion)."""
+    ids = []
+    for i, (minutes, k, titre, pourquoi, score, lu, alerte, favori, histoire, notion) in enumerate(ACTUALITES):
+        le = maintenant - dt.timedelta(minutes=minutes)
+        ids.append(c.execute(
+            """INSERT INTO articles (flux_id, cle, lien, titre, titre_ia, pourquoi, extrait, publie_le, tri, sujets, score, lu, favori,
+                                     alerte, evenement, notion, compte_id, cree_le, annonce)
+               VALUES (%s, %s, %s, %s, %s, %s, '', %s, 'ia', %s, %s, %s, %s, %s, %s, %s, %s, %s, true) RETURNING id""",
+            (flux[k], f"matin:{i}", f"https://exemple.test/matin/{i}", titre, titre, pourquoi, le, [sujets[i % 3]], score, lu, favori,
+             alerte, histoire, notion, qui, le)).fetchone()["id"])
+    le = maintenant.timestamp()
+    return {"le": le - 600, "ids": ids, "en_bref": "Une faille critique à corriger tout de suite, et une panne qui se termine.", "points": [
+        {"titre": "Faille FortiOS attaquée", "texte": "Des attaquants entrent sans mot de passe dans les pare-feu non corrigés. Le correctif est sorti cette nuit.",
+         "explication": "FortiOS est le système des pare-feu Fortinet", "ids": ids[:3], "urgent": True},
+        {"titre": "Panne chez Nuage Exemple", "texte": "Deux centres de données coupés par une erreur de routage. Les sites reviennent depuis 9 h.",
+         "explication": "Un hébergeur de sites et de serveurs", "ids": [ids[3]]},
+        {"titre": "Fuite chez Boutique Lumen", "texte": "2 millions de comptes clients : e-mails et adresses, pas les mots de passe.",
+         "explication": "Un site de vente en ligne", "ids": [ids[4]]},
+        {"titre": "Windows Server : fin du support", "texte": "Les entreprises doivent migrer avant octobre 2027.",
+         "explication": "Le système des serveurs Microsoft", "ids": [ids[5]], "garde": True, "ajoute_le": le - 20 * 3600}],
+        "a_retenir": {"notion": "RGPD", "texte": "une fuite de données se déclare à la CNIL sous 72 h."}}
+
+
+def _en_direct(maintenant: dt.datetime) -> tuple:
+    """La panne suivie : page officielle et courbe de signalements qui redescend."""
+    serie = [[(maintenant - dt.timedelta(minutes=15 * (24 - i))).isoformat(), n]
+             for i, n in enumerate([12, 14, 11, 13, 90, 640, 1180, 1240, 1100, 960, 900, 820, 760, 700, 640, 590, 540, 500, 460, 430, 400, 380, 350, 330, 310])]
+    return ("nuage-exemple", "Nuage Exemple", maintenant - dt.timedelta(hours=5), ["matin:3"],
+            Jsonb({"etat": "incident", "statut": "monitoring", "texte": "Rétablissement en cours", "maj": maintenant.isoformat()}),
+            Jsonb({"serie": serie, "base": [[x, 12] for x, _ in serie]}))
+
+
 def semer(echelle: float = 1.0) -> dict[str, int]:
     """Remplit la base (déjà vidée) ; `echelle` réduit les volumes pour les tests. Renvoie {identifiant: id}."""
     h = random.Random(GRAINE)
@@ -213,6 +267,7 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
                    VALUES (%s, %s, %s, 'BTS2', %s, %s, %s, %s, %s)""",
                 (auteurs[i % len(auteurs)], f"{h.choice(NOTIONS)} n° {i}", _fiche(h, h.choice(NOTIONS)), h.choice(MATIERES),
                  i % 40 == 0, i % 8 == 0, maintenant - dt.timedelta(hours=h.randrange(3000)), "config" if i % 15 == 0 else "note"))
+        essentiels: dict[int, dict] = {}
         for qui in (ids["admin"], ids["camille"]):
             sujets = [c.execute("INSERT INTO sujets (nom, description, mots_cles, compte_id) VALUES (%s, '', %s, %s) RETURNING id",
                                 (s, [s.lower()], qui)).fetchone()["id"] for s in ("Cybersécurité", "Réseaux", "Cloud")]
@@ -230,6 +285,7 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
                       h.choice(NOTIONS) if i % 9 == 0 else None, qui, le)
                      for i in range(n["articles"] // 2)
                      for le in [maintenant - dt.timedelta(minutes=h.randrange(60 * 24 * 14))]])
+            essentiels[qui] = _matin_d_actualites(c, qui, flux, sujets, maintenant)
             for i in range(n["evenements"]):
                 le = maintenant.replace(hour=9, minute=0, second=0) + dt.timedelta(days=i % 20 + 1)
                 c.execute("""INSERT INTO pronote_evenements (id, genre, matiere, titre, description, le, compte_id)
@@ -246,8 +302,17 @@ def semer(echelle: float = 1.0) -> dict[str, int]:
             # Le duel oppose l'admin et alix, ou camille et dominique : jamais admin contre camille (test des droits)
             _un_de_chaque(c, qui, ids["dominique" if nom == "camille" else "alix" if nom == "admin" else "dominique"],
                           docs[qui][0], fiche, maintenant)
-        c.execute("INSERT INTO incidents (service, nom, statut) VALUES ('exemple', 'Exemple', 'en_cours')")
+        c.execute("""INSERT INTO incidents (service, nom, debut, articles, officiel, signalements)
+                     VALUES (%s, %s, %s, %s, %s, %s)""", _en_direct(maintenant))
         c.execute("ANALYZE")
+    for qui, point in essentiels.items():
+        db.etat_ecrire(db.cle_du_compte("actualites_point", qui), json.dumps(point, ensure_ascii=False))
+        db.etat_ecrire(db.cle_du_compte("actualites_visite", qui),
+                       json.dumps({"derniere": maintenant.timestamp() - 26 * 3600, "precedente": None}))
+    db.cve_enregistrer([{"cve": cve, "cvss": note, "vendeur": vendeur, "produit": produit, "nom": nom, "exploitee": exploitee, "epss": epss,
+                         "kev_le": (maintenant - dt.timedelta(days=age)).date() if exploitee else None,
+                         "publie_le": maintenant - dt.timedelta(days=age), "fiche_trouvee": True}
+                        for cve, note, vendeur, produit, nom, exploitee, epss, age in FAILLES])
     for nom in ("admin", "camille"):
         appareils.approuver_par_invitation(f"Téléphone de {nom}", ids[nom])
     return ids

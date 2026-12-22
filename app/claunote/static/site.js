@@ -263,7 +263,11 @@ if (DONNEES.nav) (() => {
     if (Date.now() - geste < 4000 || enSuspens()) { planifier(5000); return; }  // tu es en train de toucher la page
     en_cours = true; manquee = false; voulue = Infinity; derniere = Date.now();
     try {
-      const r = await fetch(location.href, { credentials: "same-origin", cache: "no-store", headers: { "X-Rafraichir": "1" } });
+      // Ce qui est affiché dans une liste qui se range toute seule (articles lus d'Actualités) y reste jusqu'au prochain
+      // vrai chargement : rien ne saute sous le doigt
+      const enPlace = [...document.querySelectorAll("[data-garder-place] > [id]")].map((el) => el.id.replace(/\D/g, "")).join(",");
+      const r = await fetch(location.href, { credentials: "same-origin", cache: "no-store",
+        headers: { "X-Rafraichir": "1", ...(enPlace && { "X-En-Place": enPlace }) } });
       const type = r.headers.get("content-type") || "";
       if (!r.ok || r.redirected || !type.startsWith("text/html")) throw new Error(r.status);
       const doc = new DOMParser().parseFromString(await r.text(), "text/html");

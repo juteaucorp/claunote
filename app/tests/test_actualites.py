@@ -336,8 +336,10 @@ def test_page_actualites(client, monkeypatch):
                                                      "erreur": "le site répond 404", "echecs": 2, "site": ""}])
     r = client.get("/actualites")
     assert r.status_code == 200
-    assert "Faille A" in r.text and "Patch urgent" in r.text and "Important" in r.text and 'href="/actualites/1/lire"' in r.text
+    assert "Faille A" in r.text and "Patch urgent" in r.text and 'href="/actualites/1/lire"' in r.text
     assert 'href="https://ex.fr/1"' not in r.text and "Lire ici, sans pub" not in r.text   # lecture sans pub par défaut
+    # « Important » : inutile dans « Pour toi », déjà trié par importance ; ailleurs il sert
+    assert '<span class="important">' not in r.text and '<span class="important">' in client.get("/actualites?vue=tout").text
     # Podcast ou vidéo : rien à lire, lien direct vers le site
     monkeypatch.setattr(db, "articles", lambda *x, **k: ([{**a, "media": "video", "lien": "https://www.youtube.com/watch?v=x"}], 1))
     assert 'href="https://www.youtube.com/watch?v=x" target="_blank"' in client.get("/actualites").text
@@ -628,7 +630,7 @@ def test_page_actualites_essentiel_regroupement_et_cours(client, monkeypatch):
     assert r.status_code == 200
     assert "L'essentiel" in r.text and "Fuite chez X." in r.text
     assert "Pour ton BTS" not in r.text and "Révise le RGPD." not in r.text   # outil pour toutes les formations
-    assert r.text.index("Fuite chez X.") < r.text.index("Tout lu") < r.text.index('id="a1"')
+    assert r.text.index("Tout marquer comme lu") < r.text.index("Fuite chez X.") < r.text.index('id="a1"')   # réglages dans « ••• »
     assert "Aussi chez" in r.text and ">Numerama</a>" in r.text and r.text.count('id="a2"') == 0   # regroupé
     assert 'href="/doc/55"' in r.text and "VLAN · ton cours" in r.text     # lié à ton cours
     assert 'src="/actualites/1/image"' in r.text
@@ -1106,7 +1108,6 @@ def test_page_coup_d_oeil(client, monkeypatch):
     t = r.text
     assert "<strong>+5</strong> depuis ta visite" in t and 'id="depuis"' not in t   # dans l'en-tête de L'essentiel
     assert "30 s de lecture" not in t and 'class="recherche-actu" method="get" action="/actualites" role="search" hidden' in t
-    assert 'class="panneau-filtres"' not in t   # ni sujet ni catégorie : pas de bloc vide
     assert "Grosse fuite chez X." in t and "<strong>Fuite X</strong>" in t and '<p class="texte-point">2 M de comptes.</p>' in t
     # Forme : icône de genre (fuite) au lieu du numéro, point repliable au toucher, « En bref » avec temps de lecture
     assert 'class="genre-point fuite" title="Fuite ou cyberattaque' in t and 'class="titre-point" aria-expanded="false"' in t
@@ -1117,7 +1118,7 @@ def test_page_coup_d_oeil(client, monkeypatch):
     assert 'data-lu="1" title="x"' not in t                                 # déjà dans L'essentiel : pas répété
     assert "Ça monte" in t and "q=RGPD&amp;periode=24h" in t
     assert "Fuite chez X : 2 millions de comptes" in t and "Titre d'origine : Vous ne devinerez jamais" in t
-    assert 'data-histoire="1"' in t and "Le plus important" in t and 'data-affichage="titres"' in t
+    assert 'data-histoire="1"' in t and "Le plus important d'abord" in t and 'data-affichage="titres"' in t
     assert t.index("Grosse fuite chez X.") < t.index("Aussi pendant ton absence") < t.index("Ça monte") < t.index('id="a1"')
     # « Le plus récent » choisi : gardé dans les pages suivantes
     client.get("/actualites?vue=pour_toi&tri=recents")
@@ -1209,17 +1210,68 @@ def test_haut_de_page_allege(client, monkeypatch):
                                                      "categorie": "Linux", "non_lus": 44, "sujet_id": None}])
     t = client.get("/actualites").text
     # une seule rangée : Pour toi / Tout / Favoris, sujets et catégories repliés, sans compteurs
-    assert '<details class="panneau-filtres">' in t and ">Linux</a>" in t and ">Linux<span" not in t
-    assert t.index("panneau-filtres") > t.index(">Favoris")
+    assert '<details class="menu-actions sujets-actu"' in t and ">Linux</a>" in t and ">Linux<span" not in t
+    assert t.index(">Pour toi</a>") < t.index(">Tout</a>") < t.index(">Favoris</a>") < t.index(">Failles</a>") < t.index("<summary>Sujets")
     # Une seule loupe : celle de l'en-tête ouvre la recherche des articles (plus de bouton « Chercher » en double)
     assert 'class="icone-entete" aria-label="Rechercher" data-ouvrir-recherche' in t
     assert "class=\"petit\" data-ouvrir-recherche" not in t and 'placeholder="Rechercher dans Actualités…"' in t
     assert '<form class="recherche-actu" method="get" action="/actualites" role="search" hidden>' in t
     t = client.get(f"/actualites?sujet={SUJETS[0]['id']}").text
-    assert 'class="actif">Cybersécurité</a>' in t and '<form class="recherche-actu" method="get" action="/actualites" role="search">' in t
+    assert 'class="actif" aria-current=true>Cybersécurité</a>' in t and "Sujet : <strong>Cybersécurité</strong>" in t and '<form class="recherche-actu" method="get" action="/actualites" role="search">' in t
     # Ailleurs, la loupe garde la recherche globale
     t = client.get("/reglages").text
     assert "data-ouvrir-recherche" not in t and 'placeholder="Rechercher partout…"' in t
+
+
+def _fil(client, monkeypatch, lignes, sujets=()):
+    monkeypatch.setattr(db, "articles", lambda *x, **k: ([dict(a) for a in lignes], len(lignes)))
+    monkeypatch.setattr(db, "sujets", lambda **k: list(sujets))
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [{"id": 1, "titre": "Ex", "url": "https://ex.fr/feed", "releve_le": MAINTENANT}])
+
+
+def _ranges(page: str) -> tuple[list[int], list[int]]:
+    """(articles dans la liste, articles repliés dans « Déjà lus »)."""
+    import re
+    liste, _, lus = page.partition('<details class="carte deja-lus">')
+    return tuple([int(i) for i in re.findall(r'<li id="a(\d+)"', x)] for x in (liste, lus))
+
+
+def test_deja_lus_replies_en_bas_de_pour_toi(client, monkeypatch):
+    """Lus en arrivant : repliés. Restent en place l'alerte, le favori, l'article d'une notification, et ce qui est déjà
+    affiché quand la page se met à jour toute seule. Ailleurs (Tout, Favoris, recherche, sujet, page 2) : rien n'est replié."""
+    base = {"favori": False, "lu": True}
+    _fil(client, monkeypatch, [{**carte(1), **base, "lu": False}, {**carte(2), **base}, {**carte(3), **base, "alerte": True},
+                               {**carte(4), **base, "favori": True}, {**carte(5), **base}], [SUJETS[0]])
+    t = client.get("/actualites").text
+    assert _ranges(t) == ([1, 3, 4], [2, 5]) and "Déjà lus · 2<" in t
+    assert _ranges(client.get("/actualites?article=5").text) == ([1, 3, 4, 5], [2])
+    r = client.get("/actualites", headers={"X-Rafraichir": "1", "X-En-Place": "1,2,,x,99999999999999999999"})
+    assert _ranges(r.text) == ([1, 2, 3, 4], [5])
+    for adresse in ("?vue=tout", "?vue=favoris", "?q=faille", "?non_lus=1", f"?sujet={SUJETS[0]['id']}", "?page=2"):
+        assert _ranges(client.get("/actualites" + adresse).text) == ([1, 2, 3, 4, 5], []), adresse
+
+
+def test_tout_est_lu(client, monkeypatch):
+    _fil(client, monkeypatch, [{**carte(i), "favori": False, "lu": True} for i in (1, 2)])
+    t = client.get("/actualites").text
+    assert _ranges(t) == ([], [1, 2]) and ">Tout est lu</h2>" in t and "Rien d'important pour toi" not in t
+    assert '<details class="menu-actions sujets-actu"' not in t   # ni sujet, ni catégorie, ni tendance : pas de menu vide
+
+
+def test_menu_actualites_selon_l_onglet(client, monkeypatch):
+    _fil(client, monkeypatch, [{**carte(1), "favori": False}])
+    t = client.get("/actualites").text
+    for attendu in ('hx-post="/actualites/relever"', "tri=recents", 'data-affichage="titres"', 'action="/actualites/tout-lu"',
+                    'href="/actualites/sources"', "Raccourcis clavier", 'aria-current=page>Pour toi'):
+        assert attendu in t, attendu
+    t = client.get("/actualites?vue=tout").text
+    assert "tri=recents" not in t and 'name="vue" value="tout"' in t and 'role="search" hidden' in t   # la loupe l'ouvre
+    assert 'action="/actualites/tout-lu"' not in client.get("/actualites?vue=favoris").text
+    t = client.get("/actualites?q=vlan").text   # un filtre : aucun onglet ouvert, la recherche reste ouverte
+    assert "aria-current=page>Tout" not in t and 'role="search">' in t
+    t = client.get("/actualites/failles").text
+    assert "aria-current=page>Failles" in t and 'hx-post="/actualites/relever"' in t and 'href="/actualites/sources"' in t
+    assert "data-affichage" not in t and '<details class="carte parc">' in t and "tes produits passent en tête" in t
 
 
 def test_sources_en_onglets(client, monkeypatch):
