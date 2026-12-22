@@ -5,7 +5,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from claunote import comptes, connexions, db, disque, main
+from claunote import auth, comptes, connexions, db, disque, main
 from tests.test_site import anonyme, client  # noqa: F401  (fixtures du site)
 from claunote.pages import administration as pages_administration
 

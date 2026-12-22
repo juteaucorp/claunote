@@ -69,7 +69,7 @@ def page_compte(request: Request, erreur_export: str = ""):
 
 @app.post("/compte", response_class=HTMLResponse)
 def changer_mot_de_passe(request: Request, actuel: str = Form(...), nouveau: str = Form(...),
-                         confirmation: str = Form(...)):
+                         confirmation: str = Form(...), retirer_cles: str = Form("")):
     compte = db.compte(moi()["id"])
     limiteur = request.app.state.limiteur
     ip = appareils.ip_client(request)
@@ -84,12 +84,15 @@ def changer_mot_de_passe(request: Request, actuel: str = Form(...), nouveau: str
         return templates.TemplateResponse(request, "compte.html", _contexte_compte(request, erreur=erreur),
                                           status_code=400)
     # Nouveau mot de passe = nouvelles signatures : les autres appareils sont déconnectés, pas celui-ci
-    comptes.changer_mot_de_passe(compte["id"], nouveau)
-    securite.noter("mot_de_passe", request, f"changé sur la page Compte ({compte['identifiant']})", alerte=(
+    retirer = retirer_cles == "1"
+    comptes.changer_mot_de_passe(compte["id"], nouveau, retirer_cles=retirer)
+    securite.noter("mot_de_passe", request, f"changé sur la page Compte ({compte['identifiant']})"
+                   + (", empreintes et visages retirés" if retirer else ""), alerte=(
         "Le mot de passe du site vient d'être changé. Si ce n'est pas toi : sur la VM, "
         "docker compose exec web python -m claunote.auth reinitialiser"))
     r = templates.TemplateResponse(request, "compte.html", _contexte_compte(
-        request, message="Mot de passe changé. Les autres appareils devront se reconnecter."))
+        request, message="Mot de passe changé. Les autres appareils devront se reconnecter."
+                         + (" Empreintes et visages retirés : rajoute les tiens plus haut." if retirer else "")))
     _cookie_session(request, r, compte)
     return r
 
@@ -235,10 +238,10 @@ def page_tes_donnees(request: Request, erreur_export: str = ""):
     return templates.TemplateResponse(request, "tes_donnees.html", {
         "compte": compte, "sans_nav": not compte or comptes.doit_accepter(compte), "droits": comptes.DROITS,
         "version": comptes.CONDITIONS_VERSION, "erreur_export": erreur_export[:200],
+        "public_apres_suppression": comptes.PUBLIC_APRES_SUPPRESSION, "copie_kdrive": reglages.stockage() == "les_deux",
         "utilisateur": (compte or {}).get("identifiant", "")})
 
 
-        "public_apres_suppression": comptes.PUBLIC_APRES_SUPPRESSION, "copie_kdrive": reglages.stockage() == "les_deux",
 @app.get("/reglages/apparence", response_class=HTMLResponse)
 def page_apparence(request: Request, message: str = ""):
     return templates.TemplateResponse(request, "apparence.html", {

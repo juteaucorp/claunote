@@ -242,3 +242,17 @@ def test_cle_de_sauvegarde_refusee_aux_autres(anonyme, monkeypatch, tmp_path):  
     monkeypatch.setattr(reglages, "CLE", cle)
     r = anonyme.post("/securite/cle-sauvegarde", data={"mot_de_passe": "claunote"}, follow_redirects=False)
     assert r.status_code in (303, 401) and b"secret" not in r.content
+
+
+def test_tout_type_note_au_journal_est_connu():
+    """Un type absent de TYPES n'a ni libellé ni gravité sur la page Sécurité."""
+    import pathlib
+    import re
+    racine = pathlib.Path(securite.__file__).parent
+    notes = {t for f in racine.rglob("*.py") for t in re.findall(r"securite\.(?:noter|echec)\(\s*\"(\w+)\"", f.read_text())}
+    assert "compte_efface" in notes and not notes - set(securite.TYPES)
+
+
+def test_echecs_de_connexion_tous_comptes():
+    echecs = {t for t in securite.TYPES if t.endswith("_echec")} - {"restauration_echec"}   # sauvegardes, pas une connexion
+    assert echecs == set(db.TYPES_ECHEC)

@@ -36,8 +36,8 @@
 
   window.clesPossibles = () => !!(window.PublicKeyCredential && window.isSecureContext);
 
-  window.ajouterCle = async (nom) => {
-    const o = await poster("/cles/inscription/options");
+  window.ajouterCle = async (nom, motDePasse) => {
+    const o = await poster("/cles/inscription/options", { mot_de_passe: motDePasse });
     o.challenge = depuis64(o.challenge);
     o.user.id = depuis64(o.user.id);
     (o.excludeCredentials || []).forEach((c) => { c.id = depuis64(c.id); });

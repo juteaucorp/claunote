@@ -463,3 +463,107 @@ def test_controle_passe_ne_compte_plus(base):
     assert db.nb_evaluations_proches() == 2
     assert [e["id"] for e in db.evenements_a_venir("devoir", 7)] == ["cours:3"]
     assert len(db.evenements_a_venir("evaluation", 7, meme_passes=True)) == 3
+
+
+# --- Clés d'accès (empreinte, visage) : à qui elles sont, et quand elles tombent ---
+
+MDP = "un-mot-de-passe-solide"
+
+
+@pytest.fixture
+def site(base, monkeypatch):
+    """Le vrai site sur la vraie base ; renvoie l'identifiant de camille (invité)."""
+    from claunote import auth, cles, comptes, main, verrou
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    monkeypatch.setattr(verrou, "CONNEXION", False)
+    monkeypatch.setenv("STOCKAGE", "local")
+    monkeypatch.setattr(cles, "verifier_connexion", lambda *a, **k: 1)   # signature du téléphone : simulée
+    comptes.oublier()
+    monkeypatch.setattr(main.app.state, "secret", "x" * 20, raising=False)
+    monkeypatch.setattr(main.app.state, "limiteur", auth.Limiteur(), raising=False)
+    camille = db.creer_compte("camille", auth.hacher(MDP), "invite", ["bibliotheque", "notes"])
+    db.maj_compte(1, hash=auth.hacher(MDP))
+    for i in (1, camille):
+        db.maj_compte(i, conditions_version=comptes.CONDITIONS_VERSION)
+        with db.pour_compte(i):
+            db.ajouter_cle({"id": f"cle-{i}", "cle_publique": b"k", "compteur": 0, "rp_id": "localhost"}, f"Clé de {i}")
+    yield camille
+    comptes.oublier()
+
+
+def _entrer(identifiant=None, mdp=MDP):
+    from fastapi.testclient import TestClient
+    from claunote import main
+    c = TestClient(main.app, base_url="http://localhost")
+    if identifiant:
+        r = c.post("/connexion", data={"utilisateur": identifiant, "mot_de_passe": mdp}, follow_redirects=False)
+        assert r.status_code == 303
+    return c
+
+
+def _par_cle(c, cle):
+    return c.post("/cles/connexion", json={"cle": {"id": cle}}).status_code
+
+
+def test_nouveau_mot_de_passe_retire_les_cles_si_coche(site):
+    c, nouveau, encore = _entrer("camille"), "nouveau-mdp-solide-2026", "encore-un-mdp-solide-42"
+    case = c.get("/compte").text.split('name="retirer_cles"')[1].split(">")[0]
+    assert "checked" in case                                   # coché d'office
+    c.post("/compte", data={"actuel": MDP, "nouveau": nouveau, "confirmation": nouveau})   # décoché : gardées
+    assert _par_cle(_entrer(), f"cle-{site}") == 200
+    r = c.post("/compte", data={"actuel": nouveau, "nouveau": encore, "confirmation": encore, "retirer_cles": "1"})
+    assert "Empreintes et visages retirés" in r.text and 'name="retirer_cles"' not in r.text
+    assert _par_cle(_entrer(), f"cle-{site}") == 400 and _par_cle(_entrer(), "cle-1") == 200   # les siennes seulement
+
+
+def test_lien_de_mot_de_passe_retire_les_cles(site):
+    import re
+    admin = _entrer("admin")
+    assert f"Clé de {site}" in admin.get(f"/comptes/{site}").text   # l'admin voit les clés du compte
+    jeton = re.search(r"[A-Z2-9]{5}(?:-[A-Z2-9]{5}){4}", admin.post(f"/comptes/{site}/mot-de-passe").text).group(0)
+    _entrer().post("/invitation", data={"jeton": jeton, "mot_de_passe": "nouveau-mdp-solide-2026",
+                                        "confirmation": "nouveau-mdp-solide-2026"})
+    assert db.cles_du_compte(site) == [] and len(db.cles_du_compte(1)) == 1
+
+
+def test_reinitialiser_l_admin_sur_la_vm_retire_ses_cles(site, monkeypatch):
+    import runpy
+    import sys
+    monkeypatch.setattr(sys, "argv", ["auth", "reinitialiser"])
+    with pytest.raises(SystemExit):
+        runpy.run_module("claunote.auth", run_name="__main__")
+    assert db.cles_du_compte(1) == [] and len(db.cles_du_compte(site)) == 1
+
+
+def test_tout_voir_ne_melange_pas_les_cles(site):
+    from claunote import comptes
+    db.maj_compte(1, tout_voir=True)
+    comptes.oublier()
+    admin = _entrer("admin")
+    page = admin.get("/compte").text
+    assert "Clé de 1" in page and f"Clé de {site}" not in page
+    admin.post(f"/cles/cle-{site}/supprimer")
+    assert len(db.cles_du_compte(site)) == 1
+    admin.post("/cles/cle-1/supprimer")
+    assert db.cles_du_compte(1) == []
+
+
+def test_cle_d_un_autre_compte_alors_qu_on_est_connecte(site):
+    c = _entrer("camille")
+    assert _par_cle(c, "cle-1") == 200 and "@admin" in c.get("/tes-donnees").text
+    assert db.cles_du_compte(1)[0]["utilisee_le"]
+
+
+def test_admin_avec_fin_d_acces_ne_compte_pas(base):
+    import datetime as dt
+    autre = db.creer_compte("dominique", "h", "admin", [])
+    assert db.nb_admins_actifs(sauf=1) == 1
+    db.maj_compte(autre, expire_le=dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3))
+    assert db.nb_admins_actifs(sauf=1) == 0
+
+
+def test_bilan_compte_tous_les_echecs_de_connexion(base):
+    with db.connect() as c:
+        for t in [*db.TYPES_ECHEC, "restauration_echec", "connexion_ok"]:
+            c.execute("INSERT INTO securite (type, gravite) VALUES (%s, 'attention')", (t,))
+    assert db.securite_bilan()["echecs_7j"] == len(db.TYPES_ECHEC)

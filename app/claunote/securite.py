@@ -40,7 +40,6 @@ INCONNUS_FENETRE, PALIERS_INCONNUS = 3600, (5, 20, 100)
 INSISTANCE, INSISTANCE_FENETRE = 100, 10 * 60
 ERREURS_FENETRE, ERREURS_SEUIL = 5 * 60, 5
 ALERTE_ESPACEE = 10 * 60
-ECHECS = {"connexion_echec", "faceid_echec", "code_echec", "raccourci_echec"}
 
 # type → (gravité, libellé) ; gravité : info, attention, alerte
 TYPES = {
@@ -73,6 +72,7 @@ TYPES = {
     "erreurs_serveur": ("attention", "Erreurs du serveur en rafale"),
     "erreur_serveur": ("info", "Erreur du serveur"),
     "deblocage": ("info", "Blocages levés"),
+    "erreurs_resolues": ("info", "Erreurs du site marquées résolues"),
     "mise_a_jour": ("info", "Mise à jour demandée"),
     "invitation": ("attention", "Jeton d'invitation créé"),
     "invitation_annulee": ("info", "Jeton d'invitation annulé"),
@@ -84,6 +84,7 @@ TYPES = {
     "incident_releve": ("info", "Relevé d'une panne demandé"),
     "compte_deconnecte": ("info", "Compte déconnecté de ses appareils"),
     "compte_supprime": ("alerte", "Compte supprimé"),
+    "compte_efface": ("alerte", "Données d'un compte supprimé effacées"),
     "reglage": ("alerte", "Réglage de l'installation changé"),
     "lien_mot_de_passe": ("attention", "Lien de nouveau mot de passe créé"),
     "tout_voir": ("attention", "Admin : « Tout voir »"),
@@ -103,7 +104,7 @@ TYPES = {
     "plafond_claude": ("attention", "Plafond Claude d'un compte (80 % ou atteint)"),
 }
 TOUJOURS = {"code_admin", "code_admin_bloque", "code_2fa", "code_2fa_bloque", "appareil_ajoute", "cle_ajoutee", "mot_de_passe", "deconnexion_partout", "connexion_ok", "compte_cree",
-            "compte_supprime"}
+            "compte_supprime", "compte_efface"}
 
 _verrou_etat = threading.Lock()
 _echecs: collections.deque = collections.deque()                  # (instant, ip, par Internet)

@@ -268,6 +268,11 @@ def _verrou_admin(request: Request, compte: dict) -> Response | None:
     if request.state.verrou_restant:
         request.state.verrou_page = True   # base.html recharge la page quand le cadenas se referme
         return None
+    return _refus_verrou(request, compte)
+
+
+def _refus_verrou(request: Request, compte: dict) -> Response:
+    """Cadenas fermé : l'écran du code (ouverture d'une page) ou un refus qui y mène (bouton, script)."""
     if verrou.navigation(request):
         suite = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return _page_verrou(request, compte, suite)
@@ -912,6 +917,12 @@ def _echec_code(request: Request, compte: dict, res: dict, type_: str) -> tuple[
     quoi = "admin" if type_ == "code_admin" else "2FA"
     if res.get("sans_code"):
         return "Double authentification pas encore configurée : Réglages → Compte.", False
+    if res.get("illisible"):
+        securite.noter(type_ + "_echec", request, f"{compte['identifiant']} : secret 2FA illisible (clé de chiffrement "
+                                                  "/secrets/claunote.key perdue ou changée)")
+        return ("Ton code ne peut plus être vérifié : la clé de chiffrement du site a changé. "
+                + (f"Sur la VM : {verrou.COMMANDE} {compte['identifiant']}" if comptes.est_admin(compte)
+                   else "Demande à l'admin de réinitialiser ta double authentification.")), False
     if not res["tente"]:
         return f"Code bloqué après trop d'erreurs : réessaie dans {(res['bloque'] + 59) // 60} min.", False
     securite.echec(type_ + "_echec", request, f"{compte['identifiant']} : {res['echecs']} erreur(s) d'affilée")
@@ -936,6 +947,11 @@ def _cookie_session(request: Request, reponse: Response, compte: dict):
     compte = db.compte(compte["id"]) or compte   # génération et mot de passe à jour
     reponse.set_cookie(auth.COOKIE, auth.creer_session(_cle_sessions(request.app), compte), max_age=auth.DUREE,
                        httponly=True, samesite="lax", secure=_https(request))
+    appareil = request.cookies.get(appareils.COOKIE)
+    if appareils.par_tunnel(request.headers) and appareils.reconnu(appareil):
+        # Cookie d'appareil (400 jours, maximum des navigateurs) reposé à chaque connexion : un appareil dont on se
+        # sert ne redemande jamais de code
+        reponse.set_cookie(appareils.COOKIE, appareil, max_age=appareils.DUREE, httponly=True, samesite="lax", secure=True)
     try:
         connexions.noter_connexion(compte["id"], request)
     except Exception:
@@ -953,7 +969,8 @@ def _origine(request: Request) -> str:
 
 def _contexte_compte(request: Request, **plus) -> dict:
     host = request.headers.get("host", "")
-    return {"utilisateur": (moi() or {}).get("identifiant", ""), "cles": db.cles_acces(),
+    return {"utilisateur": (moi() or {}).get("identifiant", ""), "mdp_min": comptes.MDP_MIN,
+            "cles": db.cles_du_compte(moi()["id"]) if moi() else [],   # les siennes, même avec « Tout voir »
             "cles_impossible": cles.possible(host, _https(request)), "nom_sslip": cles.nom_sslip(host),
             "hote": cles.hote(host), "appareils": appareils.du_compte(moi()["id"]),
             "code_expire": appareils.code_en_cours(moi()["id"]), "perso_max": appareils.PERSO_MAX,

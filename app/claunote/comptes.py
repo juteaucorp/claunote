@@ -368,12 +368,16 @@ def utiliser_invitation(inv: dict, identifiant: str, mdp: str, nom: str = "") ->
 def utiliser_lien_mot_de_passe(inv: dict, mdp: str) -> bool:
     if not inv.get("compte_id") or not db.utiliser_invitation(inv["id"], inv["compte_id"]):
         return False
-    changer_mot_de_passe(inv["compte_id"], mdp)
+    # Lien demandé parce que le mot de passe est perdu ou volé : une clé ajoutée par un intrus ne doit pas survivre
+    changer_mot_de_passe(inv["compte_id"], mdp, retirer_cles=True)
     db.deconnecter_compte(inv["compte_id"])
     oublier(inv["compte_id"])
     return True
 
 
-def changer_mot_de_passe(compte_id: int, mdp: str):
+def changer_mot_de_passe(compte_id: int, mdp: str, retirer_cles: bool = False):
+    """`retirer_cles` : retire aussi les clés d'accès (empreinte, visage), qui ouvrent le compte sans mot de passe."""
     db.maj_compte(compte_id, hash=auth.hacher(mdp), mdp_defaut=False)
+    if retirer_cles:
+        db.supprimer_cles_du_compte(compte_id)
     oublier(compte_id)

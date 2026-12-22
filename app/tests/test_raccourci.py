@@ -165,3 +165,13 @@ def test_copie_corrigee_demande_une_photo(client):  # noqa: F811
     r = client.post("/reviser", data={"genre": "copie", "niveau_matiere": "BTS1|Réseaux", "sujet": "DS VLAN"})
     assert r.status_code == 400 and "photo de ta copie" in r.text
     assert "Copie corrigée" in client.get("/reviser/nouvelle").text
+
+
+def test_page_dit_que_le_jeton_est_a_refaire(client):  # noqa: F811
+    _jeton(client)
+    assert "Jeton en place" in client.get("/raccourci").text
+    client.post("/compte", data={"actuel": "claunote", "nouveau": "nouveau-mdp-2026", "confirmation": "nouveau-mdp-2026"})
+    page = client.get("/raccourci").text
+    assert "Jeton en place" not in page and "ne marche plus" in page and "Nouveau jeton" in page
+    _jeton(client)
+    assert "Jeton en place" in client.get("/raccourci").text

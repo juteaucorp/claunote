@@ -46,7 +46,10 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
 
 <div class="carte">
   <h2>1. Ton jeton</h2>
-  {% if racc %}
+  {% if a_refaire %}
+  <p class="alerte">Ton jeton ne marche plus : ton mot de passe a changé, ou ton compte a été déconnecté. Crée un nouveau jeton et
+    colle-le dans le raccourci.</p>
+  {% elif racc %}
   <p>Jeton en place depuis le {{ racc.cree_le[:10] }}{% if racc.utilise_le %}, dernier envoi le {{ racc.utilise_le[:10] }}
     ({{ racc.nb }} fichier{{ 's' if racc.nb > 1 }} en tout){% else %}, pas encore utilisé{% endif %}.</p>
   {% else %}

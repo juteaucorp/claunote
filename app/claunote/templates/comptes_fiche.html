@@ -146,6 +146,10 @@
     {% endif %}
     {% endif %}
   </div>
+  {% if cles %}
+  <p class="doux"><strong>Empreinte ou visage</strong> · {% for c in cles %}{{ c.nom }} (ajouté {{ c.cree_le|paris }}){{ ', ' if not loop.last }}{% endfor %}.
+    « Déconnecter partout » ne les retire pas ; le lien de nouveau mot de passe, si.</p>
+  {% endif %}
   <form method="post" action="/comptes/{{ k.id }}/acces" class="acces">
     <p><label><input type="checkbox" name="actif" value="1" {{ 'checked' if k.actif }}> Compte actif <span class="doux">(décoché : il ne peut plus se connecter)</span></label></p>
     <p><label>Fin d'accès <span class="doux">(facultatif)</span><br><input type="date" name="expire_le" value="{{ k.expire_le.astimezone(paris_tz).date().isoformat() if k.expire_le else '' }}"></label></p>

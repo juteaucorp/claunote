@@ -45,6 +45,16 @@ def etat(compte_id: int) -> dict | None:
         return None
 
 
+def a_refaire(compte_id: int) -> bool:
+    """Un jeton est en place mais ne marche plus (mot de passe changé ou compte déconnecté depuis)."""
+    vu = etat(compte_id)
+    return bool(vu) and not _a_jour(vu, _lien_compte(compte_id))
+
+
+def _a_jour(vu: dict, lien: dict) -> bool:
+    return "generation" not in vu or all(vu.get(c) == lien[c] for c in ("generation", "mdp"))
+
+
 def _lien_compte(compte_id: int) -> dict:
     """Ce qui fait tomber le jeton : nouveau mot de passe, « Déconnecter » le compte, ou compte supprimé.
     Un intrus qui a eu la session quelques minutes et créé un jeton ne garde pas l'accès après ça."""
@@ -83,11 +93,11 @@ def verifier(jeton: str) -> int | None:
     if not vu or not hmac.compare_digest(vu.get("empreinte", ""), _empreinte(secret)):
         return None
     lien = _lien_compte(compte_id)
+    if not _a_jour(vu, lien):
+        return None   # mot de passe changé ou sessions du compte coupées depuis : jeton à recréer
     if "generation" not in vu:   # jeton d'avant ce contrôle : rattaché au compte tel qu'il est maintenant
         vu.update(lien)
         db.etat_ecrire(_cle(compte_id), json.dumps(vu))
-    elif vu.get("generation") != lien["generation"] or vu.get("mdp") != lien["mdp"]:
-        return None   # mot de passe changé ou sessions du compte coupées depuis : jeton à recréer
     return compte_id
 
 
