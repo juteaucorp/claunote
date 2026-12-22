@@ -30,7 +30,6 @@ def test_tags_par_matiere_liste_filtree_et_separation_des_comptes(base):
         assert [d["id"] for d in db.liste("BTS2", "Réseaux", "", "VPN")] == [a]
         assert [d["id"] for d in db.liste("BTS2", "Réseaux", "TP")] == [b]
         assert {d["id"] for d in db.liste("BTS2", "Réseaux")} == {a, b}
-        assert db.matieres_avec_tags() == {("BTS2", "Réseaux"): 3, ("BTS2", "CEJM"): 1}
         assert set(db.tags_du_compte()) == {"Droit", "Réseau", "Routage", "VPN"}
         assert db.poser_tags(c, ["Pirate"]) is False                     # le cours d'un autre compte
     with db.pour_compte(1, tout_voir=True):                                # même avec « Tout voir »

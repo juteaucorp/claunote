@@ -237,7 +237,7 @@ def test_page_du_cours_et_reviser_avec_ses_notes(client, carnet):
     client.post("/notes", data={"titre": "Oral du prof", "contenu": "STP bloque les boucles", "document_id": "1"},
                 headers=AUTO)
     page = client.get("/doc/1").text
-    assert "Oral du prof" in page and 'name="note_ids" value="1"' in page and "avec ta note sur ce cours" in page
+    assert "Oral du prof" in page and 'name="note_ids" value="1"' in page and "Avec ta note sur ce cours" in page
     # « Fiche » depuis le cours : la note cochée, gardée pour la rédaction (plus de copie en pièce jointe)
     vu = {}
     main.db.creer_revision, ancien = (lambda *a, **k: vu.update(k) or 5), main.db.creer_revision
@@ -565,8 +565,8 @@ def test_grosse_matiere_repliee_et_actions_d_une_nouvelle_note(client, carnet):
 
 
 def test_notes_de_chaque_matiere_dans_l_onglet_cours(client, carnet):
-    """Onglet Cours : chaque matière montre « Notes · n » (ses notes + les publiques des autres) ; une matière qui
-    n'a que des notes a sa carte ; la page de la matière liste ses notes, les publiques des autres en lecture seule,
+    """Onglet Cours : chaque matière montre « n notes » (ses notes + les publiques des autres) ; une matière qui
+    n'a que des notes a sa ligne ; la page de la matière liste ses notes, les publiques des autres en lecture seule,
     jamais une note privée d'un autre ni celles d'une autre matière."""
     for titre, matiere in [("Trunk", "BTS1|Réseaux"), ("STP", "BTS1|Réseaux"), ("Bilan", "BTS1|Maths")]:
         client.post("/notes", data={"titre": titre, "contenu": "x", "matiere": matiere}, headers=AUTO)
@@ -575,10 +575,11 @@ def test_notes_de_chaque_matiere_dans_l_onglet_cours(client, carnet):
     carnet.notes[4].update(compte_id=2, public=True, auteur="Camille")
     carnet.notes[5].update(compte_id=2, public=False, auteur="Camille")
     page = client.get("/bibliotheque").text
-    assert "/bibliotheque/notes?niveau=BTS1&matiere=R%C3%A9seaux" in page and "Notes · 3" in page
-    assert "<strong>Maths</strong>" in page and "Notes · 1" in page      # carte créée : pas encore de cours
+    assert "3 notes" in page and "/bibliotheque/notes?niveau=BTS1&amp;matiere=R%C3%A9seaux" in client.get("/liste?niveau=BTS1&matiere=Réseaux").text
+    maths = page.split("/bibliotheque/notes?niveau=BTS1&amp;matiere=Maths")[1].split("</a>")[0]   # pas encore de cours : ses notes
+    assert "<strong>Maths</strong>" in maths and "1 note" in maths
     r = client.get("/bibliotheque/notes?niveau=BTS1&matiere=Réseaux")
-    assert r.status_code == 200 and 'aria-current="page"' in r.text and "Notes de Réseaux" in r.text
+    assert r.status_code == 200 and 'aria-current="page"' in r.text and "Notes · 3" in r.text
     assert "Trunk" in r.text and "STP" in r.text and "Bilan" not in r.text and "Secret de Camille" not in r.text
     assert "Oral de Camille" in r.text and "/partages/note/4" in r.text and "Lecture seule" in r.text
     assert "/notes/nouvelle?matiere=BTS1%7CR%C3%A9seaux" in r.text
@@ -644,3 +645,68 @@ def test_page_et_serveur_cochent_la_meme_case(texte):
         appel = f"{js}\nprocess.stdout.write(JSON.stringify(cocherTexte({json.dumps(texte)}, {rang}, true)))"
         vu = json.loads(subprocess.run(["node", "-e", appel], check=True, capture_output=True, text=True).stdout)
         assert vu == notes.cocher(texte, rang, True), rang
+
+
+# --- Note préremplie pendant un cours ---------------------------------------------
+
+@pytest.fixture
+def en_cours(monkeypatch):
+    """Emploi du temps du jour : en_cours(heure, *creneaux) ; créneau = (matière, début, fin, extra)."""
+    from claunote import emploi_du_temps, pronote
+    monkeypatch.setattr(db, "niveaux_matieres", lambda: [{"niveau": "BTS1", "matiere": "Réseaux"},
+                                                         {"niveau": "BTS2", "matiere": "Réseaux"}])
+
+    def poser(heure, *creneaux):
+        h = lambda t: dt.datetime(2026, 11, 26, *map(int, t.split(":")), tzinfo=pronote.PARIS)  # noqa: E731
+
+        class Horloge(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return h(heure).astimezone(tz)
+        monkeypatch.setattr("claunote.pages.notes.dt.datetime", Horloge)
+        monkeypatch.setattr(emploi_du_temps, "jours", lambda jour, nb=14, donnees=None: [{
+            "date": jour, "creneaux": [{"matiere": m, "debut": h(a), "fin": h(b), "genre": "lesson", "statut": None,
+                                        "dispense": False, **extra} for m, a, b, extra in creneaux]}])
+    return poser
+
+
+def test_nouvelle_note_pendant_un_cours_est_preremplie(client, carnet, en_cours):
+    en_cours("10:30", ("RESEAUX", "10:00", "12:00", {}))
+    page = client.get("/notes/nouvelle").text
+    assert 'value="BTS2|Réseaux" selected' in page and "du 26/11" in page and "ton emploi du temps" in page
+    # Se défait en un geste ; et ce qui est demandé explicitement passe avant
+    vide = client.get("/notes/nouvelle?vide=1").text
+    assert "du 26/11" not in vide and "ton emploi du temps" not in vide
+    for adresse in ("/notes/nouvelle?matiere=BTS1|Réseaux", "/notes/nouvelle?doc=1", "/notes/nouvelle?titre=Rappel",
+                    "/notes/nouvelle?genre=config"):
+        assert "ton emploi du temps" not in client.get(adresse).text, adresse
+
+
+@pytest.mark.parametrize("heure,extra", [
+    ("12:00", {}), ("09:59", {}), ("10:30", {"statut": "Cours annulé"}), ("10:30", {"dispense": True}), ("10:30", {"genre": "activity"})])
+def test_nouvelle_note_hors_cours_reste_vide(client, carnet, en_cours, heure, extra):
+    en_cours(heure, ("RESEAUX", "10:00", "12:00", extra))
+    page = client.get("/notes/nouvelle").text
+    assert "du 26/11" not in page and "ton emploi du temps" not in page
+
+
+def test_nouvelle_note_deux_cours_et_matiere_inconnue(client, carnet, en_cours):
+    en_cours("11:30", ("RESEAUX", "10:00", "12:00", {}), ("POTERIE", "11:00", "12:00", {}))
+    page = client.get("/notes/nouvelle").text
+    assert "Poterie du 26/11" in page and " selected>BTS" not in page and 'value="BTS2|Réseaux" selected' not in page
+
+
+def test_nouvelle_note_sans_droit_agenda_ou_scolarite_coupee(client, carnet, faux_comptes, en_cours, monkeypatch):
+    from claunote import emploi_du_temps, fonctions
+    en_cours("10:30", ("RESEAUX", "10:00", "12:00", {}))
+    bon = emploi_du_temps.jours
+    monkeypatch.setattr(emploi_du_temps, "jours", lambda *a, **k: 1 / 0)   # emploi du temps illisible : la note s'ouvre
+    assert client.get("/notes/nouvelle").status_code == 200
+    monkeypatch.setattr(emploi_du_temps, "jours", bon)
+    i = _invite(client, faux_comptes, ["notes"])
+    assert "ton emploi du temps" not in client.get("/notes/nouvelle").text
+    faux_comptes.comptes[i]["droits"] = ["notes", "agenda"]
+    comptes.oublier()
+    assert "ton emploi du temps" in client.get("/notes/nouvelle").text
+    monkeypatch.setattr(fonctions, "coupees", lambda: frozenset({"scolarite"}))
+    assert "ton emploi du temps" not in client.get("/notes/nouvelle").text

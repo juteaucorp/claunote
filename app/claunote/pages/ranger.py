@@ -7,9 +7,9 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, urlencode
-from fastapi import File, Form, HTTPException, Request, UploadFile
+from fastapi import File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from claunote import comptes, db, decoupage, formations, importation, local, matieres, pronote, sensible
+from claunote import comptes, db, decoupage, depots, formations, importation, local, matieres, pronote, sensible
 from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVEAUX, TYPES
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 from claunote.kdrive import KDrive, ou_disparu
@@ -18,8 +18,8 @@ from claunote.main import (AUTRE, EXTENSIONS, GARDER, _claude_en_pause, _envoyer
 
 
 @app.get("/deposer", response_class=HTMLResponse)
-def page_deposer(request: Request):
-    return templates.TemplateResponse(request, "deposer.html", {"niveaux": NIVEAUX, **_filtres_depot()})
+def page_deposer(request: Request, depots_: str = Query("", alias="depots")):
+    return templates.TemplateResponse(request, "deposer.html", {"niveaux": NIVEAUX, **_filtres_depot(depots_ == "tous")})
 
 
 @app.post("/deposer", response_class=HTMLResponse)
@@ -42,11 +42,12 @@ def deposer(request: Request, fichiers: list[UploadFile] = File(...), niveau: st
         "niveaux": NIVEAUX, "envoyes": envoyes, "ignores": ignores, **_filtres_depot()})
 
 
-def _filtres_depot() -> dict:
+def _filtres_depot(tous: bool = False) -> dict:
     """Listes partagées avec la page Déposer, qui écarte le code et les fichiers système avant l'envoi,
-    et les matières proposées pour chaque année (celles du référentiel, puis celles déjà rangées)."""
+    et les matières proposées pour chaque année (celles du référentiel, puis celles déjà rangées) ; et ses derniers dépôts."""
+    suivis, autres = depots.recents(tous)
     return {"extensions": sorted(EXTENSIONS), "dossiers_inutiles": sorted(importation.DOSSIERS_INUTILES),
-            "matieres_depot": _matieres_depot()}
+            "matieres_depot": _matieres_depot(), "depots": suivis, "depots_autres": autres}
 
 
 def _matieres_depot() -> dict[str, list[str]]:

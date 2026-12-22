@@ -137,7 +137,7 @@ def client(anonyme):
 def test_bibliotheque(client):
     r = client.get("/bibliotheque")
     assert r.status_code == 200
-    assert "BTS1" in r.text and "TP · 3" in r.text and "1 document à vérifier" in r.text and '<span class="badge">1</span>' in r.text
+    assert "BTS1" in r.text and "3 documents" in r.text and "1 document à vérifier" in r.text and '<span class="badge">1</span>' in r.text
 
 
 def test_document_neutralise_le_html(client):
@@ -1374,7 +1374,7 @@ def test_bibliotheque_plus_recent_en_haut(client, monkeypatch):
         {"niveau": "BTS2", "matiere": "CEJM", "type": "Cours", "n": 2},
         {"niveau": "Terminale", "matiere": "Maths", "type": "Cours", "n": 3}])
     page = client.get("/bibliotheque").text
-    assert page.index("<h2>BTS2</h2>") < page.index("<h2>Terminale</h2>") < page.index("<h2>3e</h2>")
+    assert page.index("<h2>BTS2</h2>") < page.index("<strong>Terminale</strong>") < page.index("<strong>3e</strong>")   # années passées repliées
 
 
 # --- Demander (chat) et matières en double --------------------------------------
@@ -2089,7 +2089,7 @@ def test_finitions_premium(client):
     page = client.get("/bibliotheque").text
     assert "--elev-1:" in page and "--anneau:" in page and page.count("--elev-1:") >= 3   # clair + sombre (auto et forcé)
     assert "⚠️ Mot de passe" not in page and "Mot de passe par défaut" in page
-    assert "📁" not in page and 'class="doux ligne-icone"' in page
+    assert "📁" not in page and '<div class="carte lignes-matieres pied-cours">\n  <a href="/bibliotheque/carte"><svg' in page
     assert "Échelle d" not in page and "Brouillon" not in page   # commentaires en Jinja, jamais envoyés
 
 

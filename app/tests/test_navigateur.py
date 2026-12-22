@@ -341,6 +341,7 @@ def test_scan_zoom_et_pdf_dans_l_appli(site, navigateur, monkeypatch, tmp_path):
     contexte = navigateur.new_context(**IPHONE)
     page, erreurs = _connecter(contexte, site)
     page.goto(site + "/doc/1")
+    page.locator("#choix-vue a", has_text="Original").click()
     page.wait_for_load_state("networkidle")
     page.click(".lecteur-pdf-ouvrir")
     page.wait_for_selector(".lecteur-pdf-page canvas", timeout=20000)
@@ -351,6 +352,7 @@ def test_scan_zoom_et_pdf_dans_l_appli(site, navigateur, monkeypatch, tmp_path):
     assert page.evaluate("document.documentElement.scrollWidth") <= 390
     nom["v"] = "scan.png"
     page.goto(site + "/doc/1")
+    page.locator("#choix-vue a", has_text="Original").click()
     page.wait_for_load_state("networkidle")
     page.click("img.scan-image")
     page.wait_for_selector(".pswp--open", timeout=10000)

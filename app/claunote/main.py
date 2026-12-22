@@ -1153,7 +1153,7 @@ def _envoyer_inbox(fichiers: list[UploadFile], niveau: str, matiere: str, compte
         else:
             envoi = kd.upload(dossiers_kdrive[dossiers], chemin[-1], f.file.read(), conflict="rename")
         if isinstance(envoi, dict) and envoi.get("id"):   # le worker donnera le document à ce compte
-            db.noter_depot(envoi["id"], compte_id)
+            db.noter_depot(envoi["id"], compte_id, parts[-1])
         envoyes.append("/".join(chemin))
     if envoyes:
         db.demander_scan()

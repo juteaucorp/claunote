@@ -1,0 +1,31 @@
+{# En-tête d'une matière, le même sur ses documents (liste.html) et ses notes (bibliotheque_notes.html) : filtres par type
+   et Notes, puis public ou privé. Attend niveau, matiere, filtres = [{nom, n, url, actif}] et vis = None | "public" | "prive". #}
+{% from "_icones.html" import icone %}
+{% if filtres %}
+<nav class="onglets-page filtres-matiere" aria-label="Ce que tu veux voir">
+  {% for f in filtres %}<a href="{{ f.url }}" class="{{ 'actif' if f.actif }}"{{ ' aria-current=page' if f.actif }}>{{ f.nom }} · {{ f.n }}</a>{% endfor %}
+</nav>
+<style>
+  .filtres-matiere { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 12px; padding: 2px 0; }
+  .filtres-matiere::-webkit-scrollbar { display: none; }
+  .filtres-matiere a { flex: none; display: inline-flex; align-items: center; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--bord);
+    background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
+  .filtres-matiere a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
+  @media (max-width: 760px) { .filtres-matiere { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
+</style>
+{% endif %}
+{% if vis %}
+{# Rendre public demande confirmation (static/controle.js) ; redevenir privé, non : personne n'y perd rien #}
+<form method="post" action="/bibliotheque/visibilite" class="vis-matiere"{% if vis == 'prive' %} data-bouton="Rendre publique"
+      data-confirmer="Rendre {{ matiere }} publique ? Les autres comptes pourront lire tous ses cours de {{ niveau }}, présents et à venir, sans les modifier."{% endif %}>
+  <input type="hidden" name="niveau" value="{{ niveau }}"><input type="hidden" name="matiere" value="{{ matiere }}">
+  <input type="hidden" name="suite" value="{{ request.url.path }}{{ '?' ~ request.url.query if request.url.query }}">
+  <span class="etat-vis">{{ icone('public' if vis == 'public' else 'prive', 16) }} <span>{% if vis == 'public' %}<strong>Publique</strong> : les autres comptes lisent ses cours{% else %}<strong>Privée</strong> : toi seul{{ ' (et l’admin)' if not est_admin() }}{% endif %}</span></span>
+  <button name="valeur" value="{{ 'prive' if vis == 'public' else 'public' }}">{{ 'Rendre privée' if vis == 'public' else 'Rendre publique…' }}</button>
+</form>
+<style>
+  .vis-matiere { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 12px; font-size: .92rem; }
+  .vis-matiere .etat-vis { display: inline-flex; align-items: center; gap: 6px; color: var(--doux); }
+  .vis-matiere .etat-vis svg { flex: none; }
+</style>
+{% endif %}

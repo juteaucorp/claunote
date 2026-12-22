@@ -25,6 +25,7 @@
   <input type="hidden" name="base" value="{{ n.maj_le.isoformat() if n else '' }}">
   {% if not n and src.genre == 'config' %}<input type="hidden" name="genre" value="config">{% endif %}
   <div class="boite-titre"><input name="titre" class="titre-note" value="{{ src.titre or '' }}" placeholder="Titre" aria-label="Titre de la note" maxlength="160" autocomplete="off" {{ 'autofocus' if not n and not src.titre }}></div>
+  {% if not n and src.du_moment %}<p class="doux du-moment" id="du-moment">D'après ton emploi du temps. <a href="/notes/nouvelle?vide=1">Partir d'une note vide</a></p>{% endif %}
   <div class="rattache">
     <label class="puce" title="Matière de la note">{{ icone('cours', 16) }}
       <select name="matiere" aria-label="Matière" hx-get="/notes/cours" hx-target="#choix-cours" hx-trigger="change" hx-include="this">
@@ -176,6 +177,8 @@
 {% endif %}
 
 <style>
+  .du-moment { margin: -6px 0 0; font-size: .85rem; }
+  .du-moment a { display: inline-block; padding: 12px 4px; margin: -12px 0; }
   .editeur-note { display: flex; flex-direction: column; gap: 10px; }
   .titre-note { font-family: ui-serif, Georgia, "Times New Roman", serif; font-size: 1.7rem; font-weight: 600; border: 0 !important;
                 background: transparent !important; padding: 4px 0 !important; outline: none; width: 100%; }

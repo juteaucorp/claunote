@@ -29,7 +29,7 @@ def bibliotheque(request: Request):
     arbre = defaultdict(lambda: defaultdict(list))
     for r in db.bibliotheque():
         arbre[r["niveau"]][r["matiere"]].append(r)
-    # « Tout voir » mélange les comptes : les boutons Public / Privé des matières restent sur ses propres données
+    # « Tout voir » mélange les comptes : « Publique » ne se dit que de ses propres matières
     partage = db.plusieurs_comptes() and not (moi() or {}).get("tout_voir")
     # Chacun voit ici, en plus des siens, les cours publics des autres comptes (lecture seule), admin compris.
     # « Tout voir » montre déjà tout dans l'arbre : pas de doublon.
@@ -37,9 +37,9 @@ def bibliotheque(request: Request):
     if not (moi() or {}).get("tout_voir"):
         for r in db.bibliotheque_partagee():
             autres[r["niveau"]][r["matiere"]].append(r)
-    # Les notes de chaque matière (onglet Notes) : un lien « Notes · n » sur sa carte. Une matière qui n'a encore
-    # que des notes a quand même sa carte ; les notes publiques des autres vont sur leur carte de cours publics,
-    # ou sur la sienne s'il a la même matière.
+    # Les notes de chaque matière (onglet Notes) : leur nombre sur sa ligne. Une matière qui n'a encore que des notes
+    # a quand même sa ligne ; les notes publiques des autres sont comptées sur la ligne de leurs cours publics, ou sur
+    # la sienne s'il a la même matière.
     notes_matiere: dict = {}
     if comptes.peut(moi(), "notes"):
         tout_voir = bool((moi() or {}).get("tout_voir"))
@@ -49,18 +49,65 @@ def bibliotheque(request: Request):
                 continue
             notes_matiere[(niv, mat)] = total
             if n["miennes"] or mat in arbre[niv]:
-                arbre[niv][mat]                       # carte créée si elle n'a encore aucun cours
+                arbre[niv][mat]                       # ligne créée si elle n'a encore aucun cours
             elif mat not in autres[niv]:
                 autres[niv][mat]
         arbre = {niv: dict(sorted(m.items(), key=lambda x: x[0].lower())) for niv, m in arbre.items() if m}
         autres = {niv: dict(sorted(m.items(), key=lambda x: x[0].lower())) for niv, m in autres.items() if m}
     niveaux = [n for n in reversed(NIVEAUX) if n in arbre]  # le plus récent (BTS2) en haut, le collège en bas
     niveaux_autres = [n for n in reversed(NIVEAUX) if n in autres] + sorted(n for n in autres if n and n not in NIVEAUX)
+    publiques = db.matieres_publiques() if partage else set()
+
+    def ligne(niveau: str, matiere: str, types: list[dict], a_moi: bool) -> dict:
+        docs = sum(t["n"] for t in types)
+        # Chez les autres : les notes seulement si la matière n'est pas déjà dans la sienne (elles y sont comptées)
+        notes_ici = notes_matiere.get((niveau, matiere), 0) if a_moi or matiere not in arbre.get(niveau, {}) else 0
+        return {"nom": matiere, "docs": docs, "notes": notes_ici, "publique": a_moi and (niveau, matiere) in publiques,
+                "url": _adresse_liste(niveau, matiere, partages=not a_moi) if docs else _adresse_notes(niveau, matiere),
+                "auteurs": sorted({a for t in types for a in t.get("auteurs") or []}, key=str.lower)}
+
     return templates.TemplateResponse(request, "bibliotheque.html", {
-        "arbre": arbre, "niveaux": niveaux, "nb_hors_cours": db.nb_hors_cours(),
-        "partage": partage, "publiques": db.matieres_publiques() if partage else set(),
-        "autres": autres, "niveaux_autres": niveaux_autres, "notes_matiere": notes_matiere,
-        "tags_par_matiere": db.matieres_avec_tags()})
+        "niveaux": [{"niveau": n, "matieres": [ligne(n, m, t, True) for m, t in arbre[n].items()]} for n in niveaux],
+        "niveaux_autres": [{"niveau": n, "matieres": [ligne(n, m, t, False) for m, t in autres[n].items()]} for n in niveaux_autres],
+        "nb_hors_cours": db.nb_hors_cours()})
+
+
+def _adresse_notes(niveau: str | None, matiere: str) -> str:
+    return "/bibliotheque/notes?" + urlencode({"niveau": niveau or "", "matiere": matiere})
+
+
+def _tete_matiere(niveau: str | None, matiere: str, actif: str, partages: bool = False) -> dict:
+    """En-tête d'une matière (_matiere_tete.html) : filtres « Tous · Cours · TP… · Notes » avec leurs nombres, et public
+    ou privé. `actif` : le type affiché, "" (tous) ou "notes" ; `partages` : les cours publics des autres comptes."""
+    compte, notes_ici = moi() or {}, {"miennes": 0, "publiques": 0}
+    if comptes.peut(compte, "notes"):
+        notes_ici = db.notes_par_matiere().get((niveau, matiere), notes_ici)
+
+    def nombres(lignes: list[dict]) -> dict[str, int]:
+        return {r["type"]: r["n"] for r in lignes if (r["niveau"], r["matiere"]) == (niveau, matiere)}
+
+    par_type = nombres(db.bibliotheque_partagee() if partages else db.bibliotheque())
+    a_moi = not partages and bool(par_type or notes_ici["miennes"])
+    if actif == "notes" and not a_moi and not compte.get("tout_voir"):   # que des notes publiques : les cours aussi sont chez les autres
+        par_type, partages = nombres(db.bibliotheque_partagee()), True
+    filtres = []
+    if par_type:
+        filtres = [{"nom": "Tous", "n": sum(par_type.values()), "url": _adresse_liste(niveau, matiere, partages=partages),
+                    "actif": not actif}]
+        filtres += [{"nom": t, "n": par_type[t], "url": _adresse_liste(niveau, matiere, t, partages=partages), "actif": actif == t}
+                    for t in sorted(filter(None, par_type), key=lambda t: (TYPES.index(t) if t in TYPES else len(TYPES), t))]
+    total = notes_ici["miennes"] + (0 if compte.get("tout_voir") else notes_ici["publiques"])
+    if total and not (partages and actif != "notes" and matiere in _matieres_a_moi(niveau)):
+        filtres.append({"nom": "Notes", "n": total, "url": _adresse_notes(niveau, matiere), "actif": actif == "notes"})
+    # « Tout voir » mélange les comptes : public ou privé reste sur ses propres données
+    vis = None
+    if a_moi and niveau and db.plusieurs_comptes() and not compte.get("tout_voir"):
+        vis = "public" if (niveau, matiere) in db.matieres_publiques() else "prive"
+    return {"filtres": filtres, "vis": vis}
+
+
+def _matieres_a_moi(niveau: str | None) -> set[str]:
+    return {r["matiere"] for r in db.bibliotheque() if r["niveau"] == niveau}
 
 
 @app.get("/bibliotheque/notes", response_class=HTMLResponse)
@@ -77,7 +124,7 @@ def notes_de_la_matiere(request: Request, niveau: str = "", matiere: str = ""):
     return templates.TemplateResponse(request, "bibliotheque_notes.html", {
         "niveau": niveau, "matiere": matiere, "liste": liste, "publiques": publiques, "groupes": [], "q": "",
         "m": f"{niveau or ''}|{matiere}", "vue": "", "par_groupe": NOTES_PAR_GROUPE, "sans_matiere": True,
-        "moi_id": (moi() or {}).get("id")})
+        "moi_id": (moi() or {}).get("id"), **_tete_matiere(niveau, matiere, "notes")})
 
 
 @app.get("/liste", response_class=HTMLResponse)
@@ -89,7 +136,7 @@ def liste(request: Request, niveau: str = "", matiere: str = "", type: str = "",
     return templates.TemplateResponse(request, "liste.html", {
         "niveau": niveau, "matiere": matiere, "type": type, "tag": tag, "docs": db.liste(niveau, matiere, type, tag),
         "tags_matiere": db.tags_matiere(niveau, matiere, type), "sans_tags": db.nb_sans_tags(niveau, matiere),
-        "tags_ia": agent.forfait_autorise()})
+        "tags_ia": agent.forfait_autorise(), **_tete_matiere(niveau, matiere, type)})
 
 
 @app.get("/doc/{doc_id}", response_class=HTMLResponse)
@@ -229,8 +276,8 @@ def changer_tags(doc_id: int, tags_saisis: str = Form("", alias="tags")):
     return _fait(RedirectResponse(f"/doc/{doc_id}", status_code=303), "Tags enregistrés" if choisis else "Tags retirés")
 
 
-def _adresse_liste(niveau: str, matiere: str, type_: str = "", tag: str = "") -> str:
-    return "/liste?" + urlencode({k: v for k, v in (("niveau", niveau), ("matiere", matiere), ("type", type_), ("tag", tag)) if v})
+def _adresse_liste(niveau: str | None, matiere: str, type_: str = "", tag: str = "", partages: bool = False) -> str:
+    return ("/partages" if partages else "") + "/liste?" + urlencode({k: v for k, v in (("niveau", niveau), ("matiere", matiere), ("type", type_), ("tag", tag)) if v})
 
 
 @app.post("/liste/tags/renommer")
@@ -342,11 +389,11 @@ def visibilite_document(doc_id: int, valeur: str = Form(...)):
 
 
 @app.post("/bibliotheque/visibilite")
-def visibilite_matiere(niveau: str = Form(...), matiere: str = Form(...), valeur: str = Form(...)):
+def visibilite_matiere(niveau: str = Form(...), matiere: str = Form(...), valeur: str = Form(...), suite: str = Form("/bibliotheque")):
     if valeur not in ("public", "prive"):
         raise HTTPException(400)
     db.rendre_matiere(niveau, matiere, valeur == "public")
-    return _fait(RedirectResponse("/bibliotheque", status_code=303),
+    return _fait(RedirectResponse(_suite_sure(suite), status_code=303),
                  message_visibilite(matiere.strip()[:80], valeur == "public"))
 
 
@@ -363,10 +410,10 @@ def page_partages(request: Request):
 
 
 @app.get("/partages/liste", response_class=HTMLResponse)
-def partage_liste(request: Request, niveau: str, matiere: str, type: str):
+def partage_liste(request: Request, niveau: str, matiere: str, type: str = ""):
     return templates.TemplateResponse(request, "liste.html", {
         "niveau": niveau, "matiere": matiere, "type": type, "docs": db.liste_partagee(niveau, matiere, type),
-        "lecture_seule": True})
+        "lecture_seule": True, **_tete_matiere(niveau, matiere, type, True)})
 
 
 @app.get("/partages/doc/{doc_id}", response_class=HTMLResponse)

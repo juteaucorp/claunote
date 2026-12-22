@@ -1202,6 +1202,7 @@ def executer_choix(kd: KDrive) -> bool:
             if r["decision"] == "supprimer":
                 kd.delete(r["kdrive_id"])
                 db.import_oublier([r["kdrive_id"]])
+                db.depot_supprime(r["kdrive_id"])
                 log(f"supprimé (corbeille kDrive) : {r['chemin']}")
             else:
                 dest = kd.ensure_path(ETUDES_ID, ["autres"] + r["chemin"].split("/")[:-1])
@@ -1213,6 +1214,7 @@ def executer_choix(kd: KDrive) -> bool:
         except Exception as e:  # déjà supprimé ou déplacé à la main dans kDrive
             log(f"{r['chemin']} : {e}")
             db.import_oublier([r["kdrive_id"]])
+            db.depot_supprime(r["kdrive_id"])
         change = True
     for g in db.import_groupes_a_fusionner():
         with db.pour_compte(g["compte_id"]):   # ses pages seulement, et le PDF fusionné reste à lui
