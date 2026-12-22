@@ -24,7 +24,9 @@ Droit « notes » (comptes.DROITS). Deux appareils sur la même note : chaque en
 import datetime as dt
 import re
 import unicodedata
+from zoneinfo import ZoneInfo
 
+PARIS = ZoneInfo("Europe/Paris")
 TITRE_MAX = 160
 CONTENU_MAX = 1_000_000           # ~1 Mo de texte : une note, pas un livre (garde-fou contre un envoi absurde)
 SANS_TITRE = "Note sans titre"
@@ -96,21 +98,36 @@ def requete_prefixe(q: str) -> str | None:
     return " & ".join(f"{m}:*" for m in mots) or None
 
 
-CASE = re.compile(r"<li>(\s*<p>)?\s*\[([ xX])\]\s*")
+CASE = re.compile("<li>(\\s*<p>)?\\s*\\[([ xX])\\]([\ufdd0-\ufdd9]*)\\s*")
+RANG = re.compile("[\ufdd0-\ufdd9]+")   # rang d'une case, un caractère invisible (jamais dans un texte) par chiffre
 # « > - [ ] » (case dans une citation) compte aussi : l'aperçu en fait une case, son rang doit être le même ici
 CASE_SOURCE = re.compile(r"^[ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]", re.M)
 
 
-def cases_a_cocher(rendu: str, cochables: bool = False) -> str:
-    """« - [ ] » / « - [x] » du Markdown en vraies cases. `cochables` (sa note, dans l'éditeur) : chaque case
-    porte son rang (data-case), et un appui la coche dans le texte (note.html, cocher())."""
-    rang = iter(range(1_000_000))
+def marquer_cases(contenu: str | None) -> str:
+    """Avant le rendu : chaque « [ ] » du texte porte son rang (celui de cocher()). Les lignes que Markdown n'affiche
+    pas en case (« 1) [ ] », bloc ~~~, code indenté) comptent dans les deux : la case touchée est toujours la bonne."""
+    morceaux, rang = re.split(r"(```.*?(?:```|$))", contenu or "", flags=re.S), iter(range(1_000_000))
 
+    def marque(m):
+        n = next(rang)
+        if m.string[m.end():m.end() + 1] in ("(", "["):   # « - [x](lien) » : un lien, pas une case
+            return m.group(0)
+        return m.group(0) + "".join(chr(0xFDD0 + int(c)) for c in str(n))
+    for i in range(0, len(morceaux), 2):
+        morceaux[i] = CASE_SOURCE.sub(marque, morceaux[i])
+    return "".join(morceaux)
+
+
+def cases_a_cocher(rendu: str, cochables: bool = False) -> str:
+    """« - [ ] » / « - [x] » du Markdown en vraies cases. `cochables` (sa note, dans l'éditeur, passée par
+    marquer_cases) : chaque case porte son rang (data-case), et un appui la coche dans le texte (note.html, cocher())."""
     def case(m):
-        attributs = f' data-case="{next(rang)}"' if cochables else " disabled"
+        rang = "".join(str(ord(c) - 0xFDD0) for c in m.group(3))
+        attributs = f' data-case="{rang}"' if cochables and rang else " disabled"
         return (f'<li class="tache">{m.group(1) or ""}<input type="checkbox"{attributs}' + (' checked' if m.group(2) != " " else "")
                 + ' aria-label="Fait"> ')
-    return CASE.sub(case, rendu)
+    return RANG.sub("", CASE.sub(case, rendu))
 
 
 def cocher(contenu: str, rang: int, fait: bool) -> str:
@@ -149,7 +166,7 @@ def markdown_complet(note: dict) -> str:
     infos = [x for x in (note.get("matiere"), note.get("niveau")) if x]
     quand = note.get("maj_le")
     if isinstance(quand, dt.datetime):
-        infos.append(f"modifiée le {quand:%d/%m/%Y}")
+        infos.append(f"modifiée le {quand.astimezone(PARIS):%d/%m/%Y}")
     if infos:
         entete.append("_" + " · ".join(infos) + "_")
     return "\n\n".join(entete) + "\n\n" + (note.get("contenu") or "").strip() + "\n"

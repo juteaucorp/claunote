@@ -498,7 +498,7 @@ def test_extrait_sans_tableau_lien_ni_titre_repete():
 
 
 def test_cases_cochables_dans_l_apercu_et_cochees_dans_le_texte():
-    rendu = notes.cases_a_cocher("<ul>\n<li>[ ] a</li>\n<li>[x] b</li>\n</ul>", cochables=True)
+    rendu = main.rendu_note("- [ ] a\n- [x] b", cochables=True)
     assert 'data-case="0"' in rendu and 'data-case="1" checked' in rendu and "disabled" not in rendu
     assert "disabled" in notes.cases_a_cocher("<li>[ ] a</li>")              # lecture seule : pas cochable
     assert '<p><input type="checkbox" disabled' in notes.cases_a_cocher("<li>\n<p>[ ] liste aérée</p></li>")
@@ -593,3 +593,18 @@ def test_rubrique_scolarite_au_lieu_d_agenda(client, carnet):
     assert 'href="/agenda"' in plus and "Scolarité<small>" in plus and ">Agenda<" not in plus
     from claunote import apparence
     assert apparence.RUBRIQUES["agenda"][:2] == ("Scolarité", "/agenda") and apparence.RUBRIQUES["agenda"][3] == "scolarite"
+
+
+@pytest.mark.parametrize("avant", ["~~~\n- [ ] x\n~~~\n\n", "1) [ ] x\n\n", "texte\n\n    - [ ] x\n\nfin\n\n", "- [x](https://ex.org)\n"])
+def test_cocher_la_case_touchee_meme_apres_du_code(avant):
+    """Ces lignes ne sont pas des cases à l'écran : elles ne doivent pas décaler les suivantes."""
+    import re
+    rendu = str(main.rendu_note(avant + "- [ ] y", cochables=True))
+    rangs = re.findall(r'data-case="(\d+)"', rendu)
+    assert len(rangs) == 1 and not notes.RANG.search(rendu)
+    assert notes.cocher(avant + "- [ ] y", int(rangs[0]), True) == avant + "- [x] y"
+
+
+def test_date_du_markdown_a_l_heure_de_paris():
+    n = {"titre": "T", "contenu": "x", "maj_le": dt.datetime(2026, 12, 1, 23, 30, tzinfo=dt.timezone.utc)}
+    assert "modifiée le 02/12/2026" in notes.markdown_complet(n)   # 0 h 30 à Paris

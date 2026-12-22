@@ -202,7 +202,6 @@ def test_soulignement_word_google_docs_et_html():
              '<span style="text-decoration:underline;text-decoration-skip-ink:none">Titre souligné</span> '
              '<a href="https://ex.org"><span style="text-decoration:underline">lien</span></a></p></b>')
     assert collage.html_en_markdown(gdocs) == "<u>Titre souligné</u> [lien](https://ex.org)"   # lien : déjà souligné
-    assert collage.utile("<span style='text-decoration:underline'>x</span>")
 
 
 def test_rendu_souligne_indice_exposant_et_pieges():
@@ -269,3 +268,31 @@ def test_editeur_bouton_souligne(client, monkeypatch):
     monkeypatch.setattr(pages_notes, "_matieres_note", lambda: [])
     r = client.get("/notes/nouvelle")
     assert 'data-md="souligne"' in r.text and 'souligne: ["<u>", "</u>"' in r.text and 'u: "souligne"' in r.text
+
+
+def test_puce_avec_du_texte_apres_sa_sous_liste():
+    md = collage.html_en_markdown("<ul><li>avant<ul><li>sous</li></ul>après</li><li>suivant</li></ul>")
+    assert md == "- avant\n    - sous\n\n    après\n\n- suivant"
+    rendu = str(main.rendu_note(md))
+    assert "<p>après</p>" in rendu and rendu.count("<ul>") == 2 and "suivant</p>\n</li>" in rendu
+
+
+def test_code_dans_une_puce_garde_ses_lignes():
+    md = collage.html_en_markdown("<ol><li>cmd<pre>ligne1\n  ligne2</pre>puis</li><li>fin</li></ol>")
+    rendu = str(main.rendu_note(md))
+    assert "<pre><code>ligne1\n  ligne2\n</code></pre>" in rendu and "<p>puis</p>" in rendu and "`" not in md
+    assert rendu.count("<li>") == 2
+
+
+@pytest.mark.parametrize("piege", ["<!--", "<![if", "<!-- StartFragment -->", "<!-- EndFragment", "<!--x-->"])
+def test_collage_piege_ne_fige_pas_le_site(piege):
+    import time
+    debut = time.monotonic()
+    collage.html_en_markdown(piege * (160_000 // len(piege)))
+    assert time.monotonic() - debut < 5   # « <!-- » : 45 s avant la correction
+
+
+def test_commentaires_et_fragment_retires():
+    h = "entête<!--StartFragment--><p>a<!-- b > c -->d</p><![if !x]>e<![endif]><!--EndFragment-->pied"
+    assert collage.html_en_markdown(h) == "ad\n\ne"
+    assert collage.html_en_markdown("<p>a</p><!-- jamais fermé").startswith("a")

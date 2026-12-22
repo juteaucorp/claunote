@@ -97,6 +97,13 @@ def test_copie_d_une_version_en_nouvelle_note(client, carnet, histo):
     assert carnet.notes[copie]["titre"].startswith("RIP (version du ")
 
 
+def test_copie_d_une_version_de_config_reste_une_config(client, carnet, histo):
+    i = carnet.creer("SW1", "conf t", "BTS2", "Réseaux", genre="config")["id"]
+    vid = histo.ajouter(i, "SW1", "ancienne conf", 48)
+    client.post(f"/notes/{i}/historique/{vid}/copie")
+    assert carnet.notes[max(carnet.notes)]["genre"] == "config" and max(carnet.notes) != i
+
+
 def test_historique_d_un_autre_compte_introuvable(client, carnet, histo):
     carnet.auteur = 2
     i = carnet.creer("Perso", "secret")["id"]

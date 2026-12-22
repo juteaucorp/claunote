@@ -1393,7 +1393,7 @@ templates.env.globals["jour_humain"] = jour_humain
 
 
 def rendu_note(texte: str | None, cochables: bool = False) -> Markup:
-    return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))
+    return Markup(notes.cases_a_cocher(rendu_markdown(notes.marquer_cases(texte) if cochables else texte), cochables))
 NOTES_PAR_GROUPE = 6   # au-delà, la section d'une matière se replie (« Voir les N autres »)
 EXTRAIT_MAX = 5000
 

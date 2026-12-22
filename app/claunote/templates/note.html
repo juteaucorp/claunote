@@ -411,14 +411,19 @@
     return d;
   }
 
+  const garderIci = () => { try { localStorage.setItem(brouillon(), JSON.stringify({ titre: titre.value, contenu: texte.value, base: base.value, le: Date.now() })); } catch (e) {} };
+
   async function enregistrer(forcer = false) {
-    clearTimeout(minuteur);
+    clearTimeout(minuteur); minuteur = null;   // sinon rien ne repartait après un envoi en cours (Ctrl+S)
     if (envoi) { sale = true; return envoi; }
     if (!id && vide()) return;
     if (bloque && !forcer) return;
     sale = false;
     dire("Enregistrement…");
-    envoi = fetch(id ? `/notes/${id}` : "/notes", { method: "POST", body: donnees(forcer), keepalive: true,
+    // keepalive : l'envoi survit à la fermeture de la page, mais le navigateur le refuse au-delà de 64 Ko
+    const corps = donnees(forcer);
+    const petit = new Blob([...corps.values()].map((x) => String(x).replace(/\r?\n/g, "\r\n"))).size < 60000;
+    envoi = fetch(id ? `/notes/${id}` : "/notes", { method: "POST", body: corps, keepalive: petit,
                                                    headers: { "X-Claunote-Auto": "1" } })
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
@@ -439,7 +444,7 @@
       })
       .catch(() => {
         // Hors ligne, serveur redémarré… : gardée sur l'appareil et renvoyée un peu plus tard
-        try { localStorage.setItem(brouillon(), JSON.stringify({ titre: titre.value, contenu: texte.value, base: base.value, le: Date.now() })); } catch (e) {}
+        garderIci();
         essais += 1; sale = true;
         dire("Pas encore enregistrée (connexion ?) : gardée sur cet appareil, nouvel essai bientôt", true);
         minuteur = setTimeout(() => enregistrer(), Math.min(30000, 2000 * 2 ** essais));
@@ -483,13 +488,13 @@
   document.body.addEventListener("htmx:afterSwap", (e) => { if (e.detail.target.id === "choix-cours") plusTard(300); });
   form.addEventListener("submit", (e) => { e.preventDefault(); enregistrer(); });
   document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); enregistrer(); } });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && (sale || minuteur)) enregistrer(); });
-  window.addEventListener("pagehide", () => { if (sale || minuteur) enregistrer(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && (sale || minuteur)) { garderIci(); enregistrer(); } });
+  window.addEventListener("pagehide", () => { if (sale || minuteur) { garderIci(); enregistrer(); } });
   // En quittant la page : envoi immédiat (keepalive) et copie sur l'appareil, sans fenêtre « Quitter le site ? »
   // (sauf si l'envoi échoue déjà : connexion perdue, la copie locale est alors la seule)
   window.addEventListener("beforeunload", (e) => {
     if (!(sale || minuteur || envoi) || (!id && vide())) return;
-    try { localStorage.setItem(brouillon(), JSON.stringify({ titre: titre.value, contenu: texte.value, base: base.value, le: Date.now() })); } catch (err) {}
+    garderIci();
     enregistrer();
     if (essais > 0) e.preventDefault();
   });
@@ -544,7 +549,7 @@
     const nouveau = cocherTexte(texte.value, +c.dataset.case, c.checked);
     if (nouveau !== texte.value) { texte.value = nouveau; compter(); plusTard(400); }
   });
-  function cocherTexte(v, rang, fait) {   // comme notes.cocher côté serveur : hors blocs de code
+  function cocherTexte(v, rang, fait) {   // comme notes.cocher et marquer_cases côté serveur : mêmes rangs, hors ```
     const morceaux = v.split(/(```[\s\S]*?(?:```|$))/);
     let vus = 0;
     for (let i = 0; i < morceaux.length; i += 2) {
