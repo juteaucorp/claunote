@@ -665,6 +665,13 @@ def bandeau_compte() -> dict | None:
 
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+# Aucun modèle n'a de variables globales à lui : ils partagent la table commune. Jinja leur en faisait une vue
+# (ChainMap) recopiée en Python à chaque include et chaque import, donc 30 fois sur une liste de 30 articles.
+_globales_jinja = templates.env.make_globals
+templates.env.make_globals = lambda d: _globales_jinja(d) if d else templates.env.globals
+# Les modèles ne changent pas sous un site en marche (image refaite, puis redémarrage) : inutile de regarder la date du
+# fichier à chaque include. CLAUNOTE_DEV=1 : relus dès qu'ils changent (poste de développement).
+templates.env.auto_reload = os.environ.get("CLAUNOTE_DEV", "") == "1"
 templates.env.globals["bandeau_compte"] = bandeau_compte
 
 
@@ -1373,6 +1380,8 @@ def adresse_https() -> str | None:
 def marquer(texte: str | None, q: str = "") -> Markup:
     """Échappe le texte et surligne (<mark>) les mots cherchés, sans tenir compte des accents ni de la casse."""
     texte = texte or ""
+    if not q:   # le cas de toutes les listes sans recherche
+        return Markup(html.escape(texte))
     mots = [m.strip('"') for m in re.findall(r'-?"[^"]+"|-?\S+', q or "")
             if not m.startswith("-") and m.lower() not in {"or", "ou"}]
     motifs = []

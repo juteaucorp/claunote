@@ -1063,29 +1063,39 @@ def historique(genre: str = "", matiere: str = "", q: str = "", limite: int = 20
     with connect() as c:
         lignes = c.execute(
             _q("""SELECT r.id, r.genre, r.sujet, r.statut, r.date_eval, r.cree_le, r.niveau, r.matiere, r.fait_le,
-                       r.score, r.campagne_id, k.titre AS campagne_titre
+                       r.score, r.campagne_id, k.titre AS campagne_titre, count(*) OVER () AS total_
                 FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id {where}
                 ORDER BY r.cree_le DESC, r.id DESC LIMIT %(limite)s OFFSET %(decalage)s""", where=where), p).fetchall()
-        if (lignes or not decalage) and len(lignes) < limite:   # dernière page : le total est connu sans compter
-            return lignes, decalage + len(lignes)
+        if lignes:   # compté dans la même lecture
+            return [{k: v for k, v in l.items() if k != "total_"} for l in lignes], lignes[0]["total_"]
+        if not decalage:
+            return [], 0
         total = c.execute(_q("SELECT count(*) AS n FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id "
                              "{where}", where=where), p).fetchone()["n"]
     return lignes, total
 
 
+@une_fois
+def _revisions_comptees() -> list[dict]:
+    """Ses révisions comptées par matière et par genre : la page Réviser en tire ses filtres et ses compteurs."""
+    with connect() as c:
+        return c.execute("SELECT matiere, genre, count(*) FILTER (WHERE archive_le IS NULL) AS n, "
+                         "count(*) FILTER (WHERE archive_le IS NULL AND statut = 'en_attente') AS attente "
+                         "FROM revisions GROUP BY matiere, genre ORDER BY matiere, genre").fetchall()
+
+
 def compte_revisions() -> dict:
     """Nombre de révisions par genre, et combien sont en préparation."""
-    with connect() as c:
-        rows = c.execute("SELECT genre, count(*) AS n, count(*) FILTER (WHERE statut = 'en_attente') AS attente "
-                         "FROM revisions WHERE archive_le IS NULL GROUP BY genre").fetchall()
-    return {"genres": {r["genre"]: r["n"] for r in rows}, "attente": sum(r["attente"] for r in rows),
-            "total": sum(r["n"] for r in rows)}
+    genres: dict[str, int] = {}
+    lignes = [r for r in _revisions_comptees() if r["n"]]
+    for r in lignes:
+        genres[r["genre"]] = genres.get(r["genre"], 0) + r["n"]
+    return {"genres": genres, "attente": sum(r["attente"] for r in lignes), "total": sum(genres.values())}
 
 
 def matieres_revisions() -> list[str]:
-    with connect() as c:
-        return [r["matiere"] for r in c.execute(
-            "SELECT DISTINCT matiere FROM revisions WHERE matiere IS NOT NULL ORDER BY matiere").fetchall()]
+    """Les matières de ses révisions (archivées comprises), dans l'ordre de la base."""
+    return list(dict.fromkeys(r["matiere"] for r in _revisions_comptees() if r["matiere"] is not None))
 
 
 def supports_prets(matiere: str, genres: tuple[str, ...]) -> list[dict]:
