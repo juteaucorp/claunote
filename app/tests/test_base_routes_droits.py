@@ -1,0 +1,128 @@
+"""Toutes les adresses × tous les comptes, sur une vraie base remplie (tests/demo) : qui ouvre quoi, et rien d'autre.
+
+    chaque route ──► sans connexion : renvoyée à la connexion
+                 ──► compte sans le droit : refusée, en lecture comme en écriture
+                 ──► élément d'un autre compte : introuvable
+                 ──► compte qui a le droit : jamais d'erreur 500
+
+Une nouvelle route est vérifiée d'office ; si elle est ouverte à tout compte connecté, l'ajouter à OUVERTES (et se
+demander si c'est voulu).
+"""
+import pytest
+
+from claunote import comptes, db
+from tests.demo import graine, parcours
+from tests.test_base_comptes import URL, base  # noqa: F401  (fixture : base vide à chaque test)
+
+pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
+
+REFUS = {302, 303, 401, 403, 404}
+# Ouvertes à tout compte connecté, volontairement (aucun droit demandé par comptes.PAGES)
+OUVERTES = {
+    "/", "/apercu/quitter", "/appareils/code", "/appareils/{ident}/retirer", "/cles/inscription", "/cles/inscription/options",
+    "/cles/{cle_id}/supprimer", "/compte", "/compte/double-auth", "/compte/double-auth/confirmer",
+    "/compte/double-auth/retirer", "/compte/export", "/deconnexion", "/evenements", "/generations", "/hors-ligne/paquet.json",
+    "/notifications", "/notifications/abonnement", "/notifications/desabonnement", "/notifications/reglages",
+    "/notifications/retirer", "/notifications/test", "/notifications/test-verrouille", "/recherche", "/reglages",
+    "/reglages/apparence", "/reglages/memoire", "/reglages/memoire/activer", "/reglages/memoire/ajouter",
+    "/reglages/memoire/effacer", "/reglages/memoire/{souvenir_id}/epingler", "/reglages/memoire/{souvenir_id}/oublier",
+    "/reglages/navigation", "/reglages/profil", "/supprimes", "/supprimes/{sid}/effacer", "/supprimes/{sid}/restaurer",
+    "/verrou", "/verrou/cle", "/verrou/cle/options", "/verrou/code", "/verrou/fermer",
+}
+# Flux qui ne finit jamais (temps réel) ; PDF longs à fabriquer, déjà testés ailleurs
+A_PART = ("/evenements", "/deconnexion", "/static")
+
+
+@pytest.fixture
+def demo(base, monkeypatch):  # noqa: F811
+    from claunote import verrou
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    monkeypatch.setattr(verrou, "CONNEXION", False)
+    monkeypatch.setenv("CLAUNOTE_SECRET", "demonstration-seulement")
+    monkeypatch.setenv("STOCKAGE", "local")
+    return graine.semer(echelle=0.06)
+
+
+def _adresse(chemin: str, compte_id: int) -> str:
+    """L'adresse avec un élément de ce compte, sinon avec des numéros inventés (le refus vient avant la recherche)."""
+    import re
+    return parcours.remplir(chemin, compte_id) or re.sub(r"\{[^}]+\}", "1", chemin)
+
+
+def _publiques() -> set[str]:
+    from claunote import main
+    return set(main.PUBLIC)
+
+
+def test_chaque_route_demande_un_droit_ou_est_declaree_ouverte():
+    from claunote import main  # noqa: F401
+    sans_droit = {c for m, c in parcours.routes() if comptes.droit_requis(c, m) is None} - _publiques() - {"/static"}
+    assert sans_droit == OUVERTES, (f"Nouvelles routes ouvertes à tous : {sorted(sans_droit - OUVERTES)} ; "
+                                    f"disparues : {sorted(OUVERTES - sans_droit)}")
+
+
+def test_sans_connexion_rien_ne_s_ouvre(demo):
+    with parcours.client(None) as c:
+        for methode, chemin in parcours.routes():
+            if chemin in _publiques() or chemin.startswith("/static"):
+                continue
+            r = c.request(methode, _adresse(chemin, demo["admin"]), headers={"origin": "http://localhost"})
+            assert r.status_code in REFUS | {411, 413}, f"{methode} {chemin} sans connexion : {r.status_code}"
+            assert r.status_code != 303 or "/connexion" in r.headers["location"], f"{methode} {chemin} → {r.headers['location']}"
+
+
+def test_compte_sans_le_droit_refuse_en_lecture_comme_en_ecriture(demo):
+    droits = set(db.compte(demo["dominique"])["droits"])
+    with parcours.client("dominique") as c:
+        essayees = 0
+        for methode, chemin in parcours.routes():
+            requis = comptes.droit_requis(chemin, methode)
+            if chemin in _publiques() or requis is None or requis in droits:
+                continue
+            r = c.request(methode, _adresse(chemin, demo["admin"]), headers={"origin": "http://localhost"})
+            assert r.status_code in {403, 404}, f"{methode} {chemin} ({requis}) ouvert à dominique : {r.status_code}"
+            essayees += 1
+        assert essayees > 100
+
+
+def test_element_d_un_autre_compte_introuvable(demo):
+    """Avec le droit de la page, mais l'identifiant exact d'un élément privé de l'admin."""
+    with db.connect() as c:
+        for table in ("documents", "revisions", "notes"):
+            c.execute(f"UPDATE {table} SET public = false WHERE compte_id = %s", (demo["admin"],))  # noqa: S608
+    avant = _empreintes(demo["admin"])
+    with parcours.client("camille") as c:
+        for methode, chemin in parcours.routes():
+            if "{" not in chemin or comptes.droit_requis(chemin, methode) == "admin":
+                continue
+            adresse = parcours.remplir(chemin, demo["admin"])
+            if not adresse:
+                continue
+            r = c.request(methode, adresse, headers={"origin": "http://localhost"})
+            if methode == "POST" and chemin in ("/actualites/{article_id}/lu", "/actualites/{article_id}/histoire-lue"):   # répond « ok » sans rien toucher (0 ligne)
+                assert r.status_code == 200
+                continue
+            # 400, 422 : formulaire incomplet, refusé avant de toucher à l'élément (vérifié par les empreintes)
+            assert r.status_code in {303, 400, 403, 404, 409, 422}, f"{methode} {adresse} : {r.status_code} pour l'élément d'un autre"
+    assert _empreintes(demo["admin"]) == avant, "un élément de l'admin a été modifié par un autre compte"
+
+
+def _empreintes(compte_id: int) -> dict:
+    with db.connect() as c:
+        return {t: c.execute(f"SELECT md5(string_agg(t::text, '|' ORDER BY id)) AS e FROM {t} t WHERE compte_id = %s",  # noqa: S608
+                             (compte_id,)).fetchone()["e"] for t in ("documents", "revisions", "notes", "articles", "cartes")}
+
+
+@pytest.mark.parametrize("identifiant", ["admin", "camille", "dominique"])
+def test_aucune_page_ne_plante(demo, identifiant):
+    moi = demo[identifiant]
+    autre = demo["camille" if identifiant == "admin" else "admin"]
+    plantees = []
+    with parcours.client(identifiant) as c:
+        for methode, chemin in parcours.routes():
+            if methode != "GET" or chemin.startswith(A_PART):
+                continue
+            adresse = parcours.remplir(chemin, parcours.proprietaire(chemin, moi, autre))
+            if adresse and c.get(adresse).status_code >= 500:
+                plantees.append(adresse)
+    assert not plantees, plantees

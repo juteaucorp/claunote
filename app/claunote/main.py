@@ -554,6 +554,20 @@ def kdrive_indisponible(request: Request, e: KDriveIndisponible):
                         status_code=503)
 
 
+@app.exception_handler(httpx.HTTPStatusError)
+def fichier_introuvable(request: Request, e: httpx.HTTPStatusError):
+    """Fichier supprimé ou déplacé à la main (kDrive ou VM) alors que Claunote le connaît encore : on le dit, au lieu
+    d'une erreur du serveur. Toute autre réponse inattendue reste une vraie erreur (page Serveur › Erreurs)."""
+    if e.response.status_code not in (404, 410):
+        raise e
+    texte = "Ce fichier n'est plus à sa place : il a été supprimé ou déplacé en dehors de Claunote."
+    if request.headers.get("HX-Request") or request.query_params.get("paquet"):
+        return JSONResponse({"erreur": texte}, status_code=404)
+    return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                        f"<body style='font-family:system-ui;margin:24px'><p>{html.escape(texte)}</p>"
+                        f"<p><a href='/bibliotheque'>Mes cours</a></p>", status_code=404)
+
+
 def _instant(iso: str | None) -> dt.datetime | None:
     try:
         return dt.datetime.fromisoformat(iso).astimezone(pronote.PARIS) if iso else None

@@ -21,6 +21,21 @@ cd ../pronote && npm ci && npm test   # service Pronote
 | **Bandit** | `bandit -r claunote -ll -b bandit-base.json` : seules les alertes nouvelles (pas dans `bandit-base.json`, déjà relues) sortent |
 | **pyinstrument** | Sur le site, l'admin ajoute `?profil=1` à une adresse : il voit où passe le temps de la page (SQL, Jinja…) au lieu de la page |
 
+### Copie de démonstration et mesures
+
+Vraies pages, vraie base, données fictives (`tests/demo/graine.py`), **aucun envoi vers l'extérieur** : le worker ne tourne pas.
+La base visée est effacée ; son nom doit contenir `demo` ou `test`.
+
+```bash
+cd app && createdb claunote_demo
+export DATABASE_URL=postgresql://…/claunote_demo
+python -m tests.demo.lancer                  # http://localhost:8123 ; comptes admin, camille, dominique
+python -m tests.demo.mesurer apres.json --contre avant.json   # temps, poids et requêtes SQL de chaque page
+```
+
+`tests/test_base_routes_droits.py` essaie **chaque adresse avec chaque type de compte** : une nouvelle route sans droit
+déclaré fait échouer la CI.
+
 Les tests de lecture locale (OCR) se lancent si Tesseract est installé (`apt install tesseract-ocr tesseract-ocr-fra`).
 
 Sur GitHub, ces suites tournent à chaque PR (`.github/workflows/tests.yml`, avec pip-audit et Bandit dans le job
