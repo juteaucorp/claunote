@@ -104,3 +104,52 @@ def test_pc_les_filtres_s_ouvrent_depuis_le_menu(site, navigateur, fil):  # noqa
     assert page.locator(".raccourcis").is_visible()
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
+
+
+def test_entree_sur_un_menu_n_ouvre_pas_l_article_choisi(site, navigateur, fil):  # noqa: F811
+    """Un article choisi avec j, puis Tab jusqu'à « ••• » et Entrée : le menu s'ouvre, l'article non."""
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/actualites")
+    page.keyboard.press("j")
+    assert page.locator(".focus-clavier").count() == 1
+    page.locator(".menu-actu > summary").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    assert page.url.endswith("/actualites") and page.evaluate("document.querySelector('.menu-actu').open")
+    page.keyboard.press("Escape")
+    page.evaluate("document.activeElement.blur()")
+    with page.expect_navigation():
+        page.keyboard.press("Enter")   # sans rien d'autre sous le clavier : l'article choisi
+    assert "/lire" in page.url
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_boutons_d_un_article_assez_grands_au_doigt(site, navigateur, fil):  # noqa: F811
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    page.goto(site + "/actualites")
+    for bouton in ("#a1 .favori", "#a1 .marquer-lu"):
+        b = page.locator(bouton).bounding_box()
+        assert b["width"] >= 44 and b["height"] >= 44 and b["x"] + b["width"] <= 390, (bouton, b)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert not erreurs, "\n".join(erreurs)
+    contexte.close()
+
+
+def test_tout_est_lu_seulement_s_il_ne_reste_rien(site, navigateur, fil, monkeypatch):  # noqa: F811
+    """Les 30 premiers sont lus, la page suivante non : « Tout est lu » mentait."""
+    from claunote import db
+    fil.update(range(1, 9))
+    vrais = db.articles
+    monkeypatch.setattr(db, "articles", lambda *a, **k: (vrais()[0], 45))
+    monkeypatch.setattr(db, "nb_actualites_nouvelles", lambda: 12)
+    contexte = navigateur.new_context(viewport={"width": 1280, "height": 800}, service_workers="block")
+    page, _ = _connecter(contexte, site)
+    page.goto(site + "/actualites")
+    assert page.locator(".ligne-jour h2").inner_text() == "Tout est lu sur cette page"
+    monkeypatch.setattr(db, "nb_actualites_nouvelles", lambda: 0)
+    page.reload()
+    assert page.locator(".ligne-jour h2").inner_text() == "Tout est lu"
+    contexte.close()
