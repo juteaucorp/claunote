@@ -13,7 +13,7 @@ from claunote import index, lecture, question
 from claunote import appareils, db, main, securite, supprimes
 from claunote.pages import acces as pages_acces
 from claunote.pages import reviser as pages_reviser
-from tests.conftest import patcher_site
+from tests.conftest import avec_style, patcher_site
 
 DOC = {"id": 1, "kdrive_id": 77, "nom": "2025-03-12_vlan.pdf", "statut": "classe", "titre": "Les VLAN",
        "niveau": "BTS1", "matiere": "Réseaux", "type": "TP", "chapitre": "Commutation",
@@ -2099,7 +2099,7 @@ def test_scripts_d_animation_versionnes(client):
 
 def test_finitions_premium(client):
     """Échelle commune et profondeur en sombre ; icônes au trait à la place des émojis ; états vides illustrés."""
-    page = client.get("/bibliotheque").text
+    page = avec_style(client, "/bibliotheque")
     assert "--elev-1:" in page and "--anneau:" in page and page.count("--elev-1:") >= 3   # clair + sombre (auto et forcé)
     assert "⚠️ Mot de passe" not in page and "Mot de passe par défaut" in page
     assert "📁" not in page and '<div class="carte lignes-matieres pied-cours">\n  <a href="/bibliotheque/carte"><svg' in page
@@ -2138,7 +2138,7 @@ def test_menu_plus_de_l_entete_reserve_a_base():
     """Le style « .menu-plus » d'une page (menu ••• d'une révision) écrasait le bouton ••• de l'en-tête (points écrasés)."""
     from pathlib import Path
     dossier = Path(main.__file__).parent / "templates"
-    fautifs = [f.name for f in dossier.glob("*.html") if f.name != "base.html" and "menu-plus" in f.read_text()]
+    fautifs = [f.name for f in dossier.glob("*.html") if f.name not in ("base.html", "_style_commun.html") and "menu-plus" in f.read_text()]
     assert fautifs == []
 
 
@@ -2209,7 +2209,7 @@ def test_pages_menu_centrees(client):
     for url in ("/reglages", "/compte", "/reglages/apparence"):
         assert '<main class="etroite">' in client.get(url).text, url
     assert '<main class="">' in client.get("/bibliotheque").text
-    assert "main.etroite { max-width: 760px; }" in client.get("/reglages").text
+    assert "main.etroite { max-width: 760px; }" in avec_style(client, "/reglages")
 
 
 def test_revue_cours_noms_fils_et_onglets(client, monkeypatch):

@@ -215,7 +215,7 @@ def test_connexions_sans_compilation_jit(monkeypatch):
     class FauxPool:
         def __init__(self, url, **k):
             vus.update(k)
-    monkeypatch.setattr(db, "ConnectionPool", FauxPool)
+    monkeypatch.setattr(db, "_Reserve", FauxPool)
     monkeypatch.setattr(db, "_pool", None)
     monkeypatch.setenv("DATABASE_URL", "postgresql://x@localhost/y")
     try:

@@ -142,8 +142,9 @@ def surveiller():
     """Toutes les 3 s : pause des analyses et bouton « Arrêter maintenant » du site."""
     while not ARRET.is_set():
         try:
-            arreter = db.etat_consommer("analyses_arreter")
-            pause = db.etat_valeur("analyses_pause") == "oui"
+            demandes = db.demandes_analyses()   # deux clés, une lecture : rien n'est écrit quand rien n'est demandé
+            pause = demandes.get("analyses_pause") == "oui"
+            arreter = "analyses_arreter" in demandes and db.etat_consommer("analyses_arreter")
             if pause and not PAUSE.is_set():
                 log("analyses en pause (demandé depuis le site)")
             elif not pause and PAUSE.is_set():
@@ -162,19 +163,29 @@ def surveiller():
         ARRET.wait(3)
 
 
-def publier():
-    """État du worker pour le site (bandeau, page État)."""
-    db.etat_ecrire("service", json.dumps({
+_publie = {"le": float("-inf"), "etat": None}
+PUBLIER_APRES = 20   # secondes : le même état n'est pas réécrit plus souvent (battement() le rafraîchit toutes les 30 s)
+
+
+def publier(si_change: bool = False):
+    """État du worker pour le site (bandeau, page État). `si_change` : rien n'est écrit si l'état publié à l'instant
+    dit déjà la même chose (chaque tour publiait une vingtaine de fois « rien en cours »)."""
+    etat = {
         "vu": _iso(time.time()), "demarre": ETAT["demarre"], "arret": ARRET.is_set(), "activite": ETAT["activite"],
         "prioritaire": ETAT["prioritaire"], "en_cours": ETAT["en_cours"], "pause": PAUSE.is_set(), "local": ETAT["local"],
         "claude": CLAUDE.publier(), "kdrive": KDRIVE.publier(), "modeles": modeles.indisponibles(), "sonde": SONDE,
-        "processeur": ressources.publier(), "code": version.code()}))
+        "processeur": ressources.publier(), "code": version.code()}
+    fond = json.dumps({k: v for k, v in etat.items() if k not in ("vu", "processeur")}, sort_keys=True, default=str)
+    if si_change and fond == _publie["etat"] and time.monotonic() - _publie["le"] < PUBLIER_APRES:
+        return
+    db.etat_ecrire("service", json.dumps(etat))
+    _publie["etat"], _publie["le"] = fond, time.monotonic()
 
 
 def activite(texte: str | None):
     ETAT["prioritaire" if _FIL.get() == FIL_PRIORITAIRE else "activite"] = texte
     try:
-        publier()
+        publier(si_change=True)
     except Exception:
         pass
 

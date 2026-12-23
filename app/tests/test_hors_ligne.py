@@ -202,7 +202,7 @@ def test_delai_identique_avec_l_heure_de_la_reponse():
 
 def test_version_du_service_worker():
     # À remonter seulement quand le contenu gardé change de forme : tout le cache « claunote-vNN » est refait
-    assert 'const VERSION = "claunote-v12"' in SW
+    assert 'const VERSION = "claunote-v13"' in SW
 
 
 def test_page_pas_de_connexion(client):

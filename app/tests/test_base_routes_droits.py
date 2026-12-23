@@ -84,7 +84,7 @@ def _publiques() -> set[str]:
 
 def test_chaque_route_demande_un_droit_ou_est_declaree_ouverte():
     from claunote import main  # noqa: F401
-    sans_droit = {c for m, c in parcours.routes() if comptes.droit_requis(c, m) is None} - _publiques() - {"/static"}
+    sans_droit = {c for m, c in parcours.routes() if comptes.droit_requis(c, m) is None and not c.startswith("/static")} - _publiques()
     assert sans_droit == OUVERTES, (f"Nouvelles routes ouvertes à tous : {sorted(sans_droit - OUVERTES)} ; "
                                     f"disparues : {sorted(OUVERTES - sans_droit)}")
 
@@ -136,7 +136,7 @@ def test_element_d_un_autre_compte_introuvable(demo):
     avant, ouvertes, sans_formulaire = _empreintes(demo["admin"]), [], []
     with parcours.client("camille") as c:
         for methode, chemin in parcours.routes():
-            if "{" not in chemin or comptes.droit_requis(chemin, methode) == "admin" or chemin in COMMUNES:
+            if "{" not in chemin or comptes.droit_requis(chemin, methode) == "admin" or chemin in COMMUNES or chemin.startswith(A_PART):
                 continue
             r = _envoyer(c, methode, chemin, demo["admin"], prives=True)
             if r.status_code == 422:

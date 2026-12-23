@@ -13,6 +13,7 @@ Un groupe « sûr » (alias, pluriel, accents) est une évidence ; les autres so
 Un passage IA (bouton sur la page) peut en trouver d'autres, à partir de quelques titres de cours.
 La fusion elle-même (db.fusionner_matieres) change la matière des documents ; le worker les déplace dans kDrive.
 """
+import functools
 import json
 import re
 import tempfile
@@ -53,6 +54,7 @@ ALIAS = {
 PROCHE = 0.86  # ressemblance minimale de deux noms (fautes de frappe, tirets…)
 
 
+@functools.lru_cache(maxsize=4096)
 def forme(nom: str) -> str:
     """Forme simple d'un nom : sans accents, ponctuation, mots vides ni pluriel (« Réseaux » → « reseau »).
     C, C++ et C# restent trois matières ; un nom en japonais ou en russe garde ses lettres."""

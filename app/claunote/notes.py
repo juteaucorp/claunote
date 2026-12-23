@@ -26,6 +26,8 @@ import re
 import unicodedata
 from zoneinfo import ZoneInfo
 
+from claunote import rendus
+
 PARIS = ZoneInfo("Europe/Paris")
 TITRE_MAX = 160
 CONTENU_MAX = 1_000_000           # ~1 Mo de texte : une note, pas un livre (garde-fou contre un envoi absurde)
@@ -57,6 +59,7 @@ def titre_affiche(note: dict) -> str:
     return titre_auto(note.get("titre"), note.get("contenu") or note.get("debut"))
 
 
+@rendus.garde(4 * 1024 * 1024)
 def extrait(texte: str | None, n: int = 160) -> str:
     """Début du texte sur une ligne, sans la mise en forme Markdown (tableaux, liens, code, formules gardées)."""
     t = re.sub(r"```.*?(```|$)", " ", texte or "", flags=re.S)

@@ -1,5 +1,6 @@
 import contextvars
 from contextlib import nullcontext
+import functools
 import hashlib
 import datetime as dt
 import html
@@ -25,7 +26,7 @@ from starlette.background import BackgroundTask
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 from claunote import recherche as recherche_globale
-from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, mesure, sante, agent, apercu, apparence, appareils, auth, carte_mentale, cles, cloudflare, comptes, connexions, db, demandes_ia, disque, formules, hors_ligne, importation, installation, kdrive_seul, local, maj, matieres, modeles, notes, notifications, pronote, profil, reglages, revision, schemas, securite, stockage_local, turnstile, verrou)
+from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, mesure, sante, agent, apercu, apparence, appareils, auth, carte_mentale, cles, cloudflare, comptes, connexions, db, demandes_ia, disque, formules, hors_ligne, importation, installation, kdrive_seul, local, maj, matieres, modeles, notes, notifications, pronote, profil, reglages, rendus, revision, schemas, securite, stockage_local, turnstile, verrou)
 from claunote.agent import NIVEAUX
 from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible, ou_disparu
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
@@ -156,8 +157,19 @@ async def _servir_compte(request: Request, call_next, compte: dict, droit: str |
     return templates.TemplateResponse(request, "refuse.html", {"droit": comptes.DROITS.get(droit)}, status_code=403)
 
 
+# Les contrôles de chaque requête (connexion, appareil, pays, CSRF, en-têtes…) sont des étages, le dernier déclaré étant
+# le premier exécuté, comme avec @app.middleware("http"). Un seul middleware les appelle l'un dans l'autre (tous_les_etages,
+# plus bas) : posés chacun comme middleware, Starlette recopiait la réponse neuf fois, par neuf tâches (~2 ms par requête).
+ETAGES: list = []
+
+
+def etage(f):
+    ETAGES.append(f)
+    return f
+
+
 # Déclaré avant exiger_connexion, donc appelé APRÈS lui : le compte est déjà connu (voir mesure.py)
-@app.middleware("http")
+@etage
 async def profiler_page(request: Request, call_next):
     compte = getattr(request.state, "compte", None)
     if not mesure.demande(request) or not comptes.est_admin(compte) \
@@ -166,7 +178,7 @@ async def profiler_page(request: Request, call_next):
     return HTMLResponse(await mesure.mesurer(request, call_next), headers={"Cache-Control": "no-store"})
 
 
-@app.middleware("http")
+@etage
 async def exiger_connexion(request: Request, call_next):
     chemin = request.url.path
     compte = _session(request)
@@ -198,7 +210,8 @@ async def exiger_connexion(request: Request, call_next):
         try:
             with comptes.pour(compte["id"], comptes.tout_voir(compte, chemin)), \
                     (db.partages() if comptes.lit_les_partages(compte, chemin, request.method) else nullcontext()), \
-                    (db.lecture_seule() if vu else nullcontext()):
+                    (db.lecture_seule() if vu else nullcontext()), \
+                    (db.memoire_requete() if request.method == "GET" and chemin != "/evenements" else nullcontext()):
                 bloque_ = None if vu else _verrou_admin(request, compte)
                 r = bloque_ or await _servir_compte(request, call_next, compte, droit)
                 if not vu and _sous_verrou(request, compte):
@@ -321,7 +334,7 @@ def _passe_sans_appareil(request: Request) -> bool:
 
 
 # Déclaré après exiger_connexion, donc exécuté avant : par Internet, l'appareil passe avant le mot de passe
-@app.middleware("http")
+@etage
 async def appareil_approuve(request: Request, call_next):
     """Par Cloudflare Tunnel, seuls les appareils approuvés atteignent le site (voir appareils.py)."""
     chemin = request.url.path
@@ -340,7 +353,7 @@ async def appareil_approuve(request: Request, call_next):
 
 
 # Avant les appareils : par Internet, un pays non autorisé ou une adresse bannie ne voit rien du tout
-@app.middleware("http")
+@etage
 async def garde_internet(request: Request, call_next):
     if appareils.cloudflared_sans_entete(request):
         return Response("accès refusé", status_code=403)
@@ -392,7 +405,7 @@ def _meme_origine(request: Request) -> bool:
     return True   # ni Origin ni Sec-Fetch-Site : pas un navigateur (curl…), donc pas une attaque CSRF
 
 
-@app.middleware("http")
+@etage
 async def anti_csrf(request: Request, call_next):
     if request.method not in METHODES_SURES and not _meme_origine(request):
         securite.noter("csrf", request, f"{request.method} {request.url.path} depuis "
@@ -423,7 +436,7 @@ def _corps_public_refuse(request: Request) -> Response | None:
     return Response("formulaire trop gros", status_code=413) if trop else None
 
 
-@app.middleware("http")
+@etage
 async def borne_corps_public(request: Request, call_next):
     return _corps_public_refuse(request) or await call_next(request)
 
@@ -447,7 +460,7 @@ EN_TETES = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff",
 
 
 # Déclaré en dernier, donc exécuté en premier : en-têtes sur toutes les réponses, même les refus
-@app.middleware("http")
+@etage
 async def en_tetes_securite(request: Request, call_next):
     try:
         r = await call_next(request)
@@ -496,7 +509,7 @@ def _fait(reponse: Response, texte: str, annuler: str | None = None) -> Response
     return reponse
 
 
-@app.middleware("http")
+@etage
 async def message_apres_action(request: Request, call_next):
     reponse = await call_next(request)
     if (request.method == "POST" and reponse.status_code == 303 and "hx-request" not in request.headers
@@ -516,7 +529,7 @@ async def message_apres_action(request: Request, call_next):
 CHRONO = sante.Chrono()
 
 
-@app.middleware("http")
+@etage
 async def chronometrer(request: Request, call_next):
     debut = time.perf_counter()
     reponse = await call_next(request)
@@ -527,8 +540,16 @@ async def chronometrer(request: Request, call_next):
     return reponse
 
 
+@app.middleware("http")
+async def tous_les_etages(request: Request, call_next):
+    suivant = call_next
+    for f in ETAGES:   # le premier déclaré est le plus près de la page
+        suivant = functools.partial(f, call_next=suivant)
+    return await suivant(request)
+
+
 # Compression des réponses (HTML, JSON, CSS, JS, SVG) : par le tunnel Cloudflare, elles sortaient de la VM sans
-# compression (Caddy, qui compresse, n'est que sur le chemin du VPN) ; une page avec ses 68 Ko de style passe à
+# compression (Caddy, qui compresse, n'est que sur le chemin du VPN) ; une page de 60 à 100 Ko passe à
 # ~15 Ko sur la connexion montante de la VM. Ajoutée après tous les autres : la plus à l'extérieur, elle compresse
 # la réponse finale. Déjà compressé (Caddy reçoit Content-Encoding) ou petit (< 1 Ko) : rien ne change.
 # PDF et fichiers téléchargés exclus : peu compressibles, et la lecture par morceaux (Range) des PDF doit rester
@@ -644,6 +665,27 @@ def bandeau_compte() -> dict | None:
 
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+# Aucun modèle n'a de variables globales à lui : ils partagent la table commune. Jinja leur en faisait une vue
+# (ChainMap) recopiée en Python à chaque include et chaque import, donc 30 fois sur une liste de 30 articles.
+_globales_jinja = templates.env.make_globals
+templates.env.make_globals = lambda d: _globales_jinja(d) if d else templates.env.globals
+_attribut_jinja = templates.env.getattr
+_METHODES_DICT = frozenset(dir(dict))
+
+
+def _attribut(obj, nom: str):
+    """`a.titre` sur une ligne de la base (dict) : la clé directement. Jinja essaie d'abord un attribut, attrape
+    l'erreur, puis lit la clé : la moitié du temps d'une longue liste. Même résultat (`.get`, `.items` restent des
+    méthodes, une clé absente reste « undefined »)."""
+    if type(obj) is dict and nom in obj and nom not in _METHODES_DICT:
+        return obj[nom]
+    return _attribut_jinja(obj, nom)
+
+
+templates.env.getattr = _attribut
+# Les modèles ne changent pas sous un site en marche (image refaite, puis redémarrage) : inutile de regarder la date du
+# fichier à chaque include. CLAUNOTE_DEV=1 : relus dès qu'ils changent (poste de développement).
+templates.env.auto_reload = os.environ.get("CLAUNOTE_DEV", "") == "1"
 templates.env.globals["bandeau_compte"] = bandeau_compte
 
 
@@ -687,6 +729,41 @@ def statique(chemin: str) -> str:
 templates.env.globals["statique"] = statique
 
 
+# Style commun à toutes les pages (templates/_style_commun.html), une variante par thème enregistré : servi à part et
+# gardé un an par le navigateur, au lieu de ~48 Ko renvoyés dans chaque page. Le thème Clair, Sombre ou Auto n'y change
+# rien (data-theme sur <html>) : aucune donnée d'un compte ici.
+_STYLES: dict[str, tuple[str, str]] = {}   # variante → (texte, version)
+
+
+def _style(variante: str) -> tuple[str, str]:
+    if variante not in _STYLES:
+        saison = variante if variante in apparence.SAISONS else ""
+        texte = templates.env.get_template("_style_commun.html").render(
+            ap={"style": "claunote" if saison else variante, "saison_active": saison},
+            saison=templates.env.get_template("_saison.html").module)
+        _STYLES[variante] = (texte, hashlib.sha1(texte.encode(), usedforsecurity=False).hexdigest()[:10])
+    return _STYLES[variante]
+
+
+VARIANTES_STYLE = (*apparence.STYLES, *(s for s in apparence.SAISONS if s not in ("aucune", "auto")))
+
+
+def style_commun(ap: dict) -> str:
+    """Adresse du style commun pour cette apparence (Vigie gagne sur la saison, comme apparence.lire)."""
+    variante = "vigie" if ap.get("style") == "vigie" else ap.get("saison_active") or "claunote"
+    return f"/static/style-{variante}.css?v={_style(variante)[1]}"
+
+
+templates.env.globals["style_commun"] = style_commun
+
+
+@app.get("/static/style-{variante}.css")
+def servir_style(variante: str):
+    if variante not in VARIANTES_STYLE:
+        raise HTTPException(404)
+    return Response(_style(variante)[0], media_type="text/css")
+
+
 def logo_theme(ap: dict | None = None) -> str:
     """Nom du logo du thème actif du compte : logo-vigie.svg, logo-<saison>.svg ou logo.svg (Claunote)."""
     ap = ap if ap is not None else apparence.lire(moi())
@@ -713,6 +790,21 @@ templates.env.globals["pastille"] = nombres.pastille
 templates.env.filters["abrege"] = nombres.abrege
 # Empreinte du contenu d'une page : le rafraîchissement invisible ne touche à la page que si elle a changé
 templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode(), usedforsecurity=False).hexdigest()[:16]
+
+
+def precharger_pastilles() -> str:
+    """Les compteurs du menu lus ensemble (base.html, juste avant de les afficher). En cas de souci, chacun est lu seul."""
+    compte = moi()
+    if compte:
+        try:
+            db.precharger_pastilles(compte["id"], profil.nouvelles_max(compte["id"]), comptes.est_admin(compte),
+                                    db.etat_valeur("securite_vu") if comptes.est_admin(compte) else None)
+        except Exception as e:
+            print(f"pastilles du menu lues une par une : {type(e).__name__}: {e}", flush=True)
+    return ""
+
+
+templates.env.globals["precharger_pastilles"] = precharger_pastilles
 templates.env.globals["nb_a_verifier"] = lambda: db.nb_a_verifier()
 templates.env.globals["nb_import_a_confirmer"] = lambda: db.nb_import_a_confirmer()
 templates.env.globals["nb_evaluations_proches"] = lambda: db.nb_evaluations_proches()
@@ -832,6 +924,7 @@ templates.env.filters["surligner"] = surligner
 templates.env.filters["surligner_md"] = lambda extrait: surligner(re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", extrait or ""))
 
 
+@rendus.garde(16 * 1024 * 1024)   # ne dépend que du texte : rendus.py
 def rendu_markdown(texte: str | None) -> str:
     # Formules mises à l'abri du Markdown, puis rendues par KaTeX dans le navigateur (voir formules.py)
     # Schémas (blocs ```dot / ```svg) dessinés ici en SVG, les mêmes que dans le PDF (voir schemas.py)
@@ -1311,6 +1404,8 @@ def adresse_https() -> str | None:
 def marquer(texte: str | None, q: str = "") -> Markup:
     """Échappe le texte et surligne (<mark>) les mots cherchés, sans tenir compte des accents ni de la casse."""
     texte = texte or ""
+    if not q:   # le cas de toutes les listes sans recherche
+        return Markup(html.escape(texte))
     mots = [m.strip('"') for m in re.findall(r'-?"[^"]+"|-?\S+', q or "")
             if not m.startswith("-") and m.lower() not in {"or", "ou"}]
     motifs = []

@@ -10,6 +10,7 @@ matières des cours classés (« CEJM »).
 """
 import base64
 import datetime as dt
+import functools
 import hashlib
 import html
 import os
@@ -22,7 +23,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from rapidfuzz import fuzz, process
 
-from claunote import db, emploi_du_temps
+from claunote import db, emploi_du_temps, rendus
 from claunote.agent import NIVEAUX
 
 URL = os.environ.get("PRONOTE_URL", "http://pronote:3000")
@@ -127,12 +128,18 @@ def comptes_relies() -> list[int]:
     return [1, *autres]
 
 
+@functools.lru_cache(maxsize=1)
+def _autorites():
+    """Autorités de certification, lues une fois : httpx les relisait (~8 ms) à chaque ouverture de Scolarité."""
+    return httpx.create_ssl_context()
+
+
 class Client:
     def __init__(self, url: str = URL, transport=None, compte_id: int | None = None):
         self.compte = int(compte_id or compte_courant())
         params = {"compte": str(self.compte)} if self.compte != 1 else None
         self.http = httpx.Client(base_url=url, timeout=httpx.Timeout(120, connect=5), transport=transport,
-                                 params=params)
+                                 params=params, verify=_autorites())
 
     def _appel(self, methode: str, chemin: str, corps=None, timeout=None) -> dict:
         try:
@@ -328,6 +335,7 @@ def synchro_recente(compte_id: int | None = None, maintenant: dt.datetime | None
     return ((maintenant or dt.datetime.now(PARIS)) - le) if le else None
 
 
+@rendus.garde(2 * 1024 * 1024)   # les mêmes noms de matières, des dizaines de fois par page de Scolarité
 def normaliser(texte: str) -> str:
     t = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
