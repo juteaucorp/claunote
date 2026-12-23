@@ -13,7 +13,7 @@
       <button type="button" class="bouton-qr" onclick="document.getElementById('image-qr').click()">{{ icone('deposer', 18) }} Choisir l'image du QR code</button></p>
     <p id="statut-qr" class="doux">Aucun QR code lu pour l'instant.</p>
     <details><summary>Ou colle le contenu du QR code</summary>
-      <p><textarea name="qr" id="qr" rows="3" style="width:100%" placeholder='{"avecPageConnexion":false,"jeton":"…","login":"…","url":"https://…/pronote/mobile.eleve.html"}'></textarea></p>
+      <p><textarea name="qr" id="qr" aria-label="Contenu du QR code" rows="3" style="width:100%" placeholder='{"avecPageConnexion":false,"jeton":"…","login":"…","url":"https://…/pronote/mobile.eleve.html"}'></textarea></p>
     </details>
     <p><label>Code à 4 chiffres choisi sur Pronote<br>
       <input name="pin" inputmode="numeric" pattern="\d{4}" maxlength="4" required size="6"></label></p>

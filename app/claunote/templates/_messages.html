@@ -8,7 +8,7 @@
   {% if m.passage %}{% set p = m.passage %}
   {% if p.texte|length > 320 %}<details class="passage-cite"><summary>{{ p.texte|replace('\n', ' ')|truncate(160) }} <u>tout voir</u></summary><blockquote>{{ p.texte|maths }}</blockquote></details>
   {% else %}<blockquote>{{ p.texte|maths }}</blockquote>{% endif %}
-  <a class="passage-source" href="/doc/{{ p.doc }}">{{ icone('trombone', 14) }} {{ p.titre }}</a>{% endif %}
+  {% if peut('bibliotheque') %}<a class="passage-source" href="/doc/{{ p.doc }}">{{ icone('trombone', 14) }} {{ p.titre }}</a>{% else %}<span class="passage-source">{{ icone('trombone', 14) }} {{ p.titre }}</span>{% endif %}{% endif %}
 </div>
 {% elif m.statut == 'en_attente' %}
 <div class="msg reponse attente" id="msg-{{ m.id }}" hx-get="/demander/message/{{ m.id }}" hx-trigger="every 2s" hx-swap="outerHTML">

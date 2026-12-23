@@ -8,17 +8,19 @@
   {% set j1 = suivants[0] if suivants else none %}
 
   {# Plus rien aujourd'hui : une seule ligne, tournée vers la suite #}
-  {% set fini = j1 and not (j0 and j0.creneaux[-1].fin > maintenant) %}
+  {# Le dernier commencé n'est pas toujours le dernier fini (deux cours à la même heure) : la fin la plus tardive compte #}
+  {% set fini = j1 and not (j0 and j0.creneaux|map(attribute='fin')|max > maintenant) %}
   <section class="carte edt-maintenant{{ ' entreprise' if j0 and j0.entreprise and not fini }}{{ ' fini' if fini }}" aria-label="Aujourd'hui">
     {% if fini %}
     {% elif j0 and j0.entreprise %}
-      {% set debut, fin = j0.creneaux[0].debut, j0.creneaux[-1].fin %}
+      {% set debut, fin = j0.creneaux[0].debut, j0.creneaux|map(attribute='fin')|max %}
       <div class="edt-gros">{{ icone('mallette', 26) }}
         <div><strong>{{ "Journée en entreprise terminée" if maintenant >= fin else "En entreprise aujourd'hui" }}</strong>
           <div class="doux">{{ debut.strftime('%H:%M') }} → {{ fin.strftime('%H:%M') }}</div></div></div>
     {% elif j0 %}
       {% set cours = j0.creneaux|rejectattr('dispense')|list %}
-      {% set en_cours = (cours|selectattr('maintenant')|list or [none])[0] %}
+      {# Deux à la fois : le dernier commencé, comme « Nouvelle note » (pages/notes.py) #}
+      {% set en_cours = (cours|selectattr('maintenant')|sort(attribute='debut', reverse=true)|list or [none])[0] %}
       {% set apres = cours|selectattr('debut', 'gt', maintenant)|list %}
       {% if en_cours %}
       <div class="edt-gros">{{ icone('cours', 26) }}

@@ -197,7 +197,7 @@
                           color: var(--doux); font-size: .9rem; white-space: nowrap; }
   .lier-cours > summary::-webkit-details-marker { display: none; }
   .lier-cours[open] > summary { border-style: solid; background: var(--fond-doux); }
-  .lier-cours .facultatif { opacity: .7; }
+  .lier-cours .facultatif { font-weight: 400; }
   .rattache .puce select[name=document_id] { max-width: min(60vw, 360px); text-overflow: ellipsis; }
   .lier-cours select { border: 1px solid var(--bord) !important; border-radius: 999px; background: var(--fond-doux) !important;
                        padding: 6px 10px !important; display: block; margin-top: 6px; width: min(100%, 420px); text-overflow: ellipsis; }
@@ -301,8 +301,8 @@
     .boite-titre { font-size: 1.45rem; }
     /* Téléphone : tous les outils visibles sur deux rangées (rien de caché derrière « Aperçu ») */
     .barre-outils { gap: 2px; flex-wrap: wrap; overflow: visible; justify-content: space-between; }
-    .barre-outils button { min-width: 0; flex: 1 0 34px; padding: 4px 2px; display: inline-grid; place-items: center; }
-    .barre-outils .sep { display: none; }
+    .barre-outils button { min-width: 0; min-height: 44px; flex: 1 0 34px; padding: 4px 2px; display: inline-grid; place-items: center; }
+    .barre-outils .sep { display: none; } .lier-cours > summary { padding-block: 11px; }
     .barre-outils .apercu-bouton { flex: 1 0 70px; padding: 4px 10px; margin-left: 0; }
     .rattache .puce { flex: 1 1 100%; }
     .texte-note { min-height: 50vh; font-size: 1.02rem; padding: 12px; }

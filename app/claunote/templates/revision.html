@@ -31,7 +31,7 @@
 {% if ajout_ia and rev.genre != 'oral' %}<p class="doux">Les passages marqués {{ HORS_COURS }} ou dans un encadré « Hors de tes cours » ne viennent pas de tes cours : l'IA les a ajoutés d'après le programme officiel. À vérifier avec ton prof en cas de doute.</p>{% endif %}
 {% if sans_texte %}<details class="carte"><summary>{{ icone('attention', 16) }} {{ sans_texte|length }} cours pas encore lu{{ 's' if sans_texte|length > 1 }} par l'IA : ignoré{{ 's' if sans_texte|length > 1 }} ici</summary>
   <p class="doux">Classé{{ 's' if sans_texte|length > 1 }} sans transcription (analyse en erreur ou classement à la main). Ouvre-le{{ 's' if sans_texte|length > 1 }} et relance l'analyse pour qu'il{{ 's' if sans_texte|length > 1 }} serve{{ 'nt' if sans_texte|length > 1 }} aux prochaines révisions.</p>
-  <ul>{% for d in sans_texte %}<li><a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a></li>{% endfor %}</ul>
+  <ul>{% for d in sans_texte %}<li>{% if peut('bibliotheque') %}<a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a>{% else %}{{ d.titre or d.nom }}{% endif %}</li>{% endfor %}</ul>
 </details>{% endif %}
 
 {% if rev.archive_le %}
@@ -123,7 +123,7 @@
     <details class="explication"><summary>Voir la réponse</summary>
       <p><strong>{{ 'ABCDEFGH'[q.reponse] }}. {{ q.choix[q.reponse]|maths }}</strong></p>
       <p>{{ q.explication|maths }}
-      {% if q.source in reperes %}<a href="{{ reperes[q.source]|lien_source }}">[{{ q.source }}]</a>
+      {% if q.source in reperes and reperes[q.source]|lien_source %}<a href="{{ reperes[q.source]|lien_source }}">[{{ q.source }}]</a>
       {% elif q.source in web %}<a class="web" href="{{ web[q.source].url }}" target="_blank" rel="noopener noreferrer">[{{ q.source }}]</a>
       {% elif q.source == 'IA' %}{{ HORS_COURS }}{% endif %}</p>
     </details>
@@ -176,7 +176,7 @@
 <details class="carte" id="carte-{{ k.id }}" hx-disable>
   <summary>{{ k.recto|maths }}</summary>
   <p>{{ k.verso|maths }}
-  {% if k.source in reperes %}<a href="{{ reperes[k.source]|lien_source }}">[{{ k.source }}]</a>
+  {% if k.source in reperes and reperes[k.source]|lien_source %}<a href="{{ reperes[k.source]|lien_source }}">[{{ k.source }}]</a>
   {% elif k.source in web %}<a class="web" href="{{ web[k.source].url }}" target="_blank" rel="noopener noreferrer">[{{ k.source }}]</a>
   {% elif k.source == 'IA' %}{{ HORS_COURS }}{% endif %}</p>
   {% with carte = k, retour = '/revision/' ~ rev.id ~ '#carte-' ~ k.id %}{% include "_carte_actions.html" %}{% endwith %}
@@ -262,7 +262,7 @@
 
 {% if sources or web %}
 <h2 id="sources">Sources</h2>
-{% macro ligne_source(repere, d) %}<li><span class="etiquette">{{ repere }}</span><div class="corps"><a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a> <span class="doux">{{ d.type }}{% if repere in ailleurs %} · autre matière : {{ d.matiere }}{% endif %}</span></div></li>{% endmacro %}
+{% macro ligne_source(repere, d) %}<li><span class="etiquette">{{ repere }}</span><div class="corps">{% if peut('bibliotheque') %}<a href="/doc/{{ d.id }}">{{ d.titre or d.nom }}</a>{% else %}{{ d.titre or d.nom }}{% endif %} <span class="doux">{{ d.type }}{% if repere in ailleurs %} · autre matière : {{ d.matiere }}{% endif %}</span></div></li>{% endmacro %}
 <ul class="carte lignes">
   {% for repere, d in cours[:12] %}{{ ligne_source(repere, d) }}{% endfor %}
   {% for repere, n in (notes_lues if peut('notes') else []) %}

@@ -88,7 +88,7 @@ def cartes(rendu, lien, maintenant: dt.datetime | None = None, nouvelles_max: in
             "recto": str(rendu(k["recto"])), "verso": str(rendu(k["verso"])),
             "echeance": echeance.astimezone(dt.timezone.utc).isoformat(), "nouvelle": k.get("vue_le") is None,
             "source": ({"repere": source, "url": lien(reperes[source]),
-                        "quoi": "la note" if int(reperes[source]) < 0 else "le cours"} if source in reperes else None),
+                        "quoi": "la note" if int(reperes[source]) < 0 else "le cours"} if source in reperes and lien(reperes[source]) else None),
             "apercu": {str(n): revision.delai(k, n, maintenant) for n in revision.NOTES}})
     return {"cartes": res, "notes": {str(n): l for n, l in revision.NOTES.items()},
             "nouvelles_max": nouvelles_max or 0,

@@ -2,7 +2,7 @@
 {% from "_icones.html" import icone %}
 {% block titre %}{{ n|titre_note }}{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/partages">Partagés</a> › {{ n.auteur }} › Notes{% if n.matiere %} › {{ n.matiere }}{% if n.niveau %} · {{ n.niveau }}{% endif %}{% endif %}</p>
+<p class="fil">{% if peut('bibliotheque') %}<a href="/partages">Partagés</a>{% else %}<a href="/notes">Notes</a>{% endif %} › {{ n.auteur }} › Notes{% if n.matiere %} › {{ n.matiere }}{% if n.niveau %} · {{ n.niveau }}{% endif %}{% endif %}</p>
 <h1>{{ n|titre_note }}</h1>
 <p class="doux">{{ icone('public', 14) }} Note partagée par <strong>{{ n.auteur }}</strong> · lecture seule · modifiée le {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m/%Y') }}
   {% if cours and peut('bibliotheque') %} · {{ icone('trombone', 14) }} <a href="/doc/{{ cours.id }}">{{ cours.titre or cours.nom }}</a>{% endif %}

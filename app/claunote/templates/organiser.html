@@ -57,9 +57,9 @@
   <ul class="carte lignes liste-docs">
     {% for d in docs %}
     <li>
-      <input type="checkbox" name="ids" value="{{ d.id }}" aria-label="Sélectionner {{ d.titre or d.nom }}">
+      <label class="cocher"><input type="checkbox" name="ids" value="{{ d.id }}" aria-label="Sélectionner {{ d.titre or d.nom }}"></label>
       <div class="corps">
-        <a href="/doc/{{ d.id }}" class="titre">{{ d.titre or d.nom }}</a>
+        {% if peut('bibliotheque') %}<a href="/doc/{{ d.id }}" class="titre">{{ d.titre or d.nom }}</a>{% else %}<span class="titre">{{ d.titre or d.nom }}</span>{% endif %}
         {% if d.statut != 'classe' %}<span class="pastille-etat etat-{{ d.statut }}">{{ statuts.get(d.statut, d.statut) }}</span>{% endif %}
         <div class="doux meta">
           {% if d.niveau or d.matiere or d.type %}{{ d.niveau or '?' }} · {{ d.matiere or '?' }} · {{ d.type or '?' }}{% else %}non classé{% endif %}
@@ -102,11 +102,13 @@
   button.lien { border: 0; background: none; padding: 0 0 0 8px; color: var(--accent-fonce); text-decoration: underline; text-underline-offset: 3px; min-height: 0; }
   .liste-docs > li { align-items: center; padding: 12px 0; }
   .liste-docs input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+  .liste-docs .cocher { display: grid; place-items: center; flex: none; width: 44px; height: 44px; margin: -6px -13px; cursor: pointer; }
   .liste-docs .titre { font-weight: 500; }
   .liste-docs .meta { margin-top: 2px; }
   .etat-erreur { background: var(--alerte); color: #fff; }
   .pagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
   @media (max-width: 760px) {
+    .par-page select, .tout-cocher { min-height: 44px; }
     .filtres { grid-template-columns: 1fr 1fr; }
     .filtres label.large, .boutons-filtres { grid-column: 1 / -1; }
     .boutons-filtres button, .boutons-filtres a { flex: 1; justify-content: center; }

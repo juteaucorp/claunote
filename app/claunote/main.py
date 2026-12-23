@@ -879,6 +879,8 @@ def avec_sources(rendu: str, reperes: dict, web: list[dict] | None = None) -> Ma
             return (f'<a class="web" href="{html.escape(url)}" target="_blank" rel="noopener noreferrer">'
                     f'[{m.group(1)}]</a>') if url else m.group(0)
         doc_id = reperes.get(m.group(1))
+        if doc_id and not _ouvrable(int(doc_id)):   # sans le droit « Cours » (ou « Notes ») : le repère, sans lien qui refuse
+            return m.group(0)
         if doc_id and int(doc_id) < 0:   # une note de l'élève (notes.comme_passage), pas un cours
             return f'<a href="/notes/{-int(doc_id)}" class="repere-note">[{m.group(1)}]</a>'
         return f'<a href="/doc/{doc_id}">[{m.group(1)}]</a>' if doc_id else m.group(0)
@@ -886,9 +888,16 @@ def avec_sources(rendu: str, reperes: dict, web: list[dict] | None = None) -> Ma
     return Markup(re.sub(r"\[IA\]", HORS_COURS, rendu))
 
 
+def _ouvrable(source_id: int) -> bool:
+    """Le compte connecté peut-il ouvrir cette source ? (cours, ou note si négatif)"""
+    return moi() is None or comptes.peut(moi(), "notes" if source_id < 0 else "bibliotheque")
+
+
 def lien_source(source_id) -> str:
-    """Lien d'un repère [Dn] : le cours, ou la note (identifiant négatif)."""
+    """Lien d'un repère [Dn] : le cours, ou la note (identifiant négatif) ; vide : il n'a pas le droit de l'ouvrir."""
     i = int(source_id)
+    if not _ouvrable(i):
+        return ""
     return f"/notes/{-i}" if i < 0 else f"/doc/{i}"
 
 
@@ -1188,6 +1197,7 @@ def _supprimer(doc_id: int) -> bool:
     if doc is None:
         return False
     db.mettre_a_la_corbeille([f for f in (doc["kdrive_id"], doc["kdrive_md_id"], doc.get("variante_kdrive_id")) if f])
+    db.depot_supprime(doc["kdrive_id"])   # jamais rangé (lecture impossible) : il serait revenu « en attente d'analyse »
     db.supprimer(doc_id)
     return True
 

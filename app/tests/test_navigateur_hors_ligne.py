@@ -215,3 +215,13 @@ def test_onglet_de_scolarite_sans_reseau(telephone, site):  # noqa: F811
     page.wait_for_load_state("networkidle")
     texte = _sans_reseau(contexte, site + "/agenda?vue=documents")
     assert "Pas de connexion" not in texte and "Scolarité" in texte and "Hors ligne · version de" in texte
+
+
+def test_cours_deja_ouvert_lisible_sans_reseau_quelle_que_soit_la_vue(telephone, site):  # noqa: F811
+    """Un cours gardé depuis « Original » (ou par « Corriger ») se relit par son adresse simple, et l'inverse."""
+    page, contexte = telephone
+    assert page.goto(site + "/doc/1?vue=original").status == 200
+    page.wait_for_load_state("networkidle")
+    for adresse in ("/doc/1", "/doc/1?vue=original", "/doc/1?reglages=1"):
+        texte = _sans_reseau(contexte, site + adresse)
+        assert "Pas de connexion" not in texte and "Hors ligne · version de" in texte, (adresse, texte[:300])

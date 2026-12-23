@@ -8,7 +8,7 @@
 {% set passages = suivi_oral.passages or [] %}
 {% set nb = oral.questions|length %}
 {% macro source(s) -%}
-  {%- if s in reperes %}<a href="{{ reperes[s]|lien_source }}">[{{ s }}]</a>
+  {%- if s in reperes and reperes[s]|lien_source %}<a href="{{ reperes[s]|lien_source }}">[{{ s }}]</a>
   {%- elif s in web %}<a class="web" href="{{ web[s].url }}" target="_blank" rel="noopener noreferrer">[{{ s }}]</a>
   {%- elif s == 'IA' %}{{ HORS_COURS }}{% endif %}
 {%- endmacro %}

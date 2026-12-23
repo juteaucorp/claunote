@@ -18,6 +18,7 @@
 
   const demander = (texte, o = {}) => new Promise((resoudre) => {
     if (ouverte) ouverte.close("non");
+    const depart = document.activeElement;
     const coupe = texte.indexOf("?");
     const titre = coupe > 0 ? texte.slice(0, coupe + 1) : texte;
     const detail = coupe > 0 ? texte.slice(coupe + 1).trim() : "";
@@ -53,6 +54,12 @@
     d.addEventListener("close", () => {
       ouverte = null;
       resoudre(d.returnValue === "oui");
+      // Refusé depuis un menu ••• (il se referme, son bouton va être caché) : le focus revient au bouton du menu
+      const menu = d.returnValue !== "oui" && depart && depart.closest && depart.closest("details[data-menu]");
+      if (menu) setTimeout(() => {
+        const a = document.activeElement;
+        if (a === document.body || menu.contains(a) || d.contains(a)) menu.querySelector("summary").focus();
+      });
       d.classList.add("sortie");
       setTimeout(() => d.remove(), 200);
     });

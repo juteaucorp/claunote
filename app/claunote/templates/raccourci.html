@@ -2,9 +2,7 @@
 {% from "_icones.html" import icone %}
 {% block titre %}Scanner avec Apple{% endblock %}
 {% block contenu %}
-{% from "_onglets.html" import onglets %}
-{{ onglets('ajouter', 'deposer') }}
-<p class="fil"><a href="/deposer">Ajouter</a> › Scanner avec Apple</p>
+<p class="fil"><a href="/reglages">Réglages</a> › <a href="/reglages/telephone">Téléphone</a> › Scanner avec Apple</p>
 <h1>Scanner avec Apple</h1>
 <p class="doux">Le scanner de documents de l'iPhone (recadrage auto, plusieurs pages, PDF net) n'est pas ouvert par une
 appli web : il est dans <strong>Notes</strong> et <strong>Fichiers</strong>. Le scan arrive ensuite dans Claunote en
@@ -140,7 +138,7 @@ deux touches, par le raccourci <strong>« {{ nom }} »</strong> de la feuille de
   .schema { display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: center; }
   .schema span { flex: 1; padding: 8px 4px; border-radius: 12px; background: var(--fond-doux); line-height: 1.3; }
   .schema small { color: var(--doux); }
-  .schema b { color: var(--accent); }
+  .schema b { color: var(--accent-fonce); }
   .boutons { display: flex; flex-wrap: wrap; gap: 8px; }
   .etapes { padding-left: 20px; }
   .etapes li { margin: 8px 0; }

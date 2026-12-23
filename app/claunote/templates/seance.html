@@ -52,7 +52,7 @@
     <div class="explication-seance" role="status">
       <strong class="{{ 'juste' if correction.juste else 'faux' }}">{{ icone('check' if correction.juste else 'relancer', 18) }} {{ 'Bonne réponse' if correction.juste else 'Raté : la bonne réponse est ' ~ 'ABCDEFGH'[q.reponse] }}</strong>
       <p>{{ q.explication|maths }}
-      {% if q.source in reperes %}<a href="{{ reperes[q.source]|lien_source }}">[{{ q.source }}]</a>
+      {% if q.source in reperes and reperes[q.source]|lien_source %}<a href="{{ reperes[q.source]|lien_source }}">[{{ q.source }}]</a>
       {% elif q.source in web %}<a class="web" href="{{ web[q.source].url }}" target="_blank" rel="noopener noreferrer">[{{ q.source }}]</a>
       {% elif q.source == 'IA' %}{{ HORS_COURS }}{% endif %}</p>
     </div>

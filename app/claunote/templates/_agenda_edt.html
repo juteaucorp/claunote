@@ -11,23 +11,23 @@
   {% set aujourdhui = maintenant.date() %}
 
   <h2 id="emploi-du-temps" >Emploi du temps</h2>
-  <div class="edt-jours" role="tablist">
+  <div class="edt-jours" role="tablist" aria-label="Jour">
     {% for j in edt_jours %}
     {% if not loop.first and j.date.isocalendar()[1] != loop.previtem.date.isocalendar()[1] %}<span class="edt-semaine" aria-hidden="true"></span>{% endif %}
     <button type="button" role="tab" class="edt-onglet{{ ' entreprise' if j.entreprise }}" data-jour="{{ j.date.isoformat() }}"
-      aria-selected="{{ 'true' if j.date == edt_ouvert else 'false' }}"{% if j.entreprise %} aria-label="{{ JOURS[j.date.weekday()] }} {{ j.date.day }}, en entreprise"{% endif %}>
+      aria-selected="{{ 'true' if j.date == edt_ouvert else 'false' }}" id="onglet-{{ j.date.isoformat() }}" aria-controls="jour-{{ j.date.isoformat() }}" tabindex="{{ 0 if j.date == edt_ouvert else -1 }}"{% if j.entreprise %} aria-label="{{ JOURS[j.date.weekday()] }} {{ j.date.day }}, en entreprise"{% endif %}>
       <span>{{ "Auj." if j.date == aujourdhui else JOURS[j.date.weekday()] }}</span><strong>{{ j.date.day }}</strong>
       <i class="edt-marque">{% if j.entreprise %}{{ icone('mallette', 14) }}{% endif %}</i>
     </button>
     {% endfor %}
   </div>
   {% for j in edt_jours %}
-  <div class="carte edt-jour" data-jour="{{ j.date.isoformat() }}" {{ 'hidden' if j.date != edt_ouvert }}>
+  <div class="carte edt-jour" role="tabpanel" id="jour-{{ j.date.isoformat() }}" aria-labelledby="onglet-{{ j.date.isoformat() }}" data-jour="{{ j.date.isoformat() }}" {{ 'hidden' if j.date != edt_ouvert }}>
     <div class="doux edt-titre">{{ JOURS_LONGS[j.date.weekday()]|capitalize }} {{ j.date.day }} {{ MOIS[j.date.month - 1] }}</div>
     {% if j.entreprise %}
     {% set matieres_disp = j.creneaux|map(attribute='matiere')|select|map('matiere')|unique|list %}
     <div class="edt-bloc-entreprise">{{ icone('mallette', 22) }}
-      <div><strong>En entreprise</strong> <span class="edt-heures">{{ j.creneaux[0].debut.strftime('%H:%M') }} → {{ j.creneaux[-1].fin.strftime('%H:%M') }}</span>
+      <div><strong>En entreprise</strong> <span class="edt-heures">{{ j.creneaux[0].debut.strftime('%H:%M') }} → {{ (j.creneaux|map(attribute='fin')|max).strftime('%H:%M') }}</span>
         <div class="doux">Dispensé de cours{% if matieres_disp %} : {{ matieres_disp|join(', ') }}{% endif %}</div></div></div>
     {% else %}
     <ul class="lignes">

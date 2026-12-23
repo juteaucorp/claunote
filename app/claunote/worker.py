@@ -1094,6 +1094,7 @@ def orphelins(kd: KDrive, dans_inbox: list[int]):
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 db.supprimer(doc["id"])
+                db.depot_supprime(doc["kdrive_id"])
                 log(f"document oublié : {doc['nom']} n'existe plus dans kDrive")
             continue
         yield doc, fichier_de(doc, info)

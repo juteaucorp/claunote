@@ -54,6 +54,7 @@
   {# ── Cartes : profondeur douce, liseré de lumière en haut ── #}
   .carte { box-shadow: var(--ombre); }
   .carte.accent { box-shadow: none; }
+  .carte.accent code { color: var(--texte); }
   .feuille-haut { box-shadow: var(--elev-3); border-color: var(--bord); }
   @media (hover: hover) { a.carte:hover, .grille > a:hover { box-shadow: var(--elev-2); border-color: var(--bord-fort); } }
   {# Toucher (téléphone) : une carte cliquable s'enfonce un peu, comme un bouton d'iOS #}
@@ -142,6 +143,20 @@
   @media (prefers-reduced-motion: reduce) {
     nav.onglets svg { transition: none; }
     a.carte:active, .grille > a:active, .lignes > li > a:active { transform: none; }
+  }
+
+  {# ── L'en-tête reste collé en haut : une ancre (/agenda#ical, « Corriger ») ou un élément atteint au clavier arrive dessous, pas derrière ── #}
+  :where(main) :where([id], a, button, summary, input, select) { scroll-margin-top: calc(var(--haut-entete, 64px) + 12px); }
+
+  {# ── Au doigt : 44 px à toucher partout, sans changer le dessin (la zone déborde, invisible, autour du lien) ── #}
+  @media (max-width: 760px), (pointer: coarse) {
+    .marque { min-height: 44px; }
+    :is(.fil, .lien-archives, .titre-rubrique, .puces, .vues-notes, .resultat, .pastilles, .sommaire, .choix-systeme, .lignes .corps, .lignes .corps > strong, p.mini, p.retour) > :is(a, button),
+    .ajout-matiere, .poignee, main .bouton-icone, .zone-44 { position: relative; }
+    :is(.fil, .lien-archives, .titre-rubrique, .puces, .vues-notes, .resultat, .pastilles, .sommaire, .choix-systeme, .lignes .corps, .lignes .corps > strong, p.mini, p.retour) > :is(a, button)::after,
+    :is(.ajout-matiere, .poignee, main .bouton-icone, .zone-44)::after { content: ""; position: absolute; left: 50%; top: 50%; width: 100%; min-width: 44px; height: 100%; min-height: 44px; transform: translate(-50%, -50%); }
+    main summary:not(.bouton, .bouton-icone) { min-height: 44px; box-sizing: border-box; }
+    main details > summary:not([class]) { padding-block: 9px; }
   }
 
   {# Feuille de confirmation (static/controle.js) : en bas comme sur iPhone, au centre sur ordinateur #}
