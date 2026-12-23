@@ -364,6 +364,14 @@ test("pageLisible : version affichée autrement, page sans Start", () => {
   assert.equal(pageLisible(START), null);
 });
 
+test("pageLisible : une page faite exprès ne fige pas le service", () => {
+  const debut = performance.now();
+  assert.equal(pageLisible(`Start PRONOTE${"\u00A0".repeat(50_000)}`), null);
+  assert.equal(pageLisible("Start({".repeat(5_000)), null);
+  assert.ok(performance.now() - debut < 1000);
+  assert.match(pageLisible("Start PRONOTE\u00A0&nbsp; – \u00A02026.2.7"), />PRONOTE 2026\.2\.7</u);
+});
+
 test("fetcher : page non reconnue avec l'UA de l'appli → nouvel essai en navigateur de bureau, gardé ensuite", async () => {
   const vus = [];
   const faux = async (url, opts) => {

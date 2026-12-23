@@ -19,7 +19,7 @@ MOTIF = re.compile(
     r"|\$\$(?P<bloc>.+?)\$\$|\\\[(?P<bloc2>.+?)\\\]|\\\((?P<ligne2>.+?)\\\)"
     r"|(?<![\\$])\$(?P<ligne>(?=\S)[^$\n]+?(?<=\S))\$(?![\w$])", re.S)
 JETON = "MATHJETON{}FIN"
-RE_JETON = re.compile(r"MATHJETON(\d+)FIN")
+RE_JETON = re.compile(r"MATHJETON(\d{1,6})FIN")
 # « \\[ » et « \\( » jamais refermés : MOTIF relisait tout le reste du texte pour chacun (16 000 caractères : 1 s, site figé)
 SANS_FIN = (("\\[", "\\]", "\ufdda"), ("\\(", "\\)", "\ufddb"))   # caractères jamais dans un texte
 
@@ -82,7 +82,7 @@ def en_ligne(texte: str | None) -> Markup:
 def en_ligne_texte(texte: str | None) -> str:
     """Même chose pour le PDF : formules en texte lisible, le reste échappé par le gabarit."""
     proteges, formules = proteger(texte or "")
-    return RE_JETON.sub(lambda m: en_texte(formules[int(m.group(1))][0]), proteges)
+    return RE_JETON.sub(lambda m: en_texte(formules[int(m.group(1))][0]) if int(m.group(1)) < len(formules) else m.group(0), proteges)
 
 
 # --- LaTeX → texte lisible (PDF) --------------------------------------------------------
@@ -155,7 +155,7 @@ def _brut(latex: str) -> str:
     t = re.sub(r"\\\\(?=[A-Za-z])", r"\\", latex.strip())
     t = t.replace("\\{", "\x01").replace("\\}", "\x02")   # accolades écrites, pas des groupes
     t = re.sub(r"\\begin\s*\{[^}]*\}(?:\s*\{[clr|]*\})?|\\end\s*\{[^}]*\}", " ", t)   # cases, array, aligned…
-    t = re.sub(r"\s*\\\\\s*", " ; ", t)
+    t = re.sub(r"(?:(?<!\s)\s+)?\\\\\s*", " ; ", t)   # (?<!\s) : 50 000 espaces d'affilée prenaient 3 s
     t = re.sub(r"(?<!\\)&", " ", t)
     t = re.sub(r"\\(?:left|right|big|Big|bigg|Bigg)[lr]?\b\s*([.]?)", "", t)
     t = re.sub(r"\\(?:phantom|hphantom|vphantom|hspace|vspace|label|tag)\*?\s*" + GROUPE, "", t)

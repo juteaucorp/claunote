@@ -274,5 +274,6 @@ def test_premiere_visite_puis_sans_reseau_page_mise_en_forme(site, navigateur): 
         contexte.set_offline(True)
         page.goto(site + chemin)
         assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()"), chemin
+        page.goto("about:blank")   # la page hors ligne se recharge au retour du réseau : elle couperait la visite suivante
         contexte.set_offline(False)
     contexte.close()

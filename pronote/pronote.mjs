@@ -15,7 +15,8 @@ const MAX_REDIRECTIONS = 5;
 const UA_BUREAU = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0";
 const MARQUE_VERSION = />PRONOTE \d+\.\d+\.\d+/u; // ce que Pawnote cherche dans la page
 const AUTRES_VERSIONS = [
-  /PRONOTE(?:\s|&nbsp;|\u00A0)*(?:-|–)?(?:\s|&nbsp;|\u00A0)*(\d{4}\.\d+\.\d+)/u,
+  // \s contient déjà l'espace insécable : le citer une 2e fois doublait le temps à chaque espace (32 espaces : 23 s, service figé)
+  /PRONOTE(?:\s|&nbsp;)*(?:[-–](?:\s|&nbsp;)*)?(\d{4}\.\d+\.\d+)/u,
   /["']?version["']?\s*[:=]\s*["']?(\d{4}\.\d+\.\d+)/iu,
   /\b(20\d{2}\.\d{1,2}\.\d{1,3})\b/u,
 ];
@@ -23,8 +24,8 @@ const AUTRES_VERSIONS = [
 const titre = (html) =>
   (html.match(/<title[^>]*>([^<]*)<\/title>/iu)?.[1] ?? "").replace(/\s+/gu, " ").trim();
 
-const apercu = (html) =>
-  html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/giu, " ").replace(/<[^>]+>/gu, " ")
+const apercu = (html) =>   // le début suffit : sur une page faite exprès, le tout prendrait des secondes
+  html.slice(0, 50_000).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/giu, " ").replace(/<[^<>]+>/gu, " ")
     .replace(/\s+/gu, " ").trim().slice(0, 300);
 
 /**
