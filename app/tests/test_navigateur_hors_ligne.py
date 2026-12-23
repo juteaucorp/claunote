@@ -34,8 +34,8 @@ def telephone(site, navigateur, monkeypatch):  # noqa: F811
     contexte = navigateur.new_context(**IPHONE)
     page, erreurs = _connecter(contexte, site)
     page.evaluate("navigator.serviceWorker.ready.then(() => 1)")
+    page.goto(site + "/reglages")   # chargée après l'activation : contrôlée à coup sûr (la première page peut la manquer de peu)
     _attendre(page, "!!navigator.serviceWorker.controller")
-    page.goto(site + "/reglages")
     _attendre_paquet(page)
     yield page, contexte
     assert not erreurs, "\n".join(erreurs)

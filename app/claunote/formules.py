@@ -20,6 +20,8 @@ MOTIF = re.compile(
     r"|(?<![\\$])\$(?P<ligne>(?=\S)[^$\n]+?(?<=\S))\$(?![\w$])", re.S)
 JETON = "MATHJETON{}FIN"
 RE_JETON = re.compile(r"MATHJETON(\d+)FIN")
+# « \\[ » et « \\( » jamais refermés : MOTIF relisait tout le reste du texte pour chacun (16 000 caractères : 1 s, site figé)
+SANS_FIN = (("\\[", "\\]", "\ufdda"), ("\\(", "\\)", "\ufddb"))   # caractères jamais dans un texte
 
 
 def proteger(texte: str) -> tuple[str, list[tuple[str, bool]]]:
@@ -30,8 +32,17 @@ def proteger(texte: str) -> tuple[str, list[tuple[str, bool]]]:
     if "$" not in texte and "\\" not in texte:   # ni formule ni commande LaTeX (presque tous les textes) : rien à chercher
         return texte, []
     formules: list[tuple[str, bool]] = []
+    for ouvre, ferme, marque in SANS_FIN:
+        fin = max(texte.rfind(ferme), 0)
+        texte = texte[:fin] + texte[fin:].replace(ouvre, marque)
+
+    def rendre(t: str) -> str:
+        for ouvre, _, marque in SANS_FIN:
+            t = t.replace(marque, ouvre)
+        return t
 
     def ajouter(latex: str, bloc: bool) -> str:
+        latex = rendre(latex)
         formules.append((re.sub(r"\\\\(?=[A-Za-z])", r"\\", latex.strip()), bloc))
         return JETON.format(len(formules) - 1)
 
@@ -43,7 +54,7 @@ def proteger(texte: str) -> tuple[str, list[tuple[str, bool]]]:
 
     def nue(m):
         return m.group(0) if m.group("code") else ajouter(m.group("nue"), False)
-    return MOTIF_NU.sub(nue, MOTIF.sub(jeton, texte)), formules
+    return MOTIF_NU.sub(nue, rendre(MOTIF.sub(jeton, texte))), formules
 
 
 def en_html(latex: str, bloc: bool) -> str:

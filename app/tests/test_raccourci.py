@@ -108,7 +108,8 @@ def test_nom_du_scan():
 
 
 def test_paysage_bloque_sur_telephone_seulement(client):  # noqa: F811
-    page = client.get("/deposer").text
+    from tests.conftest import avec_style
+    page = avec_style(client, "/deposer")
     assert "Tourne ton téléphone" in page
     assert "(orientation: landscape) and (pointer: coarse) and (max-height: 500px)" in page
 
