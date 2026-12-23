@@ -225,3 +225,54 @@ def test_cours_deja_ouvert_lisible_sans_reseau_quelle_que_soit_la_vue(telephone,
     for adresse in ("/doc/1", "/doc/1?vue=original", "/doc/1?reglages=1"):
         texte = _sans_reseau(contexte, site + adresse)
         assert "Pas de connexion" not in texte and "Hors ligne · version de" in texte, (adresse, texte[:300])
+
+
+def _style_garde(page):
+    return page.evaluate("""async () => (await (await caches.open('claunote-v13')).keys())
+                              .map((r) => r.url).filter((u) => u.includes('/static/style-')).map((u) => u.split('v=')[1])""")
+
+
+def test_style_apres_une_mise_a_jour_puis_un_retour_arriere(telephone, monkeypatch):
+    """Une page restée ouverte pendant la mise à jour redemande son ancien style et reçoit le nouveau : gardé à cette
+    adresse, il serait revenu, pour de bon, après un retour arrière. Et une fiche téléchargée avant la mise à jour garde
+    un style sans réseau."""
+    page, contexte = telephone
+    _synchroniser(page)
+    texte, avant = main._style("claunote")
+    assert _style_garde(page) == [avant]
+    monkeypatch.setitem(main._STYLES, "claunote", (texte + "\n/* neuf */ :root { --neuf: 1; }", "neuf000000"))
+    page.goto(page.url)   # la nouvelle version remplace l'ancienne sur l'appareil
+    _attendre(page, "getComputedStyle(document.documentElement).getPropertyValue('--neuf').trim() === '1'")
+    _attendre(page, """async () => (await (await caches.open('claunote-v13')).keys())
+        .filter((r) => r.url.includes('/static/style-')).every((r) => r.url.endsWith('neuf000000'))""")
+    contexte.set_offline(True)
+    page.goto(page.url.split("/reglages")[0] + "/revision/9")   # gardée avant la mise à jour, avec l'ancienne adresse
+    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")
+    contexte.set_offline(False)
+    page.wait_for_timeout(1000)   # la page se recharge d'elle-même au retour du réseau
+    page.goto(page.url.split("/revision")[0] + "/reglages")
+    contexte.new_cdp_session(page).send("Network.clearBrowserCache")   # sinon le navigateur ressort le vrai fichier d'avant
+    page.evaluate(f"fetch('/static/style-claunote.css?v={avant}').then((r) => r.text())")
+    page.wait_for_timeout(300)
+    assert _style_garde(page) == ["neuf000000"]
+    monkeypatch.setitem(main._STYLES, "claunote", (texte, avant))
+    page.reload()
+    assert not page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--neuf').trim()")
+
+
+def test_premiere_visite_puis_sans_reseau_page_mise_en_forme(site, navigateur):  # noqa: F811
+    """La toute première page est chargée avant le service worker : son style doit quand même être sur l'appareil, pour
+    chaque thème."""
+    contexte = navigateur.new_context(**IPHONE)
+    page, erreurs = _connecter(contexte, site)
+    _attendre(page, "!!navigator.serviceWorker.controller")
+    for chemin in ("/notes", "/actualites", "/n-existe-pas-hors-ligne"):
+        if "existe" not in chemin:
+            page.goto(site + chemin)
+            _attendre(page, f"""async () => !!(await (await caches.open('claunote-pages')).match('{chemin}'))""")
+            _attendre(page, """async () => (await (await caches.open('claunote-v13')).keys()).some((r) => r.url.includes('/static/style-'))""")
+        contexte.set_offline(True)
+        page.goto(site + chemin)
+        assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()"), chemin
+        contexte.set_offline(False)
+    contexte.close()
