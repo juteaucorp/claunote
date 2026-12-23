@@ -45,6 +45,23 @@ def test_style_lisible_sans_compte(anonyme):
     assert anonyme.get("/static/style-claunote.css", follow_redirects=False).status_code == 200
 
 
+def test_style_garde_seulement_a_l_adresse_de_sa_version(client):
+    """Une page ouverte avant une mise à jour demande sa version d'avant et reçoit la nouvelle : gardée un an à cette
+    adresse (navigateur, Cloudflare), elle serait ressortie au retour arrière de la mise à jour."""
+    for chemin in ("style-claunote.css", "site.js", "vendor/idiomorph.min.js"):
+        bonne = main._version_statique(chemin)
+        assert "immutable" in client.get(f"/static/{chemin}?v={bonne}").headers["cache-control"]
+        assert client.get(f"/static/{chemin}?v=0123456789").headers["cache-control"] == "no-store"
+        assert client.get(f"/static/{chemin}").headers["cache-control"] == "public, max-age=3600"
+    # Un refus (pays, adresse bannie) ou une absence n'est jamais gardé à la place du style
+    assert client.get("/static/style-inconnu.css?v=1").headers["cache-control"] == "no-store"
+    refus = client.get("/static/style-claunote.css?v=1", headers={"cf-connecting-ip": "203.0.113.9", "cf-ipcountry": "RU"})
+    assert refus.status_code == 403 and refus.headers["cache-control"] == "no-store"
+    # Un fichier relu et inchangé (304) reste gardé
+    un = client.get("/static/site.js")
+    assert "no-store" not in client.get("/static/site.js", headers={"if-none-match": un.headers["etag"]}).headers.get("cache-control", "")
+
+
 # --- Mémoire d'une requête (db.memoire_requete) ------------------------------------------------------------------
 
 @pytest.fixture

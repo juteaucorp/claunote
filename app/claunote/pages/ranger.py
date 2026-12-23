@@ -123,7 +123,7 @@ def action_de_masse(ids: list[int] = Form([]), action: str = Form(...), nouveau_
                     nouvelle_matiere: str = Form(""), nouveau_type: str = Form(""), requete: str = Form(""),
                     tous: str = Form("")):
     """`tous` : l'action porte sur tous les résultats du filtre, pas seulement la page affichée."""
-    valeur = {"niveau": nouveau_niveau, "matiere": nouvelle_matiere, "type": nouveau_type}.get(action, "").strip()
+    valeur = {"niveau": nouveau_niveau, "matiere": nouvelle_matiere, "type": nouveau_type}.get(action, "").strip()[:120]
     if action not in ACTIONS:
         raise HTTPException(400, "action inconnue")
     if (action == "niveau" and valeur not in NIVEAUX) or (action == "type" and valeur not in TYPES) \

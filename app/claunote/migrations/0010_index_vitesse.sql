@@ -2,7 +2,12 @@
 -- 5 000 évènements. Rien que des ajouts ; chaque index est rejouable.
 
 -- Compteurs du menu, matières et années des cours : lus dans l'index, sans ouvrir chaque document (ses textes)
-CREATE INDEX IF NOT EXISTS documents_apercu ON documents (statut, niveau, matiere) INCLUDE (type, compte_id, public, relire);
+-- (un nom de matière démesuré, trop long pour un index, ne doit pas empêcher le site de démarrer : on s'en passe alors)
+DO $$ BEGIN
+    CREATE INDEX IF NOT EXISTS documents_apercu ON documents (statut, niveau, matiere) INCLUDE (type, compte_id, public, relire);
+EXCEPTION WHEN program_limit_exceeded THEN
+    RAISE WARNING 'index documents_apercu non créé : %', SQLERRM;
+END $$;
 
 -- Progression, nouvelles flashcards du jour, points faibles ; effacer un paquet ne relit plus tout l'historique
 CREATE INDEX IF NOT EXISTS revues_cartes_carte ON revues_cartes (carte_id, le);

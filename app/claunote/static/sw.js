@@ -55,10 +55,14 @@ async function garderFichiers(texte) {
     try {
       if (await cache.match(a)) return;
       const rep = await fetch(a);
-      if (rep.ok) await rangerFichier(cache, new Request(new URL(a, self.location.origin)), rep);
+      if (rep.ok && aGarder(rep)) await rangerFichier(cache, new Request(new URL(a, self.location.origin)), rep);
     } catch (_) {}   // le réseau est parti : la prochaine page le reprendra
   }));
 }
+
+// « immutable » : le site dit que c'est bien le fichier de cette version. Une vieille page qui demande sa version d'avant
+// reçoit la nouvelle : gardée à cette adresse, elle reviendrait au retour arrière d'une mise à jour
+const aGarder = (rep) => (rep.headers.get("Cache-Control") || "").includes("immutable");
 
 // Les versions d'avant du même fichier partent : sans ça, chaque mise à jour ajoutait ses scripts au cache
 // de l'iPhone (jamais vidé, VERSION ne change pas à chaque mise à jour)
@@ -210,7 +214,7 @@ self.addEventListener("fetch", (e) => {
     // le hors ligne et les pages suivantes
     e.respondWith(caches.match(req).then((r) => r || fetch(req).then((rep) => {
       // KaTeX (formules) : sans version, mais ne change jamais ; gardé pour les fiches relues sans réseau
-      if (rep.ok && (url.searchParams.has("v") || url.pathname.startsWith("/static/vendor/"))) {
+      if (rep.ok && (aGarder(rep) || url.pathname.startsWith("/static/vendor/"))) {
         const copie = rep.clone();
         caches.open(VERSION).then((c) => rangerFichier(c, req, copie)).catch(() => {});
       }

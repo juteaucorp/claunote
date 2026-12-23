@@ -256,7 +256,7 @@ def classer(doc_id: int, niveau: str = Form(...), matiere: str = Form(...), type
     doc = db.document(doc_id)
     if doc is None or niveau not in NIVEAUX or type not in TYPES or not matiere.strip():
         raise HTTPException(400, "classement invalide")
-    db.maj(doc_id, statut="classe", niveau=niveau, matiere=matiere.strip(), type=type, confiance=1.0, note=None,
+    db.maj(doc_id, statut="classe", niveau=niveau, matiere=matiere.strip()[:120], type=type, confiance=1.0, note=None,
            erreur=None, relire=False, a_ranger=True)
     db.demander_scan()  # réveille le worker : il déplace les fichiers dans kDrive
     return RedirectResponse(_suite_sure(retour), status_code=303)

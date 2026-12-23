@@ -333,7 +333,7 @@ def parse_reponse(texte: str) -> Analyse:
         transcription=str(d.get("transcription") or "") if transcription is None else transcription,
         titre=d.get("titre") or None,
         niveau=niveau,
-        matiere=(d.get("matiere") or "").strip() or None,
+        matiere=(d.get("matiere") or "").strip()[:120] or None,
         type=type_,
         chapitre=d.get("chapitre") or None,
         date=_date(d.get("date")),
@@ -1055,5 +1055,5 @@ def interpreter_arborescence(dossiers: dict[str, int], matieres: list[str],
     for chemin, v in (d.get("dossiers") or {}).items():
         if chemin in dossiers and isinstance(v, dict):
             compris[chemin] = {"niveau": _choix(v.get("niveau"), NIVEAUX), "type": _choix(v.get("type"), TYPES),
-                               "matiere": (v.get("matiere") or "").strip() or None if isinstance(v.get("matiere"), str) else None}
+                               "matiere": (v.get("matiere") or "").strip()[:120] or None if isinstance(v.get("matiere"), str) else None}
     return str(d.get("resume") or ""), compris

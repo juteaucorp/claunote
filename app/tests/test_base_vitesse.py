@@ -20,7 +20,7 @@ def _une_a_une(k: int, nouvelles: int | None) -> dict:
 
 
 def _semer_des_ecarts():
-    """De quoi rendre chaque compteur différent d'un compte à l'autre, et non nul."""
+    """De quoi rendre chaque compteur différent d'un compte à l'autre, et non nul (la démonstration a déjà des alertes)."""
     with db.connect() as c:
         c.execute("UPDATE documents SET statut = 'a_verifier' WHERE id IN (SELECT id FROM documents WHERE compte_id = 1 ORDER BY id LIMIT 3)")
         c.execute("UPDATE documents SET statut = 'erreur' WHERE id IN (SELECT id FROM documents WHERE compte_id = 2 ORDER BY id LIMIT 1)")
@@ -36,6 +36,10 @@ def _semer_des_ecarts():
 @pytest.mark.parametrize("tout_voir", [False, True])
 def test_pastilles_ensemble_comme_une_a_une(demo, nouvelles, tout_voir):  # noqa: F811
     _semer_des_ecarts()
+    with db.connect() as c:
+        alertes = c.execute("SELECT count(*) AS n FROM articles WHERE compte_id = 1 AND alerte AND NOT alerte_vue AND NOT lu "
+                            "AND publie_le > now() - interval '48 hours'").fetchone()["n"]
+    assert alertes >= 2
     vues = []
     for k in demo.values():
         with db.pour_compte(k, tout_voir):
@@ -52,7 +56,7 @@ def test_pastilles_ensemble_comme_une_a_une(demo, nouvelles, tout_voir):  # noqa
                     db.precharger_pastilles(k, nouvelles, True, None)
                     assert _une_a_une(k, nouvelles) == attendu
     assert vues[0]["verifier"] >= 3 and vues[1]["verifier"] not in (0, vues[0]["verifier"]) and vues[0]["generations"]["actives"]
-    assert len(vues[0]["alertes"]) == (0 if tout_voir else 2) and vues[0]["demandes"] and vues[0]["securite"]
+    assert len(vues[0]["alertes"]) == (0 if tout_voir else alertes) and vues[0]["demandes"] and vues[0]["securite"]
 
 
 def test_invite_ne_lit_pas_les_compteurs_de_l_admin(demo):  # noqa: F811
@@ -153,3 +157,25 @@ def test_evenements_a_la_meme_heure_toujours_dans_le_meme_ordre(demo):  # noqa: 
         with db.connect() as c:
             c.execute("RESET enable_seqscan")
     assert evs and evs == autre
+
+
+def test_nom_de_matiere_demesure(demo):  # noqa: F811
+    """L'index des cours (0010) refuse un nom de plusieurs Ko : le classement à la main le coupe au lieu d'échouer, et une
+    base qui en contiendrait déjà un démarre quand même, sans cet index."""
+    import random
+    long = "".join(random.Random(1).choices("abcdefghijklmnopqrstuvwxyz0123456789", k=6000))
+    with db.connect() as b:
+        d = b.execute("SELECT id, niveau, type FROM documents WHERE compte_id = 1 AND statut = 'classe' ORDER BY id LIMIT 1").fetchone()
+        b.execute("UPDATE documents SET tags_le = now() WHERE id = %s", (d["id"],))   # hors de l'index des cours sans tags
+    with parcours.client("admin") as c:
+        r = c.post(f"/doc/{d['id']}/classer", data={"niveau": d["niveau"], "matiere": long, "type": d["type"]},
+                   headers={"origin": "http://localhost"})
+        assert r.status_code == 303
+    assert db.document(d["id"])["matiere"] == long[:120]
+    with db.sans_compte(), db.connect() as b:
+        b.execute("DROP INDEX documents_apercu")
+        b.execute("UPDATE documents SET matiere = %s WHERE id = %s", (long, d["id"]))
+        b.execute("DELETE FROM schema_migrations WHERE version = 10")
+        assert db.init() == ["0010_index_vitesse.sql"]
+        assert not b.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'documents_apercu'").fetchone()
+        assert b.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'revues_cartes_carte'").fetchone()

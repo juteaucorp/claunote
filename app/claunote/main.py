@@ -478,9 +478,14 @@ async def en_tetes_securite(request: Request, call_next):
     if request.url.path.startswith("/static/") and r.status_code == 200:
         # Fichiers fixes : sans durée, le navigateur redemandait chaque script à chaque page (un aller-retour de plus
         # par fichier, sensible par Internet). Adresse versionnée par statique() (?v=empreinte) : gardée un an, la
-        # prochaine version a une autre adresse ; les autres (logo, icônes) : une heure.
-        r.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if request.query_params.get("v")
-                                      else "public, max-age=3600")
+        # prochaine version a une autre adresse ; les autres (logo, icônes) : une heure. Une version qui n'est pas celle
+        # servie (page ouverte avant une mise à jour) n'est pas gardée : au retour arrière, cette adresse redevient la
+        # bonne, et le navigateur ou Cloudflare y auraient gardé un an le fichier de l'autre version.
+        v = request.query_params.get("v")
+        r.headers["Cache-Control"] = ("public, max-age=3600" if not v else "public, max-age=31536000, immutable"
+                                      if v == _version_statique(request.url.path[8:]) else "no-store")
+    elif request.url.path.startswith("/static/") and r.status_code >= 400:
+        r.headers["Cache-Control"] = "no-store"   # refus ou absence : jamais gardé à la place du style de toutes les pages
     if appareils.par_tunnel(request.headers):   # nom de domaine Cloudflare : HTTPS obligatoire pendant 1 an
         r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return r
@@ -727,6 +732,15 @@ def statique(chemin: str) -> str:
 
 
 templates.env.globals["statique"] = statique
+
+
+def _version_statique(chemin: str) -> str | None:
+    """Version servie à cette adresse (/static/<chemin>), ou None."""
+    if m := re.fullmatch(r"style-([a-z]+)\.css", chemin):
+        return _style(m[1])[1] if m[1] in VARIANTES_STYLE else None
+    if ".." in chemin or "//" in chemin or "/./" in chemin:   # autre écriture d'un même fichier : rien à retenir
+        return None
+    return statique(chemin).rpartition("?v=")[2]
 
 
 # Style commun à toutes les pages (templates/_style_commun.html), une variante par thème enregistré : servi à part et

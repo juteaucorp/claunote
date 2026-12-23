@@ -812,6 +812,33 @@ def test_etat_publie_seulement_s_il_change(worker, monkeypatch):
     worker.CLAUDE.ok()
 
 
+def test_etat_publie_par_deux_fils_reste_le_dernier(worker, monkeypatch):
+    """Le fil de fond est lent à écrire « lit A » ; pendant ce temps, l'activité change et le fil prioritaire publie :
+    l'état ancien ne doit pas être écrit après le nouveau (le site montrerait un travail fini)."""
+    import json
+    import threading
+    base, entre, suite = {}, threading.Event(), threading.Event()
+
+    def ecrire(cle, v):
+        if json.loads(v)["activite"] == "lit A":
+            entre.set()
+            suite.wait(1)
+        base[cle] = json.loads(v)
+    monkeypatch.setattr(worker.db, "etat_ecrire", ecrire)
+    monkeypatch.setattr(worker, "_publie", {"le": float("-inf"), "etat": None})
+    monkeypatch.setattr(worker, "ETAT", {**worker.ETAT, "activite": None})
+    lent = threading.Thread(target=worker.activite, args=("lit A",))
+    lent.start()
+    assert entre.wait(5)
+    vite = threading.Thread(target=worker.activite, args=(None,))
+    vite.start()
+    vite.join(.3)
+    suite.set()
+    lent.join(5)
+    vite.join(5)
+    assert base["service"]["activite"] is None
+
+
 def test_lot_mixte_claude_et_local(worker, monkeypatch):
     monkeypatch.setattr(worker, "activite", lambda texte: None)
     monkeypatch.setattr(worker.db, "matieres", lambda: [])
