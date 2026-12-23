@@ -8,7 +8,7 @@
 <p class="doux" id="hl-chargement">Chargement des cartes…</p>
 <div id="hl-session" hidden>
   <p class="doux" id="hl-reste"></p>
-  <div class="carte flashcard">
+  <div class="carte flashcard" hx-disable>
     <div class="recto"><strong id="hl-recto"></strong></div>
     <details id="reponse">
       <summary>Voir la réponse <span class="doux clavier">(espace)</span></summary>
@@ -21,6 +21,7 @@
       <span class="doux" data-apercu></span></button></form>
     {% endfor %}
   </div>
+  <p class="actions carte-actions"><a class="bouton" id="hl-modifier" href="/cartes" hidden>Modifier la carte</a></p>
   <p class="doux clavier">Raccourcis : espace pour retourner, 1 à 4 pour noter.</p>
 </div>
 <div class="carte accent" id="hl-fini" hidden><strong>Bravo, plus rien à revoir pour l'instant.</strong>
@@ -67,6 +68,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const depuis = Date.parse(donnees.le) || 0;
   const faites = new Map();
   for (const r of H.journal()) if (r.le > depuis) faites.set(r.carte, r);
+  for (const r of H.attente()) faites.set(r.carte, r);   // pas encore reçue par le serveur : sa liste, même neuve, l'ignore
   const maintenant = Date.now();
   const toutes = donnees.cartes.filter((k) => !paquet || k.paquet === paquet);
   if (paquet && toutes.length) $("hl-titre").textContent = toutes[0].sujet;
@@ -104,6 +106,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("hl-reste").textContent = `${file.length} carte${file.length > 1 ? "s" : ""} à revoir` + (k.nouvelle && !revue ? " · nouvelle carte" : "");
     $("hl-recto").innerHTML = k.recto;   // HTML fait par le serveur (filtre « maths », texte échappé)
     $("hl-verso").innerHTML = k.verso;
+    // Corriger une carte demande le réseau (la correction se fait sur le serveur)
+    $("hl-modifier").hidden = horsReseau;
+    $("hl-modifier").href = `/cartes/${k.id}/modifier?` + new URLSearchParams({ retour: "/cartes/hors-ligne" + location.search });
     const src = $("hl-source");
     src.hidden = !k.source;
     if (k.source) {
@@ -120,7 +125,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     carteEl.style.transform = ""; carteEl.style.opacity = "";
     const tampon = carteEl.querySelector(".tampon-carte");
     if (tampon) { tampon.style.opacity = 0; tampon.textContent = ""; }
-    if (window.Anim && Anim.contenu) Anim.contenu(carteEl);
   }
 
   let minuteur = null;

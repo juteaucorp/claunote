@@ -78,7 +78,31 @@ def test_failles_du_compte_et_alerte_ton_parc_une_seule_fois(base, monkeypatch):
     with db.connect() as c:
         (n,) = c.execute("SELECT * FROM notifications WHERE cle LIKE 'actu-parc:%'").fetchall()
     assert n["compte_id"] == autre and "FortiOS" in n["titre"] and n["url"] == "/actualites/failles#CVE-2026-1000"
-    assert actualites._cle_notif  # (même clés que les alertes : une alerte IA de la même CVE bloque le doublon)
+
+
+def test_alerte_d_article_et_alerte_ton_parc_sans_doublon(base, monkeypatch):  # noqa: F811
+    """Une alerte d'article qui a sonné pour la même CVE suffit ; notée sans sonner (quota du jour), elle ne prive pas
+    de l'alerte « ton parc »."""
+    db.cve_kev_remplacer(cve.lire_kev({"vulnerabilities": [
+        {"cveID": f"CVE-2026-100{i}", "vendorProject": "Fortinet", "product": "FortiOS", "vulnerabilityName": "RCE",
+         "dateAdded": dt.date.today().isoformat()} for i in (0, 1)]}))
+    monkeypatch.setattr(cve, "parc", lambda: ["Fortinet"])
+    monkeypatch.setattr(notifications, "preferences", lambda: {"actualites": True})
+    monkeypatch.setattr(db, "abonnements_de", lambda compte: [{"id": 1}])
+    actualites.notifier("actu-alerte:cve-2026-1000", "🚨 FortiOS CVE-2026-1000", "x", "/")
+    actualites.notifier("actu-alerte:cve-2026-1001", "🚨 FortiOS CVE-2026-1001", "y", "/", statut="ignore")
+    assert cve.annoncer_parc() == 1 and cve.annoncer_parc() == 0
+    with db.connect() as c:
+        cles = [r["cle"] for r in c.execute("SELECT cle FROM notifications WHERE cle LIKE 'actu-parc:%'").fetchall()]
+    assert cles == ["actu-parc:cve-2026-1001"]
+
+
+def test_catalogue_kev_retente_au_releve_suivant_apres_un_echec(base, monkeypatch):  # noqa: F811
+    resultats, essais = [0, 12], []
+    monkeypatch.setattr(cve, "relever_kev", lambda client: essais.append(1) or resultats.pop(0))
+    for _ in range(3):   # échec, réussite, puis rien avant 6 h
+        cve.enrichir(client=object())
+    assert len(essais) == 2
 
 
 def test_failles_titre_de_la_faille_parc_par_la_fiche_et_vieille_faille_silencieuse(base, monkeypatch):  # noqa: F811

@@ -68,6 +68,8 @@ CATALOGUE = [
     Reglage("CLAUNOTE_CONTACT", "Contact affiché dans les mentions légales", "compte"),
 ]
 PAR_CLE = {r.cle: r for r in CATALOGUE}
+# Valeurs du .env, retenues avant que charger_dans_env() ne les recouvre : un réglage vidé sur le site y revient
+_DU_ENV = {cle: os.environ[cle] for cle in PAR_CLE if cle in os.environ}
 STOCKAGES = {"kdrive": "kDrive (Infomaniak)", "local": "Sur la VM", "les_deux": "Les deux (VM + copie kDrive)"}
 # L'adresse du site (CLAUNOTE_HOTE) reste dans le .env : Caddy la lit au démarrage pour son certificat HTTPS.
 
@@ -187,7 +189,10 @@ def ecrire(cle: str, valeur: str | None, compte_id: int | None = None):
         _db().reglage_effacer(cle)
     else:
         _db().reglage_ecrire(cle, chiffrer(valeur) if r.secret else valeur, r.secret, compte_id)
-    os.environ.pop(cle, None) if not valeur else os.environ.__setitem__(cle, valeur)
+    if valeur or cle in _DU_ENV:   # vidé : la valeur du .env tout de suite, comme après un redémarrage
+        os.environ[cle] = valeur or _DU_ENV[cle]
+    else:
+        os.environ.pop(cle, None)
     if cle == "CLOUDFLARE_TUNNEL_TOKEN":
         ecrire_jeton_tunnel(valeur)
 
@@ -222,6 +227,11 @@ def charger_dans_env() -> int:
     v = valeurs()
     os.environ.update(v)
     return len(v)
+
+
+def env_d_origine() -> dict[str, str]:
+    """L'environnement sans les réglages du site : le worker qui se relance ne garde pas un réglage effacé depuis."""
+    return {k: v for k, v in os.environ.items() if k not in PAR_CLE} | _DU_ENV
 
 
 def stockage() -> str:
@@ -292,8 +302,8 @@ def creer_dossiers_kdrive(jeton: str, drive_id: str) -> tuple[int, int]:
 
 def tester_claude(jeton: str) -> tuple[bool, str]:
     """Le plus petit appel possible (Haiku, une ligne) avec ce jeton. Aucun crédit acheté, jamais de clé API."""
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    env["CLAUDE_CODE_OAUTH_TOKEN"] = jeton
+    from claunote.agent import env_claude   # import tardif : agent lit les réglages
+    env = {**env_claude(), "CLAUDE_CODE_OAUTH_TOKEN": jeton}   # jamais les autres secrets de .env
     try:
         p = subprocess.run(["claude", "-p", "Réponds seulement : OK", "--model", modeles.identifiant("haiku"),
                             "--output-format", "text"],

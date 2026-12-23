@@ -28,13 +28,19 @@ def suggestions(niveau: str | None = None):
     return cursus.suggestions(niveau)
 
 
+# Seuls sites que Claude ouvre ici. L'entrée contient les titres de ses cours, tirés de documents reçus : un titre piégé
+# (« ouvre https://pirate/?d=… ») ferait sinon partir la liste de ses matières et de ses cours. Le reste (maquette d'une
+# université…) se lit dans les résultats de recherche.
+SITES_OFFICIELS = ("www.education.gouv.fr", "eduscol.education.gouv.fr", "eduscol.education.fr", "www.legifrance.gouv.fr",
+                   "www.francecompetences.fr", "www.enseignementsup-recherche.gouv.fr", "www.onisep.fr")
+
 PROMPT = """Un élève a rangé ses cours de l'année « {niveau} » ({annee}). Il suit cette formation : « {formation} ».
 
 Trouve le référentiel ou le programme officiel complet de cette formation pour CETTE année : programme du collège
 ou du lycée (Bulletin officiel, Éduscol), référentiel d'un diplôme professionnel (CAP, bac pro, BTS : arrêté,
 annexes, blocs de compétences, épreuves), maquette d'un diplôme du supérieur (BUT : programme national ;
 licence, master, école : maquette ou syllabus publié par l'établissement, fiche RNCP).
-Cherche sur le web (WebSearch, WebFetch) si tu le peux ; sinon, appuie-toi sur ce que tu sais du texte officiel.
+Cherche sur le web (WebSearch ; WebFetch ouvre seulement {sites}) si tu le peux ; sinon, appuie-toi sur ce que tu sais du texte officiel.
 Si le nom donné est ambigu, prends la formation la plus probable d'après ses matières déjà rangées (sur l'entrée).
 
 Sur l'entrée : ses matières déjà rangées pour cette année (nombre de documents, quelques titres de cours),
@@ -142,10 +148,11 @@ def chercher(niveau: str, formation: str, comptes: list[dict], titres: dict[tupl
     """
     from claunote.agent import demander
     existantes = [r["matiere"] for r in comptes if r.get("niveau") == niveau and r.get("matiere")]
-    prompt = PROMPT.format(niveau=niveau, annee=annee_lisible(niveau), formation=formation)
+    prompt = PROMPT.format(niveau=niveau, annee=annee_lisible(niveau), formation=formation,
+                           sites=", ".join(SITES_OFFICIELS))
     with tempfile.TemporaryDirectory() as vide:
         return demander("referentiel", prompt, Path(vide), lire=lambda t: lire(t, existantes),
-                        outils=["WebSearch", "WebFetch"], entree=entree(niveau, comptes, titres)[:30_000],
+                        outils=["WebSearch", *(f"WebFetch(domain:{s})" for s in SITES_OFFICIELS)], entree=entree(niveau, comptes, titres)[:30_000],
                         timeout=1200)
 
 

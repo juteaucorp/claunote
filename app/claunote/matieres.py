@@ -13,6 +13,7 @@ Un groupe « sûr » (alias, pluriel, accents) est une évidence ; les autres so
 Un passage IA (bouton sur la page) peut en trouver d'autres, à partir de quelques titres de cours.
 La fusion elle-même (db.fusionner_matieres) change la matière des documents ; le worker les déplace dans kDrive.
 """
+import functools
 import json
 import re
 import tempfile
@@ -53,11 +54,13 @@ ALIAS = {
 PROCHE = 0.86  # ressemblance minimale de deux noms (fautes de frappe, tirets…)
 
 
+@functools.lru_cache(maxsize=4096)
 def forme(nom: str) -> str:
-    """Forme simple d'un nom : sans accents, ponctuation, mots vides ni pluriel (« Réseaux » → « reseau »)."""
-    t = unicodedata.normalize("NFKD", nom or "").encode("ascii", "ignore").decode().lower()
+    """Forme simple d'un nom : sans accents, ponctuation, mots vides ni pluriel (« Réseaux » → « reseau »).
+    C, C++ et C# restent trois matières ; un nom en japonais ou en russe garde ses lettres."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", nom or "") if not unicodedata.combining(c)).lower()
     mots = []
-    for m in re.sub(r"[^a-z0-9]+", " ", t).split():
+    for m in re.findall(r"[^\W_]+(?:(?:\+\+|#)(?!\w))?", t):
         if m in MOTS_VIDES:
             continue
         if m.endswith("eaux"):        # réseaux → reseau
@@ -67,7 +70,7 @@ def forme(nom: str) -> str:
         elif len(m) > 3 and m[-1] in "sx":
             m = m[:-1]
         mots.append(m)
-    return " ".join(mots)
+    return " ".join(mots) or t.strip()   # que des mots vides (« A ») : le nom tel quel, jamais une forme vide
 
 
 def concept(nom: str) -> str:

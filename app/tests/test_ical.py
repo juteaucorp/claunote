@@ -169,7 +169,7 @@ def test_succes_leve_la_pause(etat):
 def test_garde_refuse_pendant_la_pause_et_compte_les_echecs(etat, monkeypatch):
     from claunote import notifications
     prevenus = []
-    monkeypatch.setattr(notifications, "pronote_bloque", lambda i, jusqu: prevenus.append(i))
+    monkeypatch.setattr(notifications, "pronote_bloque", lambda i, jusqu, bloque: prevenus.append(i))
 
     def bloque():
         raise pronote.ErreurPronote("IP suspendue", bloque=True, statut=502)
@@ -239,3 +239,33 @@ def test_limite_de_claunote_ni_echec_ni_pause(etat, monkeypatch):
     assert e.value.attendre == 40 and isinstance(e.value, pronote.PronoteEnPause)
     assert pronote.noter_echec(e.value, 1, MAINTENANT) is None
     assert not any(k.startswith("pronote_pause") for k in etat)
+
+
+def test_retour_de_pause_oublie_les_releves_de_tous_les_comptes(etat, monkeypatch):
+    """La pause de l'IP est commune : le premier compte qui repasse l'efface. Les relevés d'avant des AUTRES comptes
+    aussi, sinon des changements déjà vus par le lien iCal sonnaient une deuxième fois chez eux."""
+    monkeypatch.setattr(pronote, "comptes_relies", lambda: [1, 2])
+    finie = json.dumps({"jusqu": "2000-01-01T00:00+01:00", "niveau": 1})
+    vieux = {k: "vieux" for k in ("pronote_cours", "ical_cours", "pronote_cours:2", "ical_cours:2")}
+    etat.update(vieux, pronote_pause_ip=finie)
+
+    def relever():
+        etat["pronote_cours"] = "neuf"
+        return {"connecte": True}
+    pronote._garde(1, relever)
+    assert {k: v for k, v in etat.items() if "cours" in k} == {"pronote_cours": "neuf"}
+    # Reconnexion depuis le site : la pause est levée avant la synchro, le relevé d'avant part aussi
+    etat.update(vieux, pronote_pause_ip=finie)
+    pronote.noter_succes(1)
+    assert not any("cours" in k for k in etat)
+    # Pause d'un seul compte (3 échecs) : les autres gardent leur relevé
+    etat.update(vieux, **{"pronote_pause:2": finie})
+    pronote.noter_succes(2)
+    assert "pronote_cours" in etat and "ical_cours" in etat and "pronote_cours:2" not in etat
+
+
+@pytest.mark.parametrize("adresse", ["https://[abc", "https://lycee.fr:abc/x.ics", "https://a b.fr/x.ics",
+                                     "https://" + "a" * 70 + ".fr/x.ics"])
+def test_lien_mal_colle_message_clair(adresse):
+    with pytest.raises(ical.ErreurIcal, match="https://|mal écrit"):
+        ical.telecharger(ical.valider(adresse))

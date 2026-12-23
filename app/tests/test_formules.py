@@ -46,3 +46,22 @@ def test_latex_mal_ecrit_par_l_ia():
     assert formules.proteger(r"C:\Users\to\inetpub et `\alpha`")[1] == []
     rendu = str(pdf.md("- **Complément** : a+\\overline{a}=1, $\\\\frac{1}{2}$, $\\sigma$"))
     assert "overline" not in rendu and "frac" not in rendu and "σ" in rendu and "\\" not in rendu
+
+
+def test_formules_jamais_refermees_ne_figent_pas_le_site():
+    import time
+    debut = time.perf_counter()
+    for t in ("\\[" * 20_000, "\\(" * 20_000, "\\[" * 20_000 + "\\)", "\\(x\\) " + "\\(" * 20_000):
+        texte, trouvees = formules.proteger(t)
+        assert formules.restaurer(texte, trouvees, texte=False).count("\\[") == t.count("\\[")
+    assert time.perf_counter() - debut < 1
+    assert formules.proteger("\\[a \\\\[2pt] b\\] puis \\[ seul")[0] == "MATHJETON0FIN puis \\[ seul"
+
+
+def test_formule_pour_le_pdf_longs_espaces_et_faux_jeton():
+    import time
+    debut = time.perf_counter()
+    assert formules.en_ligne_texte("$a" + " " * 50_000 + "b$").split() == ["a", "b"]
+    assert time.perf_counter() - debut < 1
+    assert formules.en_ligne_texte("MATHJETON0FIN") == "MATHJETON0FIN"
+    assert "FIN" in formules.en_ligne("MATHJETON" + "9" * 5_000 + "FIN")

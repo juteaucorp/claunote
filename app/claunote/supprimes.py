@@ -1,6 +1,6 @@
-"""« Récemment supprimés » : supprimer une note, une fiche, une campagne ou une conversation la met de côté 30 jours.
+"""« Récemment supprimés » : supprimer une note, une fiche, une flashcard, une campagne ou une conversation la met de côté 30 jours.
 
-Juste après, le message « Note supprimée · Annuler » la remet en un toucher ; ensuite, Réglages › Récemment supprimés
+Juste après, le message « Note supprimée · Annuler » la remet en un toucher ; ensuite, Réglages › Mes données › Récemment supprimés
 la montre jusqu'à 30 jours (comme l'album du même nom sur iPhone). Rien n'est perdu sur une fausse manip.
 
 Comment : avant de supprimer, la base donne la ligne ET tout ce qui partirait avec elle (lignes liées en ON DELETE
@@ -19,11 +19,16 @@ from psycopg.types.json import Jsonb
 from claunote import db
 
 GARDE_JOURS = 30
-GENRES = {"note": "Note", "revision": "Fiche", "campagne": "Campagne", "conversation": "Conversation"}
+GENRES = {"note": "Note", "revision": "Fiche", "campagne": "Campagne", "conversation": "Conversation",
+          "carte": "Flashcard", "saisie": "Échéance"}
 # Ce qu'on peut retrouver après restauration (lien du message « Restaurée »)
 LIENS = {"note": "/notes/{id}", "revision": "/revision/{id}", "campagne": "/campagne/{id}",
-         "conversation": "/demander/{id}"}
-TABLES = {"note": "notes", "revision": "revisions", "campagne": "campagnes", "conversation": "conversations"}
+         "conversation": "/demander/{id}", "carte": "/cartes/{id}/voir",
+         "saisie": "/agenda"}
+TABLES = {"note": "notes", "revision": "revisions", "campagne": "campagnes", "conversation": "conversations",
+          "carte": "cartes", "saisie": "pronote_evenements"}
+# Références qu'une ligne remise peut perdre sans perdre son sens (ON DELETE SET NULL pendant sa mise de côté)
+LIENS_FACULTATIFS = {"pronote_evenements": ("revision_id",)}
 
 
 def _cles_etrangeres(c, table: str) -> list[dict]:
@@ -54,8 +59,10 @@ def _colonnes(c, table: str) -> list[str]:
         ORDER BY attnum""", (table,)).fetchall()]
 
 
-def _photographier(c, table: str, filtre: dict, lignes: list, liens: list, vues: set):
-    """Ajoute à `lignes` les lignes de `table` qui vérifient `filtre`, puis ce qui partirait avec elles."""
+def _photographier(c, table: str, filtre: dict, lignes: list, liens: list, vues: set, compte: int | None = None):
+    """Ajoute à `lignes` les lignes de `table` qui vérifient `filtre`, puis ce qui partirait avec elles. `compte` : le
+    propriétaire de l'élément ; les lignes d'un autre compte (réponses de l'admin à ce quiz en « Tout voir ») ne sont
+    pas gardées, le propriétaire n'a ni à les lire ni à les remettre."""
     cles = list(filtre)
     requete = sql.SQL("SELECT to_jsonb(t.*) AS ligne FROM {} t WHERE ({}) = ({})").format(
         sql.Identifier(table), sql.SQL(", ").join(map(sql.Identifier, cles)),
@@ -66,6 +73,8 @@ def _photographier(c, table: str, filtre: dict, lignes: list, liens: list, vues:
     pk = _cle_primaire(c, table)
     fks = _cles_etrangeres(c, table)
     for ligne in trouvees:
+        if compte is not None and ligne.get("compte_id") not in (None, compte):
+            continue
         repere = (table, tuple(ligne.get(k) for k in pk) if pk else repr(sorted(ligne.items())))
         if repere in vues:
             continue
@@ -77,7 +86,7 @@ def _photographier(c, table: str, filtre: dict, lignes: list, liens: list, vues:
                 continue
             sous_filtre = dict(zip(fk["colonnes"], valeurs))
             if fk["mode"] == "c":
-                _photographier(c, fk["enfant"], sous_filtre, lignes, liens, vues)
+                _photographier(c, fk["enfant"], sous_filtre, lignes, liens, vues, compte or ligne.get("compte_id"))
             else:   # ON DELETE SET NULL : on note quelles lignes reprendront la référence
                 pk_enfant = _cle_primaire(c, fk["enfant"])
                 if not pk_enfant:
@@ -90,7 +99,7 @@ def _photographier(c, table: str, filtre: dict, lignes: list, liens: list, vues:
                     liens.append({"table": fk["enfant"], "pk": dict(r), "valeurs": sous_filtre})
 
 
-def mettre_de_cote(genre: str, titre: str, ids: list[tuple[str, int]]) -> int:
+def mettre_de_cote(genre: str, titre: str, ids: list[tuple[str, int | str]]) -> int:
     """Garde puis supprime, dans l'ordre donné, les lignes (table, id) : l'élément et, pour une campagne, ses fiches.
     Le tout dans une seule transaction : soit c'est gardé ET supprimé, soit rien ne change. Rend l'id à restaurer."""
     # Au nom du compte : ce qu'il ne voit pas, il ne le supprime pas
@@ -160,10 +169,10 @@ def restaurer(sid: int) -> str:
         if s is None or s["genre"] not in TABLES:
             raise LookupError("déjà restauré ou plus gardé")
         permises = _tables_permises(c, s["genre"])
-        for x in s["lignes"]:
-            if x["table"] not in permises or x["ligne"].get("compte_id", s["compte_id"]) != s["compte_id"]:
-                raise RestaurationImpossible("contenu inattendu")
-        restantes = list(s["lignes"])
+        restantes = [x for x in s["lignes"] if x["ligne"].get("compte_id", s["compte_id"]) == s["compte_id"]]
+        # Une ligne d'un autre compte (gardée avant décembre 2026) est laissée de côté ; l'élément lui-même, jamais
+        if restantes[:1] != s["lignes"][:1] or any(x["table"] not in permises for x in restantes):
+            raise RestaurationImpossible("contenu inattendu")
         colonnes = {}
         # Les lignes se remettent parent d'abord ; une ligne qui pointe vers une autre pas encore remise (pièce
         # jointe d'une fiche ET de sa campagne…) attend le tour suivant
@@ -182,17 +191,21 @@ def restaurer(sid: int) -> str:
                         c.execute(requete, (Jsonb(x["ligne"]),))
                 except errors.ForeignKeyViolation as e:
                     echecs.append((x, e))
-            if len(echecs) == len(restantes):
+            if len(echecs) == len(restantes) and any(x["ligne"].get(k) for x, _ in echecs for k in LIENS_FACULTATIFS.get(x["table"], ())):
+                for x, _ in echecs:   # sa fiche a été supprimée entre-temps : l'échéance revient sans elle
+                    x["ligne"] |= dict.fromkeys(LIENS_FACULTATIFS.get(x["table"], ()))
+            elif len(echecs) == len(restantes):
                 raise RestaurationImpossible(
                     "ce à quoi il était relié n'existe plus" if echecs else "rien à remettre")
             restantes = [x for x, _ in echecs]
         for lien in s["liens"]:
             pk = lien["pk"]
-            requete = sql.SQL("UPDATE {} SET ({}) = ROW({}) WHERE ({}) = ({})").format(
+            requete = sql.SQL("UPDATE {} SET ({}) = ROW({}) WHERE ({}) = ({}) AND ({}) IS NULL").format(
                 sql.Identifier(lien["table"]),
                 sql.SQL(", ").join(map(sql.Identifier, lien["valeurs"])),
                 sql.SQL(", ").join(sql.Placeholder() * len(lien["valeurs"])),
-                sql.SQL(", ").join(map(sql.Identifier, pk)), sql.SQL(", ").join(sql.Placeholder() * len(pk)))
+                sql.SQL(", ").join(map(sql.Identifier, pk)), sql.SQL(", ").join(sql.Placeholder() * len(pk)),
+                sql.SQL(", ").join(map(sql.Identifier, lien["valeurs"])))   # reliée à autre chose depuis : on n'y touche pas
             try:
                 with c.transaction():
                     c.execute(requete, [*lien["valeurs"].values(), *pk.values()])
@@ -201,8 +214,10 @@ def restaurer(sid: int) -> str:
         if s["kdrive"]:
             c.execute("DELETE FROM kdrive_corbeille WHERE kdrive_id = ANY(%s)", (s["kdrive"],))
         c.execute("DELETE FROM supprimes WHERE id = %s", (sid,))
-        racine = s["lignes"][0]["ligne"].get("id")
-        return LIENS.get(s["genre"], "/").format(id=racine)
+        ligne = s["lignes"][0]["ligne"]
+    if s["genre"] == "carte":   # le paquet la montre de nouveau à la recherche et hors ligne
+        db.recopier_cartes(ligne["revision_id"])
+    return LIENS.get(s["genre"], "/").format(id=ligne.get("id"))
 
 
 def effacer(sid: int) -> bool:

@@ -1,6 +1,6 @@
 """Alertes Pronote : un cours de la semaine qui change, une nouvelle note.
 
-À chaque vérification (toutes les 15 min en journée, plus la synchro complète), on compare l'emploi du
+À chaque vérification (environ toutes les 30 min en journée, plus la synchro complète), on compare l'emploi du
 temps reçu à celui de la fois d'avant, cours par cours :
 
     avant (gardé en base)        maintenant (Pronote)          notification
@@ -12,8 +12,10 @@ Un cours est reconnu par sa matière et son heure de début, jamais par son id P
 connexion). Seuls les cours des 7 prochains jours comptent, et jamais les heures « Dispensé » (en entreprise).
 Ces alertes ont la clé « edt: » : elles passent même en cours ou au travail (notifications.URGENTES).
 
-Nouvelles notes : chaque note a une clé tirée de son contenu (matière, jour, devoir, barème) ; celles jamais vues
-partent en une notification (une seule pour plusieurs notes publiées d'un coup, vers 7 h 10 en général).
+Nouvelles notes : chaque note a une clé tirée de son contenu (matière, jour, devoir, barème, coefficient) ; celles
+jamais vues partent en une notification (une seule pour plusieurs notes publiées d'un coup, vers 7 h 10 en général).
+Un intitulé ou un coefficient corrigé par le prof change la clé mais pas le NOMBRE de notes de cette matière ce
+jour-là : ça ne sonne pas.
 Au tout premier passage, rien n'est annoncé : on note seulement ce qui existe déjà.
 """
 import datetime as dt
@@ -92,7 +94,9 @@ def changements(ancien: dict, nouveau: dict, maintenant: dt.datetime) -> list[di
         statut = c.get("statut") or ""
         if statut and statut.lower() not in (quoi.lower(), *[d.lower() for d in details]):
             details = [*details, statut]
-        empreinte = hashlib.sha1(json.dumps([quoi, etat], sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:10]
+        # Le moment du relevé aussi : un cours annulé, rétabli, puis annulé de nouveau sonne les trois fois
+        empreinte = hashlib.sha1(json.dumps([quoi, etat, f"{m:%Y-%m-%dT%H:%M}"], sort_keys=True).encode(),
+                                 usedforsecurity=False).hexdigest()[:10]
         res.append({"cle": f"edt:{_cle(c)}:{empreinte}", "jour": debut.date(), "debut": debut,
                     "matiere": c["matiere"], "quoi": quoi,
                     "titre": f"{quoi} : {c['matiere']}",
@@ -125,13 +129,17 @@ def changements(ancien: dict, nouveau: dict, maintenant: dt.datetime) -> list[di
         if quoi:
             ajouter(b, quoi[0] if len(quoi) == 1 else "Cours modifié", details, b)
 
-    # Cours disparus et apparus : la même matière des deux côtés, c'est un cours déplacé
+    # Cours disparus et apparus : la même matière des deux côtés, c'est un cours déplacé (peut-être plus loin que la
+    # semaine, tant que les deux relevés vont jusque-là)
+    connu = min(bornes[1], bornes[3])
+    plus_loin = [c for k, c in tout_apres.items() if k not in tout_avant and k not in entreprise and not c["annule"]
+                 and fin_fenetre <= _date(c["debut"]) < connu]
     partis = [c for k, c in avant.items() if k not in apres and not c["annule"]]
     arrives = [c for k, c in apres.items() if k not in avant]
     for p in partis:
-        n = next((c for c in arrives if c["matiere"] == p["matiere"] and not c["annule"]), None)
+        n = next((c for c in arrives + plus_loin if c["matiere"] == p["matiere"] and not c["annule"]), None)
         if n:
-            arrives.remove(n)
+            (arrives if n in arrives else plus_loin).remove(n)
             ajouter(n, "Cours déplacé", [f"au lieu de {_quand(_date(p['debut']), m)}"]
                     + ([f"salle {n['salle']}"] if n["salle"] else []), {"de": p, "vers": n})
         else:
@@ -185,6 +193,18 @@ def _deja_signale(c: dict, deja: list[dict], ical: bool) -> bool:
                and n["titre"].split(" : ")[0] == c["quoi"] for n in deja)
 
 
+def _dater_si_repete(titre: str, corps: str, repere: str, deja: list[dict], maintenant: dt.datetime) -> str:
+    """Annulé, rétabli, puis annulé de nouveau le même jour : même texte que la première fois, donc avalé par
+    l'anti-doublon de la base (db.notifier, 20 h). On y ajoute l'heure. Seulement si autre chose a été dit
+    entre-temps : le site et le worker qui voient le même changement au même moment ne sonnent toujours qu'une fois.
+    `repere` : début de clé commun aux alertes de ce cours (ou aux alertes groupées de ce jour)."""
+    dits = [(n["titre"], n["corps"]) for n in deja if n["cle"].startswith(repere)]
+    dernier = dits[-1] if dits else ("", "")
+    if (titre, corps) in dits[:-1] and not (dernier[0] == titre and dernier[1].startswith(corps)):
+        return f"{corps} · de nouveau, vu à {maintenant.astimezone(PARIS):%H:%M}"
+    return corps
+
+
 def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
                  maintenant: dt.datetime | None = None, cle: str = "pronote_cours") -> list[dict]:
     """Relevé reçu → alertes des cours modifiés ; garde le relevé pour la prochaine fois. Renvoie les changements.
@@ -209,13 +229,14 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
     db.etat_ecrire(db.cle_du_compte(cle), json.dumps(garde))
     if trouves and _actif():
         ical = cle == CLE_ICAL
-        deja = db.notifications_recentes("edt:", DEJA_HEURES)
+        deja = db.notifications_par_prefixe("edt:", DEJA_HEURES)
         a_dire = []
         for c in trouves:
+            c["corps"] = _dater_si_repete(c["titre"], c["corps"], c["cle"].rsplit(":", 1)[0] + ":", deja, maintenant)
             if ical:
                 c["cle"] += MARQUE_ICAL
             if _deja_signale(c, deja, ical):
-                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda", statut="ignore")
+                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda?vue=emploi-du-temps", statut="ignore")
                 log(f"déjà signalé par {'Pronote' if ical else 'le lien iCal'} : {c['titre']}")
             else:
                 a_dire.append(c)
@@ -223,7 +244,7 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
             du_jour = [c for c in a_dire if c["jour"] == jour]
             if len(du_jour) < GROUPER:
                 for c in du_jour:
-                    db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda")
+                    db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda?vue=emploi-du-temps")
                 continue
             empreinte = hashlib.sha1("".join(c["cle"] for c in du_jour).encode(), usedforsecurity=False).hexdigest()[:10]
             quand = _quand(du_jour[0]["debut"], maintenant.astimezone(PARIS)).rsplit(" ", 1)[0]
@@ -231,10 +252,32 @@ def suivre_cours(cours: list[dict] | None, du: str | None, au: str | None,
             titre = (f"{annules} cours annulés {quand}" if annules == len(du_jour)
                      else f"{len(du_jour)} cours modifiés {quand}")
             corps = " · ".join(f"{c['debut']:%H:%M} {c['matiere']} : {c['quoi'].lower()}" for c in du_jour)
-            db.notifier(_du_compte(f"edt:{jour}:groupe:{empreinte}"), titre, corps[:300], "/agenda")
+            repere = f"edt:{jour}:groupe:"
+            corps = _dater_si_repete(titre, corps[:300], repere, deja, maintenant)
+            db.notifier(_du_compte(repere + empreinte), titre, corps, "/agenda?vue=emploi-du-temps")
             for c in du_jour:   # chaque changement est connu : l'autre source ne le redira pas seul
-                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda", statut="ignore")
+                db.notifier(_du_compte(c["cle"]), c["titre"], c["corps"], "/agenda?vue=emploi-du-temps", statut="ignore")
     return trouves
+
+
+def cours_annules(jour: dt.date) -> list[dict]:
+    """Cours annulés de ce jour (sans remplaçant au même créneau), d'après le relevé gardé le plus récent : Pronote, ou
+    le lien iCal quand il a pris le relais. Pour Siri et le widget (journee.py)."""
+    from claunote import pronote   # pronote importe ce module
+    releves = []
+    for cle in ("pronote_cours", CLE_ICAL):
+        try:
+            r = json.loads(db.etat_valeur(db.cle_du_compte(cle)) or "null")
+        except ValueError:
+            r = None
+        if isinstance(r, dict) and _date(r.get("du")):
+            releves.append((_date(r["du"]), (cle == CLE_ICAL) == bool(pronote.pause()), r))
+    if not releves:
+        return []
+    recent = max(releves, key=lambda x: x[:2])[2]
+    return [{**c, "debut": _date(c["debut"]), "fin": _date(c["fin"]), "statut": "Cours annulé"}
+            for c in _consolider(recent.get("cours")).values()
+            if c["annule"] and not c["dispense"] and _date(c["debut"]).date() == jour]
 
 
 # --- Nouvelles notes ---------------------------------------------------------------
@@ -252,13 +295,39 @@ def cles_notes(notes: list[dict]) -> list[tuple[str, dict]]:
     return res
 
 
+def _vraiment_nouvelles(liste: list[tuple[str, dict]], inconnues: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """Parmi les notes à la clé inconnue, celles qui s'ajoutent vraiment. Le prof corrige l'intitulé ou le coefficient :
+    la clé est nouvelle, mais il n'y a pas une note de plus dans cette matière, ce jour-là, sur ce barème. Le nombre
+    déjà vu est gardé en base ; sans lui (avant cette règle), les clés connues le donnent."""
+    cle_etat = db.cle_du_compte("pronote_notes_nombre")
+    try:
+        vus = json.loads(db.etat_valeur(cle_etat) or "{}")
+    except ValueError:
+        vus = {}
+    groupes: dict[str, list] = {}
+    for cle, n in liste:
+        base = json.dumps([n.get("matiere"), (n.get("date") or "")[:10], n.get("sur")], sort_keys=True)
+        groupes.setdefault(hashlib.sha1(base.encode(), usedforsecurity=False).hexdigest()[:12], []).append((cle, n))
+    pas_connues = {cle for cle, _ in inconnues}
+    nouvelles, apres = [], dict(vus)
+    for g, notes in groupes.items():
+        neuves = [x for x in notes if x[0] in pas_connues]
+        avant = max(int(vus.get(g) or 0), len(notes) - len(neuves))
+        nouvelles += neuves[:max(len(notes) - avant, 0)]
+        apres[g] = max(avant, len(notes))
+    if apres != vus:
+        db.etat_ecrire(cle_etat, json.dumps(apres))
+    return nouvelles
+
+
 def _libelle(n: dict) -> str:
     from claunote.pronote import libelle_note
     return libelle_note(n.get("valeur"), n.get("sur"))
 
 
 def suivre_notes(notes: dict | None) -> list[dict]:
-    """Notes reçues → une notification pour celles jamais vues. Renvoie les nouvelles notes."""
+    """Notes reçues → une notification pour celles jamais vues. Renvoie les nouvelles notes (sans celles que le prof a
+    seulement corrigées : autre intitulé, autre coefficient)."""
     if not notes:
         return []
     liste = [(_du_compte(cle), n) for cle, n in cles_notes(notes.get("notes"))]
@@ -266,14 +335,18 @@ def suivre_notes(notes: dict | None) -> list[dict]:
     suivies = db.cle_du_compte("pronote_notes_suivies" if _origine() else "pronote_notes_suivies_compte")
     premiere_fois = not db.etat_valeur(suivies)
     actif = not premiere_fois and _actif()
-    nouvelles = [(cle, n) for cle, n in liste if not db.notification_connue(cle)]
+    inconnues = [(cle, n) for cle, n in liste if not db.notification_connue(cle)]
+    nouvelles = _vraiment_nouvelles(liste, inconnues)
+    for cle, n in inconnues:
+        if not any(cle == c for c, _ in nouvelles):   # corrigée par le prof : connue désormais, sans sonner
+            db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda/resultats", statut="ignore")
     if premiere_fois:
         db.etat_ecrire(suivies, "1")
     if not nouvelles:
         return []
     if not actif:   # premier passage, ou notifications Pronote coupées : on note sans annoncer
         for cle, n in nouvelles:
-            db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda", statut="ignore")
+            db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda/resultats", statut="ignore")
         return [n for _, n in nouvelles]
     if len(nouvelles) == 1:
         cle, n = nouvelles[0]
@@ -282,14 +355,14 @@ def suivre_notes(notes: dict | None) -> list[dict]:
         if n.get("moyenne_classe"):
             details.append(f"classe {libelle_note(n['moyenne_classe'])}")
         if n.get("coefficient") not in (None, 1, 1.0):
-            details.append(f"coef {n['coefficient']:g}")
+            details.append(f"coef {round(n['coefficient'], 2):g}")
         if n.get("commentaire"):
             details.append(n["commentaire"])
-        db.notifier(cle, f"Nouvelle note en {n.get('matiere')}", " · ".join(details)[:300], "/agenda")
+        db.notifier(cle, f"Nouvelle note en {n.get('matiere')}", " · ".join(details)[:300], "/agenda/resultats")
         return [n]
     corps = " · ".join(f"{n.get('matiere')} {_libelle(n)}" for _, n in nouvelles)
     empreinte = hashlib.sha1("".join(cle for cle, _ in nouvelles).encode(), usedforsecurity=False).hexdigest()[:16]
-    db.notifier(_du_compte(f"note:groupe:{empreinte}"), f"{len(nouvelles)} nouvelles notes", corps[:300], "/agenda")
+    db.notifier(_du_compte(f"note:groupe:{empreinte}"), f"{len(nouvelles)} nouvelles notes", corps[:300], "/agenda/resultats")
     for cle, n in nouvelles:   # chaque note est connue : pas ré-annoncée seule ensuite
-        db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda", statut="ignore")
+        db.notifier(cle, f"Note en {n.get('matiere')}", _libelle(n), "/agenda/resultats", statut="ignore")
     return [n for _, n in nouvelles]

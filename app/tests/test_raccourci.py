@@ -22,7 +22,7 @@ def kd(monkeypatch):
             return {"id": 4242}
 
     monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: FauxKD()))
-    monkeypatch.setattr(main.db, "noter_depot", lambda kid, compte_id: faits.append(("depot", kid, compte_id)))
+    monkeypatch.setattr(main.db, "noter_depot", lambda kid, compte_id, nom=None: faits.append(("depot", kid, compte_id)))
     return faits
 
 
@@ -40,7 +40,7 @@ def test_page_et_jeton_montre_une_fois(client):  # noqa: F811
     page = client.get("/raccourci").text
     assert jeton not in page and "Ouvrir Notes" in page and "Nouveau jeton" in page
     # revue des menus : fil d'Ariane au lieu de « ‹ Déposer », étape 2 repliée une fois le jeton en place, pas d'émojis
-    assert 'href="/deposer">Ajouter</a> › Scanner avec Apple' in page and "‹ Déposer" not in page
+    assert 'href="/reglages/telephone">Téléphone</a> › Scanner avec Apple' in page and "‹ Déposer" not in page
     assert '<details class="carte repli" >' in page and "📷" not in page
     assert jeton.split(".")[1] not in str(client.etat)   # la base ne garde que l'empreinte
     assert any(j["type"] == "raccourci_cree" for j in client.journal)
@@ -108,7 +108,8 @@ def test_nom_du_scan():
 
 
 def test_paysage_bloque_sur_telephone_seulement(client):  # noqa: F811
-    page = client.get("/deposer").text
+    from tests.conftest import avec_style
+    page = avec_style(client, "/deposer")
     assert "Tourne ton téléphone" in page
     assert "(orientation: landscape) and (pointer: coarse) and (max-height: 500px)" in page
 
@@ -165,3 +166,34 @@ def test_copie_corrigee_demande_une_photo(client):  # noqa: F811
     r = client.post("/reviser", data={"genre": "copie", "niveau_matiere": "BTS1|Réseaux", "sujet": "DS VLAN"})
     assert r.status_code == 400 and "photo de ta copie" in r.text
     assert "Copie corrigée" in client.get("/reviser/nouvelle").text
+
+
+def test_ma_journee_dit_les_cours_annules_et_pas_les_devoirs_faits(monkeypatch):
+    """L'emploi du temps gardé n'a que les cours maintenus : l'annulation vient du relevé des alertes."""
+    import datetime as dt
+    import json
+
+    from claunote import db, journee
+    h = lambda hh: dt.datetime(2026, 12, 8, hh, tzinfo=journee.PARIS)  # noqa: E731
+    cours = lambda hh, m, **k: {"debut": h(hh).isoformat(), "fin": h(hh + 2).isoformat(), "matiere": m, **k}  # noqa: E731
+    fenetre = {"du": h(0).isoformat(), "au": (h(0) + dt.timedelta(days=8)).isoformat()}
+    etat = {"pronote_edt": json.dumps({**fenetre, "creneaux": [cours(8, "RESEAUX"), cours(14, "MATHS")]}),
+            "pronote_cours": json.dumps({**fenetre, "cours": [
+                cours(8, "RESEAUX"), cours(8, "RESEAUX", annule=True),   # annulé puis remplacé au même créneau
+                cours(10, "ANGLAIS", annule=True), cours(14, "MATHS")]})}
+    monkeypatch.setattr(db, "etat_valeur", etat.get)
+    monkeypatch.setattr(journee.fonctions, "active", lambda f: f == "scolarite")
+    monkeypatch.setattr(db, "evenements_a_venir", lambda genre, *a, **k: [{"le": h(14), "matiere": "MATHS", "titre": "DS"}]
+                        if genre == "evaluation" else [{"le": h(0), "matiere": "CEJM", "titre": "Lire", "fait": True}])
+    r = journee.resume(h(7))
+    assert "2 cours de 8 h à 16 h" in r["phrase"] and "ANGLAIS est annulé" in r["phrase"] and "devoir" not in r["phrase"]
+    assert [(l["texte"], l["genre"]) for l in r["lignes"]] == [("RESEAUX", "cours"), ("ANGLAIS", "annule"), ("MATHS", "controle")]
+    assert r["devoirs"] == []
+def test_page_dit_que_le_jeton_est_a_refaire(client):  # noqa: F811
+    _jeton(client)
+    assert "Jeton en place" in client.get("/raccourci").text
+    client.post("/compte", data={"actuel": "claunote", "nouveau": "nouveau-mdp-2026", "confirmation": "nouveau-mdp-2026"})
+    page = client.get("/raccourci").text
+    assert "Jeton en place" not in page and "ne marche plus" in page and "Nouveau jeton" in page
+    _jeton(client)
+    assert "Jeton en place" in client.get("/raccourci").text

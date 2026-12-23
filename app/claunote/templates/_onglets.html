@@ -2,32 +2,37 @@
 {% macro onglets(groupe, actif) -%}
 {% if groupe == 'ajouter' %}
   {% set a_importer = nb_import_a_confirmer() %}
-  {% set liste = [('deposer', '/deposer', 'Déposer', 0), ('import', '/import', 'Import de dossiers', a_importer)] %}
+  {% set liste = [('deposer', '/deposer', 'Ajouter', 0), ('import', '/import', 'Import de dossiers', a_importer)] %}
 {% elif groupe == 'ranger' %}
   {% set liste = [('verifier', '/a-verifier', 'À vérifier', nb_a_verifier()), ('organiser', '/organiser', 'Tous les documents', 0),
                   ('matieres', '/organiser/matieres', 'Matières', nb_matieres_en_double()), ('hors', '/hors-cours', 'Hors cours', 0)] %}
+  {% if not peut('bibliotheque') %}{% set liste = liste[:-1] %}{% endif %}
 {% elif groupe == 'comptes' %}
   {% set liste = [('comptes', '/comptes', 'Comptes', 0), ('demandes', '/demandes', 'Demandes IA', nb_demandes_ia())] %}
 {% elif groupe == 'serveur' %}
   {% set liste = [('etat', '/etat', 'État', 0), ('ressources', '/etat/ressources', 'Ressources', '!' if disque_alerte() else 0),
                   ('sauvegardes', '/etat/sauvegardes', 'Sauvegardes', 0), ('analyses', '/analyses', 'Analyses', 'pause' if analyses_en_pause() else 0),
-                  ('erreurs', '/etat/erreurs', 'Erreurs', nb_erreurs_nouvelles()),
-                  ('mise_a_jour', '/mise-a-jour', 'Mise à jour', nb_mises_a_jour())] %}
+                  ('erreurs', '/etat/erreurs', 'Erreurs', nb_erreurs_nouvelles())] %}
+{% elif groupe == 'ia' %}
+  {% set liste = [('profil', '/reglages/profil', 'Mon profil', 0), ('memoire', '/reglages/memoire', 'Ma mémoire IA', 0)] %}
+{% elif groupe == 'donnees' %}
+  {% set liste = [('donnees', '/tes-donnees', 'Tout télécharger', 0), ('supprimes', '/supprimes', 'Récemment supprimés', 0)] %}
+{% elif groupe == 'site' %}
+  {% set liste = [('installation', '/reglages/installation', 'Installation', '!' if installation_a_faire() else 0), ('cursus', '/cursus', 'Cursus', 0),
+                  ('fonctionnalites', '/reglages/fonctionnalites', 'Fonctionnalités', 0)] %}
 {% else %}
   {% set liste = [] %}
 {% endif %}
 {# Réglages : un lien de retour vers la page Réglages (qui mène à tout) ; les pages de l'Administration
-   regroupées (Comptes, Serveur) ont en plus leurs onglets #}
+   regroupées (Comptes, Serveur, Configuration du site, Ce que l'IA sait de moi, Mes données) ont en plus leurs onglets #}
 {# Même fil d'Ariane gris que le reste de l'appli (.fil, base.html) : « Réglages › Mon compte » #}
-{% set NOMS_REGLAGES = {'compte': 'Mon compte', 'donnees': 'Mes données', 'notifications': 'Notifications', 'securite': 'Sécurité',
-                        'installation': 'Configuration du site', 'conditions': "Conditions d'utilisation",
-                        'supprimes': 'Récemment supprimés'} %}
+{% set NOMS_REGLAGES = {'compte': 'Mon compte', 'notifications': 'Notifications', 'securite': 'Sécurité',
+                        'conditions': "Conditions d'utilisation", 'mise_a_jour': 'Mise à jour', 'telephone': 'Téléphone'} %}
+{% set NOMS_GROUPES = {'comptes': 'Comptes', 'serveur': 'Serveur', 'ia': "Ce que l'IA sait de moi", 'donnees': 'Mes données', 'site': 'Configuration du site'} %}
 {% if groupe == 'reglages' %}
 <p class="fil"><a href="/reglages">Réglages</a> › {{ NOMS_REGLAGES.get(actif, '') }}</p>
-{% elif groupe == 'comptes' %}
-<p class="fil"><a href="/reglages">Réglages</a> › Comptes</p>
-{% elif groupe == 'serveur' %}
-<p class="fil"><a href="/reglages">Réglages</a> › Serveur</p>
+{% elif groupe in NOMS_GROUPES %}
+<p class="fil"><a href="/reglages">Réglages</a> › {{ NOMS_GROUPES[groupe] }}</p>
 {% endif %}
 {% if liste %}
 <nav class="onglets-page" aria-label="Pages de la rubrique">
@@ -39,7 +44,7 @@
 <style>
   .onglets-page { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 14px; padding: 2px 0; }
   .onglets-page::-webkit-scrollbar { display: none; }
-  .onglets-page a { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
+  .onglets-page a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; box-sizing: border-box; padding: 7px 14px; border-radius: 999px;
     border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
   .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   .onglets-page .badge { margin: 0; }

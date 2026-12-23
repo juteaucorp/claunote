@@ -1,0 +1,56 @@
+{# Formulaire d'une flashcard à la main, envoyé et vidé sans recharger la page (static/cartes.js) ; marche aussi sans
+   JavaScript. Attend : carte_doc (cours lié), carte_paquet (paquet choisi), sinon carte_matieres et cours_matiere. #}
+{% from "_icones.html" import icone %}
+{% set carte_doc = carte_doc|default(none) %}{% set carte_paquet = carte_paquet|default(none) %}
+<form class="saisie-carte" method="post" action="/cartes/nouvelle" data-carte-main>
+  {% if carte_paquet %}<input type="hidden" name="paquet" value="{{ carte_paquet.id }}">
+  <p class="doux ou-va-la-carte">Dans le paquet « {{ carte_paquet.sujet }} »</p>
+  {% elif carte_doc %}<input type="hidden" name="doc" value="{{ carte_doc.id }}">
+  <p class="doux ou-va-la-carte">{{ icone('trombone', 14) }} Liée au cours « {{ carte_doc.titre or carte_doc.nom }} »</p>{% endif %}
+  <label for="carte-recto">Recto <span class="doux">la question ou le mot</span></label>
+  <textarea id="carte-recto" name="recto" rows="2" required maxlength="{{ carte_max }}" placeholder="ex. Quel port utilise SSH ?">{{ '\n' ~ recto if recto|default('') }}</textarea>
+  <button type="button" class="petit inverser-carte" data-inverser hidden>{{ icone('scan', 16) }} Inverser recto et verso</button>
+  <label for="carte-verso">Verso <span class="doux">la réponse</span></label>
+  <textarea id="carte-verso" name="verso" rows="3" required maxlength="{{ carte_max }}" placeholder="ex. Le port 22">{{ '\n' ~ verso if verso|default('') }}</textarea>
+  {% if not carte_doc and not carte_paquet %}
+  <div class="choix-carte">
+    <label><span>Matière <span class="doux">facultatif</span></span>
+      <select name="matiere"{% if peut('bibliotheque') %} hx-get="/cartes/cours" hx-target="#cours-de-la-carte" hx-trigger="change" hx-include="this"{% endif %}>
+        <option value="">Sans matière</option>
+        {% for c in carte_matieres %}{% set v = (c.niveau or '') ~ '|' ~ c.matiere %}<option value="{{ v }}" {{ 'selected' if v == carte_matiere }}>{{ c.matiere }}{% if c.niveau %} · {{ c.niveau }}{% endif %}</option>{% endfor %}
+        <option value="__autre__">Autre matière…</option>
+      </select></label>
+    <label data-autre-matiere hidden>Nom de la matière
+      <input name="matiere_autre" maxlength="120" autocomplete="off"></label>
+    <div id="cours-de-la-carte">{% include "_carte_cours.html" %}</div>
+  </div>
+  {% endif %}
+  <div class="actions envoi-carte">
+    <button class="principal">{{ icone('nouveau', 18) }} Ajouter la carte</button>
+    {% if carte_dialogue|default(false) %}<button type="button" data-fermer-carte>Fermer</button>{% endif %}
+    <span class="doux clavier-carte"><kbd>Ctrl</kbd> ou <kbd>⌘</kbd> + <kbd>Entrée</kbd></span>
+  </div>
+  <p class="etat-carte{{ ' alerte' if souci|default('') }}" role="status" aria-live="polite">{{ souci|default('') }}</p>
+  <div class="cartes-ajoutees" hidden><strong>Ajoutées à l'instant</strong><ul class="lignes"></ul></div>
+</form>
+<style>
+  .saisie-carte { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; }
+  .saisie-carte > label { font-weight: 600; margin-top: 6px; }
+  .saisie-carte label .doux { font-weight: 400; margin-left: 4px; }
+  .saisie-carte textarea, .saisie-carte select, .saisie-carte input { width: 100%; }
+  .saisie-carte textarea { resize: vertical; min-height: 64px; }
+  .ou-va-la-carte { margin: 0; overflow-wrap: anywhere; }
+  .inverser-carte { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+  .choix-carte { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 14px; margin-top: 8px; align-items: end; }
+  .choix-carte label { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
+  #cours-de-la-carte:empty { display: none; }
+  .envoi-carte { margin-top: 10px; }
+  .etat-carte { margin: 4px 0 0; min-height: 1.5em; }
+  .etat-carte.alerte { font-weight: 600; }
+  .cartes-ajoutees li { align-items: center; padding: 6px 0; }
+  .cartes-ajoutees { min-width: 0; }
+  .cartes-ajoutees .corps { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cartes-ajoutees .fin { display: flex; gap: 6px; align-items: center; }
+  @media (pointer: coarse) { .clavier-carte { display: none; } }
+</style>
+<script src="{{ statique('cartes.js') }}" defer></script>

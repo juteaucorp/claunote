@@ -4,6 +4,8 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -34,7 +36,7 @@ def _reseaux(bloc: str) -> set[str]:
 
 
 def test_tous_les_services_sont_connus():
-    assert set(SERVICES) == {"permissions", "db", "web", "caddy", "cloudflared", "relais", "worker", "ollama",
+    assert set(SERVICES) == {"permissions", "db", "conversion", "web", "caddy", "cloudflared", "relais", "worker", "ollama",
                              "lecture", "pronote", "maj", "flaresolverr"}
 
 
@@ -81,6 +83,7 @@ def test_reseaux_separes():
     assert "enable_icc" not in COMPOSE
     attendus = {
         "db": {"base"},                                  # jamais Internet, seulement le site et le worker
+        "conversion": {"base"},                          # la base neuve seulement
         "caddy": {"exposition"}, "relais": {"exposition", "cloudflare"},   # ne voient que le site
         "cloudflared": {"cloudflare"},                   # Internet et le relais, jamais le site directement
         "web": {"exposition", "base", "services"},
@@ -108,12 +111,99 @@ def test_permissions_avant_les_services_sans_root():
         assert chemin in script and f":{chemin}" in SERVICES["permissions"]
 
 
+@pytest.mark.skipif(os.geteuid() != 0, reason="chown demande root")
+def test_maj_au_service_maj_seulement(tmp_path):
+    """Le site écrit dans /maj, mais ne peut ni échanger un fichier ou un dossier du service maj (root, socket Docker)
+    contre un lien, ni changer les versions en service, ni lire les copies de la base. Ses demandes marchent toujours."""
+    for d in [tmp_path, *tmp_path.parents]:   # l'utilisateur du site doit pouvoir y entrer
+        if d.stat().st_uid == 0 and d != d.parent:
+            d.chmod(d.stat().st_mode | 0o011)
+    dossier = tmp_path / "maj"
+    (dossier / "construit").mkdir(parents=True)
+    (dossier / "sauvegardes").mkdir()
+    for f in ("etat.json", "construit/web", "sauvegardes/avant-1234567.dump", "tunnel_actif", "conversion.log"):
+        (dossier / f).write_text("avant")
+    for f in [dossier, *dossier.rglob("*")]:   # l'état laissé par les versions d'avant : tout au site
+        os.chown(f, 10001, 0)
+        f.chmod(0o775 if f.is_dir() else 0o664)
+    os.symlink(tmp_path, dossier / "vu")   # laissé là : une fois à root, le site ne pourrait plus l'enlever
+    script = (RACINE / "infra" / "permissions.sh").read_text().replace("/maj", str(dossier))
+    for d in ("/cache", "/secrets", "/jeton", "/tunnel", "/fichiers", "/modeles"):
+        script = script.replace(f" {d}", f" {tmp_path}/absent")
+    (dossier / "construit").chmod(0o700)   # fermé par le site : le service (sans DAC_OVERRIDE) n'y écrit qu'une fois à root
+    os.symlink(tmp_path, dossier / "construit" / "lien")
+    droits = ["setpriv", "--bounding-set", "-all,+chown,+dac_read_search,+fowner", "--no-new-privs"] if shutil.which("setpriv") else []
+    for _ in range(2):   # rejouable
+        subprocess.run([*droits, "sh", "-c", script], check=True, capture_output=True)
+    assert not (dossier / "vu").is_symlink() and not (dossier / "construit" / "lien").is_symlink()
+    (dossier / ".ecriture.abc").mkdir(mode=0o700)   # le dossier provisoire de sur()
+
+    def site(commande: str) -> bool:
+        return subprocess.run(["sh", "-c", commande], cwd=dossier, user=10001, group=0, extra_groups=[],
+                              capture_output=True).returncode == 0
+    for interdit in ("mv .ecriture.abc vole", "mv etat.json vole", "rm -f etat.json", "echo x > construit/web", "rm -f construit/web",
+                     "mv construit vole", "mv sauvegardes vole", "cat sauvegardes/*.dump", "chmod 777 ."):
+        assert not site(interdit), interdit
+    for permis in ("cat etat.json construit/web conversion.log", "echo verifier > demande.tmp && mv demande.tmp demande", "rm tunnel_actif",
+                   "echo oui > tunnel_actif"):
+        assert site(permis), permis
+    (dossier / "demande").unlink()   # root retire la demande une fois lue
+    assert (dossier / "conversion.log").stat().st_uid == 999   # le service conversion peut remplacer son compte rendu
+
+
+def test_ecritures_du_service_maj_jamais_dans_le_dossier_d_un_lien(tmp_path):
+    """« action-vu » est effacé après chaque action : le site peut le recréer. S'il y remet un lien vers un dossier juste
+    après la vérification de sur(), mv rangeait le fichier DANS ce dossier (du dépôt, par exemple), en root."""
+    maj, depot = tmp_path / "maj", tmp_path / "depot"
+    maj.mkdir(), depot.mkdir()
+    sur = (RACINE / "infra/maj/sur.sh").read_text().replace("/maj/", f"{maj}/")
+    pirate = f'rm() {{ command rm "$@"; case "$2" in {maj}/action-vu) ln -s {depot} {maj}/action-vu ;; esac; }}\n'
+    os.symlink(depot, maj / "action-vu")
+    subprocess.run(["sh", "-c", f"{sur}\n{pirate}echo contenu | sur {maj}/action-vu"], check=True)
+    assert list(depot.iterdir()) == [] and (maj / "action-vu").read_text() == "contenu\n"
+    boucle = (RACINE / "infra/maj/boucle.sh").read_text().replace("/maj/", f"{maj}/")
+    signer = boucle[boucle.index("signer() {"):boucle.index("lancer() {")]
+    os.symlink(depot, maj / "vu")
+    subprocess.run(["sh", "-c", f"{signer}\nsigner"], check=True)
+    assert list(depot.iterdir()) == [] and not (maj / "vu").is_symlink() and (maj / "vu").read_text()
+
+
+def test_jeton_github_au_service_maj_seulement():
+    for nom in ("web", "worker"):   # env_file leur donne tout .env ; ce jeton-là ne leur sert à rien
+        assert 'GITHUB_TOKEN: ""' in SERVICES[nom], nom
+
+
+def test_modeles_du_service_lecture_figes():
+    serveur = (RACINE / "lecture" / "serveur.py").read_text()
+    assert re.search(r'VERSION_FORMULES = "[0-9a-f]{40}"', serveur) and "revision=VERSION_FORMULES" in serveur
+    assert "use_safetensors=True" in serveur and "trust_remote_code" not in serveur
+    assert "allowed_formats=[InputFormat.PDF]" in serveur
+
+
+def test_conversion_de_la_base_sans_droits_ni_ecriture_sur_l_ancienne():
+    """Le service qui lit l'ancienne base (PostgreSQL 16) tourne en utilisateur postgres et ne peut pas y écrire."""
+    bloc = SERVICES["conversion"]
+    assert "user: postgres" in bloc and 'restart: "no"' in bloc and "cap_add" not in bloc
+    assert "- pgdata:/var/lib/postgresql/data:ro" in bloc and "./infra/postgres:/postgres:ro" in bloc
+    assert all("- pgdata:" not in SERVICES[n] for n in SERVICES if n != "conversion")
+
+
+def test_client_postgresql_au_moins_aussi_recent_que_la_base():
+    """pg_dump refuse un serveur plus récent que lui : la sauvegarde de nuit s'arrêterait."""
+    serveur = int(re.search(r"image: pgvector/pgvector:pg(\d+)", SERVICES["db"]).group(1))
+    app = (RACINE / "app" / "Dockerfile").read_text()
+    assert int(re.search(r"postgresql-client-(\d+)", app).group(1)) >= serveur
+    ci = (RACINE / ".github" / "workflows" / "tests.yml").read_text()
+    assert f"pgvector/pgvector:pg{serveur}" in ci
+
+
 def test_images_sans_root():
     app = (RACINE / "app" / "Dockerfile").read_text()
     assert "useradd --uid 10001 --gid 0" in app and app.rstrip().splitlines()[-1].startswith("CMD")
     assert "umask 002 && exec uvicorn" in app
     assert [l for l in app.splitlines() if l.startswith("USER ")][-1] == "USER claunote"
     assert "/root/.local" not in app
+    assert "ENV DISABLE_AUTOUPDATER=1" in app   # Claude Code ne change pas de version tout seul en marche
     lecture = (RACINE / "lecture" / "Dockerfile").read_text()
     assert "useradd --uid 10002 --gid 0" in lecture
     assert [l for l in lecture.splitlines() if l.startswith("USER ")][-1] == "USER lecture"
@@ -143,12 +233,13 @@ def test_vu_illisible_lu_par_sa_date(tmp_path, monkeypatch):
         vu.chmod(0o644)
 
 
-def test_tache_permissions_cachee_de_la_sante(tmp_path):
+@pytest.mark.parametrize("tache", ["permissions", "conversion"])
+def test_tache_de_demarrage_cachee_de_la_sante(tmp_path, tache):
     f = tmp_path / "conteneurs.json"
     f.write_text(json.dumps({"le": "2026-12-08T09:00:00+01:00", "ps": [
-        {"Name": "claunote-permissions-1", "Service": "permissions", "State": "exited", "ExitCode": 0},
+        {"Name": f"claunote-{tache}-1", "Service": tache, "State": "exited", "ExitCode": 0},
         {"Name": "claunote-web-1", "Service": "web", "State": "running", "ExitCode": 0}], "stats": []}))
     assert [c["service"] for c in sante.conteneurs(f)["liste"]] == ["web"]
     f.write_text(json.dumps({"le": "x", "ps": [
-        {"Name": "claunote-permissions-1", "Service": "permissions", "State": "exited", "ExitCode": 1}], "stats": []}))
+        {"Name": f"claunote-{tache}-1", "Service": tache, "State": "exited", "ExitCode": 1}], "stats": []}))
     assert "code 1" in sante.conteneurs(f)["liste"][0]["probleme"]   # un échec, lui, se voit

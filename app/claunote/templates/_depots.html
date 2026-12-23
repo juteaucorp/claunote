@@ -1,0 +1,34 @@
+{# « Mes derniers dépôts » (depots.py). Bloc .maj : site.js le remplace tout seul (temps réel, sinon toutes les 20 s),
+   sans toucher à l'envoi en cours. #}
+{% from "_icones.html" import icone %}
+<section id="maj-depots" class="maj depots" aria-labelledby="titre-depots">
+  <h2 id="titre-depots">Mes derniers dépôts</h2>
+  {% if depots %}
+  <ul class="carte lignes">
+    {% for d in depots %}
+    {% set lien = '/doc/' ~ d.doc if d.doc and d.etat in ('range', 'fini') and peut('bibliotheque') else none %}
+    <li class="depot-{{ d.etat }}">
+      <{% if lien %}a href="{{ lien }}"{% else %}div{% endif %} class="corps"><strong>{{ d.titre }}</strong>
+        <span class="doux">{% if d.etat == 'range' %}{{ icone('check', 14) }} rangé dans {% elif d.etat == 'erreur' %}{{ icone('attention', 14) }} {% endif %}{{ d.texte }}{% if d.pages > 1 %} · {{ d.pages }} pages{% endif %}</span></{{ 'a' if lien else 'div' }}>
+      {% if peut('organiser') %}
+      <div class="fin">{% if d.etat == 'range' %}<a href="/doc/{{ d.doc }}?reglages=1#classement" aria-label="Corriger le classement de {{ d.titre }}">Corriger</a>
+        {% elif d.vers %}<a href="{{ '/a-verifier' if d.vers == 'verifier' else '/import' }}" aria-label="{{ d.titre }} : {{ d.texte }}, ouvrir">{{ 'Voir' if d.etat == 'fini' else 'Vérifier' }} ›</a>{% endif %}</div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if depots_autres %}<p><a class="bouton" href="/deposer?depots=tous#titre-depots">Voir tous mes dépôts du mois</a></p>{% endif %}
+  {% else %}
+  <p class="doux">Rien de déposé ces 30 derniers jours. Tes prochains fichiers apparaîtront ici, avec l'endroit où ils sont rangés.</p>
+  {% endif %}
+</section>
+<style>
+  .depots .lignes > li { align-items: center; padding: 6px 0; min-height: 60px; flex-wrap: nowrap !important; }
+  .depots .corps strong, .depots .corps > .doux { display: block; }
+  .depots a.corps { padding: 6px 0; color: inherit; text-decoration: none; }
+  .depots a.corps:hover strong { text-decoration: underline; }
+  .depots .corps > .doux svg { vertical-align: -2px; }
+  .depots .depot-range .doux svg { color: var(--ok); }
+  .depots .depot-erreur .doux { color: var(--alerte); }
+  .depots .fin a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px 0 12px; font-weight: 500; }
+</style>

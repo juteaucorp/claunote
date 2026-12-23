@@ -95,4 +95,7 @@ def test_chercher_utilise_le_web(monkeypatch):
     ref, modele = formations.chercher("BTS1", "BTS SIO option SISR",
                                       [{"niveau": "BTS1", "matiere": "Réseaux", "n": 3}], {("BTS1", "Réseaux"): ["VLAN"]})
     assert modele == "opus" and vu["tache"] == "referentiel" and "WebSearch" in vu["outils"]
+    # Des titres de cours (donc de documents reçus) sont sur l'entrée : aucune page hors des sites officiels
+    assert "WebFetch" not in vu["outils"] and "WebFetch(domain:www.legifrance.gouv.fr)" in vu["outils"]
+    assert all(o == "WebSearch" or o.startswith("WebFetch(domain:") and "*" not in o for o in vu["outils"])
     assert "Réseaux (3 doc.) : VLAN" in vu["entree"] and "BTS SIO option SISR" in vu["prompt"]

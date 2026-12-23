@@ -29,14 +29,14 @@ dès que Claunote répond de nouveau.
   Il porte le nom `web` côté tunnel, donc **la route du tunnel dans Cloudflare (`HTTP web:8000`) ne change pas**.
 - **③ Caddy** marche tout seul : `infra/caddy/Caddyfile`, page lue dans `infra/maintenance/maintenance.html`.
 - **① Le Worker** doit être installé **une fois** dans Cloudflare (10 minutes, gratuit) : voir plus bas. Seul le
-  réseau Cloudflare peut répondre quand ta machine est injoignable. **Réglages → Serveur → Mise à jour** dit
+  réseau Cloudflare peut répondre quand ta machine est injoignable. **Réglages → Mise à jour** dit
   s'il est installé et à jour (d'après la dernière visite par Internet).
 
 **Un vrai message d'erreur de Claunote n'est jamais caché** : les réponses du site portent l'en-tête
 `X-Claunote-App`, et le Worker ne remplace que les erreurs venues de Cloudflare ou du tunnel. Un « kDrive ne
 répond pas » (503 de Claunote) reste affiché tel quel.
 
-## Pendant une mise à jour (Réglages → Serveur → Mise à jour)
+## Pendant une mise à jour (Réglages → Mise à jour)
 
 ```
   construction (site allumé)                         redémarrage            vérification
@@ -126,7 +126,7 @@ Si tu vois encore « Error 1033 » : la route de l'étape 3 ne correspond pas ex
 
 ## Mettre à jour le Worker
 
-Le Worker ne se met **pas** à jour avec Réglages → Serveur → Mise à jour (il vit chez Cloudflare). C'est rarement utile : la
+Le Worker ne se met **pas** à jour avec Réglages → Mise à jour (il vit chez Cloudflare). C'est rarement utile : la
 page ne change presque jamais. Si `infra/maintenance/worker.js` a changé, refais simplement l'**étape 2**.
 
 ### Variante en ligne de commande (facultatif)

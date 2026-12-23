@@ -213,3 +213,35 @@ def test_mon_compte_sous_cadenas_pour_l_admin(verrouille, monkeypatch):
     invite, _ = _creer(_inviter(verrouille))
     monkeypatch.setattr(verrou, "ACTIF", True)
     assert 'id="verrou"' not in invite.get("/compte", headers=NAV).text
+
+
+def test_secret_illisible_aucun_code_accepte(verrouille, monkeypatch):
+    """Clé de chiffrement perdue ou changée : le code n'est pas recalculé avec une clé vide, que tout le monde connaît."""
+    from claunote import reglages
+    monkeypatch.setattr(reglages, "dechiffrer", lambda t: None)
+    for code in (_maintenant(""), _maintenant(verrouille.secret)):
+        r = _code(verrouille, code)
+        assert r.status_code == 400 and "clé de chiffrement" in r.json()["erreur"] and verrou.COMMANDE in r.json()["erreur"]
+    assert db.totp_admin(1)["echecs"] == 0                     # pas une erreur de la personne : ni blocage ni déconnexion
+    assert verrou.pas_du_code("", _maintenant("")) is None
+
+
+def test_cadenas_garde_les_acces_durables(verrouille, monkeypatch):
+    """Cadenas fermé : ni appareil d'un autre compte retiré, ni code d'appareil, ni jeton de raccourci."""
+    from claunote import appareils
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    _creer(_inviter(verrouille))
+    page = verrouille.post("/comptes/2/appareil-code").text
+    appareils.utiliser_code(re.search(r"[A-Z0-9]{4}-[A-Z0-9]{4}", page.split('id="code-appareil"')[1]).group(0), "iPhone")
+    sien = appareils.du_compte(2)[0]["id"]
+    mien = appareils.reconnu(appareils.utiliser_code(appareils.nouveau_code(1), "Mac"))["id"]
+    monkeypatch.setattr(verrou, "ACTIF", True)
+    for chemin in (f"/appareils/{sien}/retirer", "/appareils/code", "/raccourci/jeton"):
+        r = verrouille.post(chemin, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("/verrou?"), chemin
+    assert appareils.du_compte(2)
+    verrouille.post(f"/appareils/{mien}/retirer")              # le sien : comme avant
+    assert not appareils.du_compte(1)
+    _bon(verrouille)
+    verrouille.post(f"/appareils/{sien}/retirer")
+    assert not appareils.du_compte(2)

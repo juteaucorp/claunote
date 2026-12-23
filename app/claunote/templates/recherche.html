@@ -39,7 +39,7 @@
   <input type="search" name="q" value="{{ q }}" placeholder="Un mot, une notion ou une question" aria-label="Recherche" enterkeyhint="search" {{ 'autofocus' if not q }}>
   {% if dans %}<input type="hidden" name="dans" value="{{ dans }}">{% endif %}
   <button class="principal">Chercher</button>
-  <button formaction="/demander" formmethod="post">Demander à l'IA</button></form>
+  {% if peut('reviser') %}<button formaction="/demander" formmethod="post">Demander à l'IA</button>{% endif %}</form>
 {% if not q %}
 <p class="doux">Une seule barre pour {{ rubriques_recherche|map('last')|map('lower')|join(', ') }} : par les mots, et par le sens (« comment marche un VLAN » trouve aussi ta note sur le trunk 802.1Q).</p>
 {% else %}
@@ -47,7 +47,7 @@
 <nav class="puces rubriques_recherche-recherche" aria-label="Où chercher">{{ lien('', 'Tout') }}{% for cle, nom in rubriques_recherche %}{% if dans == cle or trouves.get(cle) != 0 %}{{ lien(cle, nom) }}{% endif %}{% endfor %}</nav>
 {% endif %}
 {% set rien = not resultats and not proches and not (sections.values()|select|list) %}
-{% if rien %}<p class="doux">Rien trouvé{% if dans %} dans {{ dict(rubriques_recherche)[dans]|lower }}{% endif %} : essaie d'autres mots, ou <strong>Demander à l'IA</strong>, elle lit tous tes documents.</p>{% endif %}
+{% if rien %}<p class="doux">Rien trouvé{% if dans %} dans {{ dict(rubriques_recherche)[dans]|lower }}{% endif %} : essaie d'autres mots{% if peut('reviser') %}, ou <strong>Demander à l'IA</strong>, elle lit tous tes documents{% endif %}.</p>{% endif %}
 
 {% if not dans %}
   {% for cle, nom in rubriques_recherche %}
@@ -82,6 +82,7 @@
   @media (max-width: 640px) { .form-recherche input[type=search] { flex-basis: 100%; } .form-recherche button { flex: 1; } }
   .puces { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
   .puces a { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-size: .9rem; }
+  @media (max-width: 640px) { .puces a { min-height: 44px; box-sizing: border-box; } }
   .puces a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   .puces .nb { font-size: .78rem; opacity: .75; font-variant-numeric: tabular-nums; }
   .titre-rubrique { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }

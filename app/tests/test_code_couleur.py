@@ -32,7 +32,7 @@ def test_site_colore_et_echappe():
 def test_pdf_colore_aussi():
     r = str(pdf.md(MD))
     assert '<pre class="code-hl"><code class="language-bash">' in r and "<script>" not in r
-    assert ".code-hl .k" in str(pdf._env.globals["code_css"])
+    assert ".code-hl .k" in pdf.style()
 
 
 def test_code_css_a_jour():

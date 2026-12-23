@@ -159,3 +159,36 @@ def test_collecter_ne_prend_que_ses_donnees(base):  # noqa: F811
     assert all("recherche" not in x for x in d["documents"])
     z = _zip(d)
     assert z.testzip() is None
+
+
+@pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
+def test_chaque_table_d_un_compte_est_exportee_ou_ecartee_expres(base):  # noqa: F811
+    with db.connect() as c:
+        tables = {r["t"] for r in c.execute(
+            """SELECT table_name AS t FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'compte_id'
+               UNION SELECT conrelid::regclass::text FROM pg_constraint WHERE contype = 'f' AND confrelid = 'comptes'::regclass""")}
+    assert tables == set(export.TABLES) | set(export.HORS_EXPORT) and not set(export.TABLES) & set(export.HORS_EXPORT)
+
+
+@pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
+def test_export_souvenirs_duels_versions_et_supprimes(base):  # noqa: F811
+    from claunote import supprimes
+    camille = db.creer_compte("camille", "h", "invite", ["notes", "reviser"])
+    with db.connect() as c:
+        for i, texte in ((camille, "SOUVENIR-CAMILLE"), (1, "SOUVENIR-ADMIN")):
+            c.execute("INSERT INTO souvenirs (compte_id, cle, genre, texte, source) VALUES (%s, 'k', 'preference', %s, 'moi')",
+                      (i, texte))
+    for n in range(31):   # plus que la page Duels n'en montre
+        db.creer_duel(1, camille, None, f"DUEL-{n}.", [], 20)
+    with db.pour_compte(camille):
+        note = db.creer_note("Note", "ANCIENNE-VERSION", "BTS2", "Réseaux")["id"]
+        with db.connect() as c:
+            c.execute("UPDATE notes SET contenu = %s WHERE id = %s", ("x" * 2000, note))
+        supprimes.mettre_de_cote("note", "Jetée", [("notes", db.creer_note("Jetée", "NOTE-SUPPRIMEE", "BTS2", "Réseaux")["id"])])
+    d = export.collecter(camille)
+    brut = export.en_json(d).decode()
+    assert "SOUVENIR-CAMILLE" in brut and "SOUVENIR-ADMIN" not in brut
+    assert "ANCIENNE-VERSION" in brut and "NOTE-SUPPRIMEE" in brut
+    assert len(d["duels"]) == 31 and "presence" not in d["duels"][0]
+    assert "embedding" not in brut and '"recherche"' not in brut
+    assert _zip(d).testzip() is None

@@ -73,7 +73,8 @@ def test_siri_ne_parle_plus_de_scolarite_ni_de_revisions(monkeypatch):
 
 def test_page_admin_couper_puis_rallumer(client, faux_comptes):
     r = client.get("/reglages")
-    assert "/reglages/fonctionnalites" in r.text and "Tout est activé" in r.text
+    assert "/reglages/installation" in r.text and "coupées" not in r.text
+    assert "/reglages/fonctionnalites" in client.get("/reglages/installation").text
     page = client.get("/reglages/fonctionnalites")
     assert page.status_code == 200 and page.text.count('name="actives"') == 5
     assert client.get("/actualites", follow_redirects=False).status_code != 404
@@ -89,7 +90,7 @@ def test_page_admin_couper_puis_rallumer(client, faux_comptes):
     assert client.post("/actualites/relever").status_code == 404
     page = client.get("/bibliotheque").text
     assert 'href="/actualites"' not in page
-    assert "Coupées : Actualités" in client.get("/reglages").text
+    assert "coupées : Actualités" in client.get("/reglages").text
     assert client.get("/", follow_redirects=False).headers["location"] != "/actualites"
 
     # Rallumée : tout revient

@@ -10,15 +10,34 @@
 {%- endmacro %}
 {% block contenu %}
 <div class="resultats">
-<p class="fil"><a href="/agenda">Scolarité</a> › Résultats</p>
-<h1>Résultats</h1>
+<h1>Scolarité</h1>
+{% include "_agenda_onglets.html" %}
+
+{# --- Dernières notes (absences et dispenses comprises) : ce qu'on vient voir le plus souvent, donc en premier --- #}
+{% macro une_note(d) %}
+  <li>
+    <div class="corps"><strong>{{ d.matiere|matiere }}</strong>
+      <div class="doux">{{ d.le.astimezone(paris).strftime('%d/%m') if d.le }}{% if d.commentaire %} · {{ d.commentaire }}{% endif %}{% if d.coefficient and d.coefficient != 1 %} · coef {{ '%g'|format(d.coefficient|round(2))|replace('.', ',') }}{% endif %}</div></div>
+    <div class="fin"><strong class="note-valeur">{{ d.valeur|note(d.sur) }}</strong>
+      <div class="doux">classe {{ d.moyenne_classe|note }}</div></div>
+  </li>
+{% endmacro %}
+{% set dernieres %}{% if notes %}
+<section id="dernieres-notes" aria-label="Dernières notes">
+<h2>Dernières notes</h2>
+<ul class="carte lignes">{% for d in notes[:3] %}{{ une_note(d) }}{% endfor %}</ul>
+{% if notes|length > 3 %}<details class="autres-notes"><summary>Voir les {{ notes|length - 3 }} précédentes</summary>
+<ul class="carte lignes">{% for d in notes[3:] %}{{ une_note(d) }}{% endfor %}</ul></details>{% endif %}
+</section>
+{% endif %}{% endset %}
 
 {% if not r.onglets %}
+{{ dernieres }}
 <div class="carte vide-resultats">
   {{ icone('etudiant', 34) }}
   <p><strong>Pas encore de notes.</strong></p>
   <p class="doux">Dès que Pronote publie tes notes, Claunote les range ici par semestre ou trimestre, avec tes moyennes, leur évolution et la comparaison avec la classe.</p>
-  <a class="bouton" href="/agenda">Relier ou synchroniser Pronote</a>
+  <a class="bouton" href="/agenda#reconnexion">Relier ou synchroniser Pronote</a>
 </div>
 {% else %}
 
@@ -32,6 +51,7 @@
 {% macro jour(d) -%}{{ d.astimezone(paris).day }} {{ MOIS_COURTS[d.astimezone(paris).month - 1] }}{%- endmacro %}
 {% if o.debut and o.fin %}<p class="doux periode-dates">Du {{ jour(o.debut) }} au {{ jour(o.fin) }}{% if o.lu_le %} · lu sur Pronote {{ o.lu_le.isoformat()|quand }}{% endif %}</p>{% endif %}
 
+{{ dernieres }}
 {% if not r.nb and not r.matieres %}
 <div class="carte vide-resultats">
   {% if r.statut == 'a_venir' %}
@@ -39,7 +59,7 @@
   <p class="doux">Il commence le {{ jour(o.debut) }} : ses notes apparaîtront ici dès que Pronote les publiera.</p>
   {% elif r.statut == 'a_lire' %}
   <p><strong>{{ r.nom }} pas encore récupéré.</strong></p>
-  <p class="doux">Il est fini : Claunote le lit une fois sur Pronote, à la prochaine synchronisation complète (toutes les 3 h, ou tout de suite avec « Synchroniser » sur la page Scolarité).</p>
+  <p class="doux">Il est fini : Claunote le lit une fois sur Pronote, à la prochaine synchronisation complète (toutes les 3 h, ou tout de suite avec « Synchroniser », en bas de l'onglet À venir).</p>
   {% else %}
   <p><strong>Aucune note en {{ r.nom }} pour l'instant.</strong></p>
   <p class="doux">Les notes apparaissent ici dès que Pronote les publie.</p>
@@ -136,6 +156,8 @@
 </section>
 {% endif %}
 
+{% include "_simulateur.html" %}
+
 {% if r.forts or r.faibles %}
 <div class="duo">
   {% if r.forts %}<section class="carte"><h3>{{ icone('etoile', 16) }} Points forts</h3>
@@ -186,21 +208,6 @@
 </section>
 {% endif %}
 
-{# --- Dernières notes -------------------------------------------------------- #}
-{% if r.dernieres %}
-<h2>Dernières notes</h2>
-<ul class="carte lignes">
-  {% for d in r.dernieres %}
-  <li>
-    <div class="corps"><strong>{{ d.matiere|matiere }}</strong>
-      <div class="doux">{{ d.le.astimezone(paris).strftime('%d/%m') if d.le }}{% if d.commentaire %} · {{ d.commentaire }}{% endif %}{% if d.coef != 1 %} · coef {{ d.coef|round(2)|string|replace('.0', '')|replace('.', ',') }}{% endif %}</div></div>
-    <div class="fin"><strong class="note-valeur">{{ d.brut|note(d.sur) }}</strong>
-      {% if d.classe is not none %}<div class="doux">classe {{ n(d.classe) }}{% if d.sur and d.sur.points and d.sur.points != 20 %} /20{% endif %}</div>{% endif %}</div>
-  </li>
-  {% endfor %}
-</ul>
-{% endif %}
-
 <p class="doux mini">Moyennes officielles de Pronote quand il les donne ; sinon calculées sur 20 avec les coefficients. Rien n'est redemandé à Pronote en ouvrant cette page.</p>
 {% endif %}
 {% endif %}
@@ -212,10 +219,12 @@
   :root[data-theme="sombre"] .resultats { --classe: color-mix(in srgb, var(--texte) 40%, var(--carte)); }
   .onglets-page { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 14px; padding: 2px 0; }
   .onglets-page::-webkit-scrollbar { display: none; }
-  .onglets-page a { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 7px 14px; border-radius: 999px;
+  .onglets-page a { flex: none; display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 7px 14px; border-radius: 999px;
     border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
   .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
   @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
+  .resultats #dernieres-notes h2 { margin-top: 8px; }
+  .autres-notes > summary { display: flex; align-items: center; min-height: 44px; }
   .resultats .mini { font-size: .82rem; margin: 8px 0 0; }
   .periode-dates { margin: -6px 0 12px; font-size: .84rem; }
   .vide-resultats { text-align: center; padding: 28px 18px; color: var(--doux); }

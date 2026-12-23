@@ -1,0 +1,46 @@
+{# « Explique-moi ça » : un passage choisi dans un cours (texte `.transcription` qui suit) → « Expliquer » ou « En faire une
+   carte » (static/expliquer.js). Attend `doc` ; carte_ailleurs : « Créer une carte » est déjà dans un menu de la page. Inclus par une ligne, juste avant le texte du cours. #}
+{% from "_icones.html" import icone %}
+{% if peut('reviser') and peut('bibliotheque') %}
+<p class="doux aide-passage">Sélectionne un passage pour te le faire expliquer ou en faire une carte.
+  {% if not carte_ailleurs|default(false) %}<a href="/cartes/nouvelle?doc={{ doc.id }}">Créer une carte</a>{% endif %}</p>
+<template id="modele-passage">
+  <div class="menu-passage" id="menu-passage" role="group" aria-label="Passage sélectionné" hidden>
+    <form method="post" action="/demander">
+      <input type="hidden" name="doc" value="{{ doc.id }}"><input type="hidden" name="passage">
+      <button class="principal">{{ icone('bulle', 18) }} Expliquer</button>
+    </form>
+    <button type="button" data-passage-carte>{{ icone('cartes', 18) }} En faire une carte</button>
+    <p class="etat-passage" role="status" hidden></p>
+  </div>
+</template>
+<dialog class="fenetre-carte" id="fenetre-carte" aria-labelledby="titre-fenetre-carte">
+  <h2 id="titre-fenetre-carte">Nouvelle carte</h2>
+  {% with carte_doc = doc, carte_dialogue = true %}{% include "_carte_formulaire.html" %}{% endwith %}
+</dialog>
+<script src="{{ statique('expliquer.js') }}" data-max="{{ passage_max }}" defer></script>
+<style>
+  .aide-passage { margin: -4px 0 8px; font-size: .9rem; }
+  .aide-passage a { display: inline-block; padding: 12px 4px; margin: -12px 0; }
+  .menu-passage { position: absolute; z-index: 25; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: max-content; max-width: calc(100vw - 24px);
+    padding: 6px; border-radius: 16px; background: var(--carte); color: var(--texte); border: 1px solid var(--bord); box-shadow: var(--elev-3);
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .menu-passage[hidden], .menu-passage.trop-long form, .menu-passage.trop-long [data-passage-carte] { display: none; }
+  .menu-passage form { margin: 0; }
+  .menu-passage button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 0; white-space: nowrap; }
+  .etat-passage { flex-basis: 100%; margin: 0; padding: 4px 10px 6px; font-size: .9rem; text-align: center; }
+  .etat-passage[hidden] { display: none; }
+  {# Au doigt : en bas, au-dessus des onglets. Le menu d'iOS (Copier…) colle à la sélection, celui-ci n'y touche pas #}
+  .menu-passage.au-doigt { position: fixed; left: 12px; right: 12px; bottom: calc(24px + env(safe-area-inset-bottom)); width: auto; max-width: 480px; margin: 0 auto; }
+  .menu-passage.au-doigt > form, .menu-passage.au-doigt > button { flex: 1 1 auto; }
+  .menu-passage.au-doigt button { padding-inline: 10px; }
+  .menu-passage.au-doigt form button { width: 100%; }
+  @media (max-width: 1000px) { .menu-passage.au-doigt { bottom: calc(84px + env(safe-area-inset-bottom)); } }
+  .menu-passage.au-doigt.en-haut { bottom: auto; top: calc(66px + env(safe-area-inset-top)); }
+  .fenetre-carte { border: 0; padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px; width: min(560px, calc(100vw - 24px)); max-width: none;
+    max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box; background: var(--carte); color: var(--texte); box-shadow: var(--elev-3); }
+  .fenetre-carte::backdrop { background: rgba(20, 16, 12, .38); }
+  .fenetre-carte h2 { margin: 0 0 6px; }
+  @media (max-width: 640px) { .fenetre-carte { margin: calc(12px + env(safe-area-inset-top)) auto auto; } }  {# en haut : le clavier prend le bas #}
+</style>
+{% endif %}

@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from claunote import db, supprimes
+from claunote import db, points_faibles, supprimes
 from tests.test_base_comptes import URL, base  # noqa: F401  (fixture : base vide à chaque test)
 
 pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
@@ -109,3 +109,72 @@ def test_purge_apres_30_jours_et_effacer_libere_le_fichier(base):
         assert 900 not in db.corbeille()
         assert supprimes.effacer(sb) is True
         assert 900 in db.corbeille()
+
+
+def _quiz_avec_une_reponse_de_l_admin(invite: int) -> int:
+    with db.pour_compte(invite):
+        rev = db.creer_revision("quiz", "OSPF", [_cours(1, "OSPF")])
+    db.reponses_quiz_noter(1, rev, [{"question": 0, "juste": True, "doc_id": None, "matiere": None, "notion": ""}])
+    return rev
+
+
+def test_quiz_fait_par_l_admin_en_tout_voir_se_restaure(base):
+    invite = db.creer_compte("camille", "h", "invite", ["reviser"])
+    rev = _quiz_avec_une_reponse_de_l_admin(invite)
+    with db.pour_compte(invite):
+        sid = supprimes.mettre_de_cote("revision", "OSPF", [("revisions", rev)])
+        with db.connect() as c:   # la réponse de l'admin n'est pas recopiée chez le propriétaire
+            lignes = c.execute("SELECT lignes FROM supprimes").fetchone()["lignes"]
+        assert "reponses_quiz" not in [x["table"] for x in lignes]
+        assert supprimes.restaurer(sid) == f"/revision/{rev}"
+        assert db.revision(rev)["sujet"] == "OSPF"
+
+
+def test_ligne_d_un_autre_compte_deja_gardee_est_laissee_de_cote(base):
+    """Éléments supprimés avant la correction : la photo contient déjà la réponse de l'admin."""
+    invite = db.creer_compte("camille", "h", "invite", ["reviser"])
+    rev = _quiz_avec_une_reponse_de_l_admin(invite)
+    with db.connect() as c:
+        reponse = c.execute("SELECT to_jsonb(q.*) AS l FROM reponses_quiz q").fetchone()["l"]
+    with db.pour_compte(invite):
+        sid = supprimes.mettre_de_cote("revision", "OSPF", [("revisions", rev)])
+    with db.connect() as c:
+        c.execute("UPDATE supprimes SET lignes = lignes || %s", (supprimes.Jsonb([{"table": "reponses_quiz", "ligne": reponse}]),))
+    with db.pour_compte(invite):
+        supprimes.restaurer(sid)
+        assert db.revision(rev)
+    with db.connect() as c:
+        assert not c.execute("SELECT 1 FROM reponses_quiz").fetchone()
+        # L'élément lui-même au nom d'un autre compte : toujours refusé
+        c.execute("INSERT INTO supprimes (compte_id, genre, titre, lignes, liens, kdrive) VALUES (%s, 'note', 'x', %s, '[]', '{}')",
+                  (invite, supprimes.Jsonb([{"table": "notes", "ligne": {"id": 99, "compte_id": 1, "titre": "x"}}])))
+    with db.pour_compte(invite), pytest.raises(supprimes.RestaurationImpossible):
+        supprimes.restaurer(supprimes.liste()[0]["id"])
+
+
+def test_reponses_au_quiz_d_un_autre_pas_notees(base):
+    invite = db.creer_compte("camille", "h", "invite", ["reviser"])
+    with db.pour_compte(invite):
+        rev = db.creer_revision("quiz", "OSPF", [])
+        with db.connect() as c:
+            c.execute("UPDATE revisions SET contenu = %s WHERE id = %s", ('[{"question": "q"}]', rev))
+    with db.pour_compte(1, tout_voir=True):
+        points_faibles.noter_quiz(1, db.revision(rev), [0], 1)
+    with db.connect() as c:
+        assert not c.execute("SELECT 1 FROM reponses_quiz").fetchone()
+    with db.pour_compte(invite):
+        points_faibles.noter_quiz(invite, db.revision(rev), [0], 1)
+    with db.connect() as c:
+        assert c.execute("SELECT compte_id FROM reponses_quiz").fetchone()["compte_id"] == invite
+
+
+def test_fiche_mise_dans_une_autre_campagne_entre_temps_y_reste(base):
+    with db.pour_compte(1):
+        a = db.creer_campagne("A", "", dt.date(2027, 1, 1), dt.date(2027, 1, 9))
+        b = db.creer_campagne("B", "", dt.date(2027, 1, 1), dt.date(2027, 1, 9))
+        fiche = db.creer_revision("fiche", "R", [], campagne_id=a)
+        sid = supprimes.mettre_de_cote("campagne", "A", [("campagnes", a)])
+        with db.connect() as c:
+            c.execute("UPDATE revisions SET campagne_id = %s WHERE id = %s", (b, fiche))
+        supprimes.restaurer(sid)
+        assert db.revision(fiche)["campagne_id"] == b

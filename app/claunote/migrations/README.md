@@ -27,6 +27,19 @@ Quand une mise à jour apporte une nouvelle migration, le service `maj` fait d'a
 (`/maj/sauvegardes/avant-<version>.dump`, les 3 dernières gardées). Pour revenir à cette copie, sur la VM :
 
 ```
-docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' \
-  < "$(docker volume inspect -f '{{ .Mountpoint }}' claunote_maj)/sauvegardes/avant-XXXXXXX.dump"
+docker compose stop web worker
+sudo cat "$(docker volume inspect -f '{{ .Mountpoint }}' claunote_maj)/sauvegardes/avant-XXXXXXX.dump" \
+  | docker compose run --rm -T worker python -m claunote.restauration
+docker compose up -d web worker
 ```
+
+La base d'avant la restauration reste à côté (`<base>_avant_restauration`) ; comment l'effacer :
+[docs/installation.md](../../../docs/installation.md). Jamais `pg_restore --clean` sur la vraie base : il n'efface pas
+les tables ajoutées depuis la copie, et les données des deux versions se mélangent.
+
+## Ce que protègent les règles de ligne (RLS)
+
+Elles protègent d'une requête qui **oublie de filtrer** par compte. Elles ne protègent pas d'une **injection SQL** :
+le site se connecte avec le propriétaire de la base puis prend le rôle `claunote_compte`, et du SQL injecté peut quitter
+ce rôle (les commentaires de `0001_socle.sql`, figé, disent le contraire). Contre l'injection, la protection est
+`tests/test_requetes_sures.py` : aucune requête fabriquée avec du texte.

@@ -9,6 +9,7 @@ au-delà, KDriveIndisponible dit au worker de patienter sans rien marquer en err
 Une requête qui créerait un doublon si on la rejouait (envoi « rename », création de dossier)
 n'est réessayée que si elle n'est sûrement pas partie (connexion impossible, 429, 503).
 """
+import contextlib
 import os
 import time
 from pathlib import Path
@@ -21,6 +22,21 @@ PAGE = 500
 TRANSITOIRES = {429, 500, 502, 503, 504}
 PAS_PARTIES = {429, 503}            # refusées avant traitement : sans risque de doublon
 ATTENTES = (2, 8, 30)               # secondes entre deux essais
+
+
+class FichierDisparu(RuntimeError):
+    """Un fichier que Claunote connaît n'est plus dans le stockage (supprimé ou déplacé à la main)."""
+
+
+@contextlib.contextmanager
+def ou_disparu(nom: str):
+    """Autour d'une demande qui ne porte que sur ce fichier : introuvable = FichierDisparu (page claire, 404)."""
+    try:
+        yield
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code in (404, 410):
+            raise FichierDisparu(nom) from e
+        raise
 
 
 class KDriveIndisponible(Exception):

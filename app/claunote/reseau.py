@@ -16,13 +16,27 @@ import socket
 
 import httpcore
 import httpx
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPSConnection
+from urllib3.connectionpool import HTTPSConnectionPool
+from urllib3.exceptions import NewConnectionError
+
+
+# IPv6 qui portent une IPv4 dans leurs 32 derniers bits, et qu'ipaddress dit publiques : NAT64 (un réseau en IPv6 seul
+# envoie 64:ff9b::7f00:1 à 127.0.0.1 de sa passerelle, 64:ff9b::c0a8:101 au routeur) et ancienne forme « ::192.168.1.1 »
+IPV4_DEDANS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("::/96"))
 
 
 def adresse_publique(adresse: str) -> bool:
     try:
-        return ipaddress.ip_address(adresse.split("%")[0]).is_global
+        ip = ipaddress.ip_address(adresse.split("%")[0])
     except ValueError:
         return False
+    if any(ip in r for r in IPV4_DEDANS):
+        ip = ipaddress.ip_address(int(ip) & 0xffffffff)
+    # fec0::/10 (ancien réseau local IPv6) et multidiffusion : « globales » pour ipaddress, jamais un site
+    return ip.is_global and not ip.is_multicast and not getattr(ip, "is_site_local", False)
 
 
 class BackendInternet(httpcore.SyncBackend):
@@ -42,6 +56,34 @@ class BackendInternet(httpcore.SyncBackend):
             except httpcore.ConnectError as e:
                 erreur = e
         raise erreur
+
+
+class _ConnexionPublique(HTTPSConnection):
+    def _new_conn(self):
+        s = super()._new_conn()
+        if not adresse_publique(s.getpeername()[0]):   # avant le TLS et la requête : rien n'est envoyé
+            s.close()
+            raise NewConnectionError(self, "adresse du réseau local refusée : seulement des sites sur Internet")
+        return s
+
+
+class _PoolPublic(HTTPSConnectionPool):
+    ConnectionCls = _ConnexionPublique
+
+
+class SessionInternet(requests.Session):
+    """La même garde pour pywebpush, qui passe par requests : https seulement, adresse publique vérifiée une fois
+    connecté, redirections jamais suivies (elles mèneraient ailleurs que l'adresse vérifiée)."""
+
+    def __init__(self):
+        super().__init__()
+        adaptateur = HTTPAdapter()
+        adaptateur.poolmanager.pool_classes_by_scheme = {"https": _PoolPublic}
+        self.adapters.clear()   # plus de http://
+        self.mount("https://", adaptateur)
+
+    def request(self, method, url, **options):
+        return super().request(method, url, **{**options, "allow_redirects": False})
 
 
 def transport() -> httpx.HTTPTransport:

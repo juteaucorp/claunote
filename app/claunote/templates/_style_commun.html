@@ -1,0 +1,530 @@
+{# Style commun à toutes les pages, servi à part (/static/style-<variante>.css, main.style_commun) et gardé par le
+   navigateur au lieu d'être renvoyé à chaque visite. Une variante par thème enregistré sur le compte (Claunote, Vigie,
+   saison) : rien d'autre ne le fait changer, donc jamais une donnée d'un compte ici. Reçoit : ap, saison. #}
+  :root {
+    --fond: #ffffff; --fond-doux: #faf9f5; --carte: #ffffff; --texte: #1f1e1d; --doux: #6f6b63;
+    --bord: #ebe7de; --accent: #d97757; --accent-fonce: #a95133; --accent-pale: #fbeee8;
+    --alerte: #a95133; --ok: #387347; --ombre: 0 1px 2px rgba(31, 30, 29, .06), 0 4px 14px rgba(31, 30, 29, .04);
+    /* Liquid Glass (iOS 26) : verre dépoli, reflet en haut, ombre douce */
+    --verre: rgba(255, 255, 255, .7); --verre-fort: rgba(255, 255, 255, .93); --verre-bord: rgba(255, 255, 255, .7);
+    --verre-reflet: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 -1px 0 rgba(255, 255, 255, .25);
+    --verre-ombre: 0 8px 32px rgba(60, 40, 20, .14), 0 1px 3px rgba(60, 40, 20, .08);
+    --verre-flou: blur(22px) saturate(180%); --entete: var(--fond-doux);
+    --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(217, 119, 87, .16), transparent 60%),
+      radial-gradient(90% 50% at 0% 100%, rgba(240, 190, 140, .18), transparent 60%);
+  }
+  /* Hauteur de l'en-tête collant (encoche comprise) : barres collantes et ancres se placent dessous, jamais derrière */
+  :root { --haut-entete: calc(65px + env(safe-area-inset-top, 0px)); }
+  @media (max-width: 1000px) { :root { --haut-entete: calc(59px + env(safe-area-inset-top, 0px)); } }
+  /* Sombre : celui de l'appareil (Auto) sauf si « Clair » est choisi dans Réglages → Apparence, ou « Sombre » choisi */
+  {% set sombre %}
+      --fond: #1c1b1a; --fond-doux: #232220; --carte: #262523; --texte: #eeebe4; --doux: #a7a299;
+      --bord: #38362f; --accent: #e08a6d; --accent-fonce: #f0a487; --accent-pale: #3a2a23;
+      --alerte: #f0a487; --ok: #7cc28d; --ombre: none;
+      --verre: rgba(40, 38, 36, .66); --verre-fort: rgba(40, 38, 36, .93); --verre-bord: rgba(255, 255, 255, .12);
+      --verre-reflet: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(255, 255, 255, .04);
+      --verre-ombre: 0 8px 32px rgba(0, 0, 0, .45); --entete: var(--fond-doux);
+      --fond-ambiance: radial-gradient(120% 60% at 100% 0%, rgba(224, 138, 109, .14), transparent 60%),
+        radial-gradient(90% 50% at 0% 100%, rgba(160, 90, 60, .12), transparent 60%);
+  {% endset %}
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { {{ sombre }} } }
+  :root[data-theme="sombre"] { {{ sombre }} }
+  /* Auto : cases, listes, dates et barres de défilement natives suivent aussi l'appareil (blanches sur fond sombre sinon) */
+  :root { color-scheme: light dark; }
+  :root[data-theme="clair"] { color-scheme: light; } :root[data-theme="sombre"] { color-scheme: dark; }
+{% if ap.style == 'vigie' %}{% include "_style_vigie.html" %}{% endif %}
+  * { box-sizing: border-box; }
+  html { background: var(--fond-doux); overscroll-behavior-y: none; }  /* l'en-tête ne descend plus quand on tire la page */
+  body { margin: 0; font: 1rem/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--texte); min-height: 100vh;
+    overscroll-behavior-y: none; }
+  /* Fond d'ambiance : calque fixe de la hauteur de l'écran, identique en haut et en bas de la page.
+     (Un background-image s'arrêtait après le premier écran ; background-attachment: fixed saute sur iPhone.) */
+  body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 100lvh; z-index: -1; pointer-events: none;
+    background: var(--fond-ambiance); transform: translateZ(0); }
+  /* Le flou est porté par ::before : un élément flouté ne laisse pas ses enfants (le menu Plus) flouter la page */
+  .verre { isolation: isolate; border: 1px solid var(--verre-bord); box-shadow: var(--verre-reflet), var(--verre-ombre); }
+  .verre::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--verre);
+    -webkit-backdrop-filter: var(--verre-flou); backdrop-filter: var(--verre-flou);
+    transform: translateZ(0); -webkit-backface-visibility: hidden; }  /* calque à part : le flou ne clignote pas au défilement */
+  .feuille.verre::before { background: var(--verre-fort); }
+  @media (prefers-reduced-transparency: reduce) { :root { --verre: var(--carte); --verre-fort: var(--carte); --entete: var(--fond-doux); } }
+  a { color: var(--accent-fonce); text-underline-offset: 3px; }
+  h1, h2, .marque { font-family: ui-serif, Georgia, "Times New Roman", serif; font-weight: 600; letter-spacing: -.01em; }
+  h1 { font-size: 1.9rem; line-height: 1.25; margin: 4px 0 20px; }
+  h2 { font-size: 1.25rem; line-height: 1.3; margin: 32px 0 12px; }
+
+  /* En-tête net et opaque, de la couleur du fond (= theme-color, donc la barre d'état de l'iPhone se fond dedans).
+     Plus de flou : sur iPhone le texte qui défile dessous donnait une bande floue et sale sous l'encoche. */
+  header { position: sticky; top: 0; z-index: 10; isolation: isolate; border-bottom: 1px solid var(--bord); padding-top: env(safe-area-inset-top);
+    background: var(--entete); }
+  /* iOS 26 (appli sur l'écran d'accueil) floute tout ce qui passe sous la barre d'état et ~40 pt en dessous (« scroll edge
+     effect »), logo et titre de l'en-tête compris, SAUF si un bloc fixe, pleine largeur, de couleur unie et touchable occupe
+     le bord haut : WebKit reprend alors sa couleur au lieu du flou. Ce bandeau est ce bloc (hauteur 0 hors iPhone). */
+  .bord-haut { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); z-index: 30; background-color: var(--entete); }
+  .barre { max-width: 1040px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 8px 14px; }
+  .marque { display: flex; align-items: center; gap: 10px; font-size: 1.35rem; color: var(--texte); text-decoration: none; margin-right: auto; }
+  .marque .logo { position: relative; flex: none; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--bord);
+    background: #fff; color: #d97757; overflow: hidden; }
+  .marque .logo > * { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .3s, transform .3s; }
+  /* Logo animé : une de TES créations IA en cours (fiche, quiz, campagne…) → anneau qui tourne ; finie → coche, puis papillon */
+  .marque .logo .anneau, .marque .logo .coche { opacity: 0; transform: scale(.6); padding: 7px; box-sizing: border-box; }
+  /* L'anneau : un rond avec un trou, une traîne qui s'efface derrière une tête arrondie (couleur du thème = currentColor) */
+  .marque .logo .anneau i { position: relative; display: block; width: 100%; height: 100%; border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0deg, currentColor 330deg, currentColor 360deg);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); }
+  .marque .logo .anneau::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; border: 3.2px solid currentColor; opacity: .14; }
+  .marque .logo .anneau i::after { content: ""; position: absolute; top: 0; left: 50%; width: 3.2px; height: 3.2px; margin-left: -1.6px;
+    border-radius: 50%; background: currentColor; }
+  .marque .logo[data-etat="genere"] img, .marque .logo[data-etat="fini"] img { opacity: 0; transform: scale(.6); }
+  .marque .logo[data-etat="genere"] .anneau { opacity: 1; transform: none; }
+  .marque .logo[data-etat="genere"] .anneau i { animation: roue .8s linear infinite; }
+  .marque .logo[data-etat="fini"] .coche { opacity: 1; transform: none; }
+  .marque .logo[data-etat="fini"] .coche path { animation: coche .45s ease-out both; }
+  /* Info-bulle : ce qui est en cours (survol sur ordinateur, appui long sur iPhone) */
+  .marque:has(.logo[data-etat]) { -webkit-touch-callout: none; }
+  .bulle-logo { position: fixed; z-index: 85; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px; border-radius: 12px;
+    background: var(--carte, #fff); color: var(--texte); border: 1px solid var(--bord); font-size: .85rem; line-height: 1.35;
+    box-shadow: 0 8px 24px rgba(0,0,0,.16); pointer-events: none; opacity: 0; transform: translateY(-4px); transition: opacity .15s, transform .15s; }
+  .bulle-logo.vue { opacity: 1; transform: none; }
+  .bulle-logo::before { content: ""; position: absolute; top: -6px; left: var(--fleche, 18px); width: 10px; height: 10px; margin-left: -5px;
+    background: inherit; border: inherit; border-width: 1px 0 0 1px; transform: rotate(45deg); }
+  .bulle-logo .bulle-titre { display: block; font-weight: 700; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--doux); margin-bottom: 2px; }
+  .bulle-logo ul { margin: 0; padding: 0; list-style: none; }
+  .bulle-logo li + li { margin-top: 3px; }
+  .marque .logo .visuellement-cache { clip-path: inset(50%); white-space: nowrap; }
+  @keyframes roue { to { transform: rotate(360deg); } }
+  @keyframes coche { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .marque .logo[data-etat="genere"] .anneau i { animation-duration: 2.4s; }
+    .marque .logo[data-etat="fini"] .coche path { animation: none; }
+  }
+  nav.haut { display: flex; flex-wrap: nowrap; gap: 2px; white-space: nowrap; }
+  nav.haut a { color: var(--texte); text-decoration: none; padding: 6px 11px; border-radius: 999px; font-weight: 500; font-size: .95rem; }
+  nav.haut a:hover { background: var(--bord); }
+  nav.haut a.actif { background: var(--accent-pale); color: var(--accent-fonce); }
+  .badge { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 999px; background: var(--accent-plein); color: #fff; font-size: .75rem; line-height: 20px; text-align: center; font-weight: 600; }
+  .outils { display: flex; gap: 8px; align-items: center; }
+  /* PC : les pages moins fréquentes sont dans le menu Plus, comme sur le téléphone */
+  .menu-plus { position: relative; margin: 0; }
+  .menu-plus summary { list-style: none; cursor: pointer; }
+  .menu-plus summary::-webkit-details-marker { display: none; }
+  .menu-plus[open] summary { background: var(--accent-pale); color: var(--accent-fonce); border-color: var(--accent-pale); }
+  /* Compteur neutre (pas une alerte) : nombre total de cours à côté de « Cours » */
+  .compteur { display: inline-block; margin-left: 5px; padding: 0 6px; border-radius: 999px; background: var(--bord); color: var(--doux);
+    font-size: .72rem; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* Explications longues repliées : l'écran reste léger, le détail est à un toucher */
+  details.aide-repliee > summary { cursor: pointer; color: var(--doux); font-size: .9rem; margin: 4px 0; }
+  .bandeau-court { padding-top: 10px; padding-bottom: 10px; }
+  .feuille-haut { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: 260px; padding: 6px; display: grid; gap: 2px;
+    background: var(--carte); border: 1px solid var(--bord); border-radius: 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, .14); }
+  .feuille-haut a, .feuille-haut button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px;
+    background: none; color: var(--texte); text-decoration: none; font-weight: 500; font-size: .95rem; text-align: left; min-height: 0; }
+  .feuille-haut a:hover, .feuille-haut button:hover { background: var(--fond-doux); }
+  .feuille-haut svg { flex: none; width: 20px; height: 20px; color: var(--doux); }  /* flex: none : un texte sur deux lignes écrasait l icône */
+  .feuille a > svg, .feuille button > svg { flex: none; }
+  .feuille-haut form { margin: 0; }
+  .feuille-haut a.cache-pc { display: none; }   /* PC : déjà dans la barre du haut */
+  .feuille-haut .badge { margin-left: auto; }
+  .feuille-haut a small, .feuille a small { display: block; font-size: .78rem; font-weight: 400; color: var(--doux); line-height: 1.3; }
+  .feuille-haut { max-height: calc(100vh - 90px); overflow-y: auto; }
+  /* Placée par Floating UI (static/menus.js) : coordonnées calculées, toujours dans l'écran */
+  .feuille-flottante { position: fixed !important; right: auto !important; bottom: auto !important; overflow-y: auto; }
+  .icone-entete { display: none; }
+  .cadenas-bloc { display: inline-flex; }
+  .cadenas-bloc [hidden] { display: none !important; }
+  .cadenas-form { margin: 0; display: inline-flex; }
+  button.cadenas { margin: 0; cursor: pointer; font: inherit; }
+  .cadenas-ouvert { width: auto !important; gap: 6px; padding: 0 12px !important; color: #1d7a44 !important;
+    background: color-mix(in srgb, #2f9e5b 12%, var(--carte)) !important; border: 1px solid color-mix(in srgb, #2f9e5b 45%, transparent) !important;
+    border-radius: 999px !important; font-variant-numeric: tabular-nums; font-weight: 700; font-size: .9rem; }
+  :root[data-theme="sombre"] .cadenas-ouvert { color: #8fd9ab !important; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) .cadenas-ouvert { color: #8fd9ab !important; } }
+  .icone-entete-bloc { display: none; }
+
+  /* Téléphone : barre du haut réduite, onglets en bas (comme une appli) */
+  nav.onglets { display: none; }
+  @media (max-width: 1000px) {
+    nav.haut, .outils { display: none; }
+    .barre { padding: 8px 12px; }
+    .marque { font-size: 1.2rem; }
+    .marque .logo { width: 32px; height: 32px; border-radius: 9px; }
+    .marque .logo .anneau, .marque .logo .coche { padding: 6px; }
+    .marque .logo .anneau::before { inset: 6px; }
+    .icone-entete-bloc { display: inline-flex; }
+    button.icone-entete { border: 0; background: none; padding: 0; }
+    .icone-entete { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 12px; color: var(--texte); }
+    .icone-entete:active { background: var(--bord); }
+    /* Barre d'onglets flottante en verre, comme iOS 26 */
+    nav.onglets { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; left: 12px; right: 12px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 20;
+      max-width: 520px; margin: 0 auto; padding: 5px; border-radius: 32px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    nav.onglets > a, nav.onglets summary { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 2px 6px;
+      color: var(--texte); text-decoration: none; font-size: .66rem; font-weight: 600; list-style: none; border-radius: 26px; transition: background .2s, transform .15s; }
+    nav.onglets > a:active, nav.onglets summary:active { transform: scale(.94); }
+    nav.onglets summary::-webkit-details-marker { display: none; }
+    nav.onglets .actif { color: var(--accent-fonce); background: var(--accent-pale); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+    nav.onglets > a .badge, nav.onglets summary .badge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; min-width: 18px; line-height: 18px; font-size: .68rem; padding: 0 5px; }
+    nav.onglets details { margin: 0; }
+    .feuille { position: fixed; left: 12px; right: 12px; margin-left: auto; max-width: 460px; bottom: calc(80px + env(safe-area-inset-bottom));
+      border-radius: 28px; padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 4px;
+      max-height: calc(100dvh - 120px - env(safe-area-inset-bottom) - env(safe-area-inset-top)); overflow-y: auto; animation: monter .22s cubic-bezier(.2, .9, .3, 1.2); transform-origin: bottom right; }
+    @keyframes monter { from { transform: scale(.94) translateY(10px); } }  /* sans opacité : le flou reste actif pendant l'animation */
+    .feuille a, .feuille button { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 18px; color: var(--texte); text-decoration: none;
+      font-weight: 500; font-size: .95rem; border: 0; background: none; width: 100%; text-align: left; }
+    .feuille a:active, .feuille button:active { background: var(--accent-pale); }
+    .feuille form { margin: 0; }
+    .feuille .badge { margin-left: auto; }
+    nav.onglets > a > span { white-space: nowrap; }   /* « Cours 288 » : le compteur passait dessous et la barre grandissait */
+    nav.onglets .compteur { margin-left: 2px; padding: 0 4px; font-size: .6rem; line-height: 14px; }
+    .feuille { grid-template-columns: 1fr; }  /* trois entrées : une par ligne, plus lisible */
+    /* place pour la barre d'onglets (≈ 72 px + bord de l'écran) : body main, sinon la règle main plus bas l'écrase */
+    body main { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+  }
+
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 64px; }
+  /* Pages menu (Réglages et ses sous-pages, Comptes…) : une colonne de lecture centrée au milieu de l'écran,
+     au lieu d'une liste étroite calée à gauche de la zone de 1040 px. Sur téléphone, aucun effet (déjà pleine largeur). */
+  main.etroite { max-width: 760px; }
+  /* Un lien ou un mot très long (résumé, titre collé) passe à la ligne au lieu d'élargir la page sur téléphone */
+  main { overflow-wrap: break-word; }
+  /* Sélection de texte : Safari remplit les blancs d'une sélection jusqu'au bord du bloc « racine » le plus proche
+     (sans rien de positionné, c'était body : bande sur toute la largeur de la fenêtre, et décalée en hauteur car
+     peinte dans un autre calque que le texte). main et les cartes positionnés = la sélection reste dans la carte. */
+  main, .carte { position: relative; }
+  /* Les commandes ne se sélectionnent pas avec le texte qu'on glisse autour */
+  button, a.bouton, .bouton-icone, .icone-entete, nav.onglets, header nav, .badge, .pastilles a { -webkit-user-select: none; user-select: none; }
+  body { -webkit-tap-highlight-color: transparent; }
+  input, select, textarea { max-width: 100%; }
+  textarea { font: inherit; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); }
+  /* Espacements : 4 · 8 · 12 · 16 · 24 · 32 */
+  .carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 14px; padding: 16px 20px; margin: 0 0 12px; box-shadow: var(--ombre); }
+  .carte > :first-child, .carte > form > :first-child, .carte > summary + * { margin-top: 0; }
+  .carte > :last-child, .carte > form > :last-child { margin-bottom: 0; }
+  .carte p { margin: 10px 0; }
+  .carte details { margin-top: 12px; }
+  .carte > details:first-child { margin-top: 0; }
+  main > h2 + .carte, main > h2 + ul.carte { margin-top: 0; }
+  .carte.accent { border-color: var(--accent); background: var(--accent-pale); }
+  .doux { color: var(--doux); font-size: .92rem; }
+  .alerte { color: var(--alerte); }
+  .math.bloc { display: block; margin: .6em 0; overflow-x: auto; overflow-y: hidden; text-align: center; }
+  .math .katex { font-size: 1.06em; }
+  .bandeau { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; border-color: var(--alerte); }
+  .bandeau a, .bandeau .bandeau-texte { flex: 1 1 220px; display: flex; gap: 12px; align-items: flex-start; text-decoration: none; color: var(--texte); }
+  .bandeau svg { flex: none; color: var(--alerte); margin-top: 2px; }
+  .bandeau-mise { border-color: var(--accent); }
+  .bandeau-mise svg { color: var(--accent-plein, var(--accent)); }
+  .bandeau button { flex: none; margin: 0; }
+  .fil { color: var(--doux); font-size: .9rem; margin: 0 0 6px; }
+  .fil a { color: var(--doux); }
+
+  input, select, button { font: inherit; padding: 8px 12px; border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Cases et boutons radio natifs aux couleurs du thème (bleu système sinon, détonnant en sombre) */
+  input[type=checkbox], input[type=radio], progress { accent-color: var(--accent); }
+  button { cursor: pointer; font-weight: 500; }
+  a.bouton, .fin button, .actions button { white-space: nowrap; }
+  button:hover { border-color: var(--accent); }
+  button.principal { background: var(--accent-plein); color: #fff; border-color: var(--accent-plein); }
+  button.principal:hover { background: var(--accent-fonce); border-color: var(--accent-fonce); }
+  .recherche-entete input { width: 200px; border-radius: 999px; padding: 8px 14px; }
+  .outils .loupe { display: none; }  /* .outils : sinon .bouton-icone (plus bas) la réaffiche à côté du champ */
+  @media (max-width: 1100px) and (min-width: 1001px) { .recherche-entete { display: none; } .outils .loupe { display: inline-flex; } }
+
+  .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .grille .carte { margin: 0; }
+  .pastilles a { display: inline-block; margin: 6px 6px 0 0; padding: 3px 12px; border-radius: 999px; background: var(--fond-doux); border: 1px solid var(--bord); text-decoration: none; font-size: .88rem; color: var(--texte); }
+  .pastilles a:hover { border-color: var(--accent); color: var(--accent-fonce); }
+  .choix label { display: block; margin: 6px 0; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--accent-fonce); font-weight: 500; }
+  ol.quiz > li { margin-bottom: 16px; }
+  .transcription { overflow-wrap: anywhere; }
+  /* Tableaux d'un cours ou d'une fiche : ils défilent de côté, sans couper les mots lettre par lettre (« Proto/cole ») */
+  .transcription table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-collapse: collapse; }
+  .transcription th, .transcription td { overflow-wrap: normal; word-break: normal; }
+  .transcription pre { overflow-x: auto; background: var(--fond-doux); padding: 10px; border-radius: 8px; }
+  /* Schémas dessinés par l'IA (schemas.py) : toujours sur fond clair, comme sur une feuille, même en mode sombre */
+  figure.schema { margin: 16px 0; padding: 12px; border-radius: 14px; background: #fff; border: 1px solid var(--bord); text-align: center; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  figure.schema svg { max-width: 100%; height: auto; }
+  figure.schema figcaption { margin-top: 6px; font-size: .86rem; color: #6f6b63; font-style: italic; }
+  /* Encadrés : « > **À retenir** … », « > **Attention** … » */
+  blockquote.encadre { --e: var(--accent); margin: 14px 0; padding: 10px 14px; border-left: 4px solid var(--e); border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--e) 9%, transparent); }
+  blockquote.encadre > :first-child { margin-top: 0; } blockquote.encadre > :last-child { margin-bottom: 0; }
+  blockquote.encadre > p:first-child > strong:first-child { color: var(--e); }
+  .e-attention { --e: var(--e-attention, #c0392b) !important; } .e-exemple { --e: var(--e-exemple, #3b6fb6) !important; } .e-methode { --e: var(--e-methode, #3f8a57) !important; } .e-definition { --e: var(--e-definition, #8a4fb8) !important; }
+  /* Ajouts de l'IA hors des cours de l'élève (Réviser, mode par défaut) : pointillés ambrés */
+  .e-ia { --e: var(--e-ia, #a0701c) !important; border-left-style: dashed; }
+  .ajout-ia { display: inline-block; font: 600 .72rem system-ui, sans-serif; padding: 0 7px; border: 1px dashed var(--e-ia, #a0701c); border-radius: 999px; color: var(--e-ia, #8a5f14); background: color-mix(in srgb, #a0701c 8%, transparent); white-space: nowrap; vertical-align: .1em; }
+  {% set encadres_sombres %}--e-ia: #e0b55c; --e-attention: #f08a7c; --e-exemple: #8db4ec; --e-methode: #86cf9c; --e-definition: #c9a0ec;{% endset %}
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="clair"]) { {{ encadres_sombres }} } }
+  :root[data-theme="sombre"] { {{ encadres_sombres }} }
+  iframe { width: 100%; height: 72vh; border: 1px solid var(--bord); border-radius: 12px; background: #fff; }
+  b { background: var(--accent-pale); color: inherit; border-radius: 3px; padding: 0 2px; }
+  #retour-scan:empty { display: none; }
+  .evenement { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; }
+  .evenement .jour { min-width: 58px; text-align: center; border-radius: 10px; background: var(--accent-pale); color: var(--accent-fonce); padding: 4px 6px; line-height: 1.2; }
+  .evenement .jour strong { display: block; font-size: 1.3rem; }
+  .evenement .corps { flex: 1 1 220px; min-width: 0; }
+  .evenement form { margin: 0; }
+  .fait { opacity: .55; text-decoration: line-through; }
+  table.notes { width: 100%; border-collapse: collapse; }
+  table.notes td, table.notes th { padding: 6px 8px; border-bottom: 1px solid var(--bord); text-align: left; }
+  table.notes td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sortie { margin: 0; }
+  .filtres { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+  .filtres label { font-size: .9rem; color: var(--doux); }
+  .tableau { overflow-x: auto; }
+  .barre-masse select, .barre-masse input, .filtres input, .filtres select { max-width: 100%; }
+  .pastille-etat { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--accent-pale); color: var(--accent-fonce); font-size: .78rem; }
+  [hidden] { display: none !important; }
+  .bouton-icone { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--bord); border-radius: 10px; color: var(--texte); text-decoration: none; background: var(--carte); }
+  .bouton-icone:hover { border-color: var(--accent); }
+  .bouton-icone.actif { background: var(--accent-pale); color: var(--accent-fonce); border-color: var(--accent-pale); }
+  .bouton-icone .badge { position: absolute; top: -7px; right: -7px; margin: 0; min-width: 18px; line-height: 18px; font-size: .68rem; padding: 0 5px; }
+  .connexion { max-width: 380px; margin: 8vh auto 0; text-align: center; }
+  .connexion img { width: 72px; height: 72px; border-radius: 18px; border: 1px solid var(--bord); background: #fff; }
+  .connexion form { text-align: left; }
+  .tout-voir { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .tout-voir button { margin: 0; }
+  /* Sous l'en-tête (z-index 10) : le menu « ••• » et la feuille Plus passent devant le bandeau */
+  /* Page relue sans réseau (static/hors_ligne.js) */
+  .bandeau-hors-ligne { display: flex; gap: 10px; align-items: center; justify-content: space-between;
+    margin: 0 0 14px; padding: 8px 8px 8px 14px; border-radius: 14px; border: 1px solid var(--bord);
+    background: var(--accent-pale); color: var(--texte); font-size: .9rem; line-height: 1.35; }
+  .bandeau-hors-ligne button { margin: 0; padding: 5px 12px; font-size: .85rem; flex: none; }
+  .liste-gardee { list-style: none; padding: 0; margin: 0 0 18px; text-align: left; }
+  .liste-gardee li { border-top: 1px solid var(--bord); }
+  .liste-gardee a { display: block; padding: 10px 2px; overflow-wrap: anywhere; }
+  .bandeau-apercu { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    justify-content: space-between; border: 2px solid var(--accent, #f28c28); }
+  .bandeau-apercu button { margin: 0; }
+  /* Aperçu : les boutons qui écriraient au nom du compte regardé sont grisés, un message les explique */
+  .en-apercu main form[method=post]:not(.bandeau-apercu) button, .en-apercu main form[method=post] input[type=submit],
+  .en-apercu main [hx-post], .en-apercu main [hx-put], .en-apercu main [hx-patch], .en-apercu main [hx-delete] {
+    opacity: .5; cursor: not-allowed; }
+  .toast-apercu { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 40; transform: translate(-50%, 12px);
+    width: max-content; max-width: calc(100vw - 32px); padding: 12px 16px; border-radius: 14px; background: var(--carte); color: var(--texte);
+    border: 2px solid var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.25); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+  .toast-apercu.visible { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 1000px) { .toast-apercu { bottom: calc(92px + env(safe-area-inset-bottom)); } }  /* au-dessus des onglets du bas (≤ 1000 px) */
+  .apercu-compte { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 14px 0; }
+  .apercu-compte button { margin: 0; }
+  .connexion input { width: 100%; }
+  .connexion button { width: 100%; margin-top: 6px; }
+  .flashcard { min-height: 200px; display: flex; flex-direction: column; justify-content: center; text-align: center; font-size: 1.2rem; }
+  .flashcard .verso { border-top: 1px dashed var(--bord); margin-top: 14px; padding-top: 14px; }
+  .notes-carte { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  /* « ~ » et pas « + » : static/gestes.js glisse l'aide « Retourne la carte, puis glisse » entre les deux */
+  .flashcard:has(details:not([open])) ~ .notes-carte { display: none; }
+  .notes-carte form { margin: 0; }
+  .notes-carte button { width: 100%; padding: 12px 6px; }
+  .notes-carte .n0 { border-color: var(--alerte); color: var(--alerte); }
+  .notes-carte .n5 { border-color: var(--ok); color: var(--ok); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  a.bouton { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--bord); border-radius: 10px; text-decoration: none; color: var(--texte); background: var(--carte); font-weight: 500; }
+  a.bouton.principal { background: var(--accent-plein); color: #fff; border-color: var(--accent-plein); }
+  .lignes { list-style: none; margin: 0; padding: 0; }
+  .carte.lignes { padding: 4px 20px; margin-bottom: 12px; }
+  .lignes > li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--bord); }
+  .lignes > li:last-child { border-bottom: 0; }
+  .lignes .corps { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .lignes .fin { margin-left: auto; text-align: right; white-space: nowrap; }
+  .scan-mobile { display: none; }
+  @media (max-width: 760px) {
+    h1 { font-size: 1.55rem; margin-bottom: 12px; }
+    h2 { margin-top: 26px; }
+    main { padding-top: 16px; padding-left: 12px; padding-right: 12px; }
+    .carte { padding: 14px 16px; border-radius: 16px; }
+    .carte.lignes { padding: 2px 16px; }
+    /* Bouton large (« En préparation… ») : il passe sous le texte au lieu de couper les mots (« Probabilit és ») */
+    .lignes > li:has(> .corps):has(> .fin) { flex-wrap: wrap; }
+    .lignes > li:has(> .fin) > .corps { flex-basis: 7.5em; }
+    .grille { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+    .grille.large { grid-template-columns: 1fr; }  /* cartes avec boutons ou listes : une par ligne */
+    .grille .carte { padding: 12px 14px; }
+    button, a.bouton, select, input:not([type=checkbox]):not([type=radio]) { min-height: 44px; }
+    button, a.bouton { border-radius: 999px; padding-left: 18px; padding-right: 18px; }
+    /* Libellé plus long que l'écran (« Mettre mon fil par défaut pour tout le monde ») : il passe à la ligne au lieu de déborder */
+    .actions button, .actions a.bouton { white-space: normal; max-width: 100%; }
+    .carte { border-radius: 22px; }
+    table.notes .large { display: none; } table.notes td, table.notes th { padding: 6px 4px; }
+    iframe.scan { display: none; }
+    .scan-mobile { display: flex; }
+  }
+  /* Pas de zoom involontaire dans l'appli : ni double-tap, ni pincement (Android), ni zoom d'iOS sur un champ.
+     Les images et schémas restent zoomables au pincement (voir le script plus bas). */
+  * { touch-action: pan-x pan-y; }
+  main :where(img, figure, figure *, canvas, iframe) { touch-action: pan-x pan-y pinch-zoom; }
+  /* iOS zoome sur tout champ écrit en moins de 16 px : jamais en dessous sur écran tactile */
+  @media (pointer: coarse) { input, select, textarea { font-size: max(16px, 1em) !important; } }
+  /* Téléphone tenu à l'horizontale : iOS ignore « orientation: portrait » du manifeste, alors l'appli se cache
+     derrière « Tourne ton téléphone ». Seulement sur téléphone (tactile ET moins de 500 px de haut) : ni PC ni iPad. */
+  .paysage { display: none; }
+  @media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
+    .paysage { position: fixed; inset: 0; z-index: 2147483647; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 10px; padding: 16px env(safe-area-inset-right) 16px env(safe-area-inset-left);
+      background: var(--fond-doux); color: var(--texte); text-align: center; touch-action: none; }
+    .paysage svg { color: var(--accent); animation: tourner 1.6s ease-in-out infinite alternate; }
+    .paysage strong { font-size: 1.2rem; }
+    .paysage span { color: var(--doux); }
+    html, body { overflow: hidden; }
+  }
+  @keyframes tourner { from { transform: rotate(-90deg); } to { transform: rotate(0deg); } }
+  @media (prefers-reduced-motion: reduce) { .paysage svg { animation: none; } }
+  /* Passage d'une page à l'autre (View Transitions, natif) : fondu court, en-tête fixe. Ordinateur seulement :
+     sur iPhone, @view-transition faisait sauter l'en-tête et la barre d'onglets, et un view-transition-name sur un
+     élément en verre empêche le flou de la feuille Plus (déjà vu en #18). */
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    @view-transition { navigation: auto; }
+    body > header { view-transition-name: entete; }
+    ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+    ::view-transition-old(entete) { display: none; }
+    ::view-transition-new(entete), ::view-transition-group(entete) { animation: none; }
+  }
+  img.scan-image, .transcription img, img[data-zoom] { cursor: zoom-in; }
+  #apercu-note img { cursor: auto; }
+  /* Visite guidée (static/visite.js + Driver.js) aux couleurs de Claunote */
+  .driver-popover.visite-claunote { background: var(--carte, #fff); color: var(--texte); border-radius: 16px; box-shadow: 0 12px 34px rgba(0,0,0,.22); max-width: min(320px, calc(100vw - 32px)); }
+  .driver-popover.visite-claunote .driver-popover-title { font-size: 1.05rem; }
+  .driver-popover.visite-claunote .driver-popover-description { color: var(--texte); opacity: .85; }
+  .driver-popover.visite-claunote .driver-popover-arrow { border-color: var(--carte, #fff); }
+  .driver-popover.visite-claunote .driver-popover-footer button { min-height: 36px; padding: 4px 12px; border-radius: 999px; text-shadow: none; font: inherit; font-size: .9rem; }
+  .driver-popover.visite-claunote .driver-popover-next-btn { background: var(--accent-plein); color: var(--sur-accent, #fff); border-color: transparent; }
+  /* Animations (static/animations.js) */
+  html.entree #contenu { opacity: 0; }
+  nav.haut { position: relative; }
+  nav.onglets > a, nav.onglets summary, nav.haut a { z-index: 1; }
+  nav.haut a { position: relative; }
+  .pastille-onglet { position: absolute; z-index: 0; transform-origin: 0 0; pointer-events: none; background: var(--accent-pale);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5); }
+  nav.glisse .actif { background: transparent !important; box-shadow: none !important; }
+  .onde-cadre { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
+  .onde { position: absolute; border-radius: 50%; background: var(--accent); pointer-events: none; }
+  button.principal .onde, a.bouton.principal .onde, .msg.eleve .onde { background: #fff; }
+  .porte-onde { position: relative; }
+  /* L'IA prépare un document : lignes qui s'écrivent en attendant (revision.html) */
+  .ecriture { display: grid; gap: 10px; padding: 18px 20px; margin: 0 0 12px; }
+  .ecriture i { display: block; height: 10px; border-radius: 6px; background: var(--accent-pale); transform-origin: 0 50%; }
+  .ecriture i:first-child { height: 14px; width: 45%; background: color-mix(in srgb, var(--accent) 35%, var(--accent-pale)); }
+  .ecriture i:nth-child(2) { width: 92%; } .ecriture i:nth-child(3) { width: 78%; } .ecriture i:nth-child(4) { width: 86%; }
+  .ecriture i:nth-child(5) { width: 60%; }
+  @media (prefers-reduced-motion: reduce) { .ecriture { display: none; } }
+  /* PC : les cartes cliquables se soulèvent au survol */
+  /* (transition seulement au survol : sinon elle ralentirait les animations d'arrivée, qui passent par transform) */
+  @media (hover: hover) { a.carte:hover, .grille > a:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(60, 40, 20, .12);
+    transition: transform .25s cubic-bezier(.2, .9, .3, 1.3), box-shadow .25s; } }
+  figure.schema.avec-rejouer { position: relative; }
+  .rejouer-schema { position: absolute; top: 8px; right: 8px; padding: 4px 10px; min-height: 0; font-size: .78rem; border-radius: 999px;
+    background: #fff; color: #b5583a; border: 1px solid #e8e4dc; opacity: .8; }
+  .rejouer-schema:hover { opacity: 1; }
+  @media print { .rejouer-schema { display: none; } }
+  /* Gestes au doigt (static/gestes.js) */
+  .flashcard.glissable { touch-action: none; position: relative; user-select: none; -webkit-user-select: none; }
+  .flashcard.haute, .flashcard.haute * { touch-action: pan-y; }
+  .tampon-carte { position: absolute; top: 14px; right: 14px; padding: 4px 12px; border: 3px solid currentColor; border-radius: 10px;
+    font: 800 1.1rem/1.2 ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; transform: rotate(8deg); opacity: 0; pointer-events: none; }
+  .tampon-carte.bien { color: #1f9d55; } .tampon-carte.facile { color: #2b7bd6; }
+  .tampon-carte.revoir { color: #d64545; } .tampon-carte.difficile { color: var(--accent-fonce); }
+  .aide-glisser { display: none; text-align: center; font-size: .85rem; margin: -4px 0 10px; }
+  @media (pointer: coarse) { .aide-glisser { display: block; } }
+  ul.actus { position: relative; }
+  .glissable-x { touch-action: pan-y; position: relative; z-index: 1; background: var(--carte); }
+  .fond-geste { position: absolute; left: 0; right: 0; z-index: 0; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 22px; border-radius: 14px; font-weight: 700; color: #fff; background: var(--bord); transition: background .15s; pointer-events: none; }
+  .fond-geste .g-favori, .fond-geste[data-sens="favori"] .g-lu { opacity: 0; }
+  .fond-geste[data-sens="favori"] .g-favori { opacity: 1; }
+  .fond-geste[data-sens="lu"].pret { background: #1f9d55; } .fond-geste[data-sens="favori"].pret { background: var(--accent); }
+  .carte.avec-poignee { position: relative; }
+  .poignee { display: inline-flex; align-items: center; gap: 4px; float: right; margin: -4px -6px 4px 8px; padding: 6px 10px; min-height: 0;
+    border: 1px dashed var(--bord); border-radius: 10px; background: none; color: var(--doux); font-size: .8rem; cursor: grab; touch-action: none; }
+  .poignee:active { cursor: grabbing; }
+  .fantome-glisse { position: fixed; z-index: 70; margin: 0; pointer-events: none; box-shadow: 0 18px 40px rgba(0,0,0,.22); transform-origin: 30% 20%; }
+  .carte.en-glisse { opacity: .35; }
+  .quai-matieres { position: fixed; z-index: 65; left: 12px; right: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap;
+    gap: 8px; align-items: center; padding: 12px; border-radius: 18px; max-width: 760px; margin: 0 auto; }
+  .quai-matieres > .doux { width: 100%; font-size: .8rem; }
+  .matiere-cible { padding: 8px 14px; border-radius: 999px; background: var(--carte); border: 1.5px solid var(--bord); font-weight: 600; transition: transform .15s, background .15s; }
+  .matiere-cible.proposee { border-color: var(--accent); }
+  .matiere-cible.survol { background: var(--accent-plein); border-color: var(--accent-plein); color: var(--sur-accent, #fff); transform: scale(1.12); }
+  .tirer { position: absolute; left: 0; right: 0; height: 52px; margin-top: -52px; display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; transition: opacity .15s; }
+  /* Roue d'iPhone (UIRefreshControl) : 12 traits gris, un « dégradé » qui tourne par crans pendant l'actualisation */
+  .roue-tirer { position: relative; width: 26px; height: 26px; color: var(--doux); }
+  .roue-tirer i { position: absolute; left: 50%; top: 0; width: 2.4px; height: 7px; margin-left: -1.2px; border-radius: 2px; background: currentColor;
+    transform-origin: 50% 13px; }
+  .tirer.tourne .roue-tirer { animation: roue-tirer .9s steps(12) infinite; }
+  .tirer.tourne .roue-tirer i { opacity: .25; }
+  .tirer.tourne .roue-tirer i:nth-child(1) { opacity: 1; } .tirer.tourne .roue-tirer i:nth-child(12) { opacity: .85; }
+  .tirer.tourne .roue-tirer i:nth-child(11) { opacity: .7; } .tirer.tourne .roue-tirer i:nth-child(10) { opacity: .55; }
+  .tirer.tourne .roue-tirer i:nth-child(9) { opacity: .4; }
+  @keyframes roue-tirer { to { transform: rotate(360deg); } }
+  .confetti { position: fixed; z-index: 60; width: 9px; height: 9px; margin: -4px 0 0 -4px; border-radius: 2px; pointer-events: none; }
+  /* Alerte urgente (« ! » d'Actualités) sur les autres pages : un pop-up au centre, quelques secondes, une fois par alerte */
+  .pop-alerte { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .pop-alerte-fond { position: absolute; inset: 0; background: rgba(20, 18, 16, .28); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  .pop-alerte-carte { position: relative; width: min(420px, 100%); margin: 0; padding: 26px 22px 20px; text-align: center; cursor: pointer;
+    border-color: var(--alerte); border-width: 1.5px; border-radius: 22px; background: var(--verre-fort); box-shadow: 0 24px 60px rgba(0,0,0,.28);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .pop-alerte-signe { position: relative; width: 58px; height: 58px; margin-bottom: 6px; display: grid; place-items: center; }
+  .pop-alerte-signe b { position: relative; z-index: 1; width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--alerte); color: var(--fond); font-size: 2rem; font-weight: 900; line-height: 1; box-shadow: 0 6px 18px rgba(181, 88, 58, .45); }
+  .pop-alerte-signe i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--alerte); opacity: 0; animation: pop-alerte-onde 1.8s ease-out infinite; }
+  .pop-alerte-signe i + i { animation-delay: .9s; }
+  @keyframes pop-alerte-onde { from { transform: scale(1); opacity: .6; } to { transform: scale(2.3); opacity: 0; } }
+  .pop-alerte-etiquette { font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--alerte); }
+  .pop-alerte-titre { font-size: 1.12rem; line-height: 1.3; color: var(--texte); }
+  .pop-alerte-resume { font-size: .92rem; line-height: 1.45; color: var(--texte); opacity: .85; }
+  .pop-alerte-source { font-size: .8rem; color: var(--doux); }
+  .pop-alerte-lire { margin-top: 8px; padding: 9px 18px; border-radius: 999px; background: var(--alerte); color: var(--fond); font-weight: 700; font-size: .92rem; text-decoration: none; }
+  .pop-alerte-autres { font-size: .8rem; color: var(--doux); }
+  .pop-alerte-fermer { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 0;
+    background: transparent; color: var(--doux); font-size: 1.1rem; line-height: 1; cursor: pointer; }
+  .pop-alerte-fermer:hover { background: var(--bord); }
+  .pop-alerte-temps { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--alerte); opacity: .7; transform-origin: left; }
+  .pop-alerte-temps.court { transform: scaleX(0); transition: transform linear var(--duree, 7s); }
+  .pop-alerte.pause .pop-alerte-temps { transition: none; }
+  @media (prefers-reduced-motion: reduce) { .pop-alerte-signe i { animation: none; } }
+  /* Finitions (static/finitions.js) : micro-détails. Les transitions de couleur restent même avec moins d'animations. */
+  button, a.bouton, .bouton-icone, .pastilles a, input, select, textarea { transition: border-color .2s, background-color .2s, color .2s, box-shadow .2s; }
+  header { transition: box-shadow .3s; }
+  header.entete-defilee { box-shadow: 0 8px 22px -14px rgba(31, 30, 29, .35); }
+  .barre-chargement { position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 2.5px; z-index: 31; pointer-events: none;
+    transform-origin: 0 50%; transform: scaleX(0); border-radius: 0 3px 3px 0;
+    background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #f2c14e)); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .survol-onglet { position: absolute; z-index: 0; border-radius: 999px; background: var(--bord); opacity: 0; pointer-events: none; }
+  nav.haut.avec-survol a:hover { background: transparent; }
+  .badge.roule { overflow: hidden; vertical-align: middle; }
+  .rouleau { display: inline-grid; } .rouleau > span { grid-area: 1 / 1; }
+  .anneau-coche { position: fixed; z-index: 60; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; }
+  .champ-oublie, .champ-oublie:focus { outline: 2px solid var(--alerte); outline-offset: 1px; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .bouton-reussi:not(.principal) { border-color: var(--ok); color: var(--ok); }
+  .voile-theme { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+  .eclat-ok { animation: eclat-ok 1.3s ease-out; }
+  @keyframes eclat-ok { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 45%, transparent); } 100% { box-shadow: 0 0 0 14px transparent; } }
+  .toast-apercu { transition: opacity .2s, transform .38s cubic-bezier(.3, 1.4, .5, 1); }
+  @media (hover: hover) and (pointer: fine) {
+    /* Liens du texte : le soulignement s'affirme au survol */
+    main a:not(.bouton):not(.carte):not(.pop-alerte-lire) { text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+      transition: text-decoration-color .2s, color .2s; }
+    main a:not(.bouton):not(.carte):not(.pop-alerte-lire):hover { text-decoration-color: currentColor; }
+    table.notes tbody tr { transition: background-color .2s; }
+    table.notes tbody tr:hover { background: var(--fond-doux); }
+    /* Bouton principal : un reflet passe dessus au survol */
+    button.principal, a.bouton.principal { position: relative; overflow: hidden; }
+    button.principal::after, a.bouton.principal::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 60%; pointer-events: none;
+      background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .28), transparent); transform: translateX(-120%) skewX(-12deg); }
+    button.principal:hover::after, a.bouton.principal:hover::after { transform: translateX(260%) skewX(-12deg); transition: transform .7s ease; }
+    /* Cartes cliquables : une lueur suit la souris */
+    a.carte::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+      background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%); }
+    a.carte:hover::after { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .eclat-ok { animation: none; }
+    button.principal:hover::after, a.bouton.principal:hover::after { transition: none; }
+  }
+{% include "_style_finitions.html" %}
+{% include "_style_apple.html" %}
+{% if ap.saison_active %}{{ saison.style(ap.saison_active) }}{% endif %}

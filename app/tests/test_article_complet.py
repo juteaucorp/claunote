@@ -15,8 +15,6 @@ PAGE = ("<html><head><title>Fuite chez Free</title><meta name='author' content='
 @pytest.fixture(autouse=True)
 def dossier(tmp_path, monkeypatch):
     monkeypatch.setattr(article_complet, "DOSSIER", tmp_path / "articles")
-    from trafilatura import deduplication   # sa mémoire des passages déjà vus écarterait la même page au 3e test
-    deduplication.LRU_TEST.clear()
 
 
 def test_extraire_garde_le_texte_principal():
@@ -25,6 +23,11 @@ def test_extraire_garde_le_texte_principal():
     assert "PUBLICITÉ" not in a["texte"] and "Mentions légales" not in a["texte"] and "alert" not in a["texte"]
     assert a["titre"] == "Fuite chez Free" and not a["texte"].startswith("# ")   # titre pas répété
     assert article_complet.extraire("<html><body><p>Trop court.</p></body></html>") is None
+
+
+def test_depeche_reprise_par_plusieurs_sites_toujours_lisible():
+    for i in range(6):
+        assert "19 millions de clients" in article_complet.extraire(PAGE, f"https://site{i}.fr/fuite")["texte"]
 
 
 def test_lire_garde_en_cache_succes_et_echec(monkeypatch):

@@ -64,7 +64,7 @@ def test_cours_publics_dans_la_bibliotheque_d_un_invite(base):
     with db.pour_compte(camille):
         assert db.bibliotheque() == []                           # sa bibliothèque à lui reste vide
         rangs = db.bibliotheque_partagee()
-        assert [(r["matiere"], r["n"], r["auteurs"]) for r in rangs] == [("Réseau", 1, "admin")]
+        assert [(r["matiere"], r["n"], r["auteurs"]) for r in rangs] == [("Réseau", 1, ["admin"])]
         docs = db.liste_partagee("BTS1", "Réseau", "cours")
         assert [d["titre"] for d in docs] == ["vlan"] and db.liste_partagee("BTS1", "Maths", "cours") == []
         with db.connect() as c:                                  # lecture seule : jamais modifiable

@@ -3,7 +3,7 @@
 {% block titre %}{% if etape %}Installation · {{ noms[etape] }}{% else %}Configuration du site{% endif %}{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-{% if not etape %}{% from "_onglets.html" import onglets %}{{ onglets('reglages', 'installation') }}{% endif %}
+{% if not etape %}{% from "_onglets.html" import onglets %}{{ onglets('site', 'installation') }}{% endif %}
 
 {# Un réglage secret : jamais réaffiché, seulement « enregistré le … » #}
 {% macro secret(cle, nom_champ) -%}
@@ -177,6 +177,7 @@
       cloudflared : retire-le du .env pour utiliser celui du site.</p>{% endif %}
     <p><label class="case"><input type="checkbox" name="tunnel" value="1" {{ 'checked' if tunnel_actif }}>
       <span>Tunnel allumé{% if not maj_present %} <span class="doux">(le service maj ne tourne pas : commande à lancer sur la VM)</span>{% endif %}</span></label></p>
+    {% if tunnel_env %}<p class="doux">Allumé par <code>COMPOSE_PROFILES</code> dans le fichier .env de la VM : c'est là qu'il s'éteint.</p>{% endif %}
     {{ champ('CLAUNOTE_PAYS', 'pays') }}
     <p class="doux">Par Internet, les visites d'autres pays sont refusées (FR par défaut).</p>
     <h3>Captcha anti-robot (Cloudflare Turnstile, gratuit)</h3>
@@ -232,7 +233,7 @@
 <section class="carte" id="pronote">
   <h2>Pronote (facultatif)</h2>
   <p>Emploi du temps, devoirs et notes de Pronote dans Claunote : la connexion se fait sur la page
-    <a href="/agenda">Scolarité</a> (identifiants de l'ENT ou QR code). Le mot de passe n'est <strong>jamais gardé</strong>,
+    {% if peut('agenda') %}<a href="/agenda">Scolarité</a>{% else %}Scolarité{% endif %} (identifiants de l'ENT ou QR code). Le mot de passe n'est <strong>jamais gardé</strong>,
     seulement un jeton de reconnexion.</p>
   {% if not etape %}
   <form method="post" action="/reglages/installation/pronote-rythme" class="rythme-pronote">

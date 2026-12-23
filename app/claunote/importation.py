@@ -19,6 +19,8 @@ PDF = {".pdf"}
 EDITABLES = {".docx", ".doc", ".odt", ".rtf", ".pptx", ".ppt", ".odp", ".xlsx", ".xls", ".ods"}
 # Texte extrait sans perte par agent.texte_office : préférés au PDF pour l'analyse (moins coûteux)
 EDITABLES_LISIBLES = {".docx", ".odt", ".xlsx", ".ods", ".doc", ".xls"}
+# Un Word et un tableur du même nom sont deux documents ; un .docx et son .odt, un seul
+FAMILLES = ({".docx", ".doc", ".odt", ".rtf"}, {".pptx", ".ppt", ".odp"}, {".xlsx", ".xls", ".ods"})
 IMAGES = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff", ".bmp"}
 TEXTES = {".txt", ".md"}
 # Code d'un TP ou d'un exercice (BTS SIO) : lu comme un document s'il est seul, hors d'un projet de code
@@ -194,7 +196,7 @@ def categorie(f: Fichier, projets: set[tuple]) -> tuple[str, str | None]:
     if ext in CODE or (not ext and nom.startswith(".")):
         return "code", "code source ou fichier de configuration"
     if ext not in DOCUMENTS:
-        return "autre", f"format {ext or 'sans extension'} non lu par l'agent"
+        return "autre", f"format {ext or 'sans extension'} non lu par Claunote"
     if dans_projet and ext in IMAGES | TEXTES:
         return "projet", "image ou texte d'un projet de code (icône, README…)"
     if ext in IMAGES and 0 < f.taille < 15_000:
@@ -239,13 +241,14 @@ def _variantes(docs: list[Fichier]):
             groupes[(tuple(f.dossiers), cle_nom(f.nom))].append(f)
     for groupe in groupes.values():
         pdfs = [f for f in groupe if f.ext in PDF]
-        editables = [f for f in groupe if f.ext in EDITABLES]
+        # Le PDF est l'export d'un seul d'entre eux : le texte d'abord, puis le diaporama, puis le tableur
+        editables = next((e for famille in FAMILLES if (e := [f for f in groupe if f.ext in famille])), [])
         if not pdfs or not editables:
             continue
         lisibles = [f for f in editables if f.ext in EDITABLES_LISIBLES]
         # Word/Excel : texte exact et moins coûteux à analyser. PowerPoint : le PDF garde les schémas.
         principal = lisibles[0] if lisibles else pdfs[0]
-        for f in groupe:
+        for f in pdfs + editables:
             if f is not principal:
                 f.decision, f.principal = "variante", principal.id
                 f.raison = f"autre format de « {principal.nom} »"

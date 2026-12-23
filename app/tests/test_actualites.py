@@ -36,6 +36,34 @@ def test_lire_flux_refuse_une_page_html():
         ac.lire_flux(b"<html><body>Bonjour</body></html>")
 
 
+def test_reponse_d_un_site_jamais_prise_pour_un_fichier(tmp_path):
+    """feedparser ouvre un fichier du serveur quand on lui donne son chemin : un site ne doit pas pouvoir le demander."""
+    fichier = tmp_path / "prive.xml"
+    fichier.write_text(RSS)
+    with pytest.raises(ac.FluxIllisible):
+        ac.lire_flux(str(fichier).encode())
+
+
+def test_liens_mal_formes_ignores():
+    assert ac.lien_sur("http://[ex.fr/1") == "" and ac.lien_sur("https://ex.fr/1") == "https://ex.fr/1"
+    mauvais = RSS.replace("https://ex.fr/a?id=3", "http://[ex.fr/3").replace(
+        "&lt;p&gt;Une", "&lt;img src='http://[ex.fr/i.png'&gt;&lt;img src='/ok.png'&gt;Une")
+    _, items = ac.lire_flux(mauvais.encode())
+    assert [i["lien"] for i in items] == ["https://www.ex.fr/a/?utm_source=rss&id=3#haut", "", ""]   # les autres restent
+    assert items[0]["image"] == "https://www.ex.fr/ok.png"
+
+
+def test_texte_simple_balises_non_refermees():
+    import time
+    assert ac.texte_simple("Avant <script>x() <b>suite") == "Avant"
+    assert ac.texte_simple("<style>a{}</style>Un <b>texte</b>") == "Un texte"
+    debut = time.monotonic()
+    for piege in ("<script" * 40_000, "<" * 400_000, "<style>" * 40_000):
+        ac.texte_simple(piege)
+        ac.IMG.findall(piege.replace("script", "img "))
+    assert time.monotonic() - debut < 5   # avant : plus d'une minute
+
+
 def test_mots_cles_sans_accents_ni_casse():
     assert ac.correspond(["vulnérabilité"], "Deux VULNERABILITES corrigées")
     assert ac.correspond(["CVE"], "La CVE-2026-1234")
@@ -71,7 +99,7 @@ class Base:
             return True
         self.historique, self.horloge = [], MAINTENANT
         monkeypatch.setattr(db, "notifier", notifier)
-        monkeypatch.setattr(db, "notifications_recentes", lambda prefixe, heures=72, compte_id=None: [
+        monkeypatch.setattr(db, "notifications_par_prefixe", lambda prefixe, heures=72, compte_id=None: [
             h for h in self.historique if h["cle"].startswith(prefixe)])
         monkeypatch.setattr(db, "etat_valeur", lambda k: None)
         monkeypatch.setattr(db, "formations_actuelles", lambda: ["BTS Services informatiques aux organisations"])
@@ -242,6 +270,61 @@ def test_releve_premier_passage_sans_notification(monkeypatch):
     assert maj["erreur"] == "le site répond 404" and maj["echecs"] == 1
 
 
+def test_flux_sans_fin_borne(monkeypatch):
+    lus = []
+
+    class SansFin(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(200):
+                lus.append(1)
+                yield b"x" * 1_000_000
+    c = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=SansFin())))
+    with pytest.raises(ac.FluxIllisible, match="trop lourde"):
+        ac.decouvrir("https://ex.fr/", c)
+    maj = {}
+    monkeypatch.setattr(db, "flux_maj", lambda i, **k: maj.update(k))
+    flux = {"id": 3, "url": "https://ex.fr/feed", "etag": None, "modifie": None, "releve_le": None, "echecs": 1,
+            "titre": "", "site": ""}
+    assert ac.relever_un(flux, SUJETS, c) == 0 and "trop lourde" in maj["erreur"]
+    assert len(lus) < 50
+
+
+@pytest.mark.parametrize("adresse", ["http://[x", "http://a..b/", "http://" + "a" * 70 + ".fr/", "https://ex.fr:abc/x"])
+def test_adresse_mal_formee_jamais_une_erreur_500(client, monkeypatch, adresse):
+    monkeypatch.setattr(db, "sujets", lambda **k: [])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    r = client.post("/actualites/flux", data={"url": adresse})
+    assert r.status_code == 200 and "Flux non ajouté" in r.text
+    from claunote import article_complet
+    assert article_complet.telecharger(adresse) is None and ac.telecharger_image(adresse) is None
+    # Dans la liste : notée sur le flux (page Sources), sans arrêter le relevé des autres
+    maj = {}
+    monkeypatch.setattr(db, "flux_maj", lambda i, **k: maj.update(k))
+    flux = {"id": 3, "url": adresse, "etag": None, "modifie": None, "releve_le": None, "echecs": 0, "titre": "", "site": ""}
+    with ac._client() as c:
+        assert ac.relever_un(flux, SUJETS, c) == 0 and maj["echecs"] == 1 and maj["erreur"]
+
+
+def test_valeurs_inattendues_sans_erreur_500(client, monkeypatch):
+    vues = []
+    monkeypatch.setattr(db, "alertes_vues", lambda ids=None: vues.append(ids) or 0)
+    assert client.post("/actualites/alertes/vues", data={"ids": "²,4"}).status_code == 200 and vues == [[4]]
+    pages = []
+    monkeypatch.setattr(db, "articles", lambda vue, s, f, limite, decalage, **k: pages.append(decalage) or ([], 0))
+    monkeypatch.setattr(db, "sujets", lambda **k: [])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    assert client.get("/actualites?vue=tout&page=99999999999999999999").status_code == 200
+    assert pages[0] < 2 ** 31   # un décalage que PostgreSQL accepte
+
+
+def test_renommer_un_sujet_avec_un_nom_deja_pris(client, monkeypatch):
+    monkeypatch.setattr(db, "sujets", lambda **k: [{**s, "n": 1, "recherche_id": None, "recherche_erreur": None} for s in SUJETS])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    monkeypatch.setattr(db, "sujet_maj", lambda *a, **k: pytest.fail("nom déjà pris"))
+    r = client.post("/actualites/sujets/9", data={"nom": "Cybersécurité"})
+    assert r.status_code == 200 and "Le sujet « Cybersécurité » existe déjà." in r.text
+
+
 def test_page_actualites(client, monkeypatch):
     a = {**article(1, "Faille A", tri="ia", sujets=[7], score=0.9, pourquoi="Patch urgent"),
          "lu": False, "favori": False, "noms_sujets": ["Cybersécurité"], "total": 1}
@@ -253,8 +336,10 @@ def test_page_actualites(client, monkeypatch):
                                                      "erreur": "le site répond 404", "echecs": 2, "site": ""}])
     r = client.get("/actualites")
     assert r.status_code == 200
-    assert "Faille A" in r.text and "Patch urgent" in r.text and "Important" in r.text and 'href="/actualites/1/lire"' in r.text
+    assert "Faille A" in r.text and "Patch urgent" in r.text and 'href="/actualites/1/lire"' in r.text
     assert 'href="https://ex.fr/1"' not in r.text and "Lire ici, sans pub" not in r.text   # lecture sans pub par défaut
+    # « Important » : inutile dans « Pour toi », déjà trié par importance ; ailleurs il sert
+    assert '<span class="important">' not in r.text and '<span class="important">' in client.get("/actualites?vue=tout").text
     # Podcast ou vidéo : rien à lire, lien direct vers le site
     monkeypatch.setattr(db, "articles", lambda *x, **k: ([{**a, "media": "video", "lien": "https://www.youtube.com/watch?v=x"}], 1))
     assert 'href="https://www.youtube.com/watch?v=x" target="_blank"' in client.get("/actualites").text
@@ -389,7 +474,7 @@ def test_point_du_jour(monkeypatch):
     assert p.appels == [("actualites_point", [1, 3])]
     point = ac.point()
     assert point["points"] == [{"texte": "Fuite chez X : 2 M de comptes.", "ids": [1, 3], "titre": "", "explication": "",
-                                "suite": False, "urgent": False}]   # ids inventés retirés
+                                "suite": False, "urgent": False, "ajoute_le": 10_000}]   # ids inventés retirés
     assert point["a_retenir"] is None and point["en_bref"] == ""           # ancienne forme : ignorée
     assert point["ids"] == [1, 3] and point["modele"] == "opus"
     assert not ac.faire_point(lambda: True, 10_060)      # rien de neuf : pas de nouvel appel
@@ -455,12 +540,33 @@ def test_point_du_jour_sans_claude_ni_assez_d_articles(monkeypatch):
     assert not ac.faire_point(lambda: True, 10_000) and p.appels == []
 
 
+def test_point_pas_encore_lu_garde_au_suivant(monkeypatch):
+    """Un point de l'essentiel d'avant dont aucun article n'est lu reste (même au-delà de 5), sauf s'il est repris
+    par le nouveau point ou arrivé il y a 48 h ou plus."""
+    ancien = json.dumps({"le": 1_000, "ids": [7, 8, 9], "points": [
+        {"titre": "Pas lu", "texte": "a", "ids": [7]}, {"titre": "Lu", "texte": "b", "ids": [8]},
+        {"titre": "Repris", "texte": "c", "ids": [3]}, {"titre": "Un des deux ouvert", "texte": "e", "ids": [7, 8]},
+        {"titre": "Trop vieux", "texte": "d", "ids": [9], "garde": True,
+                                                         "ajoute_le": 1_000 - ac.GARDE_MAX}]})
+    Point(monkeypatch, [carte(1, alerte=True), carte(3)], {"actualites_point": ancien})
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [{"id": i, "lu": i == 8} for i in ids])
+    assert ac.faire_point(lambda: True, 10_000)
+    points = ac.point()["points"]
+    assert [p.get("titre") or p["texte"] for p in points] == ["Fuite chez X : 2 M de comptes.", "Pas lu"]
+    assert points[0]["ajoute_le"] == 10_000 and not points[0].get("garde")
+    assert points[1]["garde"] is True and points[1]["ajoute_le"] == 1_000   # arrivé avec l'ancien point
+
+
 def test_point_du_jour_illisible_garde_l_ancien(monkeypatch):
     ancien = json.dumps({"le": 1, "ids": [1], "points": [{"texte": "Hier", "ids": [1]}], "a_retenir": ""})
     p = Point(monkeypatch, [carte(1), carte(2)], {"actualites_point": ancien})
     monkeypatch.setattr(agent, "demander", lambda *a, **k: (k["lire"]("pas de JSON"), "opus"))
     assert not ac.faire_point(lambda: True, 50_000)
-    assert ac.point()["points"][0]["texte"] == "Hier" and ac.point()["le"] == 50_000   # pas de nouvel essai à chaque tour
+    assert ac.point()["points"][0]["texte"] == "Hier" and ac.point()["le"] == 1   # son heure à lui : pas rajeuni
+    essais = []
+    monkeypatch.setattr(agent, "demander", lambda *a, **k: essais.append(1) or (k["lire"]("pas de JSON"), "opus"))
+    assert not ac.faire_point(lambda: True, 50_060) and essais == []   # pas de nouvel essai à chaque tour
+    assert not ac.faire_point(lambda: True, 50_000 + ac.POINT_TOUTES) and essais == [1]
 
 
 def _png(cote=100):
@@ -524,7 +630,7 @@ def test_page_actualites_essentiel_regroupement_et_cours(client, monkeypatch):
     assert r.status_code == 200
     assert "L'essentiel" in r.text and "Fuite chez X." in r.text
     assert "Pour ton BTS" not in r.text and "Révise le RGPD." not in r.text   # outil pour toutes les formations
-    assert r.text.index("Fuite chez X.") < r.text.index("Tout lu") < r.text.index('id="a1"')
+    assert r.text.index("Tout marquer comme lu") < r.text.index("Fuite chez X.") < r.text.index('id="a1"')   # réglages dans « ••• »
     assert "Aussi chez" in r.text and ">Numerama</a>" in r.text and r.text.count('id="a2"') == 0   # regroupé
     assert 'href="/doc/55"' in r.text and "VLAN · ton cours" in r.text     # lié à ton cours
     assert 'src="/actualites/1/image"' in r.text
@@ -608,6 +714,25 @@ def test_notification_du_jour(monkeypatch):
                          "Faille FortiOS exploitée. · Fuite chez X.", "/actualites")]
     assert not ac.quotidien(paris(20, 9))                            # une seule par jour
     assert not ac.quotidien(paris(21, 11)) and len(q.notifs) == 1    # worker arrêté à l'heure prévue : pas le soir
+
+
+def test_notification_du_jour_compte_les_points_neufs(monkeypatch):
+    """Les points gardés parce que pas lus datent d'avant : ni comptés ni cités comme infos du jour."""
+    garde = {"texte": "Vieille info.", "ids": [3], "garde": True, "ajoute_le": paris(19, 6).timestamp()}
+    point = {"le": paris(20, 6).timestamp(), "ids": [1, 3], "points": [garde, {"texte": "Fuite chez X.", "ids": [1]}]}
+    q = Quotidien(monkeypatch, {"actualites_point": json.dumps(point)})
+    assert ac.quotidien(paris(20, 8))
+    assert q.notifs[0][1:3] == ("📰 L'essentiel : 1 info du jour", "Fuite chez X.")
+
+
+def test_notification_du_jour_jamais_avec_un_point_perime(monkeypatch):
+    """Claude en échec ce matin : l'essentiel d'il y a 30 h n'est pas annoncé comme celui du jour."""
+    p = Point(monkeypatch, [carte(1), carte(2)], {"actualites_point": json.dumps(
+        {"le": paris(19, 2).timestamp(), "ids": [9], "points": [{"texte": "Info d'avant-hier", "ids": [9]}]})})
+    monkeypatch.setattr(agent, "demander", lambda *a, **k: (k["lire"]("pas de JSON"), "opus"))
+    assert not ac.faire_point(lambda: True, paris(20, 7, 45).timestamp())
+    q = Quotidien(monkeypatch, p.etat, nouvelles=4)
+    assert ac.quotidien(paris(20, 8)) and q.notifs[0][1] == "📰 4 articles pour toi"
 
 
 def test_notification_du_jour_sans_point(monkeypatch):
@@ -909,7 +1034,7 @@ def test_essentiel_renforce(monkeypatch):
     point = ac.point()
     assert point["en_bref"] == "Fuite massive chez X : change ton mot de passe."
     assert point["points"] == [{"titre": "Fuite X", "texte": "2 M de comptes.", "explication": "X est un grand site de vente en ligne",
-                                "suite": True, "ids": [1, 3], "urgent": False}]
+                                "suite": True, "ids": [1, 3], "urgent": False, "ajoute_le": 9_000 + ac.POINT_TOUTES}]
     assert point["a_retenir"] == {"notion": "RGPD", "texte": "Une fuite se déclare à la CNIL sous 72 h."}
     assert p.appels == []   # demander remplacé
 
@@ -983,7 +1108,6 @@ def test_page_coup_d_oeil(client, monkeypatch):
     t = r.text
     assert "<strong>+5</strong> depuis ta visite" in t and 'id="depuis"' not in t   # dans l'en-tête de L'essentiel
     assert "30 s de lecture" not in t and 'class="recherche-actu" method="get" action="/actualites" role="search" hidden' in t
-    assert "Sujets et catégories" not in t or "panneau-filtres" in t
     assert "Grosse fuite chez X." in t and "<strong>Fuite X</strong>" in t and '<p class="texte-point">2 M de comptes.</p>' in t
     # Forme : icône de genre (fuite) au lieu du numéro, point repliable au toucher, « En bref » avec temps de lecture
     assert 'class="genre-point fuite" title="Fuite ou cyberattaque' in t and 'class="titre-point" aria-expanded="false"' in t
@@ -994,7 +1118,7 @@ def test_page_coup_d_oeil(client, monkeypatch):
     assert 'data-lu="1" title="x"' not in t                                 # déjà dans L'essentiel : pas répété
     assert "Ça monte" in t and "q=RGPD&amp;periode=24h" in t
     assert "Fuite chez X : 2 millions de comptes" in t and "Titre d'origine : Vous ne devinerez jamais" in t
-    assert 'data-histoire="1"' in t and "Le plus important" in t and 'data-affichage="titres"' in t
+    assert 'data-histoire="1"' in t and "Le plus important d'abord" in t and 'data-affichage="titres"' in t
     assert t.index("Grosse fuite chez X.") < t.index("Aussi pendant ton absence") < t.index("Ça monte") < t.index('id="a1"')
     # « Le plus récent » choisi : gardé dans les pages suivantes
     client.get("/actualites?vue=pour_toi&tri=recents")
@@ -1005,6 +1129,68 @@ def test_page_coup_d_oeil(client, monkeypatch):
     monkeypatch.setattr(ac, "cours_permis", lambda: False)
     t = client.get("/actualites").text
     assert "Grosse fuite chez X." in t and "Pour tes cours" not in t and 'href="/doc/55"' not in t
+    # Point d'avant pas encore lu : gardé et signalé, parti dès sa lecture ou 48 h après son arrivée
+    def avec_garde(ajoute_le):
+        client.etat["actualites_point"] = json.dumps({"le": time.time(), "ids": [1], "points": [
+            {"titre": "Fuite X", "texte": "2 M de comptes.", "ids": [1]},
+            {"titre": "Faille Y", "texte": "Corrigée.", "ids": [2], "garde": True, "ajoute_le": ajoute_le}]})
+        return client.get("/actualites").text
+    t = avec_garde(time.time() - 30 * 3600)
+    assert "<strong>Faille Y</strong>" in t and "Pas encore lu · d" in t and "2 points · " not in t
+    # … à part, dans un bloc replié sous ceux du jour
+    assert "Pas encore lus · 1<" in t and '<details class="anciens">' in t
+    assert t.index("<strong>Fuite X</strong>") < t.index('<details class="anciens">') < t.index("<strong>Faille Y</strong>")
+    assert "<strong>Faille Y</strong>" not in avec_garde(time.time() - 49 * 3600)
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [
+        {"id": i, "titre": "F", "lien": f"https://ex.fr/{i}", "lu": i == 2, "alerte": False, "source": "Ex",
+         "cree_le": MAINTENANT} for i in ids])
+    t = avec_garde(time.time() - 3600)
+    assert "<strong>Fuite X</strong>" in t and "<strong>Faille Y</strong>" not in t
+    assert '<details class="anciens">' not in t   # plus rien à montrer : pas de bloc vide
+
+
+def _page_essentiel(client, monkeypatch, point, lus=()):
+    monkeypatch.setattr(db, "articles", lambda *x, **k: ([], 0))
+    monkeypatch.setattr(db, "sujets", lambda **k: [])
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [])
+    monkeypatch.setattr(db, "articles_par_ids", lambda ids: [
+        {"id": i, "titre": "F", "lien": f"https://ex.fr/{i}", "lu": i in lus, "alerte": False, "source": "Ex",
+         "cree_le": MAINTENANT} for i in ids])
+    client.etat["actualites_point"] = json.dumps(point)
+    return client.get("/actualites").text
+
+
+def test_essentiel_point_garde_part_des_un_article_lu(client, monkeypatch):
+    """Un point gardé part dès qu'UN de ses articles est lu ; un point du jour n'est grisé que si tous le sont."""
+    import time
+    point = {"le": time.time(), "ids": [1, 2, 3, 4], "points": [
+        {"titre": "Du jour", "texte": "a", "ids": [1, 2]},
+        {"titre": "Gardé entamé", "texte": "b", "ids": [2, 3], "garde": True, "ajoute_le": time.time() - 3600},
+        {"titre": "Gardé intact", "texte": "c", "ids": [3, 4], "garde": True, "ajoute_le": time.time() - 3600}]}
+    t = _page_essentiel(client, monkeypatch, point, lus=(2,))
+    assert "Gardé entamé" not in t and "Gardé intact" in t and "Pas encore lus · 1<" in t
+    assert t[:t.index("<strong>Du jour")].rsplit("<li class=", 1)[1].split('"')[1].split() == ["repliable"]   # pas « lu »
+
+
+def test_essentiel_perime_sans_la_phrase_du_jour(client, monkeypatch):
+    """Plus de 36 h : il ne reste que les points gardés, sans la phrase, le compte ni la notion du jour d'alors."""
+    import time
+    le = time.time() - ac.POINT_AFFICHE - 60
+    point = {"le": le, "ids": [1, 2], "en_bref": "Grosse journée.", "a_retenir": {"notion": "RGPD", "texte": "72 h."},
+             "points": [{"titre": "Périmé", "texte": "a", "ids": [1]},
+                        {"titre": "Pas lu", "texte": "b", "ids": [2], "garde": True, "ajoute_le": time.time() - 40 * 3600}]}
+    t = _page_essentiel(client, monkeypatch, point)
+    assert "<strong>Pas lu</strong>" in t and "<strong>Périmé</strong>" not in t
+    assert "Grosse journée." not in t and "Pour tes cours" not in t and "lu en" not in t
+    t = _page_essentiel(client, monkeypatch, {**point, "le": time.time()})   # le même, frais : tout y est
+    assert "Grosse journée." in t and "Pour tes cours" in t and "1 point · lu en" in t   # le gardé n'est pas compté
+
+
+def test_essentiel_points_gardes_sans_plafond(client, monkeypatch):
+    import time
+    t = _page_essentiel(client, monkeypatch, {"le": time.time(), "ids": [1], "points": [
+        {"titre": f"Gardé {i}", "texte": "x", "ids": [i], "garde": True, "ajoute_le": time.time() - 3600} for i in range(1, 31)]})
+    assert "Pas encore lus · 30<" in t and all(f"<strong>Gardé {i}</strong>" in t for i in range(1, 31))
 
 
 def test_histoire_lue(client, monkeypatch):
@@ -1024,17 +1210,68 @@ def test_haut_de_page_allege(client, monkeypatch):
                                                      "categorie": "Linux", "non_lus": 44, "sujet_id": None}])
     t = client.get("/actualites").text
     # une seule rangée : Pour toi / Tout / Favoris, sujets et catégories repliés, sans compteurs
-    assert '<details class="panneau-filtres">' in t and ">Linux</a>" in t and ">Linux<span" not in t
-    assert t.index("panneau-filtres") > t.index(">Favoris")
+    assert '<details class="menu-actions sujets-actu"' in t and ">Linux</a>" in t and ">Linux<span" not in t
+    assert t.index(">Pour toi</a>") < t.index(">Tout</a>") < t.index(">Favoris</a>") < t.index(">Failles</a>") < t.index("<summary>Sujets")
     # Une seule loupe : celle de l'en-tête ouvre la recherche des articles (plus de bouton « Chercher » en double)
     assert 'class="icone-entete" aria-label="Rechercher" data-ouvrir-recherche' in t
     assert "class=\"petit\" data-ouvrir-recherche" not in t and 'placeholder="Rechercher dans Actualités…"' in t
     assert '<form class="recherche-actu" method="get" action="/actualites" role="search" hidden>' in t
     t = client.get(f"/actualites?sujet={SUJETS[0]['id']}").text
-    assert 'class="actif">Cybersécurité</a>' in t and '<form class="recherche-actu" method="get" action="/actualites" role="search">' in t
+    assert 'class="actif" aria-current=true>Cybersécurité</a>' in t and "Sujet : <strong>Cybersécurité</strong>" in t and '<form class="recherche-actu" method="get" action="/actualites" role="search">' in t
     # Ailleurs, la loupe garde la recherche globale
     t = client.get("/reglages").text
     assert "data-ouvrir-recherche" not in t and 'placeholder="Rechercher partout…"' in t
+
+
+def _fil(client, monkeypatch, lignes, sujets=()):
+    monkeypatch.setattr(db, "articles", lambda *x, **k: ([dict(a) for a in lignes], len(lignes)))
+    monkeypatch.setattr(db, "sujets", lambda **k: list(sujets))
+    monkeypatch.setattr(db, "flux_liste", lambda **k: [{"id": 1, "titre": "Ex", "url": "https://ex.fr/feed", "releve_le": MAINTENANT}])
+
+
+def _ranges(page: str) -> tuple[list[int], list[int]]:
+    """(articles dans la liste, articles repliés dans « Déjà lus »)."""
+    import re
+    liste, _, lus = page.partition('<details class="carte deja-lus">')
+    return tuple([int(i) for i in re.findall(r'<li id="a(\d+)"', x)] for x in (liste, lus))
+
+
+def test_deja_lus_replies_en_bas_de_pour_toi(client, monkeypatch):
+    """Lus en arrivant : repliés. Restent en place l'alerte, le favori, l'article d'une notification, et ce qui est déjà
+    affiché quand la page se met à jour toute seule. Ailleurs (Tout, Favoris, recherche, sujet, page 2) : rien n'est replié."""
+    base = {"favori": False, "lu": True}
+    _fil(client, monkeypatch, [{**carte(1), **base, "lu": False}, {**carte(2), **base}, {**carte(3), **base, "alerte": True},
+                               {**carte(4), **base, "favori": True}, {**carte(5), **base}], [SUJETS[0]])
+    t = client.get("/actualites").text
+    assert _ranges(t) == ([1, 3, 4], [2, 5]) and "Déjà lus · 2<" in t
+    assert _ranges(client.get("/actualites?article=5").text) == ([1, 3, 4, 5], [2])
+    r = client.get("/actualites", headers={"X-Rafraichir": "1", "X-En-Place": "1,2,,x,99999999999999999999"})
+    assert _ranges(r.text) == ([1, 2, 3, 4], [5])
+    for adresse in ("?vue=tout", "?vue=favoris", "?q=faille", "?non_lus=1", f"?sujet={SUJETS[0]['id']}", "?page=2"):
+        assert _ranges(client.get("/actualites" + adresse).text) == ([1, 2, 3, 4, 5], []), adresse
+
+
+def test_tout_est_lu(client, monkeypatch):
+    _fil(client, monkeypatch, [{**carte(i), "favori": False, "lu": True} for i in (1, 2)])
+    t = client.get("/actualites").text
+    assert _ranges(t) == ([], [1, 2]) and ">Tout est lu</h2>" in t and "Rien d'important pour toi" not in t
+    assert '<details class="menu-actions sujets-actu"' not in t   # ni sujet, ni catégorie, ni tendance : pas de menu vide
+
+
+def test_menu_actualites_selon_l_onglet(client, monkeypatch):
+    _fil(client, monkeypatch, [{**carte(1), "favori": False}])
+    t = client.get("/actualites").text
+    for attendu in ('hx-post="/actualites/relever"', "tri=recents", 'data-affichage="titres"', 'action="/actualites/tout-lu"',
+                    'href="/actualites/sources"', "Raccourcis clavier", 'aria-current=page>Pour toi'):
+        assert attendu in t, attendu
+    t = client.get("/actualites?vue=tout").text
+    assert "tri=recents" not in t and 'name="vue" value="tout"' in t and 'role="search" hidden' in t   # la loupe l'ouvre
+    assert 'action="/actualites/tout-lu"' not in client.get("/actualites?vue=favoris").text
+    t = client.get("/actualites?q=vlan").text   # un filtre : aucun onglet ouvert, la recherche reste ouverte
+    assert "aria-current=page>Tout" not in t and 'role="search">' in t
+    t = client.get("/actualites/failles").text
+    assert "aria-current=page>Failles" in t and 'hx-post="/actualites/relever"' in t and 'href="/actualites/sources"' in t
+    assert "data-affichage" not in t and '<details class="carte parc">' in t and "tes produits passent en tête" in t
 
 
 def test_sources_en_onglets(client, monkeypatch):
@@ -1060,6 +1297,19 @@ def test_cache_des_vignettes_borne(tmp_path, monkeypatch):
     assert ac.elaguer_vignettes(1000) == 0
     assert ac.elaguer_vignettes(300) == 3     # les plus anciennes, jusqu'à 80 % de la limite
     assert sorted(p.name for p in tmp_path.iterdir()) == ["3.jpg", "4.jpg"]
+
+
+def test_image_ratee_retentee_au_bout_d_une_heure(tmp_path, monkeypatch):
+    import os
+    import time
+    monkeypatch.setattr(ac, "VIGNETTES", tmp_path)
+    reponses = [None, b"\xff\xd8jpeg"]   # coupure passagère, puis site revenu
+    monkeypatch.setattr(ac, "telecharger_image", lambda url: reponses.pop(0))
+    url = "https://img.fr/coupure.jpg"
+    assert ac.vignette(url) is None and ac.vignette(url) is None and len(reponses) == 1   # pas à chaque affichage
+    avant = time.time() - ac.VIGNETTE_ECHEC - 1
+    os.utime(ac._fichier_vignette(url), (avant, avant))
+    assert ac.vignette(url) == b"\xff\xd8jpeg"
 
 
 def test_vignettes_preparees_apres_le_releve(tmp_path, monkeypatch):
@@ -1354,3 +1604,10 @@ def test_genre_et_temps_de_lecture_des_points():
     assert g("Proxmox VE 9.1", "Nouvelle version du serveur") == "systeme"
     assert g("Rentrée", "Calendrier") == "info"
     assert ac.secondes_de_lecture(["un deux"]) == 10 and ac.secondes_de_lecture(["mot " * 230]) == 60
+
+
+def test_marquer_ne_coupe_pas_les_codes_html():
+    from claunote import main
+    assert str(main.marquer("Droit & économie", "am")) == "Droit &amp; économie"
+    assert str(main.marquer("L'été < l'hiver", "lt été")) == "L&#x27;<mark>été</mark> &lt; l&#x27;hiver"
+    assert str(main.marquer("R&D <b>", "r&d")) == "<mark>R&amp;D</mark> &lt;b&gt;"

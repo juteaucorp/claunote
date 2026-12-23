@@ -199,6 +199,17 @@ def test_duel_complet_entre_deux_comptes(client, duels, monkeypatch):
     assert duels.notifs[-1][:2] == (2, "⚔️ admin veut sa revanche")
 
 
+def test_duel_fini_par_le_temps_plus_a_jouer(client, duels, monkeypatch):
+    """Les deux ont fermé la page avant la fin : la liste ne propose pas de le reprendre."""
+    temps = {"ms": 1_000_000}
+    monkeypatch.setattr(site, "_maintenant_ms", lambda: temps["ms"])
+    client.post("/duels", data={"quiz": 5, "adversaire": 2})
+    duels.duels[1].update(statut="en_cours", debut_ms=temps["ms"])
+    assert "Reprendre" in client.get("/duels").text
+    temps["ms"] += 10**7
+    assert "Reprendre" not in client.get("/duels").text and duels.duels[1]["statut"] == "fini"
+
+
 def test_seuls_les_deux_joueurs(client, duels, faux_comptes):
     client.post("/duels", data={"quiz": 5, "adversaire": 2})
     faux_comptes.comptes[3]["droits"] = ["reviser"]

@@ -75,16 +75,23 @@ def test_quiz_ratees_moyenne_et_reussite(base):  # noqa: F811
             db.marquer_fait(r, True, {"bonnes": 1, "total": 4})
             ids.append(r)
         rev = db.revision(ids[0])
+
+        def cle(i):
+            return f"quiz:{rev['id']}:{memoire._empreinte(questions[i]['question'])}"
         memoire.apres_quiz(rev, [0, 2, 99])
         textes = {s["cle"]: s for s in memoire.liste()}
-        assert set(textes) == {f"quiz:{rev['id']}:0", f"quiz:{rev['id']}:2", next(k for k in textes if k.startswith("quiz-matiere:"))}
-        assert "bonne réponse : b" in textes[f"quiz:{rev['id']}:0"]["texte"]
+        assert set(textes) == {cle(0), cle(2), next(k for k in textes if k.startswith("quiz-matiere:"))}
+        assert "bonne réponse : b" in textes[cle(0)]["texte"]
         assert "25 %" in next(s["texte"] for k, s in textes.items() if k.startswith("quiz-matiere:"))
         # Refait : la 0 est juste cette fois, et la moyenne remonte
         for r in ids:
             db.marquer_fait(r, True, {"bonnes": 4, "total": 4})
         memoire.apres_quiz(rev, [2])
-        assert {s["cle"] for s in memoire.liste()} == {f"quiz:{rev['id']}:2"}
+        assert {s["cle"] for s in memoire.liste()} == {cle(2)}
+        # Quiz refait : réussir la nouvelle question 3 ne règle pas l'erreur sur l'ancienne
+        neuves = [{**q, "question": f"Autre question {i} ?"} for i, q in enumerate(questions)]
+        memoire.apres_quiz({**rev, "contenu": json.dumps(neuves)}, [])
+        assert {s["cle"] for s in memoire.liste()} == {cle(2)}
 
 
 def test_oublier_ne_revient_pas_et_tout_effacer(base):  # noqa: F811

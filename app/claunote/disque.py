@@ -89,7 +89,8 @@ _UNITES = {"": 1, "b": 1, "kb": 1e3, "mb": 1e6, "gb": 1e9, "tb": 1e12,
            "kib": 1024, "mib": 1024 ** 2, "gib": 1024 ** 3, "tib": 1024 ** 4}
 # Volumes de docker-compose.yml (préfixés du nom du projet Compose) : libellé et si « Libérer de la place » y touche
 VOLUMES = {
-    "pgdata": "Base de données",
+    "pgdata19": "Base de données",
+    "pgdata": "Ancienne base (PostgreSQL 16, à effacer un jour : docs/installation.md)",
     "ollama": "Modèles Ollama",
     "lecture": "Modèles du service lecture",
     "cache": "Cache (scans en cours, fichiers kDrive ouverts)",

@@ -20,7 +20,7 @@
   <summary><strong>{{ d.titre or d.nom }}</strong>
     <span class="doux">{% if d.date_doc %}{{ d.date_doc.strftime('%d/%m/%Y') }}{% else %}ajouté le {{ d.cree_le|paris }}{% endif %}</span></summary>
   {% if d.resume %}<p>{{ d.resume }}</p>{% endif %}
-  <p><a href="/doc/{{ d.id }}">Ouvrir</a> · <a href="/doc/{{ d.id }}/fichier" target="_blank">fichier original</a></p>
+  <p class="mini liens-hors"><a href="/doc/{{ d.id }}">Ouvrir</a> · <a href="/doc/{{ d.id }}/fichier" target="_blank">fichier original</a></p>
   <form method="post" action="/doc/{{ d.id }}/classer" class="actions">
     <input type="hidden" name="retour" value="/hors-cours">
     <span class="doux">C'est un cours :</span>

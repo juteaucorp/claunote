@@ -24,6 +24,7 @@ from claunote import db
 RACINE = "."
 CORBEILLE = ".corbeille"
 GARDE_CORBEILLE = 30 * 86400
+NOM_MAX = 230   # octets : le disque en accepte 255, la corbeille ajoute la date et « (1) » se met si le nom est pris
 
 
 def dossier() -> Path:
@@ -39,6 +40,11 @@ def _introuvable(fichier_id) -> httpx.HTTPStatusError:
 def nom_sur(nom: str) -> str:
     """Un nom de fichier venu d'ailleurs (dépôt, Pronote) ne sort jamais de son dossier."""
     propre = "".join("_" if c in "/\\\0" else c for c in (nom or "")).strip()
+    if len(propre.encode()) > NOM_MAX:   # un « é » compte double : coupé en octets, l'extension gardée
+        base, ext = os.path.splitext(propre)
+        if len(ext.encode()) > 20:
+            base, ext = propre, ""
+        propre = base.encode()[:NOM_MAX - len(ext.encode())].decode(errors="ignore").rstrip(" .") + ext
     return propre if propre not in ("", ".", "..") else "sans-nom"
 
 
@@ -67,7 +73,6 @@ class Local:
         p = (self.racine / rel).resolve()
         dedans = p == self.racine or self.racine in p.parents
         if not dedans or not p.exists() or rel.split("/")[0] == CORBEILLE:   # mis à la corbeille : introuvable
-            raise _introuvable(fichier_id)
             raise _introuvable(fichier_id)
         return p
 
@@ -134,7 +139,7 @@ class Local:
     def delete(self, file_id: int) -> None:
         """Comme la corbeille kDrive : rien n'est effacé tout de suite (purger_corbeille, après 30 jours)."""
         p = self._chemin(file_id)
-        self._deplacer(p, self._libre(self.racine / CORBEILLE, f"{int(time.time())}-{p.name}"))
+        self._deplacer(p, self._libre(self.racine / CORBEILLE, f"{int(time.time())}-{nom_sur(p.name)}"))
 
     def move(self, file_id: int, dest_dir_id: int) -> None:
         p, dest = self._chemin(file_id), self._chemin(dest_dir_id)
@@ -149,11 +154,35 @@ class Local:
             with os.fdopen(fd, "wb") as f:
                 remplir(f)
             os.chmod(tmp, 0o644)
-            os.replace(tmp, cible)   # d'un coup : le worker ne lit jamais un fichier à moitié écrit
+            # D'un coup : le worker ne lit jamais un fichier à moitié écrit
+            if conflict == "version":
+                os.replace(tmp, cible)
+            else:
+                cible = self._poser_sans_ecraser(tmp, d, nom_sur(name), cible)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
             raise
         return self._info(cible)
+
+    def _poser_sans_ecraser(self, tmp: str, d: Path, nom: str, cible: Path) -> Path:
+        """Deux comptes envoient « image.jpg » au même instant : le nom libre pour l'un est pris par l'autre entre-temps.
+        Le nom est réservé par le système de fichiers (échec s'il existe), jamais remplacé."""
+        while True:
+            try:
+                os.link(tmp, cible)
+            except FileExistsError:
+                cible = self._libre(d, nom)
+                continue
+            except OSError:   # disque sans liens (partage réseau) : réservé par un fichier vide, aussitôt remplacé
+                try:
+                    os.close(os.open(cible, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+                except FileExistsError:
+                    cible = self._libre(d, nom)
+                    continue
+                os.replace(tmp, cible)
+                return cible
+            os.unlink(tmp)
+            return cible
 
     def upload(self, dir_id: int, name: str, content: bytes, conflict: str = "version") -> dict:
         return self._ecrire(dir_id, name, conflict, lambda f: f.write(content))
@@ -166,7 +195,9 @@ class Local:
     def purger_corbeille(self, garde: float = GARDE_CORBEILLE) -> int:
         n = 0
         for e in (self.racine / CORBEILLE).iterdir():
-            if time.time() - e.lstat().st_mtime > garde:
+            # La date de suppression est dans le nom (delete) : celle du fichier est la date du cours, souvent ancienne
+            date = e.name.split("-", 1)[0]
+            if time.time() - (int(date) if date.isdecimal() else e.lstat().st_mtime) > garde:
                 shutil.rmtree(e) if e.is_dir() and not e.is_symlink() else e.unlink()
                 n += 1
         return n

@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from zoneinfo import ZoneInfo
 
-from claunote import db, emploi_du_temps, fonctions, profil
+from claunote import alertes, db, emploi_du_temps, fonctions, profil, saisie
 
 PARIS = ZoneInfo("Europe/Paris")
 BASCULE = dt.time(18, 0)          # à partir de 18 h, « ma journée » = demain
@@ -48,16 +48,19 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
     scolarite = fonctions.active("scolarite")
     edt = next((j for j in emploi_du_temps.jours(jour, 1) if j["date"] == jour), None) if scolarite else None
     creneaux = edt["creneaux"] if edt else []
+    if scolarite:   # l'emploi du temps gardé n'a que les cours maintenus : les annulés viennent du relevé des alertes
+        creneaux = sorted([*creneaux, *alertes.cours_annules(jour)], key=lambda c: c["debut"])
     cours = [c for c in creneaux if not c.get("dispense") and (c.get("statut") or "").lower() not in ("annulé", "cours annulé")]
     annules = [c for c in creneaux if (c.get("statut") or "").lower() in ("annulé", "cours annulé")]
-    entreprise = bool(creneaux) and all(c.get("dispense") for c in creneaux)
+    entreprise = any(c.get("dispense") for c in creneaux) and not cours
 
     def du_jour(genre: str) -> list[dict]:
         if not scolarite:
             return []
-        return [e for e in db.evenements_a_venir(genre, delta + 2, meme_passes=True) if e["le"].astimezone(PARIS).date() == jour]
+        return [e for e in db.evenements_a_venir(genre, delta + 2, meme_passes=True, a_faire=True)
+                if e["le"].astimezone(PARIS).date() == jour]
 
-    evals, devoirs = du_jour("evaluation"), du_jour("devoir")
+    evals, devoirs = du_jour("evaluation"), [d for d in du_jour("devoir") if not d.get("fait")]
     a_revoir = 0
     if fonctions.active("revisions"):
         detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max(compte_id))
@@ -85,15 +88,16 @@ def resume(maintenant: dt.datetime, quand: str = "auto", matiere=lambda m: m or 
         bouts.append(f"{a_revoir} carte{'s' if a_revoir > 1 else ''} à revoir, environ {max(1, round(a_revoir * 12 / 60))} minutes")
     phrase = f"{libelle}, {date_longue} : " + (" ; ".join(bouts) if bouts else "rien de prévu") + "."
 
-    lignes = []
-    for c in creneaux:
+    lignes, controles = [], saisie.creneaux_de_controle(evals, creneaux)
+    for i, c in enumerate(creneaux):
         if c.get("dispense"):
             lignes.append({"heure": f"{c['debut']:%H:%M}", "texte": "En entreprise", "genre": "entreprise"})
         else:
             statut = (c.get("statut") or "").strip()
             lignes.append({"heure": f"{c['debut']:%H:%M}", "texte": matiere(c.get("matiere")) or "Cours",
                            "detail": " · ".join(x for x in (c.get("salle"), statut) if x),
-                           "genre": "annule" if c in annules else "controle" if c.get("controle") else "cours"})
+                           "genre": "annule" if c in annules else "controle" if c.get("controle")
+                           or i in controles else "cours"})
     return {
         "date": jour.isoformat(), "libelle": libelle, "date_longue": date_longue, "entreprise": entreprise,
         "lignes": lignes,

@@ -35,7 +35,7 @@ from pathlib import Path
 import httpx
 
 from claunote import agent, cursus, db, formations, lecture, ocr, ressources
-from claunote.agent import (NIVEAUX, SEUIL_CONFIANCE, TYPES, Analyse, ClaudeIndisponible, ErreurAgent, Interrompu,
+from claunote.agent import (SEUIL_CONFIANCE, TYPES, Analyse, ClaudeIndisponible, ErreurAgent, Interrompu,
                             LimiteAtteinte)
 
 OLLAMA_URL = (os.environ.get("OLLAMA_URL") or "http://ollama:11434").rstrip("/")
@@ -246,7 +246,9 @@ def _resume(texte: str) -> str:
 
 def mots_cles(texte: str, n: int = 25) -> list[str]:
     """Mots les plus fréquents (hors mots vides), pour chercher les cours qui ressemblent."""
-    mots = [m for m in re.findall(r"[a-z0-9]{4,}", _simple(texte)) if m not in MOTS_VIDES and not m.isdigit()]
+    # Accents gardés : l'index français de PostgreSQL les garde aussi (« géométrie » ≠ « geometrie »)
+    mots = [m for m in re.findall(r"[^\W_]{4,}", unicodedata.normalize("NFC", texte).lower())
+            if _simple(m) not in MOTS_VIDES and not m.isdigit()]
     return [m for m, _ in Counter(mots).most_common(n)]
 
 

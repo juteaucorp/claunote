@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
 from claunote import actualites, apparence, article_complet, comptes, cve, db, incidents, notifications, pronote, securite
 
-from claunote.main import (_entier_ou_rien, _navigation_interne, accueil, app, moi, rendu_markdown, templates)
+from claunote.main import (_entier_ou_rien, _navigation_interne, app, moi, rendu_markdown, templates)
 
 
 # --- Actualités (flux RSS, sujets suivis) ----------------------------------------
@@ -81,7 +81,7 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                     page: str = "", article: str = "", q: str = "", categorie: str | None = None,
                     type: str = "", periode: str = "", non_lus: str = "", tri: str = ""):
     sujet, flux, article = _entier_ou_rien(sujet), _entier_ou_rien(flux), _entier_ou_rien(article)
-    page = _entier_ou_rien(page) or 1
+    page = min(_entier_ou_rien(page) or 1, 1_000_000)   # un numéro géant dépasserait ce que la base sait compter
     non_lus = non_lus.strip().lower() in ("1", "true", "on", "oui", "yes")
     vue = vue if vue in VUES_ACTU else "pour_toi"
     q = q.strip()[:200]
@@ -126,32 +126,48 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
                   "le_txt": _quand_actu(precedente), "absent": time.time() - precedente.timestamp() > 20 * 3600}
     tendances = db.tendances() if accueil else []
     avec_cours = actualites.cours_permis()   # sans le droit « Cours » : ni « Pour tes cours », ni notions de cours
-    cours = actualites.cours_lies([a.get("notion") for a in liste]) if avec_cours else {}
+    cours = actualites.cours_lies([a.get("notion") for a in liste]) if avec_cours and comptes.peut(moi(), "bibliotheque") else {}
     aujourdhui = dt.datetime.now(pronote.PARIS).date()
     # « L'essentiel » : en haut de « Pour toi », première page seulement
     essentiel = None
     if vue == "pour_toi" and page == 1 and not sujet and not flux and not filtres:
         p = actualites.point()
-        if p and p.get("points") and time.time() - float(p.get("le") or 0) < actualites.POINT_AFFICHE:
+        maintenant = time.time()
+        frais = bool(p) and maintenant - float(p.get("le") or 0) < actualites.POINT_AFFICHE
+        if p and p.get("points"):   # points gardés (pas encore lus) : 48 h au plus après leur arrivée
+            p = {**p, "points": [x for x in p["points"] if (frais and not x.get("garde")) or (
+                x.get("garde") and maintenant - float(x.get("ajoute_le") or 0) < actualites.GARDE_MAX)]}
+        if p and p.get("points"):
+            if not frais:   # seuls des points gardés restent : la phrase et la notion du jour, elles, sont périmées
+                p = {**p, "en_bref": "", "a_retenir": None}
             sources = {a["id"]: a for a in db.articles_par_ids(sorted({i for x in p["points"] for i in x["ids"]}))}
             essentiel = {**p, "le_txt": dt.datetime.fromtimestamp(float(p["le"]), pronote.PARIS).strftime("%H:%M"),
                          "points": [{**x, "articles": [sources[i] for i in x["ids"] if i in sources]}
                                     for x in p["points"]]}
-            essentiel["points"] = [{**x, "lu": all(a["lu"] for a in x["articles"]),
+            essentiel["points"] = [{**x, "lu": (any if x.get("garde") else all)(a["lu"] for a in x["articles"]),
                                     # Un lien par site (le même nom répété quatre fois n'apprenait rien)
                                     "liens": _un_par_source(x["articles"]),
                                     "sources": len({a["source"] for a in x["articles"]}),
                                     "nouveau": bool(precedente and any(a["cree_le"] > precedente for a in x["articles"]))}
                                    for x in essentiel["points"] if x["articles"]]
+            # Un point gardé parce qu'il n'était pas lu part dès qu'il l'est
+            essentiel["points"] = [{**x, "garde_txt": _quand_actu(dt.datetime.fromtimestamp(
+                                        float(x["ajoute_le"]), dt.timezone.utc)) if x.get("garde") else ""}
+                                   for x in essentiel["points"] if not (x.get("garde") and x["lu"])]
+            essentiel = essentiel if essentiel["points"] else None
+        if essentiel:
+            # Ceux du jour en haut ; les gardés (pas encore lus) dessous, repliés
+            essentiel["anciens"] = [x for x in essentiel["points"] if x.get("garde")]
+            essentiel["du_jour"] = [x for x in essentiel["points"] if not x.get("garde")]
             essentiel["nouveau"] = bool(precedente and float(p["le"]) > precedente.timestamp())
             for x in essentiel["points"]:   # icône de genre à la place du numéro (forme seulement)
                 x["genre"], x["genre_nom"] = actualites.genre_point(x)
             essentiel["lecture"] = actualites.secondes_de_lecture(
                 [essentiel.get("en_bref")] + [f"{x.get('titre') or ''} {x['texte']} {x.get('explication') or ''}"
-                                              for x in essentiel["points"]])
+                                              for x in essentiel["du_jour"]])
             r = essentiel.pop("a_retenir", None)
             if avec_cours and isinstance(r, dict) and r.get("notion") and r.get("texte"):
-                essentiel["a_retenir"] = {**r, "cours": actualites.cours_lies([r["notion"]]).get(r["notion"])}
+                essentiel["a_retenir"] = {**r, "cours": actualites.cours_lies([r["notion"]]).get(r["notion"]) if comptes.peut(moi(), "bibliotheque") else None}
     if depuis and essentiel:   # « Pendant ton absence » : seulement ce que « L'essentiel » ne dit pas déjà
         vus = {a["id"] for x in essentiel["points"] for a in x["articles"]}
         vus_ev = {a.get("evenement") for x in essentiel["points"] for a in x["articles"]} - {None}
@@ -167,9 +183,18 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
             if inc and inc["statut"] != "en_cours":
                 x["urgent"] = False   # rétablie depuis : plus de « ! »
     en_direct = _en_direct() if accueil else []
+    # « Pour toi » : ce qui était déjà lu en arrivant se replie en bas. Restent à leur place une alerte, un favori,
+    # l'article visé par une notification et, à la mise à jour automatique, ce qui est déjà affiché (static/site.js)
+    lus: list[dict] = []
+    if accueil and vue == "pour_toi":
+        en_place = {i for i in map(_entier_ou_rien, request.headers.get("x-en-place", "")[:4000].split(",")) if i} | {article}
+        lus = [a for a in liste if a["lu"] and not a.get("alerte") and not a.get("favori") and not en_place & set(a["ids"])]
+    ranges = {a["id"] for a in lus}
     groupes: list[tuple[str, list]] = []
     for a in liste:
-        jour = _jour_actu(a["publie_le"], aujourdhui)
+        a["jour"] = jour = _jour_actu(a["publie_le"], aujourdhui)
+        if a["id"] in ranges:
+            continue
         if not groupes or groupes[-1][0] != jour:
             groupes.append((jour, []))
         groupes[-1][1].append(a)
@@ -187,7 +212,8 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
     return templates.TemplateResponse(request, "actualites.html", {
         "recherche": recherche, "filtres": filtres, "types": TYPES_ACTU, "periodes": PERIODES_ACTU,
         "categories": _categories_actu(flux_l),
-        "vue": vue, "vues": VUES_ACTU, "sujet": sujet, "flux": flux, "groupes": groupes, "total": total,
+        "vue": vue, "vues": VUES_ACTU, "sujet": sujet, "flux": flux, "groupes": groupes, "lus": lus,
+        "groupes_ou_lus": bool(groupes or lus), "total": total,
         "page": page, "pages": -(-total // PAR_PAGE_ACTU),
         "total_txt": _total_actu(total, page), "par": PAR_PAGE_ACTU, "lien_page": lien_page,
         "sujets": sujets, "flux_liste": flux_l, "article": article, "paris": pronote.PARIS,
@@ -291,8 +317,10 @@ def suivre_incident(incident_id: int, suivre: bool = Form(True)):
 
 @app.post("/actualites/incident/{incident_id}/relever")
 def relever_incident(request: Request, incident_id: int):
-    """Admin : relevé tout de suite (page officielle + Downdetector, pause levée). Le site n'a pas Internet : c'est le
-    worker qui relève, à son prochain passage (≤ 30 s)."""
+    """Admin : relevé tout de suite (page officielle + Downdetector, pause levée). Le worker relève, à son prochain
+    passage (≤ 30 s) : la page n'attend pas les sites.
+    Exprès sans le cadenas de l'administration (exception à la règle de main._sous_verrou) : rien n'est montré ni
+    changé, un relevé est seulement avancé."""
     compte = moi()
     inc = db.incident(incident_id)
     if not inc:
@@ -311,7 +339,7 @@ def actualite_image(article_id: int):
     a = db.article(article_id)
     image = actualites.vignette(a["image"]) if a and a.get("image") else None
     if not image:
-        return Response(status_code=404, headers={"Cache-Control": "private, max-age=86400"})
+        return Response(status_code=404, headers={"Cache-Control": f"private, max-age={actualites.VIGNETTE_ECHEC}"})
     return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=604800"})
 
 
@@ -347,7 +375,7 @@ def actualite_lue(article_id: int):
 @app.post("/actualites/alertes/vues")
 def actualites_alertes_vues(ids: str = Form("")):
     """Le pop-up d'alerte vient d'être montré : ces alertes (et leurs reprises) ne surgiront plus, sur aucun appareil."""
-    liste = [int(i) for i in ids.split(",") if i.strip().isdigit()][:30]
+    liste = [int(i) for i in ids.split(",") if i.strip().isdecimal()][:30]
     return {"ok": True, "vues": db.alertes_vues(liste)}
 
 
@@ -477,8 +505,7 @@ def _recherche_sujet(sujet_id: int, recherche: bool):
     if not sujet:
         return
     if recherche and not sujet["recherche_id"]:
-        db.flux_ajouter(actualites.recherche_google(sujet), f"Google Actualités : {sujet['nom']}",
-                        "news.google.com", sujet_id=sujet_id)
+        actualites.ajouter_recherche(sujet)
     elif not recherche and sujet["recherche_id"]:
         db.flux_supprimer(sujet["recherche_id"])
     db.etat_ecrire("actualites_relever", "oui")
@@ -502,13 +529,16 @@ def ajouter_sujet(request: Request, nom: str = Form(...), description: str = For
 
 
 @app.post("/actualites/sujets/{sujet_id}")
-def modifier_sujet(sujet_id: int, nom: str = Form(...), description: str = Form(""), mots_cles: str = Form(""),
+def modifier_sujet(request: Request, sujet_id: int, nom: str = Form(...), description: str = Form(""), mots_cles: str = Form(""),
                    notifier: bool = Form(False), recherche: bool = Form(False)):
-    avant = next((s for s in db.sujets() if s["id"] == sujet_id), None)
+    sujets = db.sujets()
+    avant = next((s for s in sujets if s["id"] == sujet_id), None)
     if not avant:
         raise HTTPException(404)
     champs = {"nom": nom.strip()[:80] or avant["nom"], "description": description.strip()[:500],
               "mots_cles": _mots(mots_cles), "notifier": notifier}
+    if any(s["nom"] == champs["nom"] and s["id"] != sujet_id for s in sujets):
+        return _page_sources(request, erreur=f"Le sujet « {champs['nom']} » existe déjà.")
     actualites.marquer_personnalise()
     db.sujet_maj(sujet_id, **champs)
     _recherche_sujet(sujet_id, recherche)

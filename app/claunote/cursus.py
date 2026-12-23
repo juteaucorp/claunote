@@ -75,7 +75,7 @@ DEFAUT = {"formations": [
 
 # --- Lecture (cache : la valeur brute de l'état, relue au plus toutes les 2 s par db.etat_valeur) ----------------
 
-_cache = {"brut": object(), "cursus": None, "erreur_le": 0.0}
+_cache = {"brut": object(), "cursus": None, "erreur_le": float("-inf")}   # -inf : l'horloge part de l'allumage de la VM
 
 
 def _brut() -> str | None:
@@ -360,6 +360,19 @@ def _avec(formations: list[dict], utilises: dict[str, int]) -> dict:
     avant = lire()["formations"]
     _verifier(formations, avant, utilises)
     return enregistrer({"formations": formations})
+
+
+def repere(f: dict) -> str:
+    """Ce qui distingue une formation des autres : son nom et ses codes d'année (uniques dans le cursus)."""
+    return " · ".join([f["nom"], *(a["code"] for a in f["annees"])])
+
+
+def verifier_repere(i: int | None, attendu: str | None):
+    """La page désigne une formation par sa position : après un double envoi ou dans un autre onglet, ce n'est plus la
+    même. Sans repère (page ouverte avant cette version) : rien à comparer."""
+    fs = lire()["formations"]
+    if attendu is not None and not (0 <= i < len(fs) and repere(fs[i]) == attendu):
+        raise Refus("Le cursus a changé entre-temps (double clic ou autre onglet) : vérifie-le ci-dessous, puis recommence.")
 
 
 def modifier(i: int, nom: str, options: str, annees_texte: str, utilises: dict[str, int]) -> dict:

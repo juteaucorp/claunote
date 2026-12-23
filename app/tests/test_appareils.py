@@ -273,3 +273,15 @@ def test_deux_codes_ne_donnent_pas_deux_emplacements(anonyme):
     assert appareils.utiliser_code(c2, "B") is None
     c3 = appareils.nouveau_code(2, par_admin=True)  # l'admin, lui, peut toujours en donner un
     assert appareils.par_defaut(appareils.reconnu(appareils.utiliser_code(c3, "C")))
+
+
+def test_cookie_d_appareil_repose_a_chaque_connexion(site):
+    """400 jours au plus dans un navigateur : reposé à chaque connexion, un appareil utilisé ne redemande jamais de code."""
+    site.post("/compte", data={"actuel": "claunote", "nouveau": "un-vrai-secret", "confirmation": "un-vrai-secret"})
+    valeur = appareils.utiliser_code(appareils.nouveau_code(1), "iPhone")
+    site.cookies.clear()
+    r = site.post("/connexion", data={"utilisateur": "admin", "mot_de_passe": "un-vrai-secret"}, follow_redirects=False,
+                  headers={**CF, "cookie": f"{appareils.COOKIE}={valeur}"})
+    assert r.status_code == 303
+    pose = next(c for c in r.headers.get_list("set-cookie") if c.startswith(appareils.COOKIE + "="))
+    assert valeur in pose and f"Max-Age={appareils.DUREE}" in pose and "HttpOnly" in pose

@@ -1,47 +1,38 @@
-import base64
 import contextvars
 from contextlib import nullcontext
+import functools
 import hashlib
-import hmac
 import datetime as dt
 import html
 import json
 import mimetypes
 import re
 import os
-import random
 import tempfile
 import unicodedata
-import threading
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
-import httpx
 import markdown
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.background import BackgroundTask
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
-from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import FormData, UploadFile as FichierRecu
 
 from claunote import recherche as recherche_globale
-from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, article_complet, mesure, restauration, sante, actualites, agent, anki, autres_matieres, apercu, apparence, appareils, archivage, auth, carte_mentale, cles, cloudflare, collage, comptes, export, connexions, db, decoupage, demande, demandes_ia, duel, plafond,
-                      disque, emploi_du_temps, formations, formules, hors_ligne, importation, index, installation, kdrive_seul, lecture, local, maj, matieres, memoire, modeles, notes, notifications, pdf, points, progression, resultats,
-                      ical, journee, notions, pronote, profil, question, raccourci, rangement, reglages, ressources, revision, schemas, securite, sensible, supprimes,
-                      stockage_local, tags, turnstile, verrou, version)
-from claunote.agent import NIVEAUX, TYPES, ClaudeIndisponible, ErreurAgent, LimiteAtteinte
-from claunote.kdrive import KDrive, KDriveIndisponible
+from claunote import (balises, erreurs, fonctions, temps_reel, nombres, code_couleur, mesure, sante, agent, apercu, apparence, appareils, auth, carte_mentale, cles, cloudflare, comptes, connexions, db, demandes_ia, disque, formules, hors_ligne, importation, installation, kdrive_seul, local, maj, matieres, modeles, notes, notifications, pronote, profil, reglages, rendus, revision, schemas, securite, stockage_local, turnstile, verrou)
+from claunote.agent import NIVEAUX
+from claunote.kdrive import FichierDisparu, KDrive, KDriveIndisponible, ou_disparu
 from claunote.jsonrapide import ReponseJSON as JSONResponse   # dates en ISO (voir jsonrapide.py)
 
-INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID", "0"))
-ETUDES_ID = int(os.environ.get("KDRIVE_ETUDES_ID", "0"))
+INBOX_ID = int(os.environ.get("KDRIVE_INBOX_ID") or 0)   # vide dans .env.example : à régler sur le site
+ETUDES_ID = int(os.environ.get("KDRIVE_ETUDES_ID") or 0)
 
 
 
@@ -166,8 +157,19 @@ async def _servir_compte(request: Request, call_next, compte: dict, droit: str |
     return templates.TemplateResponse(request, "refuse.html", {"droit": comptes.DROITS.get(droit)}, status_code=403)
 
 
+# Les contrôles de chaque requête (connexion, appareil, pays, CSRF, en-têtes…) sont des étages, le dernier déclaré étant
+# le premier exécuté, comme avec @app.middleware("http"). Un seul middleware les appelle l'un dans l'autre (tous_les_etages,
+# plus bas) : posés chacun comme middleware, Starlette recopiait la réponse neuf fois, par neuf tâches (~2 ms par requête).
+ETAGES: list = []
+
+
+def etage(f):
+    ETAGES.append(f)
+    return f
+
+
 # Déclaré avant exiger_connexion, donc appelé APRÈS lui : le compte est déjà connu (voir mesure.py)
-@app.middleware("http")
+@etage
 async def profiler_page(request: Request, call_next):
     compte = getattr(request.state, "compte", None)
     if not mesure.demande(request) or not comptes.est_admin(compte) \
@@ -176,7 +178,7 @@ async def profiler_page(request: Request, call_next):
     return HTMLResponse(await mesure.mesurer(request, call_next), headers={"Cache-Control": "no-store"})
 
 
-@app.middleware("http")
+@etage
 async def exiger_connexion(request: Request, call_next):
     chemin = request.url.path
     compte = _session(request)
@@ -208,7 +210,8 @@ async def exiger_connexion(request: Request, call_next):
         try:
             with comptes.pour(compte["id"], comptes.tout_voir(compte, chemin)), \
                     (db.partages() if comptes.lit_les_partages(compte, chemin, request.method) else nullcontext()), \
-                    (db.lecture_seule() if vu else nullcontext()):
+                    (db.lecture_seule() if vu else nullcontext()), \
+                    (db.memoire_requete() if request.method == "GET" and chemin != "/evenements" else nullcontext()):
                 bloque_ = None if vu else _verrou_admin(request, compte)
                 r = bloque_ or await _servir_compte(request, call_next, compte, droit)
                 if not vu and _sous_verrou(request, compte):
@@ -239,7 +242,7 @@ def _sous_verrou(request: Request, compte: dict) -> bool:
     if not verrou.ACTIF or not comptes.est_admin(compte):
         return False
     # Toute route réservée à l'admin (droit « admin » dans comptes.PAGES) passe aussi sous cadenas, même hors des
-    # pages listées dans verrou.py : avant, « Réessayer » (/claude/reessayer), /scan, /inbox ou /actualites/defaut
+    # pages listées dans verrou.py : avant, « Réessayer » (/claude/reessayer), /scan ou /actualites/defaut
     # passaient cadenas fermé
     if not verrou.protege(chemin) and comptes.droit_requis(chemin, request.method) != "admin":
         return False
@@ -268,6 +271,11 @@ def _verrou_admin(request: Request, compte: dict) -> Response | None:
     if request.state.verrou_restant:
         request.state.verrou_page = True   # base.html recharge la page quand le cadenas se referme
         return None
+    return _refus_verrou(request, compte)
+
+
+def _refus_verrou(request: Request, compte: dict) -> Response:
+    """Cadenas fermé : l'écran du code (ouverture d'une page) ou un refus qui y mène (bouton, script)."""
     if verrou.navigation(request):
         suite = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return _page_verrou(request, compte, suite)
@@ -281,7 +289,7 @@ def _verrou_admin(request: Request, compte: dict) -> Response | None:
 
 
 VERROU_NOMS = (("/compte", "Mon compte"), ("/comptes", "Comptes"), ("/demandes", "Demandes IA"), ("/securite", "Sécurité"),
-               ("/etat", "Serveur"), ("/analyses", "Serveur"), ("/mise-a-jour", "Serveur"),
+               ("/etat", "Serveur"), ("/analyses", "Serveur"), ("/mise-a-jour", "Mise à jour"),
                ("/installation", "Configuration du site"), ("/reglages/installation", "Configuration du site"))
 
 
@@ -326,7 +334,7 @@ def _passe_sans_appareil(request: Request) -> bool:
 
 
 # Déclaré après exiger_connexion, donc exécuté avant : par Internet, l'appareil passe avant le mot de passe
-@app.middleware("http")
+@etage
 async def appareil_approuve(request: Request, call_next):
     """Par Cloudflare Tunnel, seuls les appareils approuvés atteignent le site (voir appareils.py)."""
     chemin = request.url.path
@@ -345,7 +353,7 @@ async def appareil_approuve(request: Request, call_next):
 
 
 # Avant les appareils : par Internet, un pays non autorisé ou une adresse bannie ne voit rien du tout
-@app.middleware("http")
+@etage
 async def garde_internet(request: Request, call_next):
     if appareils.cloudflared_sans_entete(request):
         return Response("accès refusé", status_code=403)
@@ -397,7 +405,7 @@ def _meme_origine(request: Request) -> bool:
     return True   # ni Origin ni Sec-Fetch-Site : pas un navigateur (curl…), donc pas une attaque CSRF
 
 
-@app.middleware("http")
+@etage
 async def anti_csrf(request: Request, call_next):
     if request.method not in METHODES_SURES and not _meme_origine(request):
         securite.noter("csrf", request, f"{request.method} {request.url.path} depuis "
@@ -428,7 +436,7 @@ def _corps_public_refuse(request: Request) -> Response | None:
     return Response("formulaire trop gros", status_code=413) if trop else None
 
 
-@app.middleware("http")
+@etage
 async def borne_corps_public(request: Request, call_next):
     return _corps_public_refuse(request) or await call_next(request)
 
@@ -452,7 +460,7 @@ EN_TETES = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff",
 
 
 # Déclaré en dernier, donc exécuté en premier : en-têtes sur toutes les réponses, même les refus
-@app.middleware("http")
+@etage
 async def en_tetes_securite(request: Request, call_next):
     try:
         r = await call_next(request)
@@ -470,9 +478,14 @@ async def en_tetes_securite(request: Request, call_next):
     if request.url.path.startswith("/static/") and r.status_code == 200:
         # Fichiers fixes : sans durée, le navigateur redemandait chaque script à chaque page (un aller-retour de plus
         # par fichier, sensible par Internet). Adresse versionnée par statique() (?v=empreinte) : gardée un an, la
-        # prochaine version a une autre adresse ; les autres (logo, icônes) : une heure.
-        r.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if request.query_params.get("v")
-                                      else "public, max-age=3600")
+        # prochaine version a une autre adresse ; les autres (logo, icônes) : une heure. Une version qui n'est pas celle
+        # servie (page ouverte avant une mise à jour) n'est pas gardée : au retour arrière, cette adresse redevient la
+        # bonne, et le navigateur ou Cloudflare y auraient gardé un an le fichier de l'autre version.
+        v = request.query_params.get("v")
+        r.headers["Cache-Control"] = ("public, max-age=3600" if not v else "public, max-age=31536000, immutable"
+                                      if v == _version_statique(request.url.path[8:]) else "no-store")
+    elif request.url.path.startswith("/static/") and r.status_code >= 400:
+        r.headers["Cache-Control"] = "no-store"   # refus ou absence : jamais gardé à la place du style de toutes les pages
     if appareils.par_tunnel(request.headers):   # nom de domaine Cloudflare : HTTPS obligatoire pendant 1 an
         r.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return r
@@ -485,7 +498,7 @@ COOKIE_FAIT = "claunote_fait"
 # Action (dernier morceau de l'adresse) → message par défaut. Les routes qui disent mieux posent le leur (_fait).
 MESSAGES_FAIT = {
     "archiver": "Archivé", "restaurer": "Restauré", "epingler": "Épinglé", "detacher": "Détaché",
-    "dupliquer": "Copie créée", "renommer": "Renommé", "visibilite": "Visibilité changée", "deplacer": "Déplacé",
+    "dupliquer": "Copie créée", "renommer": "Renommé", "deplacer": "Déplacé",
     "fusionner": "Fusionné", "reglages": "Enregistré", "options": "Enregistré", "profil": "Enregistré",
     "apparence": "Enregistré", "alertes": "Enregistré", "navigation": "Enregistré", "retirer": "Retiré",
     "supprimer": "Supprimé", "tout-lu": "Tout est marqué comme lu", "fait": "Marqué comme fait",
@@ -501,7 +514,7 @@ def _fait(reponse: Response, texte: str, annuler: str | None = None) -> Response
     return reponse
 
 
-@app.middleware("http")
+@etage
 async def message_apres_action(request: Request, call_next):
     reponse = await call_next(request)
     if (request.method == "POST" and reponse.status_code == 303 and "hx-request" not in request.headers
@@ -521,7 +534,7 @@ async def message_apres_action(request: Request, call_next):
 CHRONO = sante.Chrono()
 
 
-@app.middleware("http")
+@etage
 async def chronometrer(request: Request, call_next):
     debut = time.perf_counter()
     reponse = await call_next(request)
@@ -532,8 +545,16 @@ async def chronometrer(request: Request, call_next):
     return reponse
 
 
+@app.middleware("http")
+async def tous_les_etages(request: Request, call_next):
+    suivant = call_next
+    for f in ETAGES:   # le premier déclaré est le plus près de la page
+        suivant = functools.partial(f, call_next=suivant)
+    return await suivant(request)
+
+
 # Compression des réponses (HTML, JSON, CSS, JS, SVG) : par le tunnel Cloudflare, elles sortaient de la VM sans
-# compression (Caddy, qui compresse, n'est que sur le chemin du VPN) ; une page avec ses 68 Ko de style passe à
+# compression (Caddy, qui compresse, n'est que sur le chemin du VPN) ; une page de 60 à 100 Ko passe à
 # ~15 Ko sur la connexion montante de la VM. Ajoutée après tous les autres : la plus à l'extérieur, elle compresse
 # la réponse finale. Déjà compressé (Caddy reçoit Content-Encoding) ou petit (< 1 Ko) : rien ne change.
 # PDF et fichiers téléchargés exclus : peu compressibles, et la lecture par morceaux (Range) des PDF doit rester
@@ -552,6 +573,18 @@ def kdrive_indisponible(request: Request, e: KDriveIndisponible):
                         f"<p><a href='javascript:history.back()'>Retour</a>"
                         + (" · <a href='/etat'>État du service</a>" if comptes.est_admin(moi()) else "") + "</p>",
                         status_code=503)
+
+
+@app.exception_handler(FichierDisparu)
+def fichier_disparu(request: Request, e: FichierDisparu):
+    """Fichier supprimé ou déplacé à la main (kDrive ou VM) alors que Claunote le connaît encore : on le dit, au lieu
+    d'une erreur du serveur. Levée seulement pour le fichier lui-même (kdrive.ou_disparu) : un dossier introuvable reste une panne."""
+    texte = "Ce fichier n'est plus à sa place : il a été supprimé ou déplacé en dehors de Claunote."
+    if request.headers.get("HX-Request") or request.query_params.get("paquet"):
+        return JSONResponse({"erreur": texte}, status_code=404)
+    return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                        f"<body style='font-family:system-ui;margin:24px'><p>{html.escape(texte)}</p>"
+                        f"<p><a href='/bibliotheque'>Mes cours</a></p>", status_code=404)
 
 
 def _instant(iso: str | None) -> dt.datetime | None:
@@ -637,6 +670,27 @@ def bandeau_compte() -> dict | None:
 
 
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+# Aucun modèle n'a de variables globales à lui : ils partagent la table commune. Jinja leur en faisait une vue
+# (ChainMap) recopiée en Python à chaque include et chaque import, donc 30 fois sur une liste de 30 articles.
+_globales_jinja = templates.env.make_globals
+templates.env.make_globals = lambda d: _globales_jinja(d) if d else templates.env.globals
+_attribut_jinja = templates.env.getattr
+_METHODES_DICT = frozenset(dir(dict))
+
+
+def _attribut(obj, nom: str):
+    """`a.titre` sur une ligne de la base (dict) : la clé directement. Jinja essaie d'abord un attribut, attrape
+    l'erreur, puis lit la clé : la moitié du temps d'une longue liste. Même résultat (`.get`, `.items` restent des
+    méthodes, une clé absente reste « undefined »)."""
+    if type(obj) is dict and nom in obj and nom not in _METHODES_DICT:
+        return obj[nom]
+    return _attribut_jinja(obj, nom)
+
+
+templates.env.getattr = _attribut
+# Les modèles ne changent pas sous un site en marche (image refaite, puis redémarrage) : inutile de regarder la date du
+# fichier à chaque include. CLAUNOTE_DEV=1 : relus dès qu'ils changent (poste de développement).
+templates.env.auto_reload = os.environ.get("CLAUNOTE_DEV", "") == "1"
 templates.env.globals["bandeau_compte"] = bandeau_compte
 
 
@@ -680,6 +734,50 @@ def statique(chemin: str) -> str:
 templates.env.globals["statique"] = statique
 
 
+def _version_statique(chemin: str) -> str | None:
+    """Version servie à cette adresse (/static/<chemin>), ou None."""
+    if m := re.fullmatch(r"style-([a-z]+)\.css", chemin):
+        return _style(m[1])[1] if m[1] in VARIANTES_STYLE else None
+    if ".." in chemin or str(PurePosixPath(chemin)) != chemin:   # autre écriture d'un même fichier : rien à retenir
+        return None
+    return statique(chemin).rpartition("?v=")[2]
+
+
+# Style commun à toutes les pages (templates/_style_commun.html), une variante par thème enregistré : servi à part et
+# gardé un an par le navigateur, au lieu de ~48 Ko renvoyés dans chaque page. Le thème Clair, Sombre ou Auto n'y change
+# rien (data-theme sur <html>) : aucune donnée d'un compte ici.
+_STYLES: dict[str, tuple[str, str]] = {}   # variante → (texte, version)
+
+
+def _style(variante: str) -> tuple[str, str]:
+    if variante not in _STYLES:
+        saison = variante if variante in apparence.SAISONS else ""
+        texte = templates.env.get_template("_style_commun.html").render(
+            ap={"style": "claunote" if saison else variante, "saison_active": saison},
+            saison=templates.env.get_template("_saison.html").module)
+        _STYLES[variante] = (texte, hashlib.sha1(texte.encode(), usedforsecurity=False).hexdigest()[:10])
+    return _STYLES[variante]
+
+
+VARIANTES_STYLE = (*apparence.STYLES, *(s for s in apparence.SAISONS if s not in ("aucune", "auto")))
+
+
+def style_commun(ap: dict) -> str:
+    """Adresse du style commun pour cette apparence (Vigie gagne sur la saison, comme apparence.lire)."""
+    variante = "vigie" if ap.get("style") == "vigie" else ap.get("saison_active") or "claunote"
+    return f"/static/style-{variante}.css?v={_style(variante)[1]}"
+
+
+templates.env.globals["style_commun"] = style_commun
+
+
+@app.get("/static/style-{variante}.css")
+def servir_style(variante: str):
+    if variante not in VARIANTES_STYLE:
+        raise HTTPException(404)
+    return Response(_style(variante)[0], media_type="text/css")
+
+
 def logo_theme(ap: dict | None = None) -> str:
     """Nom du logo du thème actif du compte : logo-vigie.svg, logo-<saison>.svg ou logo.svg (Claunote)."""
     ap = ap if ap is not None else apparence.lire(moi())
@@ -706,6 +804,21 @@ templates.env.globals["pastille"] = nombres.pastille
 templates.env.filters["abrege"] = nombres.abrege
 # Empreinte du contenu d'une page : le rafraîchissement invisible ne touche à la page que si elle a changé
 templates.env.filters["empreinte"] = lambda html_: hashlib.sha1(str(html_).encode(), usedforsecurity=False).hexdigest()[:16]
+
+
+def precharger_pastilles() -> str:
+    """Les compteurs du menu lus ensemble (base.html, juste avant de les afficher). En cas de souci, chacun est lu seul."""
+    compte = moi()
+    if compte:
+        try:
+            db.precharger_pastilles(compte["id"], profil.nouvelles_max(compte["id"]), comptes.est_admin(compte),
+                                    db.etat_valeur("securite_vu") if comptes.est_admin(compte) else None)
+        except Exception as e:
+            print(f"pastilles du menu lues une par une : {type(e).__name__}: {e}", flush=True)
+    return ""
+
+
+templates.env.globals["precharger_pastilles"] = precharger_pastilles
 templates.env.globals["nb_a_verifier"] = lambda: db.nb_a_verifier()
 templates.env.globals["nb_import_a_confirmer"] = lambda: db.nb_import_a_confirmer()
 templates.env.globals["nb_evaluations_proches"] = lambda: db.nb_evaluations_proches()
@@ -765,16 +878,19 @@ templates.env.globals["nb_duels_a_jouer"] = lambda: db.nb_duels_a_jouer(moi()["i
 # Page d'une révision ou d'une campagne : la demande d'un compte sans forfait attend-elle l'admin ?
 templates.env.globals["attend_admin"] = lambda e: demandes_ia.attend_admin(e, comptes.peut_claude((e or {}).get("compte_id")))
 templates.env.filters["note"] = pronote.libelle_note
-_matieres_cours = {"le": 0.0, "noms": []}
+_matieres_cours: dict[tuple, tuple[float, list[str]]] = {}   # contexte du compte → (instant, ses matières)
 
 
 def matiere_lisible(nom_pronote: str | None) -> str:
     """« ADMINISTRATION DES SYSTEMES ET DES RESEAUX » → « Réseaux » (nom de tes cours), sinon en minuscules."""
     if not nom_pronote:
         return ""
-    if time.monotonic() - _matieres_cours["le"] > 60:
-        _matieres_cours.update(le=time.monotonic(), noms=db.matieres())
-    trouve = pronote.trouver_matiere(nom_pronote, _matieres_cours["noms"])
+    pour = db.contexte_compte()   # db.matieres() dépend du compte : jamais les matières d'un autre
+    le, noms = _matieres_cours.get(pour, (None, []))
+    if le is None or time.monotonic() - le > 60:
+        noms = db.matieres()
+        _matieres_cours[pour] = (time.monotonic(), noms)
+    trouve = pronote.trouver_matiere(nom_pronote, noms)
     if trouve:
         return trouve
     return nom_pronote[:1] + nom_pronote[1:].lower() if nom_pronote.isupper() else nom_pronote
@@ -811,8 +927,9 @@ EXTENSIONS = importation.DOCUMENTS
 def surligner(extrait: str | None) -> Markup:
     """Échappe l'extrait de recherche puis rétablit seulement les <b> de ts_headline."""
     # Sans la mise en forme Markdown du cours (« ## Titre », puces) : un extrait se lit d'une traite
-    texte = re.sub(r"(^|\s)(#{1,6}|[-*+>]|\d+\.)\s", " ", re.sub(r"\s+", " ", extrait or "")).strip()
-    texte = html.escape(texte)
+    # En début de ligne seulement, avant de recoller les lignes : « Réforme de 2024. » et « a - b » restent entiers
+    texte = re.sub(r"^\s*(?:(?:#{1,6}|[-*+>]|\d{1,2}\.)\s+)+", "", extrait or "", flags=re.M)
+    texte = html.escape(re.sub(r"\s+", " ", texte).strip())
     return Markup(texte.replace("&lt;b&gt;", "<b>").replace("&lt;/b&gt;", "</b>"))
 
 
@@ -821,6 +938,7 @@ templates.env.filters["surligner"] = surligner
 templates.env.filters["surligner_md"] = lambda extrait: surligner(re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", extrait or ""))
 
 
+@rendus.garde(16 * 1024 * 1024)   # ne dépend que du texte : rendus.py
 def rendu_markdown(texte: str | None) -> str:
     # Formules mises à l'abri du Markdown, puis rendues par KaTeX dans le navigateur (voir formules.py)
     # Schémas (blocs ```dot / ```svg) dessinés ici en SVG, les mêmes que dans le PDF (voir schemas.py)
@@ -868,6 +986,8 @@ def avec_sources(rendu: str, reperes: dict, web: list[dict] | None = None) -> Ma
             return (f'<a class="web" href="{html.escape(url)}" target="_blank" rel="noopener noreferrer">'
                     f'[{m.group(1)}]</a>') if url else m.group(0)
         doc_id = reperes.get(m.group(1))
+        if doc_id and not _ouvrable(int(doc_id)):   # sans le droit « Cours » (ou « Notes ») : le repère, sans lien qui refuse
+            return m.group(0)
         if doc_id and int(doc_id) < 0:   # une note de l'élève (notes.comme_passage), pas un cours
             return f'<a href="/notes/{-int(doc_id)}" class="repere-note">[{m.group(1)}]</a>'
         return f'<a href="/doc/{doc_id}">[{m.group(1)}]</a>' if doc_id else m.group(0)
@@ -875,9 +995,16 @@ def avec_sources(rendu: str, reperes: dict, web: list[dict] | None = None) -> Ma
     return Markup(re.sub(r"\[IA\]", HORS_COURS, rendu))
 
 
+def _ouvrable(source_id: int) -> bool:
+    """Le compte connecté peut-il ouvrir cette source ? (cours, ou note si négatif)"""
+    return moi() is None or comptes.peut(moi(), "notes" if source_id < 0 else "bibliotheque")
+
+
 def lien_source(source_id) -> str:
-    """Lien d'un repère [Dn] : le cours, ou la note (identifiant négatif)."""
+    """Lien d'un repère [Dn] : le cours, ou la note (identifiant négatif) ; vide : il n'a pas le droit de l'ouvrir."""
     i = int(source_id)
+    if not _ouvrable(i):
+        return ""
     return f"/notes/{-i}" if i < 0 else f"/doc/{i}"
 
 
@@ -900,6 +1027,12 @@ def _echec_code(request: Request, compte: dict, res: dict, type_: str) -> tuple[
     quoi = "admin" if type_ == "code_admin" else "2FA"
     if res.get("sans_code"):
         return "Double authentification pas encore configurée : Réglages → Compte.", False
+    if res.get("illisible"):
+        securite.noter(type_ + "_echec", request, f"{compte['identifiant']} : secret 2FA illisible (clé de chiffrement "
+                                                  "/secrets/claunote.key perdue ou changée)")
+        return ("Ton code ne peut plus être vérifié : la clé de chiffrement du site a changé. "
+                + (f"Sur la VM : {verrou.COMMANDE} {compte['identifiant']}" if comptes.est_admin(compte)
+                   else "Demande à l'admin de réinitialiser ta double authentification.")), False
     if not res["tente"]:
         return f"Code bloqué après trop d'erreurs : réessaie dans {(res['bloque'] + 59) // 60} min.", False
     securite.echec(type_ + "_echec", request, f"{compte['identifiant']} : {res['echecs']} erreur(s) d'affilée")
@@ -924,6 +1057,11 @@ def _cookie_session(request: Request, reponse: Response, compte: dict):
     compte = db.compte(compte["id"]) or compte   # génération et mot de passe à jour
     reponse.set_cookie(auth.COOKIE, auth.creer_session(_cle_sessions(request.app), compte), max_age=auth.DUREE,
                        httponly=True, samesite="lax", secure=_https(request))
+    appareil = request.cookies.get(appareils.COOKIE)
+    if appareils.par_tunnel(request.headers) and appareils.reconnu(appareil):
+        # Cookie d'appareil (400 jours, maximum des navigateurs) reposé à chaque connexion : un appareil dont on se
+        # sert ne redemande jamais de code
+        reponse.set_cookie(appareils.COOKIE, appareil, max_age=appareils.DUREE, httponly=True, samesite="lax", secure=True)
     try:
         connexions.noter_connexion(compte["id"], request)
     except Exception:
@@ -941,7 +1079,8 @@ def _origine(request: Request) -> str:
 
 def _contexte_compte(request: Request, **plus) -> dict:
     host = request.headers.get("host", "")
-    return {"utilisateur": (moi() or {}).get("identifiant", ""), "cles": db.cles_acces(),
+    return {"utilisateur": (moi() or {}).get("identifiant", ""), "mdp_min": comptes.MDP_MIN,
+            "cles": db.cles_du_compte(moi()["id"]) if moi() else [],   # les siennes, même avec « Tout voir »
             "cles_impossible": cles.possible(host, _https(request)), "nom_sslip": cles.nom_sslip(host),
             "hote": cles.hote(host), "appareils": appareils.du_compte(moi()["id"]),
             "code_expire": appareils.code_en_cours(moi()["id"]), "perso_max": appareils.PERSO_MAX,
@@ -994,7 +1133,7 @@ def _page_installation(request: Request, etape: str | None, statut: int = 200, *
         "r": reglages.etat(), "stockages": reglages.STOCKAGES, "stockage": reglages.stockage(),
         "kdrive_ok": reglages.stockage_pret(), "fichiers_dir": str(stockage_local.dossier()),
         "copie_kdrive": _json_ou_rien(db.etat_valeur("copie_kdrive")), "sauvegarde_kdrive": kdrive_seul.etat_sauvegarde(), "disque": disque.etat(), "besoins": disque.BESOINS,
-        "besoin_total": disque.BESOIN_INSTALLATION, "tunnel_actif": maj.tunnel_actif(), "maj_present": maj.present(),
+        "besoin_total": disque.BESOIN_INSTALLATION, "tunnel_actif": maj.tunnel_actif(), "tunnel_env": maj.tunnel_par_env(), "maj_present": maj.present(),
         "analyse": local.reglages(), "compte_admin": db.compte(moi()["id"]), "a_faire": installation.a_faire(),
         "turnstile_actif": turnstile.actif(), "supervision_active": cloudflare.actif(),
         "hote_public": cles.hote(request.headers.get("host", "")) if appareils.par_tunnel(request.headers) else None,
@@ -1072,6 +1211,11 @@ def genre_apercu(nom: str | None) -> str | None:
 
 def _servir(kdrive_id: int, nom: str) -> FileResponse:
     """Affiché dans le navigateur s'il sait le lire ; sinon téléchargé (jamais ouvert de force dans la page)."""
+    with ou_disparu(nom):
+        return _reponse_fichier(kdrive_id, nom)
+
+
+def _reponse_fichier(kdrive_id: int, nom: str) -> FileResponse:
     kd = KDrive.from_env()
     media = mimetypes.guess_type(nom)[0] or "application/octet-stream"
     if genre_apercu(nom) == "texte":
@@ -1082,7 +1226,11 @@ def _servir(kdrive_id: int, nom: str) -> FileResponse:
         # « kDrive seul » : un cours déjà ouvert est relu sur la VM (kDrive vérifie seulement qu'il n'a pas changé)
         return FileResponse(kdrive_seul.en_cache(kd, kdrive_id, nom), **disposition)
     tmp = Path(tempfile.mkdtemp())
-    chemin = kd.download(kdrive_id, tmp / PurePosixPath(nom).name)
+    try:
+        chemin = kd.download(kdrive_id, tmp / PurePosixPath(nom).name)
+    except BaseException:   # rien à servir : le dossier temporaire ne doit pas s'accumuler
+        _nettoyer(tmp)
+        raise
     return FileResponse(chemin, **disposition, background=BackgroundTask(lambda: _nettoyer(tmp)))
 
 
@@ -1121,7 +1269,7 @@ def _envoyer_inbox(fichiers: list[UploadFile], niveau: str, matiere: str, compte
         else:
             envoi = kd.upload(dossiers_kdrive[dossiers], chemin[-1], f.file.read(), conflict="rename")
         if isinstance(envoi, dict) and envoi.get("id"):   # le worker donnera le document à ce compte
-            db.noter_depot(envoi["id"], compte_id)
+            db.noter_depot(envoi["id"], compte_id, parts[-1])
         envoyes.append("/".join(chemin))
     if envoyes:
         db.demander_scan()
@@ -1156,6 +1304,7 @@ def _supprimer(doc_id: int) -> bool:
     if doc is None:
         return False
     db.mettre_a_la_corbeille([f for f in (doc["kdrive_id"], doc["kdrive_md_id"], doc.get("variante_kdrive_id")) if f])
+    db.depot_supprime(doc["kdrive_id"])   # jamais rangé (lecture impossible) : il serait revenu « en attente d'analyse »
     db.supprimer(doc_id)
     return True
 
@@ -1268,16 +1417,20 @@ def adresse_https() -> str | None:
 
 def marquer(texte: str | None, q: str = "") -> Markup:
     """Échappe le texte et surligne (<mark>) les mots cherchés, sans tenir compte des accents ni de la casse."""
-    texte = html.escape(texte or "")
+    texte = texte or ""
+    if not q:   # le cas de toutes les listes sans recherche
+        return Markup(html.escape(texte))
     mots = [m.strip('"') for m in re.findall(r'-?"[^"]+"|-?\S+', q or "")
             if not m.startswith("-") and m.lower() not in {"or", "ou"}]
     motifs = []
     for m in sorted({m for m in mots if len(m) >= 2}, key=len, reverse=True):
-        base = "".join(c for c in unicodedata.normalize("NFD", html.escape(m).lower()) if unicodedata.category(c) != "Mn")
+        base = "".join(c for c in unicodedata.normalize("NFD", m.lower()) if unicodedata.category(c) != "Mn")
         motifs.append("".join(VARIANTES.get(c, re.escape(c)) for c in base))
     if not motifs:
-        return Markup(texte)
-    return Markup(re.sub("(" + "|".join(motifs) + ")", r"<mark>\1</mark>", texte, flags=re.I))
+        return Markup(html.escape(texte))
+    # Découpé AVANT d'échapper (sinon « am » coupait « &amp; ») : les morceaux impairs sont les mots trouvés
+    morceaux = re.split("(" + "|".join(motifs) + ")", texte, flags=re.I)
+    return Markup("".join(f"<mark>{html.escape(x)}</mark>" if i % 2 else html.escape(x) for i, x in enumerate(morceaux)))
 
 
 VARIANTES = {"a": "[aàâäáã]", "c": "[cç]", "e": "[eéèêë]", "i": "[iîïíì]", "o": "[oôöóò]", "u": "[uùûüú]", "y": "[yÿý]",
@@ -1372,7 +1525,7 @@ templates.env.globals["jour_humain"] = jour_humain
 
 
 def rendu_note(texte: str | None, cochables: bool = False) -> Markup:
-    return Markup(notes.cases_a_cocher(rendu_markdown(texte), cochables))
+    return Markup(notes.cases_a_cocher(rendu_markdown(notes.marquer_cases(texte) if cochables else texte), cochables))
 NOTES_PAR_GROUPE = 6   # au-delà, la section d'une matière se replie (« Voir les N autres »)
 EXTRAIT_MAX = 5000
 
@@ -1384,12 +1537,24 @@ EXTRAIT_MAX = 5000
 VALEURS_VISIBILITE = {"public": True, "prive": False, "matiere": None}
 
 
+ELEMENTS_VISIBILITE = {"documents": ("Ce cours", False), "notes": ("Cette note", True), "revisions": ("Cette révision", True),
+                       "campagnes": ("Cette campagne", True)}   # (nom, féminin)
+
+
+def message_visibilite(nom: str, public: bool, feminin: bool = True) -> str:
+    """« Anglais est maintenant publique » : dit ce qui a changé et dans quel sens."""
+    return f"{nom} est maintenant {('publique' if feminin else 'public') if public else ('privée' if feminin else 'privé')}"
+
+
 def _visibilite(table: str, element_id: int, valeur: str, suite: str) -> RedirectResponse:
     if valeur not in VALEURS_VISIBILITE or (valeur == "matiere" and table != "documents"):
         raise HTTPException(400)
     if not db.changer_visibilite(table, element_id, VALEURS_VISIBILITE[valeur]):
         raise HTTPException(404)   # pas à ce compte (ou n'existe pas)
-    return RedirectResponse(_suite_sure(suite), status_code=303)
+    nom, feminin = ELEMENTS_VISIBILITE[table]
+    texte = (f"{nom} suit maintenant sa matière" if valeur == "matiere"
+             else message_visibilite(nom, valeur == "public", feminin))
+    return _fait(RedirectResponse(_suite_sure(suite), status_code=303), texte)
 
 
 # Les pages, par onglet (A2) : importées ici pour enregistrer leurs routes sur `app`. En dernier : elles

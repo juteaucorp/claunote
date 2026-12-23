@@ -43,13 +43,13 @@
   <form method="post" action="/a-verifier/reessayer-tout"><button>Tout réessayer</button></form>
   {% endif %}
 </div>
-<p class="doux intro">L'analyse de ces fichiers a échoué : ils attendent toujours dans l'inbox kDrive.</p>
+<p class="doux intro">L'analyse de ces fichiers a échoué. « Réessayer » les remet en attente d'analyse.</p>
 {% for d in erreurs %}
 {% set explication, conseil = d.erreur|explication_erreur %}
 <div class="carte doc-erreur">
   <div class="tete">
     <div>
-      <a href="/doc/{{ d.id }}/fichier" target="_blank"><strong>{{ d.titre or d.nom }}</strong></a>
+      {% if peut('bibliotheque') %}<a class="zone-44" href="/doc/{{ d.id }}/fichier" target="_blank"><strong>{{ d.titre or d.nom }}</strong></a>{% else %}<strong>{{ d.titre or d.nom }}</strong>{% endif %}
       <div class="alerte">{{ explication }}</div>
       <div class="doux">{{ conseil }}</div>
     </div>
@@ -74,11 +74,11 @@
 
 {% if doutes %}
 <div class="entete-section"><h2>À confirmer <span class="compteur">{{ doutes[0].total or doutes|length }}</span></h2></div>
-<p class="doux intro">L'agent n'était pas sûr du classement. Ton choix range le fichier dans kDrive (dans la minute).</p>
+<p class="doux intro">Claunote n'était pas sûr du classement. Ton choix range le fichier dans kDrive (dans la minute).</p>
 {% for d in doutes %}
 <div class="carte">
-  <a href="/doc/{{ d.id }}"><strong>{{ d.titre or d.nom }}</strong></a>
-  {% if d.note %}<div class="alerte">{{ d.note }}</div>{% endif %}
+  {% if peut('bibliotheque') %}<a class="zone-44" href="/doc/{{ d.id }}"><strong>{{ d.titre or d.nom }}</strong></a>{% else %}<strong>{{ d.titre or d.nom }}</strong>{% endif %}
+  {% if d.note %}<div class="alerte">{{ d.note|replace("L'agent ", "Claunote ") }}</div>{# notes écrites avant le changement de nom #}{% endif %}
   <div class="doux">Proposition : {{ d.niveau or '?' }} · {{ d.matiere or '?' }} · {{ d.type or '?' }}
     (confiance {{ '%.0f'|format((d.confiance or 0) * 100) }} %{% if d.modele %}, {{ d.modele|capitalize }}{% endif %}){% if d.origine %} · déposé dans « {{ d.origine }} »{% endif %}</div>
   {{ classer(d) }}

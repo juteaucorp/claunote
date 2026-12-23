@@ -17,7 +17,7 @@
 <h1>{{ n|titre_note }}</h1>
 <p class="doux">{% if not a_moi_note %}📝 Note de <strong>{{ n.auteur }}</strong> · {% endif %}modifiée le {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m/%Y à %H:%M') }}
   {% if cours and peut('bibliotheque') %} · {{ icone('trombone', 14) }} <a href="/{{ 'doc' if cours.compte_id == moi_id or est_admin() else 'partages/doc' }}/{{ cours.id }}">{{ cours.titre or cours.nom }}</a>{% endif %} · lecture seule</p>
-<div class="carte transcription rendu-note">{{ rendu if n.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
+<div class="carte transcription rendu-note" hx-disable>{{ rendu if n.contenu.strip() else '<p class="doux">Note vide.</p>'|safe }}</div>
 {% else %}
 
 <form id="editeur" method="post" action="{{ '/notes/' ~ n.id if n else '/notes' }}" class="editeur-note"
@@ -25,6 +25,7 @@
   <input type="hidden" name="base" value="{{ n.maj_le.isoformat() if n else '' }}">
   {% if not n and src.genre == 'config' %}<input type="hidden" name="genre" value="config">{% endif %}
   <div class="boite-titre"><input name="titre" class="titre-note" value="{{ src.titre or '' }}" placeholder="Titre" aria-label="Titre de la note" maxlength="160" autocomplete="off" {{ 'autofocus' if not n and not src.titre }}></div>
+  {% if not n and src.du_moment %}<p class="doux du-moment" id="du-moment">D'après ton emploi du temps. <a href="/notes/nouvelle?vide=1">Partir d'une note vide</a></p>{% endif %}
   <div class="rattache">
     <label class="puce" title="Matière de la note">{{ icone('cours', 16) }}
       <select name="matiere" aria-label="Matière" hx-get="/notes/cours" hx-target="#choix-cours" hx-trigger="change" hx-include="this">
@@ -73,7 +74,7 @@
   </div>
   <textarea name="contenu" id="texte-note" class="texte-note" placeholder="Écris ici…&#10;&#10;# Titre   - liste   - [ ] à faire   **gras**   `commande`   $formule$"
             aria-label="Texte de la note" spellcheck="true" {{ 'autofocus' if not n and src.titre }}>{{ src.contenu or '' }}</textarea>
-  <div id="apercu-note" class="carte transcription rendu-note" hidden></div>
+  <div id="apercu-note" class="carte transcription rendu-note" hx-disable hidden></div>
   </div>
   <div class="pied-editeur">
     <span class="pied-infos"><span id="etat-note" class="doux" role="status" aria-live="polite">{% if n %}Enregistrée · {{ n.maj_le.astimezone(paris_tz).strftime('%d/%m à %H:%M') }}{% else %}Enregistrée dès que tu écris{% endif %}</span>
@@ -160,7 +161,7 @@
         {% else %}
         <form method="post" action="/notes/{{ n.id }}/archiver"><button title="Sortie de la liste, de la recherche et des révisions, sans être supprimée">{{ icone('archive', 18) }} Archiver</button></form>
         {% endif %}
-        <form method="post" action="/notes/{{ n.id }}/supprimer" data-confirmer="Supprimer cette note ? Tu pourras la remettre pendant 30 jours, avec ses versions (Réglages › Récemment supprimés)."><button class="danger">{{ icone('corbeille', 18) }} Supprimer</button></form>
+        <form method="post" action="/notes/{{ n.id }}/supprimer" data-confirmer="Supprimer cette note ? Tu pourras la remettre pendant 30 jours, avec ses versions (Réglages › Mes données › Récemment supprimés)."><button class="danger">{{ icone('corbeille', 18) }} Supprimer</button></form>
       </div>
     </details>
   </div>
@@ -176,6 +177,8 @@
 {% endif %}
 
 <style>
+  .du-moment { margin: -6px 0 0; font-size: .85rem; }
+  .du-moment a { display: inline-block; padding: 12px 4px; margin: -12px 0; }
   .editeur-note { display: flex; flex-direction: column; gap: 10px; }
   .titre-note { font-family: ui-serif, Georgia, "Times New Roman", serif; font-size: 1.7rem; font-weight: 600; border: 0 !important;
                 background: transparent !important; padding: 4px 0 !important; outline: none; width: 100%; }
@@ -194,7 +197,7 @@
                           color: var(--doux); font-size: .9rem; white-space: nowrap; }
   .lier-cours > summary::-webkit-details-marker { display: none; }
   .lier-cours[open] > summary { border-style: solid; background: var(--fond-doux); }
-  .lier-cours .facultatif { opacity: .7; }
+  .lier-cours .facultatif { font-weight: 400; }
   .rattache .puce select[name=document_id] { max-width: min(60vw, 360px); text-overflow: ellipsis; }
   .lier-cours select { border: 1px solid var(--bord) !important; border-radius: 999px; background: var(--fond-doux) !important;
                        padding: 6px 10px !important; display: block; margin-top: 6px; width: min(100%, 420px); text-overflow: ellipsis; }
@@ -298,8 +301,8 @@
     .boite-titre { font-size: 1.45rem; }
     /* Téléphone : tous les outils visibles sur deux rangées (rien de caché derrière « Aperçu ») */
     .barre-outils { gap: 2px; flex-wrap: wrap; overflow: visible; justify-content: space-between; }
-    .barre-outils button { min-width: 0; flex: 1 0 34px; padding: 4px 2px; display: inline-grid; place-items: center; }
-    .barre-outils .sep { display: none; }
+    .barre-outils button { min-width: 0; min-height: 44px; flex: 1 0 34px; padding: 4px 2px; display: inline-grid; place-items: center; }
+    .barre-outils .sep { display: none; } .lier-cours > summary { padding-block: 11px; }
     .barre-outils .apercu-bouton { flex: 1 0 70px; padding: 4px 10px; margin-left: 0; }
     .rattache .puce { flex: 1 1 100%; }
     .texte-note { min-height: 50vh; font-size: 1.02rem; padding: 12px; }
@@ -411,14 +414,19 @@
     return d;
   }
 
+  const garderIci = () => { try { localStorage.setItem(brouillon(), JSON.stringify({ titre: titre.value, contenu: texte.value, base: base.value, le: Date.now() })); } catch (e) {} };
+
   async function enregistrer(forcer = false) {
-    clearTimeout(minuteur);
+    clearTimeout(minuteur); minuteur = null;   // sinon rien ne repartait après un envoi en cours (Ctrl+S)
     if (envoi) { sale = true; return envoi; }
     if (!id && vide()) return;
     if (bloque && !forcer) return;
     sale = false;
     dire("Enregistrement…");
-    envoi = fetch(id ? `/notes/${id}` : "/notes", { method: "POST", body: donnees(forcer), keepalive: true,
+    // keepalive : l'envoi survit à la fermeture de la page, mais le navigateur le refuse au-delà de 64 Ko
+    const corps = donnees(forcer);
+    const petit = new Blob([...corps.values()].map((x) => String(x).replace(/\r?\n/g, "\r\n"))).size < 60000;
+    envoi = fetch(id ? `/notes/${id}` : "/notes", { method: "POST", body: corps, keepalive: petit,
                                                    headers: { "X-Claunote-Auto": "1" } })
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
@@ -439,7 +447,7 @@
       })
       .catch(() => {
         // Hors ligne, serveur redémarré… : gardée sur l'appareil et renvoyée un peu plus tard
-        try { localStorage.setItem(brouillon(), JSON.stringify({ titre: titre.value, contenu: texte.value, base: base.value, le: Date.now() })); } catch (e) {}
+        garderIci();
         essais += 1; sale = true;
         dire("Pas encore enregistrée (connexion ?) : gardée sur cet appareil, nouvel essai bientôt", true);
         minuteur = setTimeout(() => enregistrer(), Math.min(30000, 2000 * 2 ** essais));
@@ -483,13 +491,13 @@
   document.body.addEventListener("htmx:afterSwap", (e) => { if (e.detail.target.id === "choix-cours") plusTard(300); });
   form.addEventListener("submit", (e) => { e.preventDefault(); enregistrer(); });
   document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); enregistrer(); } });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && (sale || minuteur)) enregistrer(); });
-  window.addEventListener("pagehide", () => { if (sale || minuteur) enregistrer(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && (sale || minuteur)) { garderIci(); enregistrer(); } });
+  window.addEventListener("pagehide", () => { if (sale || minuteur) { garderIci(); enregistrer(); } });
   // En quittant la page : envoi immédiat (keepalive) et copie sur l'appareil, sans fenêtre « Quitter le site ? »
   // (sauf si l'envoi échoue déjà : connexion perdue, la copie locale est alors la seule)
   window.addEventListener("beforeunload", (e) => {
     if (!(sale || minuteur || envoi) || (!id && vide())) return;
-    try { localStorage.setItem(brouillon(), JSON.stringify({ titre: titre.value, contenu: texte.value, base: base.value, le: Date.now() })); } catch (err) {}
+    garderIci();
     enregistrer();
     if (essais > 0) e.preventDefault();
   });
@@ -544,11 +552,12 @@
     const nouveau = cocherTexte(texte.value, +c.dataset.case, c.checked);
     if (nouveau !== texte.value) { texte.value = nouveau; compter(); plusTard(400); }
   });
-  function cocherTexte(v, rang, fait) {   // comme notes.cocher côté serveur : hors blocs de code
+  function cocherTexte(v, rang, fait) {   // comme notes.cocher et marquer_cases côté serveur : mêmes rangs, hors ```
     const morceaux = v.split(/(```[\s\S]*?(?:```|$))/);
     let vus = 0;
     for (let i = 0; i < morceaux.length; i += 2) {
-      const re = /^([ \t]*(?:>[ \t]?)*[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(\])/gm;   // aussi dans une citation
+      // aussi dans une citation ; (^|\n) et pas /m : pour /m, un U+2028 collé depuis un PDF commence une ligne, pas pour Python
+      const re = /((?:^|\n)[ \t]*(?:>[ \t]*)*(?:[-*+]|[0-9]+[.)])[ \t]+\[)([ xX])(\])/g;
       let m;
       while ((m = re.exec(morceaux[i]))) {
         if (vus++ === rang) {

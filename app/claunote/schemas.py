@@ -46,7 +46,39 @@ ET.register_namespace("xlink", XLINK)
 BALISES = {"svg", "g", "defs", "title", "desc", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon",
            "text", "tspan", "marker", "lineargradient", "radialgradient", "stop", "clippath", "use", "symbol",
            "pattern"}
+# Attributs de dessin seulement : tout autre nom est retiré (hx-…, data-hx-…, on…). HTMX exécute les siens dès que la
+# page s'ouvre : un schéma piégé dans une note publique agissait au nom de la personne qui la lisait.
+ATTRIBUTS = set("""
+    alignment-baseline baseline-shift clip-path clip-rule clippathunits color color-interpolation cx cy d direction
+    display dominant-baseline dx dy fill fill-opacity fill-rule font font-family font-size font-stretch font-style font-variant
+    font-weight fr fx fy gradienttransform gradientunits height href id lengthadjust letter-spacing marker-end marker-mid
+    marker-start markerheight markerunits markerwidth offset opacity orient overflow paint-order pathlength
+    patterncontentunits patterntransform patternunits points preserveaspectratio r refx refy rotate rx ry
+    shape-rendering spreadmethod stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap
+    stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style text-anchor text-decoration text-rendering
+    textlength transform transform-origin unicode-bidi vector-effect version viewbox visibility width word-spacing
+    writing-mode x x1 x2 y y1 y2""".split())
+CLASSES = {"graph", "cluster", "node", "edge"}   # celles de Graphviz, lues par animations.js (« Rejouer »)
+XML = "http://www.w3.org/XML/1998/namespace"
 URL_EXTERNE = re.compile(r"url\(\s*['\"]?(?!#)", re.I)
+
+
+def _style_sur(style: str) -> str:
+    """« fill:red; font-size:14px » : les mêmes propriétés que les attributs. Un « \\ » cacherait un url(…)."""
+    gardees = [d.strip() for d in style.split(";")
+               if d.partition(":")[0].strip().lower() in ATTRIBUTS and "\\" not in d and "/*" not in d]
+    return "; ".join(gardees)
+
+
+def _attribut_sur(nom: str, valeur: str) -> bool:
+    espace, _, court = nom.rpartition("}")
+    espace, court = espace.lstrip("{"), court.lower()
+    if espace:   # xlink:href et xml:space ; tout autre préfixe est inconnu du dessin
+        permis = (espace, court) in ((XLINK, "href"), (XML, "space"))
+    else:
+        permis = court in ATTRIBUTS or (court == "class" and set(valeur.split()) <= CLASSES)
+    return permis and not URL_EXTERNE.search(valeur) and "javascript:" not in valeur.lower() \
+        and (court != "href" or valeur.startswith("#"))
 
 # Allure par défaut des schémas Graphviz (couleurs du site) ; le code de l'IA peut les changer
 DOT = ["dot", "-Tsvg", "-Gbgcolor=transparent", "-Gfontname=DejaVu Sans", "-Gfontsize=12", "-Gpad=0.15",
@@ -138,10 +170,10 @@ def nettoyer_svg(code: str) -> str | None:
                 or el.tag.split("}", 1)[1].lower() not in BALISES:
             return False
         for nom, valeur in list(el.attrib.items()):
-            court = nom.split("}", 1)[-1].lower()
-            if court.startswith("on") or URL_EXTERNE.search(valeur) or "javascript:" in valeur.lower() \
-                    or (court == "href" and not valeur.startswith("#")) or court in ("class", "id") and el is racine:
+            if not _attribut_sur(nom, valeur) or el is racine and nom.lower() in ("class", "id"):
                 del el.attrib[nom]
+            elif nom.lower() == "style":
+                el.set(nom, _style_sur(valeur))
         for enfant in list(el):
             if not propre(enfant):
                 reste = enfant.tail
@@ -279,7 +311,9 @@ RE_CODE = re.compile(r"(<code\b[^>]*>)(.*?)(</code>)", re.S)
 def code_lisible(rendu: str) -> str:
     """Le texte est neutralisé (& → &amp;, < → &lt;) AVANT le Markdown, qui échappe encore le contenu du code :
     « WHERE age < 18 » ou « a && b » sortaient en « &lt; », « &amp;&amp; » dans les blocs et le code en ligne.
-    Le code est ramené à un seul échappement (toujours sûr : rien n'y redevient une balise)."""
+    Le code est ramené à un seul échappement (toujours sûr : rien n'y redevient une balise).
+    « ```{ .bash #id .classe } » : l'identifiant et les classes choisis par l'auteur ne vont pas dans la page."""
+    rendu = re.sub(r"<pre [^>]*>", "<pre>", rendu)
     return RE_CODE.sub(lambda m: m.group(1) + re.sub(r"&amp;(amp|lt);", r"&\1;", m.group(2)) + m.group(3), rendu)
 
 

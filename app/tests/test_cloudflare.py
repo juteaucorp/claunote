@@ -227,3 +227,21 @@ def test_page_securite(client, api, monkeypatch):  # noqa: F811
     assert r.status_code == 200 and "Chiffres Cloudflare relevés" in r.text
     assert "Claunote France seulement" in r.text and "Limite de débit" in r.text and "/wp-login.php" in r.text
     assert "fenetres" not in json.loads(client.etat["cloudflare"])   # « Relever maintenant » ne compte pas la fenêtre
+
+
+def test_une_coupure_de_la_base_n_arrete_pas_la_supervision(monkeypatch):
+    from claunote import erreurs, worker
+    tours = []
+
+    def panne():
+        tours.append(1)
+        raise RuntimeError("base coupée")
+    monkeypatch.setattr(worker.cloudflare, "etat", panne)
+    monkeypatch.setattr(erreurs, "noter", lambda *a, **k: None)
+    monkeypatch.setattr(worker.ARRET, "wait", lambda s: worker.ARRET.set() if len(tours) == 2 else None)
+    worker.ARRET.clear()
+    try:
+        worker.cloudflare_boucle()
+    finally:
+        worker.ARRET.clear()
+    assert len(tours) == 2

@@ -8,7 +8,7 @@
   <p class="doux meta">{{ site }}{% if lu and lu.auteur %} · {{ lu.auteur }}{% endif %}{% if lu and lu.date %} · {{ lu.date }}{% endif %}{% if minutes %} · <span class="temps-lecture">{{ minutes }} min de lecture</span>{% endif %}</p>
   <h1>{{ (lu.titre if lu and lu.titre) or a.titre }}</h1>
   {% if texte %}
-  <div class="texte-lecture">{{ texte }}</div>
+  <div class="texte-lecture" hx-disable>{{ texte }}</div>
   <p class="pied"><a class="bouton" href="{{ a.lien }}" target="_blank" rel="noopener noreferrer">Lire l'article d'origine sur {{ site }} ↗</a>
     <span class="doux">Texte récupéré sans pub ni menus.</span></p>
   {% if peut("notes") %}

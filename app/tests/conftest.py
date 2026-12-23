@@ -61,7 +61,8 @@ class FauxComptes:
         m(db, "fermer_compte", lambda i: self.comptes[i].update(actif=False, tout_voir=False, supprime_le=dt.datetime.now(dt.timezone.utc),
                                                               generation=self.comptes[i]["generation"] + 1))
         m(db, "nb_admins_actifs", lambda sauf=None: sum(1 for k in self.comptes.values()
-                                                        if k["role"] == "admin" and k["actif"] and k["id"] != sauf))
+                                                        if k["role"] == "admin" and k["actif"] and not k["expire_le"]
+                                                        and k["id"] != sauf))
         m(db, "creer_invitation", self.creer_invitation)
         m(db, "invitation", lambda e: next((dict(i) for i in self.invitations.values() if i["empreinte"] == e
                                             and not i["utilise_le"] and i["expire_le"] > dt.datetime.now(dt.timezone.utc)),
@@ -71,7 +72,9 @@ class FauxComptes:
         m(db, "annuler_invitation", lambda i: self.invitations[i].update(expire_le=dt.datetime.now(dt.timezone.utc)))
         m(db, "proprietaires", lambda ids: {i: self.depots.get(i, 1) for i in ids})
         m(db, "compte_du_fichier", lambda kdrive_id: self.depots.get(kdrive_id, 1))
-        m(db, "noter_depot", lambda kdrive_id, compte_id: self.depots.update({kdrive_id: compte_id}))
+        m(db, "noter_depot", lambda kdrive_id, compte_id, nom=None: self.depots.update({kdrive_id: compte_id}))
+        m(db, "depots_recents", lambda limite: [])   # « Mes derniers dépôts » : test_base_depots.py
+        m(db, "depot_supprime", lambda kdrive_id: None)
         m(db, "abonnements_de", lambda compte_id: db.abonnements())
         m(db, "nb_appareils_par_compte", lambda: {})
         # Public ou privé : le partage ne s'affiche qu'à plusieurs comptes
@@ -80,7 +83,6 @@ class FauxComptes:
         m(db, "matieres_publiques", lambda: set(self.matieres_publiques))
         m(db, "bibliotheque_partagee", lambda: [])
         # Tags des cours (tags.py) : aucun par défaut, testés sur une vraie base dans test_base_tags.py
-        m(db, "matieres_avec_tags", lambda: {})
         m(db, "tags_matiere", lambda niveau, matiere, type_="": [])
         m(db, "tags_du_compte", lambda: [])
         m(db, "nb_sans_tags", lambda niveau, matiere: 0)
@@ -116,6 +118,13 @@ class FauxComptes:
         return True
 
 
+def avec_style(client, adresse: str) -> str:
+    """La page et le style commun qu'elle demande (/static/style-….css, sorti de base.html)."""
+    import re
+    page = client.get(adresse).text
+    return page + client.get(re.search(r'href="(/static/style-[a-z]+\.css\?v=\w+)"', page).group(1)).text
+
+
 @pytest.fixture(autouse=True)
 def faux_comptes(monkeypatch):
     comptes.oublier()
@@ -128,7 +137,9 @@ def faux_comptes(monkeypatch):
 @pytest.fixture(autouse=True)
 def memoires_vides():
     """Verdicts d'actualités gardés en mémoire du worker : vides à chaque test."""
-    from claunote import actualites, connexions
+    from claunote import actualites, connexions, main, rendus
+    rendus.oublier()   # PDF, Markdown, extraits déjà fabriqués
+    main._matieres_cours.clear()   # noms de matières gardés 60 s : ceux du test d'avant changeaient les pages
     actualites._VERDICTS.clear()
     actualites._COURS.clear()   # « Revoir ton cours » gardé 10 min par notion
     connexions._dernier_ecrit.clear()   # dernière activité : écrite au plus toutes les 5 min par compte
@@ -189,6 +200,7 @@ def sans_code_admin(monkeypatch, request):
     monkeypatch.setattr(db, "totp_bloquer", lambda i, fin: totp[i].update(bloque_jusqu=fin))
     monkeypatch.setattr(db, "totp_effacer", lambda i: totp.pop(i, None))
     monkeypatch.setattr(db, "cles_du_compte", lambda i: [])
+    monkeypatch.setattr(db, "supprimer_cles_du_compte", lambda i: None)
     verrou.oublier()
     yield
     verrou.oublier()

@@ -1,0 +1,9 @@
+{# Corriger ou supprimer UNE carte. Attend `carte` et `retour` (où revenir ensuite) ; rien sur la carte d'un autre compte #}
+{% from "_icones.html" import icone %}
+{% if a_moi(carte) %}
+<div class="actions carte-actions">
+  <a class="bouton" href="/cartes/{{ carte.id }}/modifier?{{ {'retour': retour}|urlencode }}">{{ icone('notes', 16) }} Modifier</a>
+  <form method="post" action="/cartes/{{ carte.id }}/supprimer"><input type="hidden" name="retour" value="{{ retour }}">
+    <button>{{ icone('corbeille', 16) }} Supprimer</button></form>
+</div>
+{% endif %}

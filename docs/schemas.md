@@ -72,6 +72,10 @@ flowchart TD
 - **Heure de la notification du jour** : apprise de tes ouvertures des Actualités sur 28 jours (7 h 30 par défaut),
   ou fixée à la main, ou coupée (*Sources et sujets → Réglages*).
 - Rien ne sonne pendant tes heures de silence.
+- **Page** : quatre onglets (Pour toi, Tout, Favoris, Failles) ; « ••• » pour l'ordre, l'affichage, « Tout marquer comme
+  lu » et les sources ; « Sujets ▾ » pour ce qui monte, les sujets et les catégories. Dans « Pour toi », ce qui était lu
+  à l'ouverture est replié en bas (« Déjà lus »), sauf une alerte, un favori ou l'article d'une notification. Un article
+  lu pendant la visite reste à sa place jusqu'au prochain chargement.
 - **À chaque compte son fil** : ses sources, ses sujets, ses articles lus ou favoris, son « Essentiel » et ses
   alertes, sur ses appareils et selon ses réglages de notification. Un compte sans forfait Claude reprend le
   résumé et l'alerte que l'IA a donnés au même article chez l'admin, rangés dans ses sujets par mots-clés
@@ -92,19 +96,19 @@ flowchart TD
 flowchart LR
     subgraph Local["Sur la VM (gratuit, rien ne sort)"]
         L1["Lecture, OCR, classement"]
-        L2["Chat « Une question »"]
+        L2["Chat « Question »"]
     end
     subgraph Claude["Forfait Claude Pro"]
         H["Haiku : classement de texte, contrôles,<br/>tri des actualités"]
-        S["Sonnet : scans manuscrits, découpage,<br/>« Une question »"]
-        O["Opus 5.5 : fiches, quiz, flashcards, plans,<br/>épreuves blanches, référentiels, L'essentiel"]
+        S["Sonnet : scans manuscrits, découpage,<br/>« Question »"]
+        O["Opus 5.6 : fiches, quiz, flashcards, plans,<br/>épreuves blanches, référentiels, L'essentiel"]
     end
     L1 -->|doute, 1 contrôle sur 10, VM saturée| H
     L1 -->|manuscrit illisible| S
     L2 -->|doute| S
 ```
 
-Toute **création de contenu** passe par **Opus 5.5**. S'il est à sa limite, la création attend sa reprise
+Toute **création de contenu** passe par **Opus 5.6**. S'il est à sa limite, la création attend sa reprise
 (`CLAUDE_REPLI_CREATION=1` pour repasser sur Sonnet).
 
 ## Installation à la main

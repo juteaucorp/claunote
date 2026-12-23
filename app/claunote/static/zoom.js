@@ -20,8 +20,10 @@
     return lib;
   };
 
+  const prete = (img) => img.complete && img.naturalWidth;
   const taille = (img) => new Promise((ok) => {
-    if (img.complete && img.naturalWidth) return ok(img);
+    if (prete(img)) return ok(img);
+    img.loading = "eager";   // image plus bas dans la page, pas encore demandée : sans ça, elle n'arriverait jamais
     img.addEventListener("load", () => ok(img), { once: true });
     img.addEventListener("error", () => ok(img), { once: true });
   });
@@ -34,7 +36,7 @@
     const toutes = [...document.querySelectorAll(CIBLES)].filter((i) => i.getClientRects().length);
     const index = Math.max(0, toutes.indexOf(img));
     try {
-      const [PhotoSwipe] = await Promise.all([charger(), ...toutes.map(taille)]);
+      const [PhotoSwipe] = await Promise.all([charger(), taille(img)]);   // les autres images n'ont pas à être là
       const pswp = new PhotoSwipe({
         dataSource: toutes.map((i) => ({
           src: i.currentSrc || i.src, alt: i.alt || "",
@@ -46,6 +48,13 @@
       });
       pswp.addFilter("thumbEl", (el, data) => data.element || el);
       pswp.init();
+      toutes.forEach((im, i) => {
+        if (prete(im)) return;
+        taille(im).then(() => {   // arrivée après l'ouverture : sa vraie taille
+          Object.assign(pswp.options.dataSource[i], { src: im.currentSrc || im.src, width: im.naturalWidth || 1600, height: im.naturalHeight || 1200 });
+          if (!pswp.isDestroying) pswp.refreshSlideContent(i);
+        });
+      });
     } catch (_) {
       // Lib introuvable (hors ligne…) : comportement d'avant, l'image seule dans un nouvel onglet
       window.open(img.currentSrc || img.src, "_blank", "noopener");

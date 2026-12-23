@@ -24,6 +24,7 @@ Des pièces jointes (emploi du temps, dates d'épreuves…) peuvent accompagner 
 c'est du contexte, pas des cours.
 """
 import datetime as dt
+import functools
 import hashlib
 import json
 import os
@@ -53,7 +54,11 @@ NIVEAUX_CONDENSATION = 3  # condensés de condensés au plus, puis on coupe
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
 SOURCES_WEB = "## Sources web"  # fin d'un support Markdown : les pages web consultées
-OUTILS_WEB = ["WebSearch", "WebFetch"]
+# Rechercher, mais jamais ouvrir une adresse : un cours piégé (« ouvre https://pirate/?d=<ses cours> ») y ferait partir
+# les cours de l'élève. Choix du 22/12/2026 : les fiches citent les résultats de recherche, sans lire les pages entières.
+OUTILS_WEB = ["WebSearch"]
+NOM_OUTILS_WEB = "WebSearch : tu lis les résultats de recherche, tu ne peux pas ouvrir les pages"
+
 
 COMMUN = """Tu aides un élève (du collège aux études supérieures) à réviser à partir de SES cours, fournis
 ci-dessous. Chaque document commence par un repère [D1], [D2]… et indique son niveau, sa matière et son type.
@@ -62,7 +67,7 @@ Règles :
   le vocabulaire et les notations du professeur (garde-les), et ce sur quoi il insiste (répété, encadré,
   donné en exercice, en TP ou en contrôle) : c'est la priorité. Laisse l'anecdotique et le hors-sujet.
   Couvre tous les cours fournis qui touchent au sujet, pas seulement les premiers.
-- Le web seulement si c'est utile, à toi d'en juger (WebSearch, WebFetch), et seulement après tous ses
+- Le web seulement si c'est utile, à toi d'en juger ({outils_web}), et seulement après tous ses
   documents fournis (y compris ceux de ses autres matières) : une notion des cours incomplète ou illisible, un point à confirmer (définition, chiffre, article de loi, commande,
   date), une erreur probable dans les cours, ou le format officiel d'une épreuve. Si les cours
   suffisent, ne cherche pas. Le web complète ou corrige, il ne remplace jamais les cours : en cas
@@ -277,10 +282,10 @@ Réponds UNIQUEMENT avec un objet JSON, sans texte autour :
 
 
 def blocs_cours(docs: list[dict]) -> tuple[list[str], dict[str, int]]:
-    """Un bloc par cours, numéroté [D1]…, et correspondance repère → id du document."""
+    """Un bloc par cours, numéroté [D1]… (ou selon son « _repere », voir retoucher), et correspondance repère → id."""
     blocs, reperes = [], {}
     for i, d in enumerate(docs, start=1):
-        repere = f"D{i}"
+        repere = d.get("_repere") or f"D{i}"
         reperes[repere] = d["id"]
         entete = f"[{repere}] {d.get('titre') or d['nom']} ({d.get('niveau')}, {d.get('matiere')}, {d.get('type')})"
         if d.get("tags"):   # thèmes du cours (tags.py) : l'IA voit d'un coup d'œil de quoi parle chaque cours
@@ -473,14 +478,14 @@ def prompt(genre: str, sujet: str, date_eval: dt.date | None = None, aujourdhui:
         raise ValueError(f"genre inconnu : {genre}")
     if genre == "plan" and date_eval is None:
         raise ValueError("un plan de révision demande une date d'évaluation")
-    aujourdhui = aujourdhui or dt.date.today()
+    aujourdhui = aujourdhui or jour_paris()
     nb, nb_cartes = profil.tailles()   # Mon profil : taille des quiz et des paquets, forme des fiches
     return PROMPTS[genre].format(sujet=sujet, nb=nb, nb_cartes=nb_cartes, nb_oral=NB_ORAL, forme=profil.consigne_fiche(), aujourdhui=date_fr(aujourdhui),
                                  date_eval=date_fr(date_eval) if date_eval else "", duree="2 heures",
                                  consigne=bloc_consigne(consigne, strict) + consigne_pieces(fichiers or []),
                                  regle_cours=REGLE_STRICTE if strict else REGLE_COMPLEMENT,
                                  notions_examen=NOTIONS_STRICTES if strict else NOTIONS_COMPLEMENT,
-                                 web_md=WEB_MD, web_json=WEB_JSON, note_web=NOTE_WEB_JSON)
+                                 outils_web=NOM_OUTILS_WEB, web_md=WEB_MD, web_json=WEB_JSON, note_web=NOTE_WEB_JSON)
 
 
 WEB_MD = (f", puis, seulement si tu as utilisé le web, une dernière section « {SOURCES_WEB} » avec une ligne "
@@ -545,9 +550,15 @@ def separer_corrige(texte: str) -> tuple[str, str]:
 RE_CORRIGE = re.compile(r"^[ \t]*#{1,3}[ \t]+(?:\*\*)?(?:\d+[.)][ \t]*)?corrig(?:é|e)s?(?!\w)", re.I | re.M)
 
 
+# « \n » du JSON entre deux prix (« 5 $\nVente : 10 $ ») : un retour à la ligne, sauf devant la fin d'une commande
+# LaTeX en n (\neq, \nu…). « \u00e9 » : une lettre accentuée.
+ANTISLASH_LATEX = re.compile(r"(?<!\\)\\(?!n(?!(?:abla|atural|e|earrow|eg|eq|exists|i|leq|geq|mid|ot|otin|parallel|"
+                             r"olimits|ewline|u|warrow)(?![A-Za-z]))|u[0-9a-fA-F]{4})(?=[A-Za-z])")
+
+
 def _latex_dans_json(texte: str) -> str:
     """Double les \\ des formules $…$ oubliés dans le JSON : « \\frac » y serait lu comme un saut de page + « rac »."""
-    return re.sub(r"\$[^$\n]*\$", lambda m: re.sub(r"(?<!\\)\\(?=[A-Za-z])", r"\\\\", m.group(0)), texte)
+    return re.sub(r"\$[^$\n]*\$", lambda m: ANTISLASH_LATEX.sub(r"\\\\", m.group(0)), texte)
 
 
 ECHAPPEMENT = re.compile(r'\\(u[0-9a-fA-F]{4}|["\\/bfnrt])|\\')
@@ -781,13 +792,14 @@ def generer(genre: str, sujet: str, docs: list[dict], date_eval: dt.date | None 
     with tempfile.TemporaryDirectory() as dossier:  # les cours sont dans l'entrée, les pièces jointes ici
         a_lire, texte_pieces = preparer_pieces(pieces or [], Path(dossier))
         progres("recentrage" if recentrer else "rédaction")
+        outils = OUTILS_WEB + (["Read"] if a_lire else [])
         texte_prompt = prompt(genre, sujet, date_eval, consigne=consigne, fichiers=a_lire, strict=strict)
         texte_prompt += consigne_notes(docs) + autres_matieres.consigne(docs)
         if reperes_perimetre:
             texte_prompt += "\n" + coherence.CONSIGNE_REPERES
         texte_prompt += recentrer
         (contenu, web), _ = demander(genre, texte_prompt,
-                                     Path(dossier), lire=lire, outils=OUTILS_WEB + (["Read"] if a_lire else []),
+                                     Path(dossier), lire=lire, outils=outils,
                                      entree=entree_avec_pieces(texte_cours, texte_pieces) + reperes_perimetre,
                                      timeout=1200)
     return contenu, reperes, web
@@ -821,11 +833,16 @@ def retoucher(rev: dict, demande: str, docs: list[dict], pieces: list[dict] | No
     if not (rev.get("contenu") or "").strip():
         raise ErreurAgent("rien à modifier : le support n'a pas encore de contenu")
     genre = rev["genre"]
+    # Mêmes numéros qu'à la création, même si un cours ou une note a disparu depuis : [D3] reste [D3]
+    anciens = {int(i): r for r, i in (rev.get("reperes") or {}).items()}
+    if anciens:
+        docs = [{**d, "_repere": anciens[d["id"]]} for d in docs if d["id"] in anciens]
     texte_cours, _, _ = contexte(docs, rev["sujet"], demande, memoire, progres) if docs else ("", {}, 0)
     consigne = rev.get("consigne") or ""
     with tempfile.TemporaryDirectory() as dossier:
         a_lire, texte_pieces = preparer_pieces(pieces or [], Path(dossier))
         progres("modification")
+        outils = OUTILS_WEB + (["Read"] if a_lire else [])
         texte_prompt = prompt(genre, rev["sujet"], rev.get("date_eval") if genre == "plan" else None,
                               consigne=consigne, fichiers=a_lire, strict=bool(rev.get("strict")))
         texte_prompt += consigne_notes(docs) + autres_matieres.consigne(docs)
@@ -833,7 +850,7 @@ def retoucher(rev: dict, demande: str, docs: list[dict], pieces: list[dict] | No
                                         demande="\n".join(f"  > {ligne}" for ligne in demande.splitlines()))
         entree = entree_avec_pieces(texte_cours, texte_pieces) + f"\n\n{MARQUE_ACTUEL}\n\n{rev['contenu']}"
         (contenu, web), _ = demander(genre, texte_prompt, Path(dossier), lire=_lecteur(genre),
-                                     outils=OUTILS_WEB + (["Read"] if a_lire else []), entree=entree, timeout=1200)
+                                     outils=outils, entree=entree, timeout=1200)
     return contenu, web or (rev.get("sources_web") or [])
 
 
@@ -927,7 +944,7 @@ def prompt_programme(titre: str, debut: dt.date, fin: dt.date, aujourdhui: dt.da
                      fichiers: list[str] | None = None) -> str:
     return PROMPT_PROGRAMME.format(titre=titre, debut=date_fr(debut), fin=date_fr(fin),
                                    pieces=consigne_pieces(fichiers or []),
-                                   aujourdhui=date_fr(aujourdhui or dt.date.today()),
+                                   aujourdhui=date_fr(aujourdhui or jour_paris()),
                                    supports=", ".join(f'"{g}"' for g in GENRES_CAMPAGNE))
 
 
@@ -949,8 +966,8 @@ def entree_programme(consigne: str, matieres: list[dict], evenements: list[dict]
         parties += [f"- {e['matiere']} : {date_fr(dt.date.fromisoformat(e['date']))}"
                     + (f" à {e['heure'].replace(':', ' h ')}" if e.get("heure") else "") for e in epreuves]
     if evenements:
-        parties.append("Évaluations et devoirs Pronote sur la période :")
-        parties += [f"- {date_fr(e['le'].date())} : {e['matiere']} ({e['genre']}) {e['titre']}" for e in evenements]
+        parties.append("Évaluations et devoirs de l'élève sur la période :")
+        parties += [f"- {date_fr(e['le'].astimezone(PARIS).date())} : {e['matiere']} ({e['genre']}) {e['titre']}" for e in evenements]
     return "\n".join(parties)
 
 
@@ -1102,15 +1119,21 @@ def corriger_oral(rev: dict, reponses: dict) -> dict:
     return correction
 
 
+def jour_paris() -> dt.date:
+    """Aujourd'hui à Paris : le serveur est à l'heure UTC, encore la veille entre minuit et 2 h."""
+    return dt.datetime.now(PARIS).date()
+
+
 # --- Répétition espacée (FSRS, comme Anki) -----------------------------------
 
 NOTES = {0: "À revoir", 3: "Difficile", 4: "Bien", 5: "Facile"}
 NOTE_FSRS = {0: fsrs.Rating.Again, 3: fsrs.Rating.Hard, 4: fsrs.Rating.Good, 5: fsrs.Rating.Easy}
 # Part des cartes qu'on veut encore savoir le jour où elles reviennent : plus haut = plus de répétitions
-RETENTION = float(os.environ.get("FSRS_RETENTION", "0.9"))
+RETENTION = float(os.environ.get("FSRS_RETENTION") or 0.9)
 PARIS = ZoneInfo("Europe/Paris")
 
 
+@functools.lru_cache(maxsize=2)   # un réglage, pas un état : le même sert à toutes les cartes
 def planificateur(hasard: bool = True) -> fsrs.Scheduler:
     """FSRS (l'algorithme d'Anki depuis 2023) : moins de répétitions que SM-2 pour la même mémoire."""
     return fsrs.Scheduler(desired_retention=RETENTION, enable_fuzzing=hasard)
@@ -1146,8 +1169,25 @@ def repetition(k: dict, note: int, maintenant: dt.datetime | None = None, hasard
 
 def delai(k: dict, note: int, maintenant: dt.datetime | None = None) -> str:
     """Quand la carte reviendra avec cette réponse : « 10 min », « demain », « 4 j », « 3 mois »."""
+    if note not in NOTES:
+        raise ValueError(f"note inconnue : {note}")
     maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
-    ecart = repetition(k, note, maintenant, hasard=False)["echeance"] - maintenant
+    # Même calcul que repetition(…, hasard=False), sans ce qui ne sert qu'à enregistrer la réponse
+    apres, _ = planificateur(False).review_card(carte_fsrs(k), NOTE_FSRS[note], maintenant)
+    return _ecart_lisible(apres.due - maintenant)
+
+
+def delais(k: dict, maintenant: dt.datetime, neuve: dict | None = None) -> dict[int, str]:
+    """Les délais des quatre réponses. `neuve` : dictionnaire vide, le même pour toute une liste au même instant ; les
+    cartes jamais vues y ont toutes les mêmes délais (FSRS ne connaît encore rien d'elles), calculés une fois."""
+    if neuve is None or k.get("fsrs") or k.get("repetitions"):
+        return {n: delai(k, n, maintenant) for n in NOTES}
+    if not neuve:
+        neuve.update({n: delai(k, n, maintenant) for n in NOTES})
+    return neuve
+
+
+def _ecart_lisible(ecart: dt.timedelta) -> str:
     minutes = ecart.total_seconds() / 60
     if minutes < 60:
         return f"{max(1, round(minutes))} min"

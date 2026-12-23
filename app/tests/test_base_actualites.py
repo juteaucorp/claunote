@@ -3,6 +3,8 @@ par compte (sources, sujets, articles, réglages, notifications)."""
 import datetime as dt
 import json
 
+import httpx
+
 from claunote import actualites, agent, comptes, db, notifications
 from tests.test_base_comptes import URL, base, pytestmark  # noqa: F401  (même base jetable)
 
@@ -30,12 +32,12 @@ def test_alerte_deja_decidee_reste_candidate_jusqu_a_sa_notification(base):
     assert db.alerte_deja_envoyee(["actu-alerte:cisco-expressway"], [])
 
 
-def test_notifications_recentes_par_compte_avec_les_silencieuses(base):
+def test_notifications_par_prefixe_par_compte_avec_les_silencieuses(base):
     db.notifier("actu-alerte:fuite-free", "🚨 Fuite chez Free", "x")
     db.notifier("actu-alerte:free-cyberattaque", "🚨 Free confirme", "y", statut="ignore")
     db.notifier("edt:a", "Cours annulé : Maths")
-    assert db.notifications_recentes("actu-alerte:", compte_id=999) == []   # celles d'un autre compte : non
-    vues = db.notifications_recentes("actu-alerte:")
+    assert db.notifications_par_prefixe("actu-alerte:", compte_id=999) == []   # celles d'un autre compte : non
+    vues = db.notifications_par_prefixe("actu-alerte:")
     assert [(n["cle"], n["statut"]) for n in vues] == [("actu-alerte:fuite-free", "attente"),
                                                      ("actu-alerte:free-cyberattaque", "ignore")]
 
@@ -679,3 +681,135 @@ def test_recherche_choisie_sans_la_regle_mais_jamais_chez_un_autre(base):
         assert {a["compte_id"] for a in db.articles("tout", q="réseau")[0]} == {invite}
     with db.pour_compte(1, tout_voir=True):   # « Tout voir » : les deux, comme la règle
         assert {a["compte_id"] for a in db.articles("tout", q="réseau", limite=50)[0]} == {1, invite}
+
+
+# --- Relevé réel (réseau simulé) de plusieurs comptes ------------------------------------------------------------
+
+FLUX_RSS = (b'<?xml version="1.0"?><rss version="2.0"><channel><title>Mon podcast</title><link>https://pod.fr</link>'
+            b'<item><title>Episode 1</title><link>https://pod.fr/1</link></item></channel></rss>')
+
+
+def _reseau(monkeypatch, repondre):
+    monkeypatch.setattr(actualites, "_client", lambda: httpx.Client(transport=httpx.MockTransport(repondre),
+                                                                    follow_redirects=True))
+    monkeypatch.setattr(actualites, "prechauffer_vignettes", lambda *a, **k: 0)
+    monkeypatch.setattr(actualites.cve, "enrichir", lambda *a, **k: 0)
+
+
+def test_releve_de_chaque_compte_sans_voir_les_flux_des_autres(base, monkeypatch):
+    """Podcast retrouvé, flux réparé : la nouvelle adresse déjà suivie par un AUTRE compte ne bloque pas le sien."""
+    camille = db.creer_compte("camille", "h", "invite", ["actualites"])
+
+    def repondre(r):
+        if r.url.host == "itunes.apple.com":
+            return httpx.Response(200, json={"results": [{"feedUrl": "https://pod.fr/rss", "collectionName": "Mon podcast"}]})
+        if r.url.path == "/vieux":
+            return httpx.Response(404)
+        if r.url.path in ("/rss", "/neuf"):
+            return httpx.Response(200, content=FLUX_RSS)
+        return httpx.Response(200, text='<link rel="alternate" type="application/rss+xml" href="/neuf">')
+    _reseau(monkeypatch, repondre)
+    actualites.initialiser()
+    for compte_id in (1, camille):
+        with db.pour_compte(compte_id):
+            for f in db.flux_liste():
+                db.flux_supprimer(f["id"])
+            db.sujet_ajouter(f"À {compte_id}", "", ["x"])   # deux fils différents : chacun son relevé
+            db.flux_ajouter("https://ex.fr/vieux", "Ex", "https://ex.fr/")
+            if compte_id == camille:
+                actualites.marquer_personnalise()
+                db.flux_ajouter("podcast:Mon podcast", "Pod", "")
+            else:
+                db.flux_ajouter("https://pod.fr/rss", "Pod", "pod.fr")
+    actualites.tour(lambda: False)
+    for compte_id in (1, camille):
+        with db.pour_compte(compte_id):
+            flux = db.flux_liste()
+            assert sorted((f["url"], f["erreur"]) for f in flux) == [("https://ex.fr/neuf", None), ("https://pod.fr/rss", None)]
+            assert {a["compte_id"] for a in db.articles("tout")[0]} == {compte_id}
+
+
+def test_deux_sujets_aux_memes_mots_cles_n_arretent_pas_le_releve(base, monkeypatch):
+    vues = []
+    _reseau(monkeypatch, lambda r: vues.append(str(r.url)) or httpx.Response(200, content=FLUX_RSS))
+    camille = db.creer_compte("camille", "h", "invite", ["actualites"])
+    from claunote.pages.actualites import _recherche_sujet
+    with db.pour_compte(1):
+        b = db.sujet_ajouter("B", "", ["proxmox"])
+        a = db.sujet_ajouter("A", "", ["cisco"])
+        for s in (b, a):
+            _recherche_sujet(s, True)
+        db.flux_ajouter("https://pod.fr/rss", "Autre", "pod.fr")
+        db.sujet_maj(a, mots_cles=["proxmox"])   # A demande l'adresse que B occupe
+        actualites.relever()
+        par_sujet = {f["sujet"]: f["url"] for f in db.flux_liste() if f["sujet_id"]}
+        google = actualites.recherche_google({"nom": "A", "mots_cles": ["proxmox"]})
+        assert par_sujet == {"A": google, "B": google + "#B"}
+        assert "https://pod.fr/rss" in vues and all(f["erreur"] is None for f in db.flux_liste())
+        # Un troisième sujet identique dès sa création : sa case est bien cochée
+        c = db.sujet_ajouter("C", "", ["proxmox"])
+        _recherche_sujet(c, True)
+        assert all(s["recherche_id"] for s in db.sujets())
+        actualites.definir_defaut()
+        adresses = {f["url"] for f in db.flux_liste()}
+    with db.pour_compte(camille):   # mêmes adresses chez qui suit ce fil : ses articles recopiés les retrouvent
+        actualites.appliquer_defaut()
+        assert {f["url"] for f in db.flux_liste()} == adresses
+    with db.pour_compte(1):         # mots-clés changés : les comptes qui suivent aussi
+        db.sujet_maj(b, mots_cles=["vlan"])
+        actualites.synchroniser_recherches(db.sujets())
+        actualites.definir_defaut()
+        adresses = {f["url"] for f in db.flux_liste()}
+    with db.pour_compte(camille):
+        actualites.appliquer_defaut()
+        assert {f["url"] for f in db.flux_liste()} == adresses
+
+
+def test_favoris_gardes_quand_une_source_change_d_adresse(base):
+    camille = db.creer_compte("camille", "h", "invite", ["actualites"])
+    with db.pour_compte(1):
+        flux_admin = db.flux_ajouter("https://ex.fr/vieux", "Ex", "ex.fr")
+        retire = db.flux_ajouter("https://parti.fr/feed", "Parti", "parti.fr")
+        actualites.definir_defaut()
+    with db.pour_compte(camille):
+        actualites.appliquer_defaut()
+        flux = {f["url"]: f["id"] for f in db.flux_liste()}
+        with db.connect() as c:
+            fav = _article(c, flux["https://ex.fr/vieux"], "fav", "Mon favori", True, False, 1)
+            perdu = _article(c, flux["https://parti.fr/feed"], "perdu", "Source retirée", True, False, 1)
+        db.article_maj(fav, favori=True, lu=True)
+    with db.pour_compte(1):   # réparé deux fois avant que Camille ne suive
+        assert actualites._changer_adresse(flux_admin, "https://ex.fr/entre-deux")
+        assert actualites._changer_adresse(flux_admin, "https://ex.fr/neuf")
+        db.flux_supprimer(retire)
+        actualites.suivre_le_fil_admin()
+    with db.pour_compte(camille):
+        actualites.appliquer_defaut()
+        assert [f["url"] for f in db.flux_liste()] == ["https://ex.fr/neuf"]
+        assert db.article(fav)["favori"] and db.article(fav)["lu"]
+        assert db.article(perdu) is None   # une source vraiment retirée part toujours avec ses articles
+
+
+def test_article_trie_en_retard_sonne_aussi_chez_qui_suit_l_admin(base):
+    """Claude en pause : l'article arrivé il y a 30 min n'est trié que maintenant. Il n'est pas « déjà annoncé »."""
+    camille = db.creer_compte("camille", "h", "invite", ["actualites"])
+    with db.pour_compte(1):
+        flux_id = db.flux_ajouter("https://ex.fr/f", "Ex", "ex.fr", notifier=True)
+        actualites.definir_defaut()
+    with db.pour_compte(camille):
+        actualites.appliquer_defaut()
+        actualites.miroir()
+    with db.connect() as c:
+        for cle, tri in (("tard", "attente"), ("avant", "ia")):
+            c.execute("INSERT INTO articles (flux_id, cle, lien, titre, publie_le, cree_le, tri, annonce, score) VALUES "
+                      "(%s, %s, '', 'Titre', now() - interval '30 min', now() - interval '30 min', %s, false, 0.5)",
+                      (flux_id, cle, tri))
+    with db.pour_compte(camille):
+        actualites.miroir()
+        actualites.miroir()   # plusieurs tours pendant la pause
+    with db.connect() as c:
+        c.execute("UPDATE articles SET tri = 'ia', score = 0.5 WHERE cle = 'tard'")
+    with db.pour_compte(camille):
+        actualites.miroir()
+        annonces = {a["cle"]: a["annonce"] for a in db.articles("tout")[0]}
+    assert annonces == {"tard": False, "avant": True}

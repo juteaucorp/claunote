@@ -2,6 +2,7 @@
 import pathlib
 import re
 
+from tests.conftest import avec_style
 from tests.test_site import anonyme, client  # noqa: F401
 
 GABARITS = pathlib.Path(__file__).parent.parent / "claunote" / "templates"
@@ -22,10 +23,13 @@ def test_contrastes_au_moins_4_5():
     assert _contraste("#ffffff", "#b5583a") >= 4.5          # texte blanc sur --accent-plein
     assert _contraste("#a95133", "#fbeee8") >= 4.5          # onglet actif, liens sur --accent-pale
     assert _contraste("#ffffff", "#9c4a2f") >= 4.5          # survol / contraste augmenté
+    vert = re.search(r"--ok: (#\w{6})", (GABARITS / "_style_commun.html").read_text()).group(1)
+    for fond in ("#fbeee8", "#f5e4e4", "#faf9f5", "#f9f3ea"):   # --accent-pale et --fond-doux, Claunote puis automne
+        assert _contraste(vert, fond) >= 4.5, fond          # « 6/10 » sur Réviser
 
 
 def test_page_suit_les_regles_apple(client):
-    html = client.get("/bibliotheque").text
+    html = avec_style(client, "/bibliotheque")
     assert "--accent-plein: #b5583a" in html
     assert "font: -apple-system-body" in html                # Dynamic Type sur iPhone
     assert "prefers-contrast: more" in html                  # Contraste augmenté

@@ -23,5 +23,12 @@ UPDATE documents SET statut = 'a_verifier', relire = true, resume = NULL, transc
        note = 'Claude n''avait pas pu ouvrir ce fichier (outil PDF manquant) : il va le relire.'
  WHERE statut IN ('classe', 'a_verifier') AND length(transcription) < 1500
    AND left(transcription, 500) ~* 'pdftoppm|poppler|n''a pas pu être lu|n''ai pas pu (le )?lire|impossible de lire|aucune transcription';
+-- Contenu public d'un compte supprimé : privé (db.fermer_compte le fait à la suppression). Ici pour les comptes supprimés
+-- avant cette règle : leur contenu restait visible alors que la page Comptes dit le contraire.
+UPDATE documents SET public = false WHERE public AND compte_id IN (SELECT id FROM comptes WHERE supprime_le IS NOT NULL);
+UPDATE notes SET public = false WHERE public AND compte_id IN (SELECT id FROM comptes WHERE supprime_le IS NOT NULL);
+UPDATE revisions SET public = false WHERE public AND compte_id IN (SELECT id FROM comptes WHERE supprime_le IS NOT NULL);
+UPDATE campagnes SET public = false WHERE public AND compte_id IN (SELECT id FROM comptes WHERE supprime_le IS NOT NULL);
+DELETE FROM matieres_publiques WHERE compte_id IN (SELECT id FROM comptes WHERE supprime_le IS NOT NULL);
 -- Le registre des migrations n'est qu'au propriétaire de la base (le GRANT « ON ALL TABLES » du socle l'attrape)
 REVOKE ALL ON schema_migrations FROM claunote_compte;

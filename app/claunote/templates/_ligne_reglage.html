@@ -1,0 +1,26 @@
+{# Une ligne de Réglages (pastille, titre, état, chevron) et son style : Réglages et Réglages › Téléphone #}
+{% from "_icones.html" import icone %}
+{% macro ligne(url, ic, titre, etat='', badge=0, alerte=False) -%}
+<a href="{{ url }}" class="ligne-reglage">
+  <span class="pastille-icone">{{ icone(ic, 20) }}</span>
+  <span class="texte"><strong>{{ titre }}</strong>{% if etat %}<small class="{{ 'alerte' if alerte }}">{{ etat }}</small>{% endif %}</span>
+  {% if badge %}{{ pastille(badge) }}{% endif %}
+  <span class="chevron">{{ icone('fleche', 16) }}</span>
+</a>
+{%- endmacro %}
+{% macro style_lignes() %}
+<style>
+  .liste-reglages { padding: 2px 0; }
+  .ligne-reglage { display: flex; align-items: center; gap: 12px; padding: 11px 16px; margin: 0; color: var(--texte); text-decoration: none; }
+  .ligne-reglage + .ligne-reglage { border-top: 1px solid var(--bord); }
+  a.ligne-reglage:hover { background: var(--fond-doux); }
+  .ligne-reglage .pastille-icone { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+    border-radius: 10px; background: var(--accent-pale); color: var(--accent-fonce); }
+  .ligne-reglage .texte { flex: 1; min-width: 0; }
+  .ligne-reglage .texte small { display: block; color: var(--doux); font-size: .84rem; line-height: 1.3; }
+  .ligne-reglage .texte small.alerte { color: var(--alerte); }
+  .ligne-reglage .badge { margin: 0; }
+  .ligne-reglage .chevron { color: var(--doux); display: inline-flex; }
+  .ligne-reglage button { min-height: 44px; }
+</style>
+{% endmacro %}

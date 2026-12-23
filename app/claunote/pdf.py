@@ -3,7 +3,7 @@
 Une épreuve blanche ou un quiz met son corrigé sur une page à part : on peut imprimer le sujet
 seul. Une fiche sort en synthèse dense sur trois colonnes. Une campagne donne un livret de ses supports.
 """
-import datetime as dt
+import functools
 import json
 import re
 from pathlib import Path
@@ -13,11 +13,9 @@ import markdown
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from claunote import balises, code_couleur, formules, profil, revision, schemas
+from claunote import balises, code_couleur, formules, profil, rendus, revision, schemas
 
 _env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=select_autoescape())
-# Couleurs des blocs de code (static/code.css : seules les règles claires s'appliquent dans un PDF)
-_env.globals["code_css"] = Markup((Path(__file__).parent / "static" / "code.css").read_text())
 _env.filters["maths"] = formules.en_ligne_texte
 _env.filters["schema"] = schemas.figure
 LOGO = (Path(__file__).parent / "static" / "logo.svg").as_uri()
@@ -137,16 +135,39 @@ def _chargeur():
     return Chargeur(allowed_protocols=("data", "file"), allow_redirects=False)
 
 
+def style() -> str:
+    """Le style commun à tous les PDF, avec les couleurs des blocs de code (static/code.css : seules les règles claires
+    s'appliquent dans un PDF)."""
+    ici = Path(__file__).parent
+    return (ici / "static" / "code.css").read_text() + "\n" + (ici / "templates" / "pdf.css").read_text()
+
+
+@functools.lru_cache(maxsize=1)
+def _feuille():
+    """Le style analysé une fois pour toutes (un quart du temps d'un PDF)."""
+    from weasyprint import CSS
+    return CSS(string=style(), base_url=str(Path(__file__).parent), url_fetcher=_chargeur())
+
+
+# PDF déjà fabriqués : la clé est la page HTML entière (texte, titres des cours cités, date, corrigé ou non, forme
+# choisie) : la moindre différence refait le PDF. Les droits sont vérifiés avant, par la page qui le demande.
+_FAITS = rendus.Garde(24 * 1024 * 1024)
+
+
 def rendre(html: str) -> bytes:
-    from weasyprint import HTML  # lourd à charger : seulement quand on fabrique un PDF
-    return HTML(string=html, base_url=str(Path(__file__).parent), url_fetcher=_chargeur()).write_pdf()
+    fait = _FAITS.lire(html)
+    if fait is None:
+        from weasyprint import HTML  # lourd à charger : seulement quand on fabrique un PDF
+        fait = HTML(string=html, base_url=str(Path(__file__).parent), url_fetcher=_chargeur()).write_pdf(stylesheets=[_feuille()])
+        _FAITS.garder(html, fait, len(fait) + 4 * len(html))
+    return fait
 
 
 def revision_pdf(rev: dict, sources: dict[int, str], cartes: list[dict] | None = None, corrige: bool = True) -> bytes:
     html = _env.get_template("pdf.html").render(
         titre=rev["sujet"], sous_titre=" · ".join(x for x in [revision.GENRES.get(rev["genre"]), rev.get("matiere"),
                                                              rev.get("niveau")] if x),
-        sections=[section(rev, sources, cartes, corrige)], programme=None, logo=LOGO, le=dt.date.today())
+        sections=[section(rev, sources, cartes, corrige)], programme=None, logo=LOGO, le=revision.jour_paris())
     return rendre(html)
 
 
@@ -159,7 +180,7 @@ def campagne_pdf(campagne: dict, revisions: list[dict], sources: dict[int, str],
         sous_titre=f"Du {campagne['debut']:%d/%m/%Y} au {campagne['fin']:%d/%m/%Y} · {len(revisions)} supports",
         sections=[section(r, sources, None, corrige) for r in revisions if r["statut"] == "pret"],
         programme=campagne.get("programme") if programme else None, consigne=campagne.get("consigne"), logo=LOGO,
-        le=dt.date.today(), jours=revision.jours_programme(campagne.get("programme"), []) if programme else [])
+        le=revision.jour_paris(), jours=revision.jours_programme(campagne.get("programme"), []) if programme else [])
     return rendre(html)
 
 
@@ -172,7 +193,7 @@ def note_pdf(note: dict) -> bytes:
     s["genre"] = "Note"
     html = _env.get_template("pdf.html").render(
         titre=notes.titre_affiche(note), sous_titre=" · ".join(x for x in infos if x), sections=[s], programme=None,
-        logo=LOGO, le=dt.date.today())
+        logo=LOGO, le=revision.jour_paris())
     return rendre(html)
 
 

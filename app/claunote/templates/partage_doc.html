@@ -17,6 +17,7 @@
 {% endif %}
 {% include "_notes_du_cours.html" %}
 {% if doc.resume %}<p>{{ doc.resume }}</p>{% endif %}
-{% if transcription %}<div class="carte transcription">{{ transcription|safe }}</div>
+{% if transcription %}{% include "_expliquer.html" %}
+<div class="carte transcription" hx-disable>{{ transcription|safe }}</div>
 {% else %}<div class="carte doux">Pas de texte lu pour ce cours : ouvre l'original.</div>{% endif %}
 {% endblock %}

@@ -104,7 +104,7 @@ def test_claude_verifie_le_brouillon_local(monkeypatch):
     brouillon = {"reponse": "Le trunk relie deux routeurs.", "demande": "Est-ce bien entre switchs ?"}
     contenu, _, _, _, verdict = question.repondre_ia("Et le trunk ?", [], [P1], brouillon=brouillon)
     assert contenu == "Le trunk transporte plusieurs VLAN [D1]." and verdict is False
-    assert "Est-ce bien entre switchs ?" in vu["prompt"] and "Le trunk relie deux routeurs." in vu["entree"]
+    assert "Est-ce bien entre switchs ?" in vu["entree"] and "Est-ce bien" not in vu["prompt"] and "Le trunk relie deux routeurs." in vu["entree"]
 
 
 def test_passages_d_autres_matieres_en_plus_et_marques():
@@ -116,3 +116,16 @@ def test_passages_d_autres_matieres_en_plus_et_marques():
     assert [d["id"] for d in docs] == [1, 2, 3, 4, 5, 6, 50]      # le 7e cours de la matière non, l'autre matière oui
     assert question._entete(docs[-1]) == "[D7] Numération (BTS1, Maths, autre matière)"
     assert "autre matière" in question.REGLES
+
+
+def test_aucune_page_web_ouverte_avec_les_cours(monkeypatch):
+    """Un cours ou une note piégés ne doivent pas pouvoir faire ouvrir une adresse avec les cours de l'élève dedans."""
+    vu = {}
+
+    def faux_demander(tache, prompt, cwd, lire, outils, entree, timeout):
+        vu.update(prompt=prompt, outils=outils)
+        return lire("Réponse [D1]."), "sonnet"
+
+    monkeypatch.setattr(question, "demander", faux_demander)
+    question.repondre_ia("Et le trunk ?", [], [{**P1, "compte_id": 1}])
+    assert vu["outils"] == ["WebSearch"] and "WebFetch" not in vu["prompt"] and "WebSearch" in vu["prompt"]

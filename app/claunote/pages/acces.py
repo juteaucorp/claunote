@@ -12,14 +12,14 @@ import tempfile
 import time
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode
-from fastapi import Form, HTTPException, Request, UploadFile
+from fastapi import Body, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as FichierRecu
 from claunote import apercu, appareils, auth, cles, comptes, db, journee, raccourci, reglages, securite, turnstile, verrou
 from claunote.jsonrapide import ReponseJSON as JSONResponse
 
-from claunote.main import (EXTRAIT_MAX, GROS_FICHIER, _appareil_valable, _cle_sessions, _contexte_compte, _cookie_session, _echec_code, _envoyer_inbox, _https, _moi, _origine, _page_verrou, _retour_comptes, _suite_sure, adresse_https, apercu_en_cours, app, matiere_lisible, moi, quand, templates)
+from claunote.main import (EXTRAIT_MAX, GROS_FICHIER, _appareil_valable, _cle_sessions, _contexte_compte, _cookie_session, _echec_code, _envoyer_inbox, _https, _moi, _origine, _page_verrou, _refus_verrou, _retour_comptes, _suite_sure, adresse_https, apercu_en_cours, app, matiere_lisible, moi, templates)
 
 
 def _longueur_annoncee(request: Request) -> int:
@@ -93,11 +93,7 @@ def connexion(request: Request, utilisateur: str = Form(...), mot_de_passe: str 
         return _page_connexion(request, suite, erreur, 401)
     limiteur.reussite(ip, cible)   # seulement les échecs sur CE compte (pas ceux tapés pour un autre)
     if verrou.a_la_connexion(compte):   # double authentification : le code avant la session
-        r = RedirectResponse("/connexion/code?" + urlencode({"suite": _suite_sure(suite)}), status_code=303)
-        r.set_cookie(verrou.COOKIE_ATTENTE, auth.creer_attente(_cle_sessions(request.app), db.compte(compte["id"]) or compte,
-                                                              verrou.ATTENTE),
-                     max_age=verrou.ATTENTE, httponly=True, samesite="lax", secure=_https(request), path="/connexion")
-        return r
+        return _vers_code(request, compte, _suite_sure(suite))
     securite.reussite(request, f"mot de passe ({compte['identifiant']})", cible=cible)
     r = RedirectResponse(_suite_sure(suite), status_code=303)
     _cookie_session(request, r, compte)
@@ -105,6 +101,15 @@ def connexion(request: Request, utilisateur: str = Form(...), mot_de_passe: str 
 
 
 # --- Connexion, 2e temps : code de l'appli 2FA (verrou.py) -----------------------------------
+
+def _vers_code(request: Request, compte: dict, suite: str) -> Response:
+    """Mot de passe accepté (tapé, ou choisi avec le lien de l'admin) : pas de session avant le code."""
+    r = RedirectResponse("/connexion/code?" + urlencode({"suite": suite}), status_code=303)
+    r.set_cookie(verrou.COOKIE_ATTENTE, auth.creer_attente(_cle_sessions(request.app), db.compte(compte["id"]) or compte,
+                                                          verrou.ATTENTE),
+                 max_age=verrou.ATTENTE, httponly=True, samesite="lax", secure=_https(request), path="/connexion")
+    return r
+
 
 def _en_attente(request: Request) -> dict | None:
     """Le compte dont le mot de passe vient d'être accepté (cookie de 5 min), encore utilisable."""
@@ -295,6 +300,8 @@ def retirer_appareil(request: Request, ident: str, suite: str = Form("")):
         raise HTTPException(404, "appareil inconnu")
     if not admin and appareils.par_defaut(a):
         raise HTTPException(403, "appareil par défaut : seul l'admin peut le retirer")
+    if a["compte_id"] != moi()["id"] and verrou.ACTIF and not request.state.verrou_restant:
+        return _refus_verrou(request, moi())   # l'appareil d'un autre : de l'administration, donc sous cadenas
     appareils.retirer(ident)
     k = comptes.trouver(a["compte_id"]) or {}
     securite.noter("appareil_retire", request, f"« {a['nom']} » de @{k.get('identifiant', '?')}")
@@ -315,23 +322,32 @@ def _reponse_options(jeton: str, options: str) -> Response:
 
 
 @app.post("/cles/inscription/options")
-def cles_inscription_options(request: Request):
+def cles_inscription_options(request: Request, mot_de_passe: str = Body("", embed=True)):
+    """Mot de passe retapé : une clé ouvre le compte pour longtemps et sans code 2FA, une session laissée ouverte ne
+    doit pas suffire à en ajouter une."""
     host = request.headers.get("host", "")
     if cles.possible(host, _https(request)):
         raise HTTPException(400, "La connexion par empreinte ou visage demande un nom de site en HTTPS (voir Réglages → Compte)")
-    return _reponse_options(*cles.options_inscription(host, moi()["identifiant"],
-                                                      [k["id"] for k in db.cles_acces()]))
+    compte = db.compte(moi()["id"])
+    limiteur = request.app.state.limiteur
+    ip = appareils.ip_client(request)
+    if limiteur.bloque(ip) or not auth.verifier_compte(compte, mot_de_passe):
+        limiteur.echec(ip)
+        securite.echec("connexion_echec", request, "mot de passe faux (ajout d'une empreinte ou d'un visage)")
+        return JSONResponse({"erreur": "Mot de passe incorrect."}, status_code=403)
+    return _reponse_options(*cles.options_inscription(host, compte["identifiant"],
+                                                      [k["id"] for k in db.cles_du_compte(compte["id"])], compte["id"]))
 
 
 @app.post("/cles/inscription")
 async def cles_inscription(request: Request):
     corps = cles.lire(await request.body())
     try:
-        cle = cles.verifier_inscription(request.cookies.get(COOKIE_DEFI), corps.get("cle") or {},
-                                        request.headers.get("host", ""), _origine(request))
+        cle = cles.verifier_inscription(request.cookies.get(COOKIE_DEFI), cles.reponse(corps),
+                                        request.headers.get("host", ""), _origine(request), moi()["id"])
     except cles.CleRefusee as e:
         return JSONResponse({"erreur": str(e)}, status_code=400)
-    nom = (corps.get("nom") or "Appareil").strip()[:60]
+    nom = str(corps.get("nom") or "Appareil").strip()[:60]
     db.ajouter_cle(cle, nom)
     securite.noter("cle_ajoutee", request, f"« {nom} »", alerte=(
         f"Clé de connexion (empreinte ou visage) « {nom} » ajoutée : elle permet de se connecter sans mot de passe. "
@@ -341,7 +357,7 @@ async def cles_inscription(request: Request):
 
 @app.post("/cles/{cle_id}/supprimer")
 def cles_supprimer(request: Request, cle_id: str):
-    db.supprimer_cle(cle_id)
+    db.supprimer_cle(cle_id, moi()["id"])
     securite.noter("cle_supprimee", request, f"clé {cle_id[:12]}…")
     return RedirectResponse("/compte#cles", status_code=303)
 
@@ -361,9 +377,9 @@ async def cles_connexion(request: Request):
     if limiteur.bloque(ip) or _verrou_internet(request):
         return JSONResponse({"erreur": "Trop d'essais : réessaie dans quelques minutes."}, status_code=429)
     corps = cles.lire(await request.body())
-    reponse = corps.get("cle") or {}
-    cle = db.cle_acces(cles.identifiant(reponse))
     try:
+        reponse = cles.reponse(corps)
+        cle = db.cle_acces(cles.identifiant(reponse))
         if cle is None:
             raise cles.CleRefusee("clé inconnue : ajoute cet appareil depuis Réglages → Compte")
         compteur = cles.verifier_connexion(request.cookies.get(COOKIE_DEFI), reponse, cle,
@@ -446,8 +462,8 @@ async def verrou_cle(request: Request):
     if not comptes.est_admin(compte):
         raise HTTPException(403, "Réservé à l'admin.")
     corps = cles.lire(await request.body())
-    reponse = corps.get("cle") or {}
     try:
+        reponse = cles.reponse(corps)
         cle = db.cle_acces(cles.identifiant(reponse))
         if cle is None or cle.get("compte_id") != compte["id"]:
             raise cles.CleRefusee("cet appareil n'est pas une clé de connexion de ton compte")
@@ -514,6 +530,8 @@ def utiliser_invitation(request: Request, jeton: str = Form(...), identifiant: s
         if not comptes.utiliser_lien_mot_de_passe(inv, mot_de_passe):
             return _page_invitation(request, "", 403, erreur="Ce lien vient d'être utilisé ou a expiré.")
         securite.noter("mot_de_passe", request, f"nouveau mot de passe de « {cible['identifiant']} » (lien de l'admin)")
+        if verrou.a_la_connexion(cible):   # le lien remplace le mot de passe, pas le téléphone
+            return _vers_code(request, cible, "/")
         r = RedirectResponse("/", status_code=303)
         _cookie_session(request, r, cible)
         return r
@@ -558,7 +576,7 @@ def page_raccourci(request: Request):
 
 
 def _contexte_raccourci(request: Request, jeton: str | None = None) -> dict:
-    return {"racc": raccourci.etat(moi()["id"]), "jeton": jeton, "nom": raccourci.NOM, "origine": _origine(request),
+    return {"racc": raccourci.etat(moi()["id"]), "a_refaire": raccourci.a_refaire(moi()["id"]), "jeton": jeton, "nom": raccourci.NOM, "origine": _origine(request),
             "adresse": _origine(request) + "/raccourci/envoi", "par_internet": appareils.par_tunnel(request.headers)}
 
 
@@ -568,7 +586,7 @@ def raccourci_jeton(request: Request):
     jeton = raccourci.creer(moi()["id"])
     securite.noter("raccourci_cree", request, f"compte {moi()['identifiant']}", alerte=(
         f"Jeton du raccourci iOS « {raccourci.NOM} » créé pour {moi()['identifiant']}. "
-        "Si ce n'est pas toi : Déposer → « scanner depuis Notes » → « Retirer »."))
+        "Si ce n'est pas toi : Réglages → Téléphone → Scanner avec Apple → « Retirer »."))
     return templates.TemplateResponse(request, "raccourci.html", _contexte_raccourci(request, jeton))
 
 

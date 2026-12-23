@@ -7,19 +7,19 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, urlencode
-from fastapi import File, Form, HTTPException, Request, UploadFile
+from fastapi import File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from claunote import comptes, db, decoupage, formations, importation, local, matieres, pronote, sensible
+from claunote import comptes, db, decoupage, depots, formations, importation, local, matieres, pronote, sensible
 from claunote.agent import ClaudeIndisponible, ErreurAgent, LimiteAtteinte, NIVEAUX, TYPES
 from claunote.jsonrapide import ReponseJSON as JSONResponse
-from claunote.kdrive import KDrive
+from claunote.kdrive import KDrive, ou_disparu
 
-from claunote.main import (AUTRE, EXTENSIONS, GARDER, INBOX_ID, _claude_en_pause, _envoyer_inbox, _propositions_matieres, _servir, _supprimer, app, moi, templates)
+from claunote.main import (AUTRE, EXTENSIONS, GARDER, _claude_en_pause, _envoyer_inbox, _propositions_matieres, _servir, _supprimer, app, moi, templates)
 
 
 @app.get("/deposer", response_class=HTMLResponse)
-def page_deposer(request: Request):
-    return templates.TemplateResponse(request, "deposer.html", {"niveaux": NIVEAUX, **_filtres_depot()})
+def page_deposer(request: Request, depots_: str = Query("", alias="depots")):
+    return templates.TemplateResponse(request, "deposer.html", {"niveaux": NIVEAUX, **_filtres_depot(depots_ == "tous")})
 
 
 @app.post("/deposer", response_class=HTMLResponse)
@@ -42,11 +42,12 @@ def deposer(request: Request, fichiers: list[UploadFile] = File(...), niveau: st
         "niveaux": NIVEAUX, "envoyes": envoyes, "ignores": ignores, **_filtres_depot()})
 
 
-def _filtres_depot() -> dict:
+def _filtres_depot(tous: bool = False) -> dict:
     """Listes partagées avec la page Déposer, qui écarte le code et les fichiers système avant l'envoi,
-    et les matières proposées pour chaque année (celles du référentiel, puis celles déjà rangées)."""
+    et les matières proposées pour chaque année (celles du référentiel, puis celles déjà rangées) ; et ses derniers dépôts."""
+    suivis, autres = depots.recents(tous)
     return {"extensions": sorted(EXTENSIONS), "dossiers_inutiles": sorted(importation.DOSSIERS_INUTILES),
-            "matieres_depot": _matieres_depot()}
+            "matieres_depot": _matieres_depot(), "depots": suivis, "depots_autres": autres}
 
 
 def _matieres_depot() -> dict[str, list[str]]:
@@ -122,7 +123,7 @@ def action_de_masse(ids: list[int] = Form([]), action: str = Form(...), nouveau_
                     nouvelle_matiere: str = Form(""), nouveau_type: str = Form(""), requete: str = Form(""),
                     tous: str = Form("")):
     """`tous` : l'action porte sur tous les résultats du filtre, pas seulement la page affichée."""
-    valeur = {"niveau": nouveau_niveau, "matiere": nouvelle_matiere, "type": nouveau_type}.get(action, "").strip()
+    valeur = {"niveau": nouveau_niveau, "matiere": nouvelle_matiere, "type": nouveau_type}.get(action, "").strip()[:120]
     if action not in ACTIONS:
         raise HTTPException(400, "action inconnue")
     if (action == "niveau" and valeur not in NIVEAUX) or (action == "type" and valeur not in TYPES) \
@@ -223,7 +224,7 @@ def choix_import(ids: list[int] = Form([]), action: str = Form(...)):
     if decision is None:
         raise HTTPException(400, "action inconnue")
     fichiers = db.import_fichiers("inutile", ids)
-    if decision == "analyser":  # seuls les formats lisibles par l'agent
+    if decision == "analyser":  # seuls les formats que Claunote sait lire
         fichiers = [f for f in fichiers if not f["dossier"] and PurePosixPath(f["nom"]).suffix.lower() in EXTENSIONS]
     n = db.import_marquer([f["kdrive_id"] for f in fichiers], decision)
     if n:
@@ -233,7 +234,7 @@ def choix_import(ids: list[int] = Form([]), action: str = Form(...)):
                "garder": f"{n} fichier{pluriel} rangé{pluriel} à part dans Etudes/autres.",
                "analyser": f"{n} fichier{pluriel} ajouté{pluriel} à l'analyse."}[decision]
     if decision == "analyser" and n < len(ids):
-        message += f" {len(ids) - n} ignoré{'s' if len(ids) - n > 1 else ''} : format que l'agent ne sait pas lire."
+        message += f" {len(ids) - n} ignoré{'s' if len(ids) - n > 1 else ''} : format que Claunote ne sait pas lire."
     return RedirectResponse(f"/import?{urlencode({'message': message})}", status_code=303)
 
 
@@ -273,7 +274,8 @@ def fichier_import(kdrive_id: int):
         return _servir(kdrive_id, nom)
     # Miniature légère : une page de scan pèse souvent plusieurs Mo
     with tempfile.TemporaryDirectory() as tmp:
-        chemin = KDrive.from_env().download(kdrive_id, Path(tmp) / PurePosixPath(nom).name)
+        with ou_disparu(nom):
+            chemin = KDrive.from_env().download(kdrive_id, Path(tmp) / PurePosixPath(nom).name)
         return Response(importation.miniature(chemin), media_type="image/jpeg",
                         headers={"Cache-Control": "private, max-age=3600"})
 
@@ -436,7 +438,3 @@ def scan():
     return "Scan demandé : le worker vérifie l'inbox dans les 5 secondes."
 
 
-@app.get("/inbox")
-def inbox():
-    items = KDrive.from_env().list_dir(INBOX_ID)
-    return {"fichiers": sorted(i["name"] for i in items if i["type"] == "file")}

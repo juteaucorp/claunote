@@ -4,9 +4,9 @@
 {% block vivant %}remplacer{% endblock %}
 {% from "_icones.html" import icone %}
 {% from "_onglets.html" import onglets %}
-{% set ICONES = {'note': 'notes', 'revision': 'fiche', 'campagne': 'campagne', 'conversation': 'bulle'} %}
+{% set ICONES = {'note': 'notes', 'revision': 'fiche', 'campagne': 'campagne', 'conversation': 'bulle', 'carte': 'cartes', 'saisie': 'agenda'} %}
 {% block contenu %}
-{{ onglets('reglages', 'supprimes') }}
+{{ onglets('donnees', 'supprimes') }}
 <h1>Récemment supprimés</h1>
 <p class="doux">Ce que tu supprimes reste ici <strong>{{ garde }} jours</strong> : tu peux le remettre tel quel, avec tout ce qui allait avec (flashcards, versions, messages…).</p>
 {% if erreur %}<p class="alerte">{{ erreur }}</p>{% endif %}
@@ -30,7 +30,7 @@
 {% else %}
 <div class="carte vide"><span class="vide-icone">{{ icone('corbeille', 24) }}</span>
   <p><strong>Rien de supprimé ces {{ garde }} derniers jours</strong></p>
-  <p class="doux">Une note, une fiche, une campagne ou une conversation supprimée apparaîtra ici.</p></div>
+  <p class="doux">Une note, une fiche, une flashcard, une campagne, une conversation ou une échéance supprimée apparaîtra ici.</p></div>
 {% endif %}
 
 <style>

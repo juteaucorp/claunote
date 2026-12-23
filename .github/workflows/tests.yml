@@ -11,7 +11,7 @@ jobs:
     # Vraie base jetable : la séparation des données par compte (row-level security) y est testée
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg19   # la même que docker-compose.yml
         env: {POSTGRES_USER: claunote, POSTGRES_PASSWORD: test, POSTGRES_DB: claunote_test}
         ports: ["5432:5432"]
         options: >-
@@ -29,6 +29,13 @@ jobs:
             app/requirements-dev.txt
       # Mêmes bibliothèques système que l'image : WeasyPrint (PDF), poppler et Tesseract (lecture locale), Graphviz (schémas)
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 poppler-utils tesseract-ocr tesseract-ocr-fra catdoc graphviz fonts-dejavu-core
+      # pg_dump et pg_restore de la même version que la base (celui d'Ubuntu, plus ancien, la refuse). Le serveur 16
+      # sert d'ancienne base à tests/test_base_conversion_pg.py : absent, on veut le savoir plutôt que sauter le test
+      - run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y -v 19
+          sudo apt-get install -y --no-install-recommends postgresql-client-19 postgresql-16 postgresql-16-pgvector
+          echo /usr/lib/postgresql/19/bin >> "$GITHUB_PATH"
+          test -x /usr/lib/postgresql/16/bin/initdb
       - run: pip install -r requirements.txt -r requirements-dev.txt
         working-directory: app
       # Chromium pour les parcours dans un vrai navigateur (tests/test_navigateur.py)
@@ -52,7 +59,16 @@ jobs:
           cache-dependency-path: app/requirements-dev.txt
       - run: pip install pip-audit bandit -c requirements-dev.txt
         working-directory: app
-      - run: pip-audit -r requirements.txt --progress-spinner off
+      # CVE-2026-137940 (Pillow, 22/12/2026) : plantage dans ImageMath, sans version corrigée. Claunote et ses bibliothèques
+      # n'appellent jamais ImageMath (tests/test_dependances.py). À retirer dès qu'un Pillow corrigé sort.
+      - run: pip-audit -r requirements.txt --progress-spinner off --ignore-vuln CVE-2026-137940
+        working-directory: app
+      # Service lecture (autre Python, PyTorch figé dans son Dockerfile) : versions résolues sans rien installer, puis vérifiées
+      - run: |
+          pip install uv -c requirements-dev.txt
+          { cat ../lecture/requirements.txt; grep -oE 'torch(vision)?==[0-9.]+' ../lecture/Dockerfile; } > /tmp/lecture.in
+          uv pip compile -q --python-version 3.14 --python-platform linux /tmp/lecture.in -o /tmp/lecture.txt
+          pip-audit -r /tmp/lecture.txt --no-deps --disable-pip --progress-spinner off --ignore-vuln CVE-2026-137940
         working-directory: app
       - run: bandit -r claunote -q -ll -b bandit-base.json
         working-directory: app

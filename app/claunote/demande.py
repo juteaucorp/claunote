@@ -22,7 +22,8 @@ from claunote.agent import NIVEAUX
 MOTS_GENRES = {
     "fiche": r"fiches?|synthese|resumes?|recap\w*|memo",
     "quiz": r"quiz+|qcm|interroge\w*|questions?|teste\w*",
-    "cartes": r"flash ?cards?|cartes?|par coeur|memoris\w*|anki",
+    # « carte mère », « carte réseau », « carte graphique » : le sujet d'un cours, pas des flashcards
+    "cartes": r"flash ?cards?|cartes(?! (?:meres|graphiques))|carte(?! (?:mere|reseau|graphique))|par coeur|memoris\w*|anki",
     "examen": r"epreuves? blanches?|examens? blancs?|sujets? (?:type|d examen|blanc)|annales?|en conditions(?: reelles)?",
     "plan": r"plans?(?: de revisions?)?|planning|jour par jour|organise\w*",
     "oral": r"oral(?:e|es|aux)?(?: blancs?)?|oraux|jury|soutenance|a voix haute",
@@ -155,7 +156,7 @@ def _jour(jour: int, mois: int, annee: str | None, aujourdhui: dt.date) -> dt.da
     except ValueError:
         return None
     if not annee and d < aujourdhui:  # « le 5 janvier » dit en novembre : l'an prochain
-        d = d.replace(year=d.year + 1)
+        return _jour(jour, mois, str(aujourdhui.year + 1), aujourdhui)   # pas de 29 février : None
     return d
 
 
@@ -168,7 +169,8 @@ def trouver_niveaux(lu: _Lecture) -> tuple[list[str], bool]:
         motifs.setdefault(code, []).append(motif.replace(r"(?<![a-z0-9])", "").replace(r"(?![a-z0-9])", ""))
     for code, motif in NIVEAUX_MOTS.items():
         motifs.setdefault(code, []).append(motif)
-    return [n for n in NIVEAUX if n in motifs and lu.trouver("|".join(motifs[n]))], toutes
+    # « première guerre mondiale », « seconde guerre » : un sujet d'histoire, pas une année
+    return [n for n in NIVEAUX if n in motifs and lu.trouver(f"(?:{'|'.join(motifs[n])})(?! guerre)")], toutes
 
 
 def trouver_matieres(lu: _Lecture, noms: list[str]) -> list[str]:
@@ -226,7 +228,7 @@ def comprendre(texte: str, choix: list[dict], evaluations: list[dict] | None = N
     Renvoie de quoi afficher « voilà ce que j'ai compris » : genres, matieres [{"niveau", "matiere"}],
     sujet, date, fin, titre (campagne), incertain {"genres": bool, "matieres": bool}, candidates, pourquoi.
     """
-    aujourdhui = aujourdhui or dt.date.today()
+    aujourdhui = aujourdhui or revision.jour_paris()
     texte = re.sub(r"\s+", " ", texte or "").strip()
     lu = _Lecture(texte)
     noms = sorted({c["matiere"] for c in choix})
@@ -269,7 +271,7 @@ def comprendre(texte: str, choix: list[dict], evaluations: list[dict] | None = N
         for ev in evaluations or []:
             if pronote.trouver_matiere(ev.get("matiere") or "", noms) == trouvees[0]:
                 date, source_date = ev["le"].astimezone(pronote.PARIS).date(), "pronote"
-                pourquoi.append(f"Contrôle de {trouvees[0]} trouvé dans Pronote le {date:%d/%m}.")
+                pourquoi.append(f"Contrôle de {trouvees[0]} trouvé dans Scolarité le {date:%d/%m}.")
                 break
     if "plan" in genres and date is None:
         pourquoi.append("Un plan jour par jour a besoin de la date de l'évaluation.")

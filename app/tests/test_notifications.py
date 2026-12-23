@@ -140,6 +140,90 @@ def test_matin_du_controle(base):
     assert n["titre"] == "MATHEMATIQUES aujourd'hui à 14:00" and n["url"] == "/revision/3"
 
 
+def test_matin_d_un_controle_sans_heure(base):
+    """Annoncé dans le travail à faire, un contrôle est daté du jour seulement (minuit) : rappelé le matin aussi."""
+    sans_heure = {**evaluation(0, heure=0), "id": "devoir:x"}
+    base.evals = [sans_heure]
+    nt.planifier(LUNDI.replace(hour=13))
+    assert not any(c.startswith("jour:") for c in base.file)   # découvert l'après-midi : trop tard
+    nt.planifier(LUNDI.replace(hour=8))
+    assert base.file["jour:MATHEMATIQUES:2026-10-26T00:00"]["titre"] == "MATHEMATIQUES aujourd'hui"
+    # Aussi à l'emploi du temps : un seul rappel, avec l'heure (même une fois le contrôle passé)
+    base.file.clear()
+    base.evals = [sans_heure, evaluation(0, heure=9)]
+    nt.planifier(LUNDI.replace(hour=8))
+    nt.planifier(LUNDI.replace(hour=11))
+    assert [c for c in base.file if c.startswith("jour:")] == ["jour:MATHEMATIQUES:2026-10-26T09:00"]
+
+
+def test_rappel_en_panne_ne_bloque_pas_la_file(base, monkeypatch):
+    envois = []
+    monkeypatch.setattr(nt, "envoyer", lambda abo, charge: envois.append(charge["titre"]))
+    monkeypatch.setattr(nt, "rappel_du_jour", lambda jour: 1 / 0)
+    base.abos = [abonnement()]
+    base.notifier("edt:x", "Cours annulé")
+    nt.tour(LUNDI)
+    assert envois == ["Cours annulé"]
+
+
+def test_menage_d_un_invite_suit_son_reglage_pas_celui_de_l_admin(base, monkeypatch):
+    from claunote import archivage
+    monkeypatch.setattr(db, "comptes", lambda: [{"id": 1, "role": "admin", "actif": True},
+                                                {"id": 2, "role": "invite", "actif": True, "droits": ["reviser"]}])
+    monkeypatch.setattr(archivage, "propositions", lambda maintenant=None: [
+        {"type": "revision", "id": i, "genre": "fiche", "titre": "x", "raison": "r"} for i in range(5)])
+    menages = lambda: [c.split(":")[1] for c in base.file if c.startswith("archivage:")]
+    dimanche = dt.datetime(2026, 11, 22, 18, 30, tzinfo=PARIS)
+    base.etat["notifications"] = json.dumps({"rappel": False})
+    base.etat["notifications:2"] = json.dumps({"heure": "19:00"})
+    nt.planifier(dimanche)
+    assert menages() == []   # pas encore son heure à lui
+    nt.planifier(dimanche + dt.timedelta(hours=1))
+    assert menages() == ["2"]
+
+
+def test_adresse_push_sure(monkeypatch):
+    ip = {"web.push.apple.com": "17.188.143.34", "ollama": "172.18.0.4"}
+
+    def resoudre(hote, port, **k):
+        if hote not in ip and not hote[0].isdigit():
+            raise OSError("introuvable")
+        return [(2, 1, 6, "", (ip.get(hote, hote), port))]
+    monkeypatch.setattr(nt.socket, "getaddrinfo", resoudre)
+    assert nt.adresse_push_sure("https://web.push.apple.com/abc")
+    assert nt.adresse_push_sure("https://introuvable.example/abc")   # DNS en panne : revérifié à l'envoi
+    for mauvaise in ("http://web.push.apple.com/abc", "https://ollama:11434/api", "https://127.0.0.1/x", "https://[abc",
+                     "https://a:b@web.push.apple.com/", "ftp://x/", "", None, 3):
+        assert not nt.adresse_push_sure(mauvaise), mauvaise
+
+
+def test_push_n_envoie_rien_au_reseau_local(base, monkeypatch):
+    """Abonnement déjà en base (ou nom qui change d'adresse après coup) : rien n'est écrit sur la connexion."""
+    import socket
+    import threading
+    monkeypatch.setenv("NO_PROXY", "*")
+    monkeypatch.setenv("no_proxy", "*")
+    recu = []
+    with socket.create_server(("127.0.0.1", 0)) as serveur:
+        def ecouter():
+            c, _ = serveur.accept()
+            recu.append(c.recv(1000))
+        fil = threading.Thread(target=ecouter, daemon=True)
+        fil.start()
+        port = serveur.getsockname()[1]
+        erreur = nt.envoyer({**abonnement(), "endpoint": f"https://localhost:{port}/api"}, {"titre": "t"})
+        fil.join(5)
+        assert recu == [b""] and "réseau local refusée" in erreur
+        assert nt.envoyer({**abonnement(), "endpoint": f"http://127.0.0.1:{port}/api"}, {"titre": "t"})   # http : refusé
+
+
+def test_erreur_d_envoi_sans_le_texte_de_la_reponse(base, monkeypatch):
+    class Reponse:
+        status_code, reason, text, headers = 500, "Internal Server Error", "secret interne", {}
+    monkeypatch.setattr("requests.Session.request", lambda *a, **k: Reponse())
+    assert nt.envoyer(abonnement(), {"titre": "t"}) == "500 Internal Server Error"
+
+
 def test_envoi_chiffre_et_appareil_expire(base, monkeypatch):
     envois = []
 
@@ -147,11 +231,12 @@ def test_envoi_chiffre_et_appareil_expire(base, monkeypatch):
         def __init__(self, code):
             self.status_code, self.reason, self.text, self.headers = code, "", "", {}
 
-    def post(url, data=None, headers=None, timeout=None):
+    def post(session, methode, url, data=None, headers=None, timeout=None, allow_redirects=True, **k):
+        assert methode == "POST" and not allow_redirects   # une redirection mènerait ailleurs que l'adresse vérifiée
         envois.append((url, data, headers))
         return Reponse(410 if url.endswith("/expire") else 201)
 
-    monkeypatch.setattr("pywebpush.requests.post", post)
+    monkeypatch.setattr("requests.Session.request", post)
     base.abos = [abonnement(), {**abonnement(), "endpoint": "https://web.push.apple.com/expire"}]
     base.dues = 2
     base.notifier("revision:4", "Fiche prête", "VLAN", "/revision/4")

@@ -32,8 +32,10 @@
 """
 import contextvars
 import datetime as dt
+import functools
 import hashlib
 import html
+import io
 import json
 import os
 import re
@@ -146,7 +148,6 @@ SUJETS_DEFAUT = [   # sélection de départ (informatique), à changer sur la pa
      ["Windows Server", "Linux", "Debian", "Ubuntu", "Active Directory", "Proxmox", "VMware", "Hyper-V", "Docker",
       "Kubernetes", "Veeam", "sauvegarde", "Zabbix", "GLPI", "Ansible", "Azure", "Microsoft 365"]),
 ]
-# Sujets de départ d'avant (PR #52) : remplacés par ceux de l'option SISR s'ils n'ont pas été modifiés
 # Descriptions de départ qui parlaient du BTS SIO (PR #53) : rendues neutres si elles n'ont pas été modifiées
 DESCRIPTIONS_BTS = {
     "Réseaux": "Équipements et protocoles réseau (Cisco, Fortinet, pfSense, routage, VLAN, Wi-Fi, IPv6, VPN, "
@@ -155,6 +156,7 @@ DESCRIPTIONS_BTS = {
                                   "(Proxmox, VMware, Hyper-V), conteneurs, sauvegarde, supervision et cloud : ce qui "
                                   "sert à un admin système débutant (BTS SIO option SISR).",
 }
+# Sujets de départ d'avant (PR #52) : remplacés par ceux de l'option SISR s'ils n'ont pas été modifiés
 ANCIENS_DEFAUT = {
     "Réseaux et systèmes": "Administration Windows Server, Linux, Active Directory, réseau (Cisco, VLAN, Wi-Fi), "
                            "virtualisation et cloud : nouveautés utiles à un étudiant de BTS SIO.",
@@ -473,16 +475,24 @@ def appliquer_defaut() -> bool:
                 change = True
         s = next((y for y in db.sujets(comptes=False) if y["id"] == sujet_id), None)
         if s and x.get("recherche") and not s["recherche_id"]:
-            db.flux_ajouter(recherche_google(s), f"Google Actualités : {s['nom']}", "news.google.com", sujet_id=sujet_id)
+            ajouter_recherche(s)
         elif s and not x.get("recherche") and s["recherche_id"]:
             db.flux_supprimer(s["recherche_id"])
     voulus = {x["url"]: x for x in p["flux"]}
-    for f in db.flux_liste(comptes=False):
+    adresses = {**_adresses_changees("actualites_adresses"), **_adresses_changees(cle("actualites_adresses"))}
+    flux = db.flux_liste(comptes=False)
+    miennes = {f["url"] for f in flux}
+    for f in flux:
         if f["sujet_id"]:
             continue
         if f["url"] not in voulus:
-            db.flux_supprimer(f["id"])
-            continue
+            # La même source sous une autre adresse (flux réparé, podcast retrouvé) : elle suit, avec ses favoris
+            autre = next((u for u in voulus if u not in miennes and (adresses.get(f["url"]) == u or adresses.get(u) == f["url"])), None)
+            if autre is None:
+                db.flux_supprimer(f["id"])
+                continue
+            db.flux_maj(f["id"], url=autre, etag=None, modifie=None)
+            f = {**f, "url": autre}
         x = voulus.pop(f["url"])
         if bool(f["notifier"]) != x["notifier"]:
             db.flux_maj(f["id"], notifier=not f["notifier"])
@@ -490,6 +500,7 @@ def appliquer_defaut() -> bool:
             db.flux_maj(f["id"], categorie=x.get("categorie", ""))
     for x in voulus.values():   # nouveaux : leur premier relevé ne sonne pas (articles déjà en ligne)
         db.flux_ajouter(x["url"], x["titre"], x["site"], notifier=x["notifier"], categorie=x.get("categorie", ""))
+    synchroniser_recherches(db.sujets(comptes=False))   # mots-clés changés : sans relevé à lui, personne d'autre ne le fait
     if change:
         db.articles_retrier()
     db.etat_ecrire(cle("actualites_defaut_vu"), p["version"])
@@ -552,18 +563,25 @@ def initialiser():
 
 # --- Texte et liens -------------------------------------------------------------
 
+TEXTE_BRUT_MAX = 20_000   # on n'en garde que quelques lignes
+
+
 def texte_simple(brut: str | None, longueur: int = 400) -> str:
     """HTML d'un flux → texte court (balises retirées, entités décodées)."""
-    t = re.sub(r"<(script|style)\b.*?</\1>", " ", brut or "", flags=re.S | re.I)
+    # Balise jamais refermée : coupée jusqu'au bout, et texte borné (sinon la recherche repart de chaque « < » : très lent)
+    t = re.sub(r"<(script|style)\b.*?(?:</\1>|\Z)", " ", brut or "", flags=re.S | re.I)[:TEXTE_BRUT_MAX]
     t = html.unescape(re.sub(r"<[^>]+>", " ", t))
     t = re.sub(r"\s+", " ", t).strip()
     return t if len(t) <= longueur else t[:longueur].rsplit(" ", 1)[0] + "…"
 
 
 def lien_sur(url: str | None) -> str:
-    """Seulement http(s) : jamais un « javascript: » venu d'un flux."""
+    """Seulement http(s) : jamais un « javascript: » venu d'un flux, ni une adresse mal formée (« http://[… »)."""
     url = (url or "").strip()
-    return url if urlsplit(url).scheme in ("http", "https") else ""
+    try:
+        return url if urlsplit(url).scheme in ("http", "https") else ""
+    except ValueError:
+        return ""
 
 
 def cle_article(lien: str, titre: str, flux_id: int) -> str:
@@ -600,6 +618,9 @@ def recherche_google(sujet: dict) -> str:
 
 # --- Relevé des flux --------------------------------------------------------------
 
+FLUX_MAX = 20 * 1024 * 1024   # octets d'un flux au plus (un podcast de plusieurs années pèse quelques Mo)
+
+
 class FluxIllisible(Exception):
     pass
 
@@ -621,7 +642,25 @@ def _client() -> httpx.Client:
                         "application/rss+xml, application/atom+xml, application/xml, text/xml, text/html;q=0.8, */*;q=0.5"})
 
 
-def _injoignable(e: httpx.HTTPError) -> str:
+def _telecharger(c: httpx.Client, url: str, headers: dict | None = None) -> httpx.Response:
+    """GET dont la réponse est bornée : un flux sans fin ne remplit pas la mémoire du site ou du worker."""
+    with c.stream("GET", url, headers=headers) as r:
+        donnees = bytearray()
+        for morceau in r.iter_bytes():
+            donnees += morceau
+            if len(donnees) > FLUX_MAX:
+                raise FluxIllisible(f"réponse trop lourde (plus de {FLUX_MAX // 1024 ** 2} Mo)")
+        r._content = bytes(donnees)
+    return r
+
+
+# Adresse que httpx, urlsplit ou la recherche du nom de domaine refusent (« http://a..b », « http://[x », port « abc »)
+ADRESSE_INVALIDE = (httpx.InvalidURL, ValueError)
+
+
+def _injoignable(e: Exception) -> str:
+    if isinstance(e, ADRESSE_INVALIDE):
+        return "adresse invalide"
     return str(e) if isinstance(e, AdresseLocale) else f"site injoignable ({e.__class__.__name__})"
 
 
@@ -636,7 +675,7 @@ def _date(entree) -> dt.datetime:
         return maintenant
 
 
-IMG = re.compile(r"<img\b[^>]*?\bsrc=[\"']([^\"']+)", re.I)
+IMG = re.compile(r"<img\b[^<>]*?\bsrc=[\"']([^\"']+)", re.I)
 
 
 def image_article(e, lien: str = "") -> str:
@@ -652,7 +691,10 @@ def image_article(e, lien: str = "") -> str:
     for brut in [e.get("summary") or ""] + [c.get("value", "") for c in (e.get("content") or [])]:
         candidats += IMG.findall(brut)
     for c in candidats:
-        url = lien_sur(urljoin(lien, html.unescape(c or "").strip())) if c else ""
+        try:
+            url = lien_sur(urljoin(lien, html.unescape(c or "").strip())) if c else ""
+        except ValueError:   # adresse mal formée : l'image suivante, s'il y en a une
+            continue
         # pas les pixels espions ni les émojis : un nom de fichier qui ressemble à une vraie image
         if url and len(url) <= 1000 and not re.search(r"(pixel|tracking|feedburner|emoji|gravatar|1x1)", url, re.I):
             return url
@@ -687,7 +729,8 @@ def media_article(e, lien: str = "") -> dict:
 
 def lire_flux(contenu: bytes, flux_id: int = 0) -> tuple[dict, list[dict]]:
     """Contenu d'un flux → (infos du flux, articles prêts pour la base)."""
-    f = feedparser.parse(contenu)
+    # Jamais les octets seuls : feedparser les prendrait d'abord pour un nom de fichier du serveur et l'ouvrirait
+    f = feedparser.parse(io.BytesIO(contenu))
     if not f.entries and (f.bozo or not f.feed.get("title")):
         raise FluxIllisible("ce n'est pas un flux RSS ou Atom")
     items, vus = [], set()
@@ -709,7 +752,7 @@ def lire_flux(contenu: bytes, flux_id: int = 0) -> tuple[dict, list[dict]]:
     return infos, items
 
 
-ALTERNATE = re.compile(r"<link\b[^>]*>", re.I)
+ALTERNATE = re.compile(r"<link\b[^<>]*>", re.I)
 
 
 YOUTUBE_FLUX = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
@@ -799,13 +842,13 @@ def decouvrir(url: str, client: httpx.Client | None = None) -> tuple[str, dict, 
             url = resoudre(url, c)
         except httpx.HTTPStatusError as e:
             raise FluxIllisible(f"le site répond {e.response.status_code}") from e
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, *ADRESSE_INVALIDE) as e:
             raise FluxIllisible(_injoignable(e)) from e
         if not re.match(r"https?://", url, re.I):
             url = "https://" + url
         if not lien_sur(url):
             raise FluxIllisible("adresse invalide")
-        r = c.get(url, headers=YOUTUBE_COOKIES if _est_youtube(url) else None)
+        r = _telecharger(c, url, YOUTUBE_COOKIES if _est_youtube(url) else None)
         r.raise_for_status()
         try:
             infos, items = lire_flux(r.content)
@@ -817,19 +860,19 @@ def decouvrir(url: str, client: httpx.Client | None = None) -> tuple[str, dict, 
                 href = re.search(r"href=[\"']([^\"']+)", balise, re.I)
                 if href:
                     lien = urljoin(str(r.url), html.unescape(href.group(1)))
-                    r2 = c.get(lien)
+                    r2 = _telecharger(c, lien)
                     r2.raise_for_status()
                     infos, items = lire_flux(r2.content)
                     return str(r2.url), infos, items
         if _est_youtube(str(r.url)) and (chaine := _chaine_youtube(r.text)):   # page d'une vidéo : sa chaîne
-            r2 = c.get(YOUTUBE_FLUX.format(chaine))
+            r2 = _telecharger(c, YOUTUBE_FLUX.format(chaine))
             r2.raise_for_status()
             infos, items = lire_flux(r2.content)
             return str(r2.url), infos, items
         raise FluxIllisible("aucun flux RSS trouvé sur cette page : colle l'adresse du flux lui-même")
     except httpx.HTTPStatusError as e:
         raise FluxIllisible(f"le site répond {e.response.status_code}") from e
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, *ADRESSE_INVALIDE) as e:
         raise FluxIllisible(_injoignable(e)) from e
     finally:
         if client is None:
@@ -850,13 +893,13 @@ def relever_un(flux: dict, sujets: list[dict], client: httpx.Client) -> int:
             flux = {**flux, "url": adresse}
             if not _changer_adresse(flux["id"], adresse):
                 raise FluxIllisible("ce flux est déjà dans ta liste")
-        r = client.get(flux["url"], headers=entetes)
+        r = _telecharger(client, flux["url"], entetes)
         if r.status_code == 304:
             db.flux_maj(flux["id"], releve_le=maintenant, erreur=None, echecs=0)
             return 0
         r.raise_for_status()
         infos, items = lire_flux(r.content, flux["id"])
-    except (httpx.HTTPError, FluxIllisible) as e:
+    except (httpx.HTTPError, FluxIllisible, *ADRESSE_INVALIDE) as e:
         message = (f"le site répond {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError)
                    else str(e) if isinstance(e, FluxIllisible) else _injoignable(e))
         reparation = _reparer(flux, e, client)
@@ -880,10 +923,28 @@ def relever_un(flux: dict, sujets: list[dict], client: httpx.Client) -> int:
 
 def _changer_adresse(flux_id: int, adresse: str) -> bool:
     """Nouvelle adresse d'un flux (retrouvée ou réparée) ; faux si tu suis déjà cette adresse dans un autre flux."""
-    if any(f["url"] == adresse and f["id"] != flux_id for f in db.flux_liste(comptes=False)):
+    flux = db.flux_liste(comptes=False)
+    if any(f["url"] == adresse and f["id"] != flux_id for f in flux):
         return False
     db.flux_maj(flux_id, url=adresse, etag=None, modifie=None)
+    if ancienne := next((f["url"] for f in flux if f["id"] == flux_id), None):
+        with _adresses_verrou:   # plusieurs flux relevés en même temps
+            connues = _adresses_changees(cle("actualites_adresses"))
+            db.etat_ecrire(cle("actualites_adresses"), json.dumps(
+                {**{k: adresse if v == ancienne else v for k, v in connues.items()}, ancienne: adresse}))
     return True
+
+
+_adresses_verrou = threading.Lock()
+
+
+def _adresses_changees(cle_etat: str) -> dict[str, str]:
+    """{ancienne adresse: nouvelle} des flux réparés ou retrouvés : le fil par défaut reconnaît la même source."""
+    try:
+        d = json.loads(db.etat_valeur(cle_etat) or "{}")
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) else {}
 
 
 def _reparer(flux: dict, erreur: Exception, client: httpx.Client):
@@ -907,13 +968,35 @@ def _reparer(flux: dict, erreur: Exception, client: httpx.Client):
     return httpx.Response(200, request=httpx.Request("GET", adresse)), infos, items
 
 
+def _recherche_a_part(sujet: dict) -> str:
+    """La même recherche, avec le nom du sujet après « # » (jamais envoyé à Google) : une adresse à lui dans la base,
+    qui n'accepte pas deux flux à la même adresse."""
+    return f"{recherche_google(sujet)}#{quote_plus(sujet['nom'])}"
+
+
+def ajouter_recherche(sujet: dict):
+    """Case « Google Actualités » d'un sujet : son flux de recherche (adresse simplifiée au relevé si elle est libre)."""
+    db.flux_ajouter(_recherche_a_part(sujet), f"Google Actualités : {sujet['nom']}", "news.google.com", sujet_id=sujet["id"])
+
+
 def synchroniser_recherches(sujets: list[dict]):
-    """Un flux Google Actualités par sujet qui le demande (mots-clés changés = nouvelle adresse)."""
-    par_sujet = {f["sujet_id"]: f for f in db.flux_liste(comptes=False) if f["sujet_id"]}
-    for s in sujets:
-        f = par_sujet.get(s["id"])
-        if f and f["url"] != recherche_google(s):
-            db.flux_maj(f["id"], url=recherche_google(s), etag=None, modifie=None)
+    """Un flux Google Actualités par sujet qui le demande (mots-clés changés = nouvelle adresse). Deux sujets aux
+    mêmes mots-clés : le premier par ordre alphabétique garde l'adresse simple, les autres l'ont à part ; toujours le
+    même choix, pour que les comptes qui suivent le fil de l'admin aient les mêmes adresses que lui."""
+    flux = db.flux_liste(comptes=False)
+    par_sujet = {f["sujet_id"]: f for f in flux if f["sujet_id"]}
+    adresses, vues = {f["id"]: f["url"] for f in flux}, {f["url"] for f in flux if not f["sujet_id"]}
+    voulues = {}
+    for s in sorted(sujets, key=lambda s: s["nom"]):
+        if f := par_sujet.get(s["id"]):
+            url = recherche_google(s) if recherche_google(s) not in vues else _recherche_a_part(s)
+            vues.add(url)
+            voulues[f["id"]] = url
+    for _ in range(2):   # une adresse encore prise par un autre sujet se libère au premier passage
+        for flux_id, url in voulues.items():
+            if adresses[flux_id] != url and url not in adresses.values():
+                db.flux_maj(flux_id, url=url, etag=None, modifie=None)
+                adresses[flux_id] = url
 
 
 def relever() -> int:
@@ -923,7 +1006,8 @@ def relever() -> int:
     if not flux:
         return 0
     with _client() as client, ThreadPoolExecutor(4, thread_name_prefix="rss") as ex:
-        n = sum(ex.map(lambda f: relever_un(f, sujets, client), flux))
+        # Chaque fil garde le compte en cours : sinon il verrait (et comparerait) les flux de tous les comptes
+        n = sum(ex.map(lambda f, ctx=contextvars.copy_context(): ctx.copy().run(relever_un, f, sujets, client), flux))
     db.articles_nettoyer()
     if n:
         log(f"{n} nouvel(s) article(s) sur {len(flux)} flux")
@@ -1235,6 +1319,26 @@ def _ligne(texte, longueur: int) -> str:
 
 
 POINT_AFFICHE = 36 * 3600   # au-delà, « L'essentiel » n'est plus montré (ni copié)
+GARDE_MAX = 48 * 3600       # un point pas encore lu reste dans le suivant, au plus 48 h après son arrivée
+
+
+def garder_non_lus(ancien: dict, nouveaux: list[dict], maintenant: float) -> list[dict]:
+    """Points de l'essentiel d'avant pas encore lus (aucun de leurs articles ouvert) et absents du nouveau : ils
+    restent, signalés « Pas encore lu », même au-delà de 5 points. Ils partent dès la lecture (page) ou 48 h après
+    leur arrivée, quoi qu'il arrive."""
+    pris = {i for x in nouveaux for i in x.get("ids") or []}
+    debut = float(ancien.get("le") or 0)
+    vieux = [x for x in ancien.get("points") or []
+             if maintenant - float(x.get("ajoute_le") or debut) < GARDE_MAX and not set(x.get("ids") or []) & pris]
+    if not vieux:
+        return []
+    lus = {a["id"]: a["lu"] for a in db.articles_par_ids(sorted({i for x in vieux for i in x["ids"]}))}
+    return [{**x, "ajoute_le": float(x.get("ajoute_le") or debut), "garde": True, "suite": False}
+            for x in vieux if any(i in lus for i in x["ids"]) and not any(lus.get(i) for i in x["ids"])]
+
+
+def _dater(points: list[dict], maintenant: float) -> list[dict]:
+    return [{**x, "ajoute_le": maintenant} if not x.get("garde") else x for x in points]
 
 
 def essentiel_permis() -> bool:
@@ -1278,6 +1382,8 @@ def copier_point_admin(maintenant: float | None = None) -> bool | None:
               if (ids := [miens[cles[i]] for i in x["ids"] if cles.get(i) in miens])]
     if not points:
         return None
+    points = _dater(points, float(p["le"]))
+    points += garder_non_lus(point() or {}, points, maintenant)
     db.etat_ecrire(cle("actualites_point"), json.dumps(
         {"points": points, "le": p["le"], "ids": sorted({i for x in points for i in x["ids"]}),
          "en_bref": p.get("en_bref") or "", "a_retenir": p.get("a_retenir") if cours_permis() else None,
@@ -1314,7 +1420,7 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
     if not nouveaux:
         return False
     alerte_neuve = any(a["alerte"] for a in candidats if a["id"] in nouveaux)
-    age = maintenant - float(ancien.get("le") or 0)
+    age = maintenant - max(float(ancien.get("le") or 0), float(ancien.get("essai_le") or 0))
     if not alerte_neuve and age < POINT_TOUTES and not (age > MATIN_FRAIS and quotidien_proche(maintenant)):
         return False
     if not claude_ok():
@@ -1339,8 +1445,9 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
                                     timeout=300, lire=lambda t: lire_point(t, set(groupes), groupes, alertes, nb_sources))
     except agent.ErreurAgent as e:
         log(f"point du jour impossible ({e}) : l'ancien reste affiché")
-        # pas de nouvel essai à chaque tour : on attend la prochaine fenêtre de 3 h
-        db.etat_ecrire(cle("actualites_point"), json.dumps({**ancien, "le": maintenant}, ensure_ascii=False))
+        # pas de nouvel essai à chaque tour : on attend la prochaine fenêtre de 3 h. L'ancien garde son heure à lui :
+        # il ne passe pas pour « L'essentiel » du jour
+        db.etat_ecrire(cle("actualites_point"), json.dumps({**ancien, "essai_le": maintenant}, ensure_ascii=False))
         return False
     if sans_cours:
         lu["a_retenir"] = None
@@ -1352,8 +1459,13 @@ def _faire_point(claude_ok, maintenant: float | None = None) -> bool:
     if escalade:   # avant d'écrire le point : le « ! » et la notification arrivent ensemble
         db.articles_alerter(escalade)
         log(f"alerte : histoire urgente reprise par {SOURCES_URGENT}+ sites ({len(escalade)} articles)")
+    lu["points"] = _dater(lu["points"], maintenant)
+    gardes = garder_non_lus(ancien, lu["points"], maintenant)
+    lu["points"] += gardes
     db.etat_ecrire(cle("actualites_point"), json.dumps({**lu, "le": maintenant, "ids": ids, "modele": modele},
                                                   ensure_ascii=False))
+    if gardes:
+        log(f"« L'essentiel » : {len(gardes)} point(s) pas encore lu(s) gardé(s)")
     log(f"point du jour refait ({len(lu['points'])} points, {modele})")
     return True
 
@@ -1398,6 +1510,7 @@ ETIQUETTE_PROCHE = 88   # rapidfuzz token_sort_ratio, sur 100 : mêmes mots, ord
 TITRE_PROCHE = 92
 
 
+@functools.lru_cache(maxsize=4096)   # un fil compare et recompare les mêmes titres à chaque affichage
 def _titre_comparable(titre) -> str:
     return re.sub(r"[^a-z0-9]+", " ", _sans_accents(str(titre or ""))).strip()
 
@@ -1486,6 +1599,7 @@ def _cours_silencieux(cle: tuple, notion: str):
 # --- Vignettes : l'image de l'article, passée par le site ---------------------------------
 
 VIGNETTE_MAX = 4 * 1024 * 1024   # octets téléchargés au plus
+VIGNETTE_ECHEC = 3600            # secondes avant de retenter une image qui n'est pas venue
 VIGNETTE_COTE = 480              # pixels (côté le plus long) de la vignette gardée
 # Dans le cache partagé du site et du worker (volume « cache ») : gardées d'une mise à jour à l'autre, et préparées
 # par le worker dès le relevé (la page ne les télécharge plus elle-même). Sans CACHE_DIR (tests) : dossier temporaire.
@@ -1516,7 +1630,6 @@ def elaguer_vignettes(maximum: int = VIGNETTES_MAX, dossier: Path | None = None)
 
 def _hote_public(url: str) -> bool:
     """Jamais une adresse du réseau local (la VM, le routeur…) : seulement des sites sur Internet."""
-    import ipaddress
     import socket
     hote = urlsplit(url).hostname
     if not hote:
@@ -1525,7 +1638,7 @@ def _hote_public(url: str) -> bool:
         adresses = {i[4][0] for i in socket.getaddrinfo(hote, None)}
     except OSError:
         return False
-    return bool(adresses) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in adresses)
+    return bool(adresses) and all(reseau.adresse_publique(a) for a in adresses)
 
 
 def telecharger_image(url: str, client: httpx.Client | None = None, verifier_hote=_hote_public) -> bytes | None:
@@ -1566,7 +1679,7 @@ def telecharger_image(url: str, client: httpx.Client | None = None, verifier_hot
             sortie = BytesIO()
             im.save(sortie, "JPEG", quality=78, optimize=True)
             return sortie.getvalue()
-    except (httpx.HTTPError, OSError, ValueError, Image.DecompressionBombError):
+    except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, Image.DecompressionBombError):
         return None
     finally:
         if client is None:
@@ -1578,10 +1691,13 @@ def _fichier_vignette(url: str) -> Path:
 
 
 def vignette(url: str) -> bytes | None:
-    """Vignette en cache (fichier vide = image refusée, pas retéléchargée)."""
+    """Vignette en cache (fichier vide = image refusée ou site coupé, réessayée au bout d'une heure)."""
     fichier = _fichier_vignette(url)
     if fichier.exists():
-        return fichier.read_bytes() or None
+        if image := fichier.read_bytes():
+            return image
+        if time.time() - fichier.stat().st_mtime < VIGNETTE_ECHEC:
+            return None
     image = telecharger_image(url)
     try:
         VIGNETTES.mkdir(parents=True, exist_ok=True)
@@ -1621,6 +1737,7 @@ def noter_lecture(maintenant: dt.datetime | None = None):
 
 
 VISITE_PAUSE = 20 * 60   # secondes sans venir : la visite suivante est une nouvelle visite
+VISITE_NOTEE = 30        # la même visite n'est pas réécrite en base à chaque page ouverte (à 30 s près sur 20 min)
 
 
 def visite(noter: bool = True, maintenant: float | None = None) -> dt.datetime | None:
@@ -1636,6 +1753,8 @@ def visite(noter: bool = True, maintenant: float | None = None) -> dt.datetime |
     if noter:
         if derniere and maintenant - derniere > VISITE_PAUSE:
             precedente = derniere
+        if 0 <= maintenant - derniere < VISITE_NOTEE:
+            return dt.datetime.fromtimestamp(float(precedente), dt.timezone.utc) if precedente else None
         try:
             db.etat_ecrire(cle("actualites_visite"), json.dumps({"derniere": maintenant, "precedente": precedente}))
         except Exception as e:   # « Voir en tant que » (base en lecture seule), panne : la page s'affiche quand même
@@ -1695,8 +1814,9 @@ def quotidien(maintenant: dt.datetime | None = None) -> bool:
     p = point() or {}
     frais = p.get("points") and m.timestamp() - float(p.get("le") or 0) < 20 * 3600
     if frais:
-        titre = f"📰 L'essentiel : {len(p['points'])} info{'s' if len(p['points']) > 1 else ''} du jour"
-        corps = p.get("en_bref") or " · ".join(x["texte"] for x in p["points"][:2])
+        neufs = [x for x in p["points"] if not x.get("garde")] or p["points"]   # les points gardés datent d'hier
+        titre = f"📰 L'essentiel : {len(neufs)} info{'s' if len(neufs) > 1 else ''} du jour"
+        corps = p.get("en_bref") or " · ".join(x["texte"] for x in neufs[:2])
     else:
         n = db.nb_actualites_nouvelles()
         if not n:
@@ -1860,7 +1980,7 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
                 continue
             vus.update(cles)
             if deja is None:
-                deja = list(db.notifications_recentes("actu-alerte:", HISTOIRE_HEURES, compte_id=destinataire()))
+                deja = list(db.notifications_par_prefixe("actu-alerte:", HISTOIRE_HEURES, compte_id=destinataire()))
             titre = f"🚨 {a.get('titre_ia') or a['titre']}"[:120]
             corps = f"{resume} ({a['source']})"[:300]
             note = {"cle": _cle_notif(cles[0]), "base": cles[0], "titre": titre, "corps": corps, "statut": "ignore", "cree_le": maintenant}
@@ -1956,8 +2076,12 @@ def miroir() -> int:
     """Recopie les articles triés de l'admin dans le fil du compte (voir db.articles_miroir)."""
     depuis = db.etat_valeur(cle("actualites_miroir_le"))
     maintenant = dt.datetime.now(dt.timezone.utc)
+    # Articles que l'admin n'a pas encore triés (Claude en pause) : ils passeront plus tard et doivent sonner ici aussi,
+    # même arrivés bien avant ce passage
+    attente = db.miroir_attente_depuis()
     n = db.articles_miroir(db.compte_actuel(), dt.datetime.fromisoformat(depuis) if depuis else None)
-    db.etat_ecrire(cle("actualites_miroir_le"), (maintenant - dt.timedelta(minutes=5)).isoformat())
+    repere = maintenant - dt.timedelta(minutes=5)
+    db.etat_ecrire(cle("actualites_miroir_le"), (min(repere, attente) if attente else repere).isoformat())
     db.articles_nettoyer()
     return n
 

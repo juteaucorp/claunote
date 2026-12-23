@@ -139,7 +139,7 @@ def test_page_failles_et_ligne_sur_les_cartes(client, monkeypatch):  # noqa: F81
                     "Ton parc · Palo Alto", "À corriger avant le</span> 1 janv. 2027", 'href="/actualites/3/lire"',
                     "cve.org/CVERecord?id=CVE-2024-3400"):
         assert attendu in r.text, attendu
-    assert "Attaquées<span class=\"nb\">1</span>" in r.text
+    assert "Attaquées <span class=\"nb\">1</span>" in r.text
     # Enregistrer le parc
     r = client.post("/actualites/parc", data={"produits": "Fortinet, Proxmox"}, follow_redirects=False)
     assert r.status_code == 303 and cve.parc() == ["Fortinet", "Proxmox"]

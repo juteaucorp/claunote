@@ -105,11 +105,12 @@ def test_flashcards_enregistrees(worker, monkeypatch):
     monkeypatch.setattr(db, "pieces_jointes", lambda r=None, c=None, contenu=False: [{"nom": "edt.png", "contenu": b"x"}])
     monkeypatch.setattr(db, "Condenses", dict)
     monkeypatch.setattr(db, "documents", lambda ids: [{"id": 3, "titre": "TP VLAN", "nom": "x.pdf"}])
-    monkeypatch.setattr(db, "creer_cartes", lambda rev_id, k: vu.update(cartes=(rev_id, k)))
+    monkeypatch.setattr(db, "creer_cartes", lambda rev_id, k, reperes=None: vu.update(cartes=(rev_id, k)) or reperes)
+    monkeypatch.setattr(db, "recopier_cartes", lambda rev_id: None)
     monkeypatch.setattr(db, "maj_revision", lambda rev_id, statut, **k: vu.update(statut=statut))
     monkeypatch.setattr(db, "maj_pdf_revision", lambda rev_id, kdrive_id: vu.update(kdrive=kdrive_id))
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN", "statut": "pret",
-                                                   "cree_le": dt.datetime(2026, 10, 23, 18),
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN",
+                                                   "statut": vu.get("statut", "en_attente"), "cree_le": dt.datetime(2026, 10, 23, 18),
                                                    "contenu": json.dumps(cartes), "reperes": {"D1": 3},
                                                    "matiere": "Réseaux", "niveau": "BTS1", "campagne_titre": None})
     monkeypatch.setattr(notifications, "revision_prete", lambda rev: vu.update(notif=rev["id"]))
@@ -769,12 +770,14 @@ def test_illisible_sans_claude_attend_claude(worker, monkeypatch):
 def test_arreter_puis_reprendre_aussitot_ne_bloque_pas(worker, monkeypatch):
     etat = {"analyses_arreter": "oui"}
     monkeypatch.setattr(worker.db, "etat_consommer", lambda k: etat.pop(k, None) is not None)
-    monkeypatch.setattr(worker.db, "etat_valeur", lambda k: etat.get(k))
+    monkeypatch.setattr(worker.db, "demandes_analyses", lambda: dict(etat))
     monkeypatch.setattr(worker.ARRET, "wait", lambda s: worker.ARRET.set())
     worker.ARRET.clear()
+    worker.agent.interrompre()
     worker.surveiller()
     worker.ARRET.clear()
     assert not worker.STOP.is_set() and not worker.PAUSE.is_set()
+    assert not worker.agent._taches_arretees   # les analyses peuvent de nouveau appeler Claude
     etat.update(analyses_arreter="oui", analyses_pause="oui")
     tues = []
     monkeypatch.setattr(worker.agent, "interrompre", lambda: tues.append(1) or 2)
@@ -784,6 +787,56 @@ def test_arreter_puis_reprendre_aussitot_ne_bloque_pas(worker, monkeypatch):
     assert worker.STOP.is_set() and worker.PAUSE.is_set() and tues == [1]
     worker.STOP.clear()
     worker.PAUSE.clear()
+
+
+def test_etat_publie_seulement_s_il_change(worker, monkeypatch):
+    import json
+    ecrits = []
+    monkeypatch.setattr(worker.db, "etat_ecrire", lambda c, v: ecrits.append(json.loads(v)))
+    monkeypatch.setattr(worker, "_publie", {"le": float("-inf"), "etat": None})
+    monkeypatch.setattr(worker, "ETAT", {**worker.ETAT, "activite": None})
+    for _ in range(20):   # une vingtaine d'étapes qui n'ont rien à faire
+        worker.activite(None)
+    assert len(ecrits) == 1
+    worker.activite("lit cours.pdf")
+    worker.activite(None)
+    assert [e["activite"] for e in ecrits] == [None, "lit cours.pdf", None]   # chaque changement, tout de suite
+    worker.CLAUDE.echec("panne", "529")
+    worker.activite(None)
+    assert ecrits[-1]["claude"]["etat"] == "panne"
+    worker.publier()   # le battement écrit toujours : le site voit que le worker vit
+    assert len(ecrits) == 5
+    worker._publie["le"] -= worker.PUBLIER_APRES + 1
+    worker.activite(None)
+    assert len(ecrits) == 6
+    worker.CLAUDE.ok()
+
+
+def test_etat_publie_par_deux_fils_reste_le_dernier(worker, monkeypatch):
+    """Le fil de fond est lent à écrire « lit A » ; pendant ce temps, l'activité change et le fil prioritaire publie :
+    l'état ancien ne doit pas être écrit après le nouveau (le site montrerait un travail fini)."""
+    import json
+    import threading
+    base, entre, suite = {}, threading.Event(), threading.Event()
+
+    def ecrire(cle, v):
+        if json.loads(v)["activite"] == "lit A":
+            entre.set()
+            suite.wait(1)
+        base[cle] = json.loads(v)
+    monkeypatch.setattr(worker.db, "etat_ecrire", ecrire)
+    monkeypatch.setattr(worker, "_publie", {"le": float("-inf"), "etat": None})
+    monkeypatch.setattr(worker, "ETAT", {**worker.ETAT, "activite": None})
+    lent = threading.Thread(target=worker.activite, args=("lit A",))
+    lent.start()
+    assert entre.wait(5)
+    vite = threading.Thread(target=worker.activite, args=(None,))
+    vite.start()
+    vite.join(.3)
+    suite.set()
+    lent.join(5)
+    vite.join(5)
+    assert base["service"]["activite"] is None
 
 
 def test_lot_mixte_claude_et_local(worker, monkeypatch):
@@ -962,10 +1015,10 @@ def test_modification_de_revision(worker, monkeypatch):
     monkeypatch.setattr(db, "pieces_jointes", lambda r=None, c=None, contenu=False: [])
     monkeypatch.setattr(db, "Condenses", dict)
     monkeypatch.setattr(db, "documents", lambda ids: [])
-    monkeypatch.setattr(db, "finir_retouche", lambda i, contenu=None, web=None, erreur=None: vu.update(
-        fin=(i, contenu, erreur)))
+    monkeypatch.setattr(db, "finir_retouche", lambda i, contenu=None, web=None, erreur=None, demande=None: vu.update(
+        fin=(i, contenu, erreur)) or demande == "plus court")
     monkeypatch.setattr(worker, "copier_pdf", lambda kd, rev: vu.update(pdf=True))
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i})
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "statut": "en_attente"})
     rev = {"id": 4, "genre": "fiche", "sujet": "Suites", "doc_ids": [3], "date_eval": None, "contenu": "# Fiche",
            "retouche": "plus court"}
     worker.traiter_revision(None, rev)
@@ -985,7 +1038,7 @@ def _revision_simple(worker, monkeypatch, vu):
     monkeypatch.setattr(db, "documents", lambda ids: [{"id": 3, "titre": "TP VLAN", "nom": "x.pdf"}])
     monkeypatch.setattr(db, "maj_revision", lambda rev_id, statut, **k: vu.update(statut=statut, **k))
     monkeypatch.setattr(worker, "copier_pdf", lambda kd, rev: None)
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i})
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "statut": "en_attente"})
     monkeypatch.setattr(worker.notifications, "revision_prete", lambda rev: None)
     monkeypatch.setattr(worker.coherence, "preparer", lambda rev: ("\n\nREPERES", [{"id": 1}]))
 
@@ -1030,7 +1083,7 @@ def test_recentrage_rate_garde_la_premiere_version(worker, monkeypatch):
 
 
 def test_les_fiches_attendent_opus(worker, monkeypatch):
-    """Opus 5.5 en limite : les créations restent en attente (pas de Sonnet), sans mettre Claude en pause."""
+    """Opus 5.6 en limite : les créations restent en attente (pas de Sonnet), sans mettre Claude en pause."""
     from claunote import modeles
     modeles._indisponibles.clear()
     monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)
@@ -1156,7 +1209,7 @@ def test_titre_raccourci_remplace_par_celui_du_support(worker, monkeypatch):
     monkeypatch.setattr(db, "maj_revision", lambda *a, **k: None)
     monkeypatch.setattr(db, "renommer_revision", lambda i, s: vu.update(titre=s))
     monkeypatch.setattr(worker, "copier_pdf", lambda kd, rev: None)
-    monkeypatch.setattr(db, "revision", lambda i: {"id": i})
+    monkeypatch.setattr(db, "revision", lambda i: {"id": i, "statut": "en_attente"})
     monkeypatch.setattr(notifications, "revision_prete", lambda rev: None)
     rev = {"id": 4, "genre": "fiche", "sujet": "Mathématiques : existe parce que la numération…", "doc_ids": [3],
            "date_eval": None, "matiere": "Mathématiques"}
@@ -1229,9 +1282,9 @@ def test_referentiels_en_attente(worker, monkeypatch):
 
 
 def test_synchro_pronote_en_cascade(monkeypatch):
-    """Une connexion à Pronote par passage, 2 min au moins entre deux, la demande du site passe devant."""
+    """Une connexion à Pronote par passage, 2 min au moins entre deux, les documents demandés par le site d'abord."""
     from claunote import db, pronote, worker
-    vus, demandes = [], {"pronote_demande:3"}
+    vus, demandes = [], {"pronote_documents:3"}
     horloge = [1000.0]
     monkeypatch.setattr(worker.time, "monotonic", lambda: horloge[0])
     monkeypatch.setattr(worker, "_CASCADE", {"derniere": float("-inf")})
@@ -1239,6 +1292,9 @@ def test_synchro_pronote_en_cascade(monkeypatch):
     monkeypatch.setattr(worker, "_SYNCHRO_FAITE", {})
     monkeypatch.setattr(pronote, "comptes_relies", lambda: [1, 3, 4, 5])
     monkeypatch.setattr(db, "etat_consommer", lambda k: k in demandes and not demandes.discard(k))
+    monkeypatch.setattr(worker, "_DOCUMENTS_SEULS", set())
+    monkeypatch.setattr(worker, "_documents_compte", lambda i: vus.append(i) or (True, True))
+    monkeypatch.setattr(worker, "_synchro_deja_faite", lambda i: i == 3)   # le site vient de synchroniser le 3
     # 5 n'a pas relié son Pronote : passé sans compter comme une connexion ; 4 rate
     monkeypatch.setattr(worker, "_synchro_compte", lambda i: vus.append(i) or (i != 4, i != 5))
     prochaine = horloge[0] + 999
@@ -1375,3 +1431,354 @@ def test_verification_jamais_sous_30_min(monkeypatch):
     finally:
         monkeypatch.delenv("PRONOTE_VERIF_MIN")
         importlib.reload(worker)
+
+
+def test_kdrive_en_panne_les_controles_sont_annonces_quand_meme(monkeypatch):
+    from claunote import notifications, pronote, worker
+    annonces = []
+
+    def panne():
+        raise RuntimeError("kDrive en panne")
+    monkeypatch.setattr(pronote, "pause", lambda i=None, m=None: None)
+    monkeypatch.setattr(worker.KDrive, "from_env", staticmethod(panne))
+    monkeypatch.setattr(worker.fonctions, "active", lambda f: True)
+    monkeypatch.setattr(pronote, "synchroniser", lambda compte_id=None: {
+        "connecte": True, "evenements": 1, "preparees": [], "erreurs": []})
+    monkeypatch.setattr(notifications, "apres_synchro_pronote", lambda n=0, compte_id=None: annonces.append((n, compte_id)))
+    assert worker._synchro_compte(1) == (True, True)   # la synchro a réussi : pas refaite dans 15 min
+    assert annonces == [(0, 1)]
+
+
+def test_documents_annonces_sauf_au_premier_passage(monkeypatch):
+    from claunote import notifications, pronote, worker
+    annonces, actif = [], [False]
+    monkeypatch.setattr(worker.KDrive, "from_env", staticmethod(lambda: None))
+    monkeypatch.setattr(worker.fonctions, "active", lambda f: True)
+    monkeypatch.setattr(pronote, "importer_documents", lambda *a, **k: {"deposes": 40, "liens": 0, "erreurs": [], "restant": 0})
+    monkeypatch.setattr(notifications, "apres_synchro_pronote", lambda n=0, compte_id=None: annonces.append(n) or actif[0])
+    worker._documents(1, "")
+    assert annonces == [0]
+    actif[0] = True
+    worker._documents(1, "")
+    assert annonces == [0, 0, 40]
+# --- Pannes, arrêts et plafonds : rien ne bloque les autres, rien n'est perdu --------------------------
+
+class KDSimple:
+    def __init__(self):
+        self.telecharges = []
+
+    def download(self, fid, chemin):
+        self.telecharges.append(fid)
+        return chemin
+
+    def rename(self, *a):
+        pass
+
+
+@pytest.fixture
+def demarrage(worker, monkeypatch):
+    """worker.main() sans base, sans réseau et sans boucles annexes ; `etat` : ce que la base répond."""
+    import signal
+    etat = {}
+    monkeypatch.setattr(signal, "signal", lambda *a: None)
+    monkeypatch.setattr(worker.db, "init", lambda: None)
+    monkeypatch.setattr(worker.db, "etat_valeur", lambda k: etat.get(k))
+    monkeypatch.setattr(worker.erreurs, "installer_crochets", lambda *a: None)
+    monkeypatch.setattr(worker.erreurs, "noter", lambda *a, **k: None)
+    monkeypatch.setattr(worker.reglages, "charger_dans_env", lambda: None)
+    monkeypatch.setattr(worker, "attendre_stockage", lambda: True)
+    monkeypatch.setattr(worker.KDrive, "from_env", lambda: None)
+    for module, nom in ((worker, "actualites_boucle"), (worker, "verification_boucle"), (worker, "cloudflare_boucle"),
+                        (worker, "battement"), (worker, "surveiller"), (worker.notifications, "boucle"),
+                        (worker.sante, "boucle"), (worker, "sonder_claude"), (worker, "publier")):
+        monkeypatch.setattr(module, nom, lambda *a: None)
+    monkeypatch.setattr(worker, "synchro_pronote", lambda p: p)
+    monkeypatch.setattr(worker, "attendre", lambda s: None)
+    monkeypatch.setattr(worker, "fil_prioritaire", lambda kd: worker.ARRET.wait(20))
+    monkeypatch.setattr(worker.agent, "journal", worker.agent.journal)   # main() le remplace : rendu après le test
+    yield etat
+    worker.ARRET.set()
+
+
+def test_une_coupure_de_la_base_n_arrete_pas_le_tour_de_fond(worker, monkeypatch, demarrage):
+    tours, pannes = [], []
+
+    def etat_valeur(cle):
+        if cle == "reglages_version" and tours and not pannes:
+            pannes.append(1)
+            raise RuntimeError("couldn't get a connection after 30.00 sec")
+        return None
+
+    def tour(kd, dernier):
+        tours.append(1)
+        if len(tours) == 3:
+            worker.ARRET.set()
+        return dernier
+    monkeypatch.setattr(worker.db, "etat_valeur", etat_valeur)
+    monkeypatch.setattr(worker, "tour", tour)
+    attente = worker.ARRET.wait
+    monkeypatch.setattr(worker.ARRET, "wait", lambda s=None: None if s == 5 else attente(s))
+    worker.main()
+    assert pannes and len(tours) == 3
+
+
+def test_reglages_changes_la_fiche_en_cours_est_finie(worker, monkeypatch, demarrage):
+    ordre = []
+
+    def fil(kd):
+        worker.ARRET.wait(20)
+        time.sleep(0.3)   # la fiche en cours se termine
+        ordre.append("fiche enregistrée")
+
+    def execv(*a):
+        ordre.append("redémarrage")
+        raise SystemExit
+    monkeypatch.setattr(worker, "fil_prioritaire", fil)
+    monkeypatch.setattr(worker.db, "fermer", lambda: None)
+    monkeypatch.setattr(worker.agent, "interrompre", lambda t: ordre.append("appels restants arrêtés"))
+    monkeypatch.setattr(worker.os, "execve", execv)
+    monkeypatch.setattr(worker, "tour", lambda kd, d: demarrage.update(reglages_version="2") or d)
+    with pytest.raises(SystemExit):
+        worker.main()
+    assert ordre == ["fiche enregistrée", "appels restants arrêtés", "redémarrage"]
+
+
+def test_arret_de_docker_pendant_un_redemarrage_pour_les_reglages(worker, monkeypatch, demarrage):
+    """SIGTERM pendant qu'on attend la fin de la fiche : le worker s'arrête, il ne redémarre pas."""
+    monkeypatch.setattr(worker, "fil_prioritaire", lambda kd: worker.ARRET.wait(20) and worker.arreter(15, None))
+    monkeypatch.setattr(worker.os, "execve", lambda *a: pytest.fail("redémarré malgré l'arrêt"))
+    monkeypatch.setattr(worker, "tour", lambda kd, d: demarrage.update(reglages_version="2") or d)
+    worker.main()
+
+
+def test_le_local_s_arrete_les_analyses_de_claude_finissent(worker, monkeypatch):
+    """Limite pendant la partie locale : on attend quand même le fil de Claude, sinon ses documents sont repris."""
+    import threading
+    monkeypatch.setattr(worker, "activite", lambda t: None)
+    monkeypatch.setattr(worker.db, "matieres", lambda: [])
+    parti, finis = threading.Event(), []
+
+    def traiter(kd, item, m, d):
+        if item.get("local"):
+            parti.wait(5)
+            raise worker.LimiteAtteinte("limit reached")
+        parti.set()
+        time.sleep(0.5)
+        finis.append(item["id"])
+    monkeypatch.setattr(worker, "traiter", traiter)
+    items = [{"id": 1, "name": "a.pdf", "dossiers": [], "moteur": "claude"},
+             {"id": 2, "name": "b.jpg", "dossiers": [], "moteur": "local"}]
+    with pytest.raises(worker.LimiteAtteinte):
+        worker.analyser_inbox(None, items, "local", True)
+    assert finis == [1]
+
+
+@pytest.fixture
+def analyse(worker, monkeypatch, tmp_path):
+    """_traiter sans base : `analyse` = ce qui est écrit dans le document."""
+    majs = []
+    monkeypatch.setattr(worker, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(worker, "activite", lambda t: None)
+    monkeypatch.setattr(worker.db, "creer", lambda i, n: 7)
+    monkeypatch.setattr(worker.db, "maj", lambda i, **k: majs.append(k))
+    monkeypatch.setattr(worker, "indice", lambda *a: "")
+    monkeypatch.setattr(worker, "avant_analyse", lambda *a: False)
+    return majs
+
+
+def _leve(e):
+    def f(*a, **k):
+        raise e
+    return f
+
+
+def test_plafond_du_jour_le_document_attend_demain(worker, monkeypatch, analyse):
+    monkeypatch.setattr(worker, "analyser", _leve(worker.agent.PlafondAtteint("plafond du jour atteint")))
+    worker.traiter(KDSimple(), {"id": 5, "name": "cours.pdf", "dossiers": [], "relire": True})
+    assert analyse == []   # relecture : classement gardé, relecture toujours prévue
+    worker.traiter(KDSimple(), {"id": 5, "name": "cours.pdf", "dossiers": []})
+    assert analyse == [{"relire": True, "note": "Plafond Claude du jour atteint : lu demain."}]
+    # Pas retéléchargé à chaque tour ; repris le lendemain
+    plein = [True]
+    monkeypatch.setattr(worker.plafond, "atteint", lambda i: plein[0] and i == 2)
+    monkeypatch.setattr(worker.db, "statuts_kdrive", lambda ids: {
+        5: {"statut": "nouveau", "essais": 0, "relire": True, "compte_id": 2}})
+    monkeypatch.setattr(worker.db, "import_connus", lambda ids: {5: "analyser", 6: "analyser"})
+    monkeypatch.setattr(worker.db, "lots_a_comprendre", lambda: [{"compte_id": 2, "lot": ""}])
+    monkeypatch.setattr(worker.db, "proprietaires", lambda ids: {i: 2 for i in ids})
+    monkeypatch.setattr(worker.db, "documents_orphelins", lambda ids, n: [])
+    monkeypatch.setattr(worker.comptes, "peut_claude", lambda i: True)
+    items = [{"id": i, "name": f"{i}.pdf", "type": "file", "dossiers": []} for i in (5, 6)]
+    assert [i["id"] for i in worker.a_traiter(None, items)] == [6]   # le 6 n'attend pas la passe sur les dossiers
+    plein[0] = False
+    monkeypatch.setattr(worker.db, "lots_a_comprendre", lambda: [])
+    assert [i["id"] for i in worker.a_traiter(None, items)] == [5, 6]
+
+
+def test_plafond_du_jour_dossiers_compris_demain(worker, monkeypatch):
+    compris = []
+    monkeypatch.setattr(worker, "activite", lambda t: None)
+    monkeypatch.setattr(worker.db, "lots_a_comprendre", lambda: [{"compte_id": 1, "lot": "Vrac"}])
+    monkeypatch.setattr(worker.db, "import_dossiers", lambda lot: {})
+    monkeypatch.setattr(worker.db, "matieres", lambda: [])
+    monkeypatch.setattr(worker.db, "lot_compris", lambda *a: compris.append(a))
+    monkeypatch.setattr(worker.agent, "interpreter_arborescence", _leve(worker.agent.PlafondAtteint("demain")))
+    worker.comprendre_en_attente()
+    assert compris == []
+    monkeypatch.setattr(worker.agent, "interpreter_arborescence", _leve(worker.SansForfait("jamais")))
+    worker.comprendre_en_attente()   # un compte sans forfait, lui, n'attend rien
+    assert compris == [("Vrac", 1)]
+
+
+def test_plafond_du_jour_relectures_des_autres_comptes_d_abord(worker, monkeypatch):
+    faites, demandes = [], []
+
+    def a_relire(limite, sauf=()):
+        demandes.append(set(sauf))
+        return [d for d in ({"id": 1, "kdrive_id": 11, "nom": "a", "origine": None, "compte_id": 2},
+                            {"id": 2, "kdrive_id": 12, "nom": "b", "origine": "BTS1/Maths", "compte_id": 3})
+                if d["compte_id"] not in sauf]
+    monkeypatch.setattr(worker.db, "a_relire", a_relire)
+    monkeypatch.setattr(worker.plafond, "atteint", lambda i: i == 2)
+    monkeypatch.setattr(worker.comptes, "peut_claude", lambda i: True)
+    monkeypatch.setattr(worker.db, "matieres", lambda: [])
+    monkeypatch.setattr(worker, "activite", lambda t: None)
+    monkeypatch.setattr(worker, "traiter", lambda kd, item, m, d: faites.append(item))
+
+    class KD:
+        def stat(self, i):
+            return {"name": f"{i}.pdf"}
+    worker.relire_avec_claude(KD())
+    assert faites == [{"id": 12, "name": "12.pdf", "type": "file", "dossiers": ["BTS1", "Maths"], "relire": True}]
+    assert demandes == [set(), {2}]
+
+
+def test_plafond_du_jour_pas_compte_comme_un_plantage(worker, monkeypatch):
+    """Avant : 3 essais au plafond et la fiche passait en erreur « Claude Code s'arrête à chaque essai »."""
+    monkeypatch.setattr(worker.db, "compter_essai", lambda *a: pytest.fail("compté comme un plantage"))
+    assert not worker.panne_sur("revisions", 1, worker.agent.PlafondAtteint("demain"))
+
+
+def test_campagne_qui_fait_planter_claude_ne_bloque_pas_les_fiches(worker, monkeypatch):
+    campagne = {"id": 1, "titre": "BTS", "compte_id": 1, "essais": 0, "debut": None, "fin": None, "consigne": ""}
+    fiches, etats = [], []
+
+    def compter(table, i):
+        assert table == "campagnes"
+        campagne["essais"] += 1
+        return campagne["essais"]
+    monkeypatch.setattr(worker, "activite", lambda t: None)
+    monkeypatch.setattr(worker.db, "campagnes_en_attente", lambda: [] if etats else [campagne])
+    monkeypatch.setattr(worker.db, "revisions_en_attente", lambda: [
+        {"id": 9, "genre": "fiche", "sujet": "x", "compte_id": 1}])
+    monkeypatch.setattr(worker.db, "revisions_campagne", lambda i: [])
+    monkeypatch.setattr(worker.db, "evenements_entre", lambda *a: [])
+    monkeypatch.setattr(worker.db, "pieces_jointes", lambda *a, **k: [])
+    monkeypatch.setattr(worker.db, "compter_essai", compter)
+    monkeypatch.setattr(worker.db, "maj_campagne", lambda i, statut, **k: etats.append(statut))
+    monkeypatch.setattr(worker, "attend_opus", lambda t: False)
+    monkeypatch.setattr(worker.revision, "generer_programme", _leve(worker.ClaudeIndisponible("code 1")))
+    monkeypatch.setattr(worker, "traiter_revision", lambda kd, r: fiches.append(campagne["essais"]) or worker.CLAUDE.ok())
+    monkeypatch.setattr(worker, "CLAUDE", worker.Garde("Claude"))
+    for _ in range(4):
+        worker.CLAUDE.jusqu_a = 0   # la pause est finie
+        worker.etape("révisions", worker.revisions_en_attente, None)
+    assert etats == ["erreur"] and campagne["essais"] == worker.ESSAIS_MAX   # mise de côté, comme une fiche
+    assert fiches[0] == 1   # dès le 2e passage, la fiche passe avant elle
+
+
+def test_relecture_qui_fait_planter_claude_abandonnee(worker, monkeypatch, analyse):
+    essais = []
+    monkeypatch.setattr(worker.db, "compter_essai", lambda *a: essais.append(a) or len(essais))
+    monkeypatch.setattr(worker, "analyser", _leve(worker.ClaudeIndisponible("code 1")))
+    item = {"id": 5, "name": "c.pdf", "dossiers": [], "relire": True}
+    for _ in range(worker.ESSAIS_MAX - 1):
+        with pytest.raises(worker.ClaudeIndisponible):
+            worker.traiter(KDSimple(), item)
+    worker.traiter(KDSimple(), item)
+    assert len(analyse) == 1 and analyse[0]["relire"] is False and "statut" not in analyse[0]   # classement gardé
+
+
+def test_oral_reclassement_et_referentiel_qui_font_planter_claude(worker, monkeypatch):
+    essais, oraux, majs, formations_ = [], [], [], []
+    panne = _leve(worker.ClaudeIndisponible("code 1"))
+    monkeypatch.setattr(worker, "activite", lambda t: None)
+    monkeypatch.setattr(worker.db, "compter_essai", lambda *a: essais.append(a) or worker.ESSAIS_MAX)
+    monkeypatch.setattr(worker.db, "oraux_a_corriger", lambda: [{"id": 4, "sujet": "VLAN", "oral": {}}])
+    monkeypatch.setattr(worker.db, "maj_oral", lambda i, o: oraux.append(o["statut"]))
+    monkeypatch.setattr(worker.revision, "corriger_oral", panne)
+    worker.corriger_oraux()
+    assert oraux == ["erreur"]
+    monkeypatch.setattr(worker.db, "maj", lambda i, **k: majs.append(k["statut"]))
+    monkeypatch.setattr(worker.db, "marquer_a_ranger", lambda *a: None)
+    monkeypatch.setattr(worker.local, "reclasser", lambda *a, **k: None)
+    monkeypatch.setattr(worker.agent, "reclasser", panne)
+    worker.reclasser({"id": 1, "nom": "a.pdf", "titre": None, "chapitre": None}, [])
+    assert majs == ["a_verifier"] and essais == [("revisions", 4), ("documents", 1)]
+    monkeypatch.setattr(worker.db, "formations_a_chercher", lambda: [{"compte_id": 1, "niveau": "BTS1", "nom": "SIO"}])
+    monkeypatch.setattr(worker.db, "maj_formation", lambda c, n, **k: formations_.append(k["statut"]))
+    monkeypatch.setattr(worker.db, "matieres_par_annee", lambda: [])
+    monkeypatch.setattr(worker.db, "titres_par_matiere", lambda n=4: {})
+    monkeypatch.setattr(worker.formations, "chercher", panne)
+    for _ in range(worker.ESSAIS_MAX - 1):
+        with pytest.raises(worker.ClaudeIndisponible):
+            worker.referentiels_en_attente()
+    worker.referentiels_en_attente()
+    assert formations_[-1] == "erreur"
+
+
+def _gros_scan(worker, monkeypatch):
+    pages = [{"page": n, "blanche": False, "sensible": None, "debut": n == 1, "titre": None, "matiere": None}
+             for n in range(1, 5)]
+    monkeypatch.setattr(worker.ocr, "nb_pages", lambda c: 4)
+    monkeypatch.setattr(worker.decoupage, "lire_local", lambda c, m, progression=None: pages)
+    monkeypatch.setattr(worker.db, "decoupage", lambda i: None)
+    monkeypatch.setattr(worker.db, "decoupage_maj", lambda *a, **k: None)
+
+
+def test_gros_scan_sans_claude_attend_sans_bloquer_les_autres(worker, monkeypatch, analyse):
+    """Claude en pause : le gros scan est marqué « attend Claude » au lieu d'être retéléchargé à chaque tour."""
+    _gros_scan(worker, monkeypatch)
+    monkeypatch.setattr(worker, "CLAUDE", worker.Garde("Claude"))
+    worker.CLAUDE.echec("limite", "x", time.time() + 9999)
+    worker.decouper(KDSimple(), {"id": 1, "name": "gros.pdf"}, worker.CACHE_DIR / "gros.pdf", 7)
+    assert len(analyse) == 1 and analyse[0]["relire"] is True
+
+
+def test_local_uniquement_n_appelle_jamais_claude(worker, monkeypatch, analyse):
+    monkeypatch.setattr(worker, "reglages_analyse", lambda: {"mode": "toujours", "relire": False})
+    monkeypatch.setattr(worker, "CLAUDE", worker.Garde("Claude"))
+    monkeypatch.setattr(worker.agent, "_appeler", lambda *a: pytest.fail("Claude appelé"))
+    # Gros scan : coupé d'après les en-têtes lus sur la VM
+    _gros_scan(worker, monkeypatch)
+    plans = []
+    monkeypatch.setattr(worker, "avant_analyse", lambda kd, item, chemin, doc_id: plans.append(
+        worker.planifier_decoupage(item, chemin, {})) or True)
+    worker.traiter(KDSimple(), {"id": 1, "name": "gros.pdf", "dossiers": [], "local": True})
+    assert plans[0]["documents"][0]["pages"] == [1, 2, 3, 4]
+    # Reclassement que le modèle local n'a pas su faire
+    monkeypatch.setattr(worker.local, "reclasser", lambda *a, **k: None)
+    worker.reclasser({"id": 1, "nom": "a.pdf", "titre": None, "chapitre": None, "transcription": "texte"}, [])
+    assert analyse[-1]["statut"] == "a_verifier" and "« Local uniquement »" in analyse[-1]["note"]
+    # Noms de dossiers
+    compris = []
+    monkeypatch.setattr(worker.db, "lots_a_comprendre", lambda: [{"compte_id": 1, "lot": "Vrac"}])
+    monkeypatch.setattr(worker.db, "import_dossiers", lambda lot: {"Vrac": 3})
+    monkeypatch.setattr(worker.db, "matieres", lambda: [])
+    monkeypatch.setattr(worker.db, "lot_compris", lambda *a: compris.append(a))
+    monkeypatch.setattr(worker.local, "essayer_json", lambda *a: None)
+    worker.comprendre_en_attente()
+    assert compris
+
+
+def test_fichier_confie_a_claude_en_local_uniquement_ne_fait_pas_tourner_le_worker(worker, monkeypatch):
+    monkeypatch.setattr(worker.ressources, "sature", lambda: None)
+    monkeypatch.setattr(worker, "activite", lambda t: None)
+    monkeypatch.setattr(worker.db, "matieres", lambda: [])
+    monkeypatch.setattr(worker, "traiter", lambda *a: None)
+    a_claude = {"id": 1, "name": "a", "dossiers": [], "moteur": "claude"}
+    worker.analyser_inbox(None, [a_claude], "toujours", False)
+    assert not worker.ETAT["reste"]
+    libres = [{"id": i, "name": "b", "dossiers": []} for i in range(2, 4 + worker.LOT_LOCAL)]
+    worker.analyser_inbox(None, [a_claude] + libres, "toujours", False)
+    assert worker.ETAT["reste"]   # ceux-là avancent

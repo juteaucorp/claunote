@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "_icones.html" import icone %}
-{% block titre %}Nouvelle révision{% endblock %}
+{% block titre %}Révision sur mesure{% endblock %}
 {% block contenu %}
 {% include "_reviser.html" %}
-<p class="fil"><a href="/reviser">Réviser</a> › Nouvelle révision</p>
-<h1>Nouvelle révision</h1>
+<p class="fil"><a href="/reviser">Réviser</a> › Révision sur mesure</p>
+<h1>Révision sur mesure</h1>
 {% set pf = mon_profil() %}
 {% set DESCRIPTIONS = {"fiche": ("Explicative : notions expliquées, exemples, pièges, questions" if pf.fiche_forme == 'explicative' else "Synthèse dense : méthodes, par cœur, pièges, questions"), "quiz": pf.quiz_nb ~ " questions corrigées",
   "cartes": pf.cartes_nb ~ " cartes à retenir en répétition espacée", "examen": "Un sujet type examen + son corrigé",
@@ -35,7 +35,7 @@
     {% else %}
       <p><label>Matière<br>
         <select name="niveau_matiere" required style="width: 100%" hx-get="/reviser/documents" hx-target="#cours" hx-trigger="change">
-          {% for c in choix %}<option value="{{ c.niveau }}|{{ c.matiere }}" {{ 'selected' if c.matiere == pre.matiere }}>{{ c.niveau }} · {{ c.matiere }} ({{ c.n }})</option>{% endfor %}
+          {% for c in choix %}<option value="{{ c.niveau }}|{{ c.matiere }}" {{ 'selected' if c.niveau ~ '|' ~ c.matiere == pre.matiere }}>{{ c.niveau }} · {{ c.matiere }} ({{ c.n }})</option>{% endfor %}
         </select></label></p>
       <details class="choix-cours" hx-get="/reviser/documents" hx-target="#cours" hx-trigger="toggle once" hx-include="[name=niveau_matiere]">
         <summary>Choisir les cours moi-même</summary>
@@ -66,7 +66,7 @@
 
   <section>
     <h2><span class="num">4</span> Un contexte pour l'IA ? <span class="doux">(facultatif)</span></h2>
-    <div class="carte"><textarea name="consigne" rows="3" style="width: 100%" placeholder="ex. Le prof a dit que l'éval porte surtout sur les masques de sous-réseau. Insiste sur les exercices."></textarea>
+    <div class="carte"><textarea name="consigne" aria-label="Contexte pour l'IA" rows="3" style="width: 100%" placeholder="ex. Le prof a dit que l'éval porte surtout sur les masques de sous-réseau. Insiste sur les exercices."></textarea>
       {% with exemple="Un énoncé du prof, le sujet de l'an dernier, ton emploi du temps…" %}{% include "_joindre.html" %}{% endwith %}</div>
   </section>
 
@@ -79,7 +79,7 @@
   </section>
 
   <button class="principal grand">Générer</button>
-  <p class="doux">L'agent part de tes cours, <strong>tous ceux de la matière si tu n'en coches aucun</strong> (au-delà d'une trentaine, il les condense d'abord par groupes), et complète ce qu'ils ne couvrent pas. Compte 1 à 3 minutes, plus avec beaucoup de cours ; tu peux quitter la page, une notification te préviendra.</p>
+  <p class="doux">Claunote part de tes cours, <strong>tous ceux de la matière si tu n'en coches aucun</strong> (au-delà d'une trentaine, il les condense d'abord par groupes), et complète ce qu'ils ne couvrent pas. Compte 1 à 3 minutes, plus avec beaucoup de cours ; tu peux quitter la page, une notification te préviendra.</p>
 </form>
 {% endif %}
 <style>

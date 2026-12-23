@@ -19,7 +19,9 @@ MOTIF = re.compile(
     r"|\$\$(?P<bloc>.+?)\$\$|\\\[(?P<bloc2>.+?)\\\]|\\\((?P<ligne2>.+?)\\\)"
     r"|(?<![\\$])\$(?P<ligne>(?=\S)[^$\n]+?(?<=\S))\$(?![\w$])", re.S)
 JETON = "MATHJETON{}FIN"
-RE_JETON = re.compile(r"MATHJETON(\d+)FIN")
+RE_JETON = re.compile(r"MATHJETON(\d{1,6})FIN")
+# « \\[ » et « \\( » jamais refermés : MOTIF relisait tout le reste du texte pour chacun (16 000 caractères : 1 s, site figé)
+SANS_FIN = (("\\[", "\\]", "\ufdda"), ("\\(", "\\)", "\ufddb"))   # caractères jamais dans un texte
 
 
 def proteger(texte: str) -> tuple[str, list[tuple[str, bool]]]:
@@ -27,9 +29,20 @@ def proteger(texte: str) -> tuple[str, list[tuple[str, bool]]]:
 
     Rattrape aussi les commandes LaTeX connues écrites hors des $ (« a + \\overline{a} = 1 ») : sans
     ça, elles sortiraient en texte brut. Les antislashs doublés (« \\\\frac ») sont ramenés à un seul."""
+    if "$" not in texte and "\\" not in texte:   # ni formule ni commande LaTeX (presque tous les textes) : rien à chercher
+        return texte, []
     formules: list[tuple[str, bool]] = []
+    for ouvre, ferme, marque in SANS_FIN:
+        fin = max(texte.rfind(ferme), 0)
+        texte = texte[:fin] + texte[fin:].replace(ouvre, marque)
+
+    def rendre(t: str) -> str:
+        for ouvre, _, marque in SANS_FIN:
+            t = t.replace(marque, ouvre)
+        return t
 
     def ajouter(latex: str, bloc: bool) -> str:
+        latex = rendre(latex)
         formules.append((re.sub(r"\\\\(?=[A-Za-z])", r"\\", latex.strip()), bloc))
         return JETON.format(len(formules) - 1)
 
@@ -41,7 +54,7 @@ def proteger(texte: str) -> tuple[str, list[tuple[str, bool]]]:
 
     def nue(m):
         return m.group(0) if m.group("code") else ajouter(m.group("nue"), False)
-    return MOTIF_NU.sub(nue, MOTIF.sub(jeton, texte)), formules
+    return MOTIF_NU.sub(nue, rendre(MOTIF.sub(jeton, texte))), formules
 
 
 def en_html(latex: str, bloc: bool) -> str:
@@ -69,7 +82,7 @@ def en_ligne(texte: str | None) -> Markup:
 def en_ligne_texte(texte: str | None) -> str:
     """Même chose pour le PDF : formules en texte lisible, le reste échappé par le gabarit."""
     proteges, formules = proteger(texte or "")
-    return RE_JETON.sub(lambda m: en_texte(formules[int(m.group(1))][0]), proteges)
+    return RE_JETON.sub(lambda m: en_texte(formules[int(m.group(1))][0]) if int(m.group(1)) < len(formules) else m.group(0), proteges)
 
 
 # --- LaTeX → texte lisible (PDF) --------------------------------------------------------
@@ -142,7 +155,7 @@ def _brut(latex: str) -> str:
     t = re.sub(r"\\\\(?=[A-Za-z])", r"\\", latex.strip())
     t = t.replace("\\{", "\x01").replace("\\}", "\x02")   # accolades écrites, pas des groupes
     t = re.sub(r"\\begin\s*\{[^}]*\}(?:\s*\{[clr|]*\})?|\\end\s*\{[^}]*\}", " ", t)   # cases, array, aligned…
-    t = re.sub(r"\s*\\\\\s*", " ; ", t)
+    t = re.sub(r"(?:(?<!\s)\s+)?\\\\\s*", " ; ", t)   # (?<!\s) : 50 000 espaces d'affilée prenaient 3 s
     t = re.sub(r"(?<!\\)&", " ", t)
     t = re.sub(r"\\(?:left|right|big|Big|bigg|Bigg)[lr]?\b\s*([.]?)", "", t)
     t = re.sub(r"\\(?:phantom|hphantom|vphantom|hspace|vspace|label|tag)\*?\s*" + GROUPE, "", t)

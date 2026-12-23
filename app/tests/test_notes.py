@@ -1,9 +1,14 @@
 """Prise de notes : pages, enregistrement automatique, droit « notes », intégration aux cours, à la recherche,
 au chat et aux fiches. La séparation par compte elle-même est testée sur une vraie base : test_base_notes.py."""
 import datetime as dt
+import json
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
+from claunote import index, pdf
 from claunote import auth, comptes, db, main, notes, supprimes
 from tests.test_site import DOC, anonyme, client  # noqa: F401  (fixtures du site)
 from claunote.pages import reviser as pages_reviser
@@ -29,7 +34,6 @@ class FaussesNotes:
         m(db, "note", lambda i: dict(self.notes[i]) if i in self.notes and self._lisible(self.notes[i]) else None)
         m(db, "maj_note", self.maj)
         m(db, "changer_note", self.changer)
-        m(db, "supprimer_note", lambda i: bool(self._a_moi(i) and self.notes.pop(i)))
         # Supprimer depuis le site : mise de côté 30 jours (supprimes.py, testé sur vraie base) ; ici, retirée
         m(supprimes, "mettre_de_cote", lambda genre, titre, ids: [self.notes.pop(i) for _, i in ids] and 41)
         m(db, "notes", self.liste)
@@ -50,8 +54,6 @@ class FaussesNotes:
           [dict(n) for n in self.notes.values() if (n["document_id"] in docs or n["id"] in choisies)
            and n["id"] not in exclues and (n["compte_id"] == self.compte or n["public"])])
         m(db, "notes_pour_question", lambda q, niv, mat, limite=3: [n for n in self.liste() if "trunk" in n["contenu"]])
-        m(db, "chercher_notes", lambda q, limite=10: [{**n, "extrait": "le <b>trunk</b>"} for n in self.liste()
-                                                      if q in n["contenu"]])
         m(db, "cours_lisible", lambda i: DOC if i == 1 else None)
         m(db, "cours_pour_note", lambda niv, mat: [{**DOC, "compte_id": 1}] if mat == "Réseaux" else [])
         m(db, "note_partagee", lambda i: None)
@@ -180,7 +182,7 @@ def test_conflit_rien_n_est_ecrase(client, carnet):
 def test_epingler_archiver_restaurer_supprimer_telecharger(client, carnet):
     client.post("/notes", data={"titre": "Suites", "contenu": "raison q", "matiere": "BTS1|Maths"}, headers=AUTO)
     client.post("/notes/1/epingler")
-    assert carnet.notes[1]["epinglee"] and "📌 Épinglées" in client.get("/notes").text
+    assert carnet.notes[1]["epinglee"] and "Épinglées" in client.get("/notes").text and "📌" not in client.get("/notes").text
     r = client.get("/notes/1/telecharger")
     assert r.status_code == 200 and r.text.startswith("# Suites") and "Maths" in r.text
     assert "Suites.md" in r.headers["content-disposition"]
@@ -235,7 +237,7 @@ def test_page_du_cours_et_reviser_avec_ses_notes(client, carnet):
     client.post("/notes", data={"titre": "Oral du prof", "contenu": "STP bloque les boucles", "document_id": "1"},
                 headers=AUTO)
     page = client.get("/doc/1").text
-    assert "Oral du prof" in page and 'name="note_ids" value="1"' in page and "avec ta note sur ce cours" in page
+    assert "Oral du prof" in page and 'name="note_ids" value="1"' in page and "Avec ta note sur ce cours" in page
     # « Fiche » depuis le cours : la note cochée, gardée pour la rédaction (plus de copie en pièce jointe)
     vu = {}
     main.db.creer_revision, ancien = (lambda *a, **k: vu.update(k) or 5), main.db.creer_revision
@@ -261,15 +263,15 @@ def test_recherche_du_site_et_chat(client, carnet, monkeypatch):
     client.post("/notes", data={"titre": "Trunk", "contenu": "le trunk transporte les VLAN"}, headers=AUTO)
     # Recherche globale : rubrique Notes (les mots, ici ceux du faux carnet)
     monkeypatch.setattr(db, "global_mots", lambda genre, q, limite=40:
-                        [n["id"] for n in db.chercher_notes(q, None)] if genre == "note" else [])
+                        [n["id"] for n in carnet.liste() if q in n["contenu"]] if genre == "note" else [])
     monkeypatch.setattr(db, "global_lignes", lambda genre, ids, q="":
-                        {n["id"]: {**n, "compte_id": 1} for n in db.chercher_notes(q, None) if n["id"] in ids})
+                        {n["id"]: {**n, "compte_id": 1, "extrait": "le <b>trunk</b>"} for n in carnet.liste() if n["id"] in ids})
     r = client.get("/recherche?q=trunk")
     assert "<h2>Notes</h2>" in r.text and 'href="/notes/1"' in r.text and "<b>trunk</b>" in r.text
     # Chat : la note en tête des passages, son repère mène à la note
     monkeypatch.setattr(db, "chercher_passages", lambda *a, **k: [])
     monkeypatch.setattr(db, "cours_pour_question", lambda *a, **k: [])
-    monkeypatch.setattr(main.index, "vecteur_question", lambda q: None)
+    monkeypatch.setattr(index, "vecteur_question", lambda q: None)
     jeton = main._moi.set({"id": 1, "role": "admin"})
     try:
         passages = pages_reviser._passages("trunk ?", {"niveau": None, "matiere": None})
@@ -498,7 +500,7 @@ def test_extrait_sans_tableau_lien_ni_titre_repete():
 
 
 def test_cases_cochables_dans_l_apercu_et_cochees_dans_le_texte():
-    rendu = notes.cases_a_cocher("<ul>\n<li>[ ] a</li>\n<li>[x] b</li>\n</ul>", cochables=True)
+    rendu = main.rendu_note("- [ ] a\n- [x] b", cochables=True)
     assert 'data-case="0"' in rendu and 'data-case="1" checked' in rendu and "disabled" not in rendu
     assert "disabled" in notes.cases_a_cocher("<li>[ ] a</li>")              # lecture seule : pas cochable
     assert '<p><input type="checkbox" disabled' in notes.cases_a_cocher("<li>\n<p>[ ] liste aérée</p></li>")
@@ -525,7 +527,7 @@ def test_dupliquer_une_note(client, carnet):
 def test_note_en_pdf(client, carnet, monkeypatch):
     i = carnet.creer("VLAN natif", "## Rappels\n- trunk")["id"]
     vues = []
-    monkeypatch.setattr(main.pdf, "note_pdf", lambda n: vues.append(n["contenu"]) or b"%PDF-1.7")
+    monkeypatch.setattr(pdf, "note_pdf", lambda n: vues.append(n["contenu"]) or b"%PDF-1.7")
     r = client.get(f"/notes/{i}/pdf")
     assert r.status_code == 200 and r.headers["content-type"] == "application/pdf" and vues == ["## Rappels\n- trunk"]
     assert "VLAN%20natif.pdf" in r.headers["content-disposition"]
@@ -534,7 +536,7 @@ def test_note_en_pdf(client, carnet, monkeypatch):
 def test_pdf_d_une_note_vraiment_fabrique():
     pytest.importorskip("weasyprint")
     try:
-        contenu = main.pdf.note_pdf({"titre": "VLAN", "contenu": "## Rappels\n\n| a | b |\n| - | - |\n| 1 | 2 |",
+        contenu = pdf.note_pdf({"titre": "VLAN", "contenu": "## Rappels\n\n| a | b |\n| - | - |\n| 1 | 2 |",
                                      "matiere": "Réseaux", "niveau": "BTS2"})
     except OSError:
         pytest.skip("bibliothèques de WeasyPrint absentes")
@@ -563,8 +565,8 @@ def test_grosse_matiere_repliee_et_actions_d_une_nouvelle_note(client, carnet):
 
 
 def test_notes_de_chaque_matiere_dans_l_onglet_cours(client, carnet):
-    """Onglet Cours : chaque matière montre « Notes · n » (ses notes + les publiques des autres) ; une matière qui
-    n'a que des notes a sa carte ; la page de la matière liste ses notes, les publiques des autres en lecture seule,
+    """Onglet Cours : chaque matière montre « n notes » (ses notes + les publiques des autres) ; une matière qui
+    n'a que des notes a sa ligne ; la page de la matière liste ses notes, les publiques des autres en lecture seule,
     jamais une note privée d'un autre ni celles d'une autre matière."""
     for titre, matiere in [("Trunk", "BTS1|Réseaux"), ("STP", "BTS1|Réseaux"), ("Bilan", "BTS1|Maths")]:
         client.post("/notes", data={"titre": titre, "contenu": "x", "matiere": matiere}, headers=AUTO)
@@ -573,10 +575,11 @@ def test_notes_de_chaque_matiere_dans_l_onglet_cours(client, carnet):
     carnet.notes[4].update(compte_id=2, public=True, auteur="Camille")
     carnet.notes[5].update(compte_id=2, public=False, auteur="Camille")
     page = client.get("/bibliotheque").text
-    assert "/bibliotheque/notes?niveau=BTS1&matiere=R%C3%A9seaux" in page and "Notes · 3" in page
-    assert "<strong>Maths</strong>" in page and "Notes · 1" in page      # carte créée : pas encore de cours
+    assert "3 notes" in page and "/bibliotheque/notes?niveau=BTS1&amp;matiere=R%C3%A9seaux" in client.get("/liste?niveau=BTS1&matiere=Réseaux").text
+    maths = page.split("/bibliotheque/notes?niveau=BTS1&amp;matiere=Maths")[1].split("</a>")[0]   # pas encore de cours : ses notes
+    assert "<strong>Maths</strong>" in maths and "1 note" in maths
     r = client.get("/bibliotheque/notes?niveau=BTS1&matiere=Réseaux")
-    assert r.status_code == 200 and 'aria-current="page"' in r.text and "Notes de Réseaux" in r.text
+    assert r.status_code == 200 and 'aria-current="page"' in r.text and "Notes · 3" in r.text
     assert "Trunk" in r.text and "STP" in r.text and "Bilan" not in r.text and "Secret de Camille" not in r.text
     assert "Oral de Camille" in r.text and "/partages/note/4" in r.text and "Lecture seule" in r.text
     assert "/notes/nouvelle?matiere=BTS1%7CR%C3%A9seaux" in r.text
@@ -593,3 +596,117 @@ def test_rubrique_scolarite_au_lieu_d_agenda(client, carnet):
     assert 'href="/agenda"' in plus and "Scolarité<small>" in plus and ">Agenda<" not in plus
     from claunote import apparence
     assert apparence.RUBRIQUES["agenda"][:2] == ("Scolarité", "/agenda") and apparence.RUBRIQUES["agenda"][3] == "scolarite"
+
+
+@pytest.mark.parametrize("avant", ["~~~\n- [ ] x\n~~~\n\n", "1) [ ] x\n\n", "texte\n\n    - [ ] x\n\nfin\n\n", "- [x](https://ex.org)\n"])
+def test_cocher_la_case_touchee_meme_apres_du_code(avant):
+    """Ces lignes ne sont pas des cases à l'écran : elles ne doivent pas décaler les suivantes."""
+    import re
+    rendu = str(main.rendu_note(avant + "- [ ] y", cochables=True))
+    rangs = re.findall(r'data-case="(\d+)"', rendu)
+    assert len(rangs) == 1 and not notes.RANG.search(rendu)
+    assert notes.cocher(avant + "- [ ] y", int(rangs[0]), True) == avant + "- [x] y"
+
+
+def test_date_du_markdown_a_l_heure_de_paris():
+    n = {"titre": "T", "contenu": "x", "maj_le": dt.datetime(2026, 12, 1, 23, 30, tzinfo=dt.timezone.utc)}
+    assert "modifiée le 02/12/2026" in notes.markdown_complet(n)   # 0 h 30 à Paris
+
+
+def test_mille_espaces_dans_une_note_ne_bloquent_pas_le_site():
+    """20 000 espaces d'affilée (collage d'un tableau) : la recherche des cases prenait 11 s, site figé."""
+    import time
+    debut = time.perf_counter()
+    assert notes.marquer_cases(" " * 20_000 + "x") == " " * 20_000 + "x"
+    assert time.perf_counter() - debut < 1
+    assert notes.cocher(">  > - [ ] citée deux fois", 0, True) == ">  > - [x] citée deux fois"
+
+
+def test_lignes_vides_d_une_note_ne_figent_ni_la_liste_ni_le_chat():
+    """600 lignes vides (le début lu pour chaque carte) : 3 s ; 3 000 (le chat) : des minutes."""
+    import time
+    debut = time.perf_counter()
+    assert notes.extrait("Titre" + "\n" * 2990 + "fin", 300) == "Titre fin"
+    assert notes.extrait_carte({"titre": "T", "debut": "a" + "\n" * 595 + "b"}) == "a b"
+    assert notes.extrait("x" + " " * 20_000 + "y") == "x y"
+    assert time.perf_counter() - debut < 1
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node absent")
+@pytest.mark.parametrize("texte", [
+    "avant\u2028- [ ] collée d'un PDF\n- [ ] deux\n- [ ] trois", "\u0661. [ ] chiffre arabe\n- [ ] deux\n1. [ ] trois",
+    ">  > - [ ] citée\n```\n- [ ] code\n```\n\t* [X] trois\n12) [ ] quatre", "a\u2029- [ ] b\n- [ ] c"])
+def test_page_et_serveur_cochent_la_meme_case(texte):
+    """cocherTexte (note.html) et notes.cocher : l'appui sur une case doit cocher celle-là, pas la voisine."""
+    page = (Path(notes.__file__).parent / "templates" / "note.html").read_text()
+    debut = page.index("function cocherTexte")
+    js = page[debut:page.index("\n  }\n", debut) + 5]
+    for rang in range(4):
+        appel = f"{js}\nprocess.stdout.write(JSON.stringify(cocherTexte({json.dumps(texte)}, {rang}, true)))"
+        vu = json.loads(subprocess.run(["node", "-e", appel], check=True, capture_output=True, text=True).stdout)
+        assert vu == notes.cocher(texte, rang, True), rang
+
+
+# --- Note préremplie pendant un cours ---------------------------------------------
+
+@pytest.fixture
+def en_cours(monkeypatch):
+    """Emploi du temps du jour : en_cours(heure, *creneaux) ; créneau = (matière, début, fin, extra)."""
+    from claunote import emploi_du_temps, pronote
+    monkeypatch.setattr(db, "niveaux_matieres", lambda: [{"niveau": "BTS1", "matiere": "Réseaux"},
+                                                         {"niveau": "BTS2", "matiere": "Réseaux"}])
+
+    def poser(heure, *creneaux):
+        h = lambda t: dt.datetime(2026, 11, 26, *map(int, t.split(":")), tzinfo=pronote.PARIS)  # noqa: E731
+
+        class Horloge(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return h(heure).astimezone(tz)
+        monkeypatch.setattr("claunote.pages.notes.dt.datetime", Horloge)
+        monkeypatch.setattr(emploi_du_temps, "jours", lambda jour, nb=14, donnees=None: [{
+            "date": jour, "creneaux": [{"matiere": m, "debut": h(a), "fin": h(b), "genre": "lesson", "statut": None,
+                                        "dispense": False, **extra} for m, a, b, extra in creneaux]}])
+    return poser
+
+
+def test_nouvelle_note_pendant_un_cours_est_preremplie(client, carnet, en_cours):
+    en_cours("10:30", ("RESEAUX", "10:00", "12:00", {}))
+    page = client.get("/notes/nouvelle").text
+    assert 'value="BTS2|Réseaux" selected' in page and "du 26/11" in page and "ton emploi du temps" in page
+    # Se défait en un geste ; et ce qui est demandé explicitement passe avant
+    vide = client.get("/notes/nouvelle?vide=1").text
+    assert "du 26/11" not in vide and "ton emploi du temps" not in vide
+    for adresse in ("/notes/nouvelle?matiere=BTS1|Réseaux", "/notes/nouvelle?doc=1", "/notes/nouvelle?titre=Rappel",
+                    "/notes/nouvelle?genre=config"):
+        assert "ton emploi du temps" not in client.get(adresse).text, adresse
+
+
+@pytest.mark.parametrize("heure,extra", [
+    ("12:00", {}), ("09:59", {}), ("10:30", {"statut": "Cours annulé"}), ("10:30", {"dispense": True}), ("10:30", {"genre": "activity"})])
+def test_nouvelle_note_hors_cours_reste_vide(client, carnet, en_cours, heure, extra):
+    en_cours(heure, ("RESEAUX", "10:00", "12:00", extra))
+    page = client.get("/notes/nouvelle").text
+    assert "du 26/11" not in page and "ton emploi du temps" not in page
+
+
+def test_nouvelle_note_deux_cours_et_matiere_inconnue(client, carnet, en_cours):
+    en_cours("11:30", ("RESEAUX", "10:00", "12:00", {}), ("POTERIE", "11:00", "12:00", {}))
+    page = client.get("/notes/nouvelle").text
+    assert "Poterie du 26/11" in page and " selected>BTS" not in page and 'value="BTS2|Réseaux" selected' not in page
+
+
+def test_nouvelle_note_sans_droit_agenda_ou_scolarite_coupee(client, carnet, faux_comptes, en_cours, monkeypatch):
+    from claunote import emploi_du_temps, fonctions
+    en_cours("10:30", ("RESEAUX", "10:00", "12:00", {}))
+    bon = emploi_du_temps.jours
+    monkeypatch.setattr(emploi_du_temps, "jours", lambda *a, **k: 1 / 0)   # emploi du temps illisible : la note s'ouvre
+    assert client.get("/notes/nouvelle").status_code == 200
+    monkeypatch.setattr(emploi_du_temps, "jours", bon)
+    i = _invite(client, faux_comptes, ["notes"])
+    assert "ton emploi du temps" not in client.get("/notes/nouvelle").text
+    faux_comptes.comptes[i]["droits"] = ["notes", "agenda"]
+    comptes.oublier()
+    assert "ton emploi du temps" in client.get("/notes/nouvelle").text
+    monkeypatch.setattr(fonctions, "coupees", lambda: frozenset({"scolarite"}))
+    assert "ton emploi du temps" not in client.get("/notes/nouvelle").text

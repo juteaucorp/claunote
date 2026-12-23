@@ -10,7 +10,7 @@
 {% if worker_a_jour is false %}
 <div class="carte alerte"><strong>Le worker n'est pas à jour.</strong> C'est lui qui envoie les notifications
   (sauf « Envoyer un test », qui part du site) : avec l'ancien code, elles peuvent arriver en retard.
-  Mets-le à jour : Réglages → Serveur → Mise à jour, ou <code>docker compose up -d --build worker</code>.</div>
+  Mets-le à jour : Réglages → Mise à jour, ou <code>docker compose up -d --build worker</code>.</div>
 {% endif %}
 
 <div class="carte" id="cet-appareil">
@@ -44,7 +44,7 @@
   {% if permis.pronote %}
   <label class="interrupteur"><span><strong>Pronote</strong><br>
     <span class="doux">Cours de la semaine modifié (salle, prof, prof absent, cours annulé ou déplacé), tout de suite,
-      même en cours ou au travail. Nouvelle note (vérifié toutes les 15 min en journée, et à 7 h 12). Nouveau contrôle
+      même en cours ou au travail. Nouvelle note (vérifié environ toutes les 30 min en journée, et à 7 h 12). Nouveau contrôle
       annoncé, documents des profs récupérés.</span></span>
     <input type="checkbox" name="pronote" value="true" {{ 'checked' if p.pronote }}></label>
   {% endif %}
@@ -62,8 +62,8 @@
       pendant le silence, au lieu d'attendre le matin.</span></span>
     <input type="checkbox" name="alertes_nuit" value="true" {{ 'checked' if p.alertes_nuit }}></label>
   {% endif %}
-  <p class="heure">Silence de <input type="time" name="silence_debut" value="{{ p.silence_debut }}" required>
-    à <input type="time" name="silence_fin" value="{{ p.silence_fin }}" required></p>
+  <p class="heure">Silence de <input type="time" name="silence_debut" aria-label="Début du silence" value="{{ p.silence_debut }}" required>
+    à <input type="time" name="silence_fin" aria-label="Fin du silence" value="{{ p.silence_fin }}" required></p>
   {% if permis.edt %}
   <label class="interrupteur"><span><strong>Caler sur l'emploi du temps Pronote</strong><br>
     <span class="doux">Rien ne sonne en cours ni en entreprise (heures « Dispensé ») : ça attend la pause, midi

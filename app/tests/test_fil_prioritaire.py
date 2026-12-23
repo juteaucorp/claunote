@@ -94,3 +94,19 @@ def test_file_d_attente_compte_les_demandes(base):
         c.execute("INSERT INTO revisions (genre, sujet, doc_ids) VALUES ('fiche', 'VLAN', '{}')")
     f = db.file_attente()
     assert f["oraux"] == 1 and f["revisions"] == 1 and f["referentiels"] == 0
+
+
+def test_le_fil_survit_a_une_coupure_de_la_base(monkeypatch, sans_arret):
+    tours = []
+
+    def tour(kd):
+        tours.append(1)
+        if len(tours) == 1:
+            raise RuntimeError("base coupée")
+        worker.ARRET.set()
+    monkeypatch.setattr(worker, "tour_prioritaire", tour)
+    monkeypatch.setattr(worker, "ecouter_demandes", lambda: None)
+    monkeypatch.setattr(worker, "attendre_demande", lambda e: None)
+    monkeypatch.setattr(worker.erreurs, "noter", lambda *a, **k: None)
+    worker.fil_prioritaire(None)
+    assert len(tours) == 2

@@ -3,7 +3,7 @@
 {% block titre %}Cursus{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reglages">Réglages</a> › Cursus</p>
+{% from "_onglets.html" import onglets %}{{ onglets('site', 'cursus') }}
 <h1>Cursus</h1>
 <p class="doux">Les <strong>formations, années et options</strong> suivies sur ce Claunote : collège, lycée, BTS, BUT,
   licence, master, école… Chaque cours est rangé dans l'une de ces années, chaque compte y choisit sa formation
@@ -19,15 +19,15 @@
   <div class="entete">
     <h2>{{ f.nom }}</h2>
     <span class="ordre">
-      <form method="post" action="/cursus/{{ i }}/deplacer"><input type="hidden" name="sens" value="-1"><button class="petit" {{ 'disabled' if loop.first }} aria-label="Monter">↑</button></form>
-      <form method="post" action="/cursus/{{ i }}/deplacer"><input type="hidden" name="sens" value="1"><button class="petit" {{ 'disabled' if loop.last }} aria-label="Descendre">↓</button></form>
+      <form method="post" action="/cursus/{{ i }}/deplacer"><input type="hidden" name="repere" value="{{ reperes[i] }}"><input type="hidden" name="sens" value="-1"><button class="petit" {{ 'disabled' if loop.first }} aria-label="Monter">↑</button></form>
+      <form method="post" action="/cursus/{{ i }}/deplacer"><input type="hidden" name="repere" value="{{ reperes[i] }}"><input type="hidden" name="sens" value="1"><button class="petit" {{ 'disabled' if loop.last }} aria-label="Descendre">↓</button></form>
     </span>
   </div>
   <p class="annees">{% for a in f.annees %}<span class="code-annee" title="{{ a.libelle }}">{{ a.code }}</span>{% endfor %}</p>
   {% if f.options %}<p class="doux">Options : {{ f.options|join(' · ') }}</p>{% endif %}
   <details {{ 'open' if ouverte == i }}>
     <summary>Modifier</summary>
-    <form method="post" action="/cursus/{{ i }}/modifier" class="edition">
+    <form method="post" action="/cursus/{{ i }}/modifier" class="edition"><input type="hidden" name="repere" value="{{ reperes[i] }}">
       <label>Nom de la formation
         <input name="nom" value="{{ f.nom }}" maxlength="80" required placeholder="ex. BTS SIO, Licence, Master MEEF"></label>
       <label>Options, spécialités ou parcours <span class="doux">(une par ligne ou séparées par des virgules, facultatif)</span>
@@ -40,7 +40,7 @@
         {% if servies %}<br>Déjà utilisées, à garder : <strong>{{ servies|join(', ') }}</strong> (le libellé peut changer).{% endif %}</p>
       <button class="principal">Enregistrer</button>
     </form>
-    <form method="post" action="/cursus/{{ i }}/supprimer" class="retirer" data-confirmer="Retirer « {{ f.nom }} » du cursus ?" data-bouton="Retirer">
+    <form method="post" action="/cursus/{{ i }}/supprimer" class="retirer" data-confirmer="Retirer « {{ f.nom }} » du cursus ?" data-bouton="Retirer"><input type="hidden" name="repere" value="{{ reperes[i] }}">
       <button class="petit" {{ 'disabled' if formations|length == 1 }}>Retirer cette formation</button>
     </form>
   </details>
@@ -66,7 +66,7 @@
   .formation .ordre form { margin: 0; }
   .formation .ordre button { min-width: 44px; min-height: 44px; }
   .formation details { margin-top: 8px; }
-  .formation summary { cursor: pointer; color: var(--accent-plein, var(--accent)); min-height: 44px; display: flex; align-items: center; }
+  .formation summary { cursor: pointer; color: var(--accent-fonce); min-height: 44px; display: flex; align-items: center; }
   .edition label { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-weight: 600; }
   .edition label .doux { font-weight: 400; font-size: .88rem; }
   .edition input, .edition textarea { width: 100%; font: inherit; font-weight: 400; }

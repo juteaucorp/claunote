@@ -235,3 +235,10 @@ def test_modeles_locaux_eteints_aucun_appel(monkeypatch):
     with pytest.raises(ErreurAgent, match="éteints"):
         local.ollama("s", "t")
     assert lecture.etat() == {} and lecture.classer("q", ["a", "b"]) is None and lecture.liberer() == []
+
+
+def test_mots_cles_gardent_les_accents():
+    """L'index français de PostgreSQL garde les accents : « geometrie » ne trouverait aucun cours de géométrie."""
+    mots = local.mots_cles("Théorème de géométrie. La GÉOMÉTRIE e\u0301tude, même après, réponse")
+    assert mots[0] == "géométrie" and {"théorème", "étude", "après"} <= set(mots)
+    assert "même" not in mots and "réponse" not in mots   # mots vides reconnus avec leurs accents

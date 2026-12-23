@@ -1,0 +1,23 @@
+{# Page Cours : une ligne par matière, une année par bloc (la première ouverte, les autres repliées).
+   lignes(annees, partage) — annees : [{niveau, matieres: [{nom, url, docs, notes, publique, auteurs}]}] (pages/cours.py) #}
+{% from "_icones.html" import icone %}
+{% macro bloc_lignes(a, partage) %}
+<div class="carte lignes-matieres{{ ' carte-partagee' if partage }}">
+  {% for m in a.matieres %}
+  <a href="{{ m.url }}"><span class="corps"><strong>{{ m.nom }}</strong>
+    <span class="doux">{% if m.docs %}{{ m.docs }} document{{ 's' if m.docs > 1 }}{% endif %}{% if m.docs and m.notes %} · {% endif %}{% if m.notes %}{{ m.notes }} note{{ 's' if m.notes > 1 }}{% endif %}{% if m.auteurs %} · {{ m.auteurs|join(', ') }}{% endif %}</span></span>
+    {% if m.publique %}<span class="pastille-vis publique">{{ icone('public', 13) }} Publique</span>{% endif %}
+    <span class="chevron">{{ icone('fleche', 16) }}</span></a>
+  {% endfor %}
+</div>
+{% endmacro %}
+{% macro lignes(annees, partage=False, ouvrir=True) %}
+{% for a in annees %}
+{% if loop.first and ouvrir %}<h{{ 3 if partage else 2 }}>{{ a.niveau }}</h{{ 3 if partage else 2 }}>
+{{ bloc_lignes(a, partage) }}
+{% else %}<details class="annee-repliee" id="annee-{{ 'p' if partage }}{{ loop.index }}">
+  <summary><strong>{{ a.niveau }}</strong> <span class="doux">{{ a.matieres|length }} matière{{ 's' if a.matieres|length > 1 }}</span><span class="chevron">{{ icone('fleche', 16) }}</span></summary>
+  {{ bloc_lignes(a, partage) }}
+</details>{% endif %}
+{% endfor %}
+{% endmacro %}

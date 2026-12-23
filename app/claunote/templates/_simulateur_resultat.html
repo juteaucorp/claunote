@@ -1,0 +1,13 @@
+{# Réponse du simulateur (simulateur.py), remplacée à chaque frappe ; le formulaire autour ne bouge pas #}
+{% macro reponse(r) %}<p class="simu-rep {{ r.ton }}"><strong>{{ r.chiffre }}</strong> <span>{{ r.texte }}</span></p>{% endmacro %}
+{% if s.refus %}
+<p class="simu-rep non"><strong>Pas de prévision pour {{ s.matiere|matiere }}</strong> <span>{{ s.refus }}</span></p>
+{% else %}
+<p class="doux simu-actuelle">{{ s.matiere|matiere }} : {{ s.actuelle }} de moyenne sur Pronote, retrouvée par le calcul.</p>
+{% for champ, nom in (('coef', 'Coefficient'), ('sur', 'Barème'), ('vise', 'Moyenne visée'), ('note', 'Note')) if s.erreurs[champ] %}
+<p class="alerte">{{ nom }} : {{ s.erreurs[champ] }}</p>
+{% endfor %}
+{% if s.il_faut %}{{ reponse(s.il_faut) }}{% endif %}
+{% if s.si_jai %}{{ reponse(s.si_jai) }}{% endif %}
+{% if not s.il_faut and not s.si_jai and not s.erreurs %}<p class="doux">Écris la moyenne que tu vises, ou la note que tu penses avoir.</p>{% endif %}
+{% endif %}

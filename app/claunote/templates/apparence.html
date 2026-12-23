@@ -4,8 +4,8 @@
 {% block titre %}Apparence{% endblock %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reglages">Réglages</a> › Apparence</p>
-<h1>Apparence</h1>
+<p class="fil"><a href="/reglages">Réglages</a> › Apparence et onglets</p>
+<h1>Apparence et onglets</h1>
 {% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}
 
 <form method="post" action="/reglages/apparence" class="carte apparence" id="form-apparence">
@@ -91,14 +91,17 @@
   (() => {
     const f = document.getElementById("form-apparence");
     if (!f) return;
-    f.addEventListener("change", async () => {
+    f.addEventListener("change", async (e) => {
+      if (window.retenirTheme) retenirTheme(e.target);   // le nouveau thème s'ouvre en cercle depuis la tuile (static/finitions.js)
+      // Au clavier (flèches) : le focus revient sur le choix après le rechargement
+      if (e.target.matches(":focus-visible")) sessionStorage.setItem("apparence-focus", e.target.name);
       f.classList.add("envoi");
       sessionStorage.setItem("apparence-defile", String(scrollY));
       try {
         const r = await fetch(f.action, { method: "POST", body: new FormData(f), credentials: "same-origin" });
         if (!r.ok) throw new Error(r.status);
         location.replace("/reglages/apparence");
-      } catch (e) {
+      } catch (_) {
         f.classList.remove("envoi");
         sessionStorage.removeItem("apparence-defile");
         f.submit();   // repli : envoi classique
@@ -106,6 +109,9 @@
     });
     const y = sessionStorage.getItem("apparence-defile");
     if (y !== null) { sessionStorage.removeItem("apparence-defile"); scrollTo(0, Number(y)); }
+    const nom = sessionStorage.getItem("apparence-focus"), choix = nom && f.querySelector(`input[name="${nom}"]:checked`);
+    sessionStorage.removeItem("apparence-focus");
+    if (choix) choix.focus({ preventScroll: true });
   })();
 </script>
 <script src="{{ statique('vendor/sortable.min.js') }}"></script>
@@ -169,7 +175,8 @@
   .apparence .option:hover .mini { box-shadow: 0 0 0 1px var(--bord-fort, var(--doux)); }
   .apparence .option:active .mini { transform: scale(.97); }
   .apparence .option:has(input:checked) .mini { box-shadow: 0 0 0 2px var(--carte), 0 0 0 4px var(--accent); }
-  .apparence .option:has(input:focus-visible) .mini { box-shadow: 0 0 0 2px var(--carte), 0 0 0 4px var(--anneau, var(--accent)); }
+  .apparence .option:has(input:focus-visible) .mini { box-shadow: 0 0 0 2px var(--carte), 0 0 0 4px var(--accent),
+    0 0 0 8px color-mix(in srgb, var(--accent) 35%, transparent); }
   .apparence .option .nom { font-size: .92rem; font-weight: 500; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .apparence .option:has(input:checked) .nom { color: var(--accent-fonce); font-weight: 600; }
   /* Pastille de choix = le bouton radio lui-même, dessiné dans le coin de l'aperçu */

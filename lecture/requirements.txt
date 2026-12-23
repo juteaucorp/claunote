@@ -4,6 +4,6 @@ docling-slim[format-pdf,convert-core,models-local,cli]==2.159.1
 # plus rien ne fige numpy, transformers ni PyTorch sur de vieilles versions
 transformers==5.27.1
 flashrank==0.2.10
-fastapi==0.168.3
+fastapi==0.168.4
 uvicorn[standard]==0.58.0
 python-multipart==0.0.37

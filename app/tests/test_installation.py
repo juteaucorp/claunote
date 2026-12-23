@@ -23,7 +23,8 @@ def base_reglages(monkeypatch, tmp_path):
         {cle: {"valeur": valeur, "chiffre": chiffre, "maj_le": None, "maj_par": compte_id}}))
     monkeypatch.setattr(db, "reglage_effacer", lambda cle: lignes.pop(cle, None))
     for r in reglages.CATALOGUE:
-        monkeypatch.delenv(r.cle, raising=False)
+        monkeypatch.setenv(r.cle, "")   # posée puis retirée : sans ça, une variable absente au départ n'est pas remise à la fin
+        monkeypatch.delenv(r.cle)
     patcher_site(monkeypatch, "INBOX_ID", main.INBOX_ID)
     monkeypatch.setattr(main, "ETUDES_ID", main.ETUDES_ID)
     monkeypatch.setattr(agent, "ENV_FORFAIT", agent.ENV_FORFAIT)
@@ -167,3 +168,60 @@ def test_reserve_a_l_admin(client, base_reglages):
         assert invite.get(page).status_code == 403
     assert invite.post("/installation/claude", data={"claude_token": JETON_CLAUDE}).status_code == 403
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in base_reglages
+
+
+def test_tunnel_du_env_affiche_et_jamais_eteint_a_moitie(client, base_reglages, monkeypatch):
+    monkeypatch.setenv("COMPOSE_PROFILES", "tunnel")
+    monkeypatch.setenv("CLOUDFLARE_TUNNEL_TOKEN", "eyJ-env")
+    page = client.get("/reglages/installation").text
+    assert 'name="tunnel" value="1" checked' in page and "c'est là qu'il s'éteint" in page
+    r = client.post("/installation/cloudflare", data={"pays": "BE", "retour": "reglages"})
+    assert r.status_code == 400 and "docker compose --profile tunnel stop cloudflared" in r.text and not base_reglages
+    r = client.post("/installation/cloudflare", data={"pays": "BE", "tunnel": "1", "retour": "reglages"})
+    assert r.status_code == 200 and base_reglages["CLAUNOTE_PAYS"]["valeur"] == "BE"
+    assert not (maj.DOSSIER / maj.TUNNEL_RELANCER).exists()   # rien à relancer
+
+
+def test_acces_par_internet_tout_ou_rien(client, base_reglages, monkeypatch):
+    """Une erreur sur une partie du formulaire : rien n'est enregistré, pas même les parties justes."""
+    from claunote import cloudflare, turnstile
+    monkeypatch.setattr(cloudflare, "tester", lambda *a: ("ok", "Supervision en marche."))
+    monkeypatch.setattr(turnstile, "tester", lambda *a: ("ok", "Clé acceptée."))
+    cle = "0x4AAAAAAAabcdefghijklmn"
+    donnees = {"pays": "FR", "cf_jeton": "a" * 40, "cf_zone": "b" * 32, "turnstile_site": cle, "turnstile_secret": cle,
+               "tunnel": "1", "retour": "reglages"}
+    r = client.post("/installation/cloudflare", data=donnees)
+    assert r.status_code == 400 and "Pour allumer le tunnel" in r.text and not base_reglages
+    r = client.post("/installation/cloudflare", data={**donnees, "tunnel": ""})
+    assert r.status_code == 200 and "Supervision en marche." in r.text and "Clé acceptée." in r.text
+    assert set(base_reglages) == {"CLAUNOTE_PAYS", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ZONE_ID", "TURNSTILE_SITE_KEY",
+                                  "TURNSTILE_SECRET_KEY"}
+
+
+def test_reglage_vide_la_valeur_du_env_revient_tout_de_suite(client, base_reglages, monkeypatch):
+    """Avant : retiré du site jusqu'au redémarrage, puis de retour. Le captcha du .env reste allumé, et la page le dit."""
+    monkeypatch.setattr(reglages, "_DU_ENV", {"TURNSTILE_SITE_KEY": "0xDuEnv", "TURNSTILE_SECRET_KEY": "0xSecretDuEnv"})
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "0xSecretDuEnv")
+    reglages.ecrire("TURNSTILE_SITE_KEY", "0xDuSite", 1)
+    r = client.post("/installation/cloudflare", data={"pays": "FR", "turnstile_site": "", "retour": "reglages"})
+    assert os.environ["TURNSTILE_SITE_KEY"] == "0xDuEnv" and "TURNSTILE_SITE_KEY" not in base_reglages
+    assert "Le captcha reste allumé" in r.text
+    # Le worker se relance avec le .env seul : un réglage effacé sur le site ne survit pas dans son environnement
+    monkeypatch.setenv("BLUESKY_IDENTIFIANT", "efface.bsky.social")
+    env = reglages.env_d_origine()
+    assert "BLUESKY_IDENTIFIANT" not in env and env["TURNSTILE_SITE_KEY"] == "0xDuEnv" and env["PATH"] == os.environ["PATH"]
+
+
+@pytest.mark.parametrize("tout_vider", [False, True])
+def test_demarrage_avec_le_env_d_exemple(tout_vider, tmp_path):
+    """Un .env copié de .env.example (kDrive vide, à régler sur le site), ou dont une valeur a été vidée : tout démarre."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    app = Path(__file__).resolve().parents[1]
+    lignes = [l for l in (app.parent / ".env.example").read_text().splitlines() if l and not l.startswith("#")]
+    env = {k: "" if tout_vider else v for k, _, v in (l.partition("=") for l in lignes)}
+    assert env["KDRIVE_INBOX_ID"] == "" and len(env) > 40
+    r = subprocess.run([sys.executable, "-c", "import claunote.main, claunote.worker"], cwd=app, capture_output=True, text=True,
+                       env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), "CACHE_DIR": str(tmp_path), **env})
+    assert r.returncode == 0, r.stderr[-2000:]

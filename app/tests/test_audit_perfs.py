@@ -88,9 +88,8 @@ def test_contenu_remplace_previent_les_gestes():
     i = BASE.index("zone.innerHTML = nouvelle.innerHTML")
     assert 'new CustomEvent("claunote:contenu"' in BASE[i:i + 900]
     assert 'addEventListener("claunote:contenu"' in GESTES
-    # Toutes les listes du jour (une par jour), et jamais deux fois le même article
+    # Toutes les listes du jour (une par jour) ; jamais deux fois le même article : test_navigateur.py
     assert 'querySelectorAll("ul.actus")' in GESTES
-    assert ":not(.glissable-x)" in GESTES
 
 
 def test_tirer_pour_actualiser_cede_au_glisser_de_cote():
@@ -198,7 +197,7 @@ def test_page_d_articles_ids_sans_regle_puis_relus_sous_la_regle(monkeypatch):
 def test_index_de_la_vm_crees_au_demarrage_sans_erreur_au_second():
     for nom in ("articles_compte_cree", "articles_compte_evenement", "articles_compte_notion", "articles_compte_alerte",
                 "securite_alertes", "notifications_attente", "notifications_cree"):
-        assert f"CREATE INDEX IF NOT EXISTS {nom} " in db.schema_complet()
+        assert f"CREATE INDEX IF NOT EXISTS {nom} " in "\n".join(sql for _, _, sql in db.migrations())
 
 
 def test_depuis_ta_visite_compte_les_sources_une_fois_par_histoire(monkeypatch):
@@ -216,7 +215,7 @@ def test_connexions_sans_compilation_jit(monkeypatch):
     class FauxPool:
         def __init__(self, url, **k):
             vus.update(k)
-    monkeypatch.setattr(db, "ConnectionPool", FauxPool)
+    monkeypatch.setattr(db, "_Reserve", FauxPool)
     monkeypatch.setattr(db, "_pool", None)
     monkeypatch.setenv("DATABASE_URL", "postgresql://x@localhost/y")
     try:

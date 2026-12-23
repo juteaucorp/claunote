@@ -215,7 +215,8 @@ def apres_quiz(rev: dict, ratees: list[int], compte_id: int | None = None):
     for i, q in enumerate(questions):
         if not isinstance(q, dict) or not q.get("question"):
             continue
-        cle = f"quiz:{rev['id']}:{i}"
+        # La question elle-même, pas son numéro : le quiz refait en a d'autres, les réussir ne règle pas les anciennes
+        cle = f"quiz:{rev['id']}:{_empreinte(q['question'])}"
         if i in ratees:
             bonne = ""
             try:
@@ -226,6 +227,7 @@ def apres_quiz(rev: dict, ratees: list[int], compte_id: int | None = None):
             retenir(compte_id, cle, "erreur", texte, "quiz", rev.get("matiere"))
         else:
             regle(compte_id, cle)
+            regle(compte_id, f"quiz:{rev['id']}:{i}")   # souvenirs d'avant décembre 2026, gardés sous le numéro
     if rev.get("matiere"):
         moyenne_quiz(compte_id, rev["matiere"])
 
@@ -242,7 +244,8 @@ def moyenne_quiz(compte_id: int, matiere: str):
 
 
 def apres_oral(rev: dict, correction: dict, compte_id: int | None = None):
-    """Le jury a noté : ses « à revoir » et ses conseils d'expression sont retenus (ceux d'avant sont remplacés)."""
+    """Le jury a noté : ses « à revoir » remplacent ceux du passage d'avant ; ses conseils d'expression s'ajoutent
+    (un même conseil redonné compte plus)."""
     compte_id = _compte(compte_id if compte_id is not None else rev.get("compte_id"))
     if not active(compte_id) or not isinstance(correction, dict):
         return

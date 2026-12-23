@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from claunote import db
+from claunote import db, supprimes
 from tests.test_base_comptes import URL, base  # noqa: F401  (fixture : base vide à chaque test)
 
 pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
@@ -80,7 +80,7 @@ def test_chacun_son_historique(base):
     with db.pour_compte(1, tout_voir=True):
         assert len(db.versions_note(i)) == 1
     with db.pour_compte(1):
-        db.supprimer_note(i)
+        supprimes.mettre_de_cote("note", "", [("notes", i)])
     with db.sans_compte(), db.connect() as c:
         assert c.execute("SELECT count(*) AS n FROM notes_versions").fetchone()["n"] == 0
 

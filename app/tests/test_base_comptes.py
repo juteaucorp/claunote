@@ -6,6 +6,7 @@ Lancé seulement si CLAUNOTE_TEST_DB donne une base JETABLE : son schéma public
 """
 import os
 
+import psycopg
 import pytest
 
 from claunote import db
@@ -21,6 +22,11 @@ def base(monkeypatch):
     db.fermer()
     db._pool = None
     db._etat_connexion.clear()
+    # Une connexion d'un fil encore en route (test précédent) lisait des tables pendant l'effacement : interblocage.
+    # Fermée avant d'ouvrir celles de ce test
+    with psycopg.connect(URL, autocommit=True) as c:
+        c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() "
+                  "AND usename = current_user AND pid <> pg_backend_pid()")
     with db.connect() as c:
         c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     db._etat["le"] = 0   # cache d'état (2 s) d'un test précédent : vide
@@ -463,3 +469,337 @@ def test_controle_passe_ne_compte_plus(base):
     assert db.nb_evaluations_proches() == 2
     assert [e["id"] for e in db.evenements_a_venir("devoir", 7)] == ["cours:3"]
     assert len(db.evenements_a_venir("evaluation", 7, meme_passes=True)) == 3
+
+
+def test_tout_voir_ne_range_que_ses_matieres(base):
+    """L'admin en « Tout voir » range SES matières : rien ne bouge chez les autres comptes."""
+    invite = db.creer_compte("camille", "h", "invite", [])
+    docs = {}
+    for k in (1, invite):
+        with db.pour_compte(k):
+            docs[k] = db.creer(100 + k, "a.pdf")
+            db.maj(docs[k], statut="classe", niveau="BTS2", matiere="Réseaux", type="Cours")
+            db.creer_note("VLAN", "trunk", "BTS2", "Réseaux")
+            db.definir_formation("BTS2", "BTS SIO")
+            db.fusionner_matieres("BTS2", ["Resx"], "Réseaux")       # une règle : Resx → Réseaux
+            db.garder_distinctes("BTS2", ["Maths", "Algo"])
+            db.rendre_matiere("BTS2", "Réseaux", True)
+    with db.pour_compte(1, tout_voir=True):
+        assert db.fusionner_matieres("BTS2", ["Réseaux"], "Réseaux et télécoms") == 1
+        assert db.supprimer_regle("BTS2", "Resx") == 1
+        assert db.oublier_distinctes() == 1
+        db.definir_formation("BTS2", "")
+    with db.pour_compte(invite):
+        d = db.document(docs[invite])
+        assert d["matiere"] == "Réseaux" and not d["a_ranger"]
+        assert [n["matiere"] for n in db.notes()] == ["Réseaux"]
+        assert db.matieres_regles() == {("BTS2", "Resx"): "Réseaux"} and len(db.formations()) == 1
+        assert db.matieres_distinctes() and db.matieres_publiques() == {("BTS2", "Réseaux")}
+    with db.pour_compte(1):
+        assert db.document(docs[1])["matiere"] == "Réseaux et télécoms" and db.formations() == []
+
+
+def test_renommer_une_matiere_emporte_notes_et_souvenirs(base):
+    with db.pour_compte(1):
+        for i, niveau in enumerate(("BTS1", "BTS2")):
+            db.maj(db.creer(100 + i, "a.pdf"), statut="classe", niveau=niveau, matiere="Reseaux", type="Cours")
+        n = db.creer_note("Trunk", "vlan", "BTS2", "Reseaux")
+        db.note_copiee(n["id"], 700, n["maj_le"])
+        db.souvenir_retenir(1, "quiz:5:3", "erreur", "confond trunk et access", "quiz", "Reseaux", 1, False)
+        db.souvenir_retenir(1, "quiz-matiere:abc", "difficulte", "quiz réussis à 40 %", "quiz", "Reseaux", 2, False)
+        rev = db.creer_revision("quiz", "VLAN", [], niveau="BTS2", matiere="Reseaux")
+        db.reponses_quiz_noter(1, rev, [{"question": q, "juste": False, "matiere": "Reseaux", "notion": "VLAN"}
+                                        for q in range(3)])
+        db.fusionner_matieres("BTS2", ["Reseaux"], "Réseaux")
+        apres = db.note(n["id"])
+        assert apres["matiere"] == "Réseaux" and apres["maj_le"] == n["maj_le"]   # rangée, pas « modifiée à l'instant »
+        assert [x["id"] for x in db.notes_a_copier()] == [n["id"]]                # sa copie .md change de dossier
+        assert [p["matiere"] for p in db.points_faibles(1)] == ["Réseaux"]
+        assert {s["matiere"] for s in db.souvenirs(1)} == {"Reseaux"}             # le BTS1 garde ce nom
+        db.fusionner_matieres("BTS1", ["Reseaux"], "Réseaux")
+        # La moyenne des quiz de l'ancien nom part : le prochain quiz la recalcule
+        assert [(s["cle"], s["matiere"]) for s in db.souvenirs(1)] == [("quiz:5:3", "Réseaux")]
+
+
+def test_effacer_un_compte_envoie_les_pdf_de_ses_fiches_a_la_corbeille(base):
+    from claunote import supprimes
+    invite = db.creer_compte("camille", "h", "invite", [])
+    with db.pour_compte(invite):
+        a, b = db.creer_revision("fiche", "VLAN", []), db.creer_revision("fiche", "OSPF", [])
+    db.maj_pdf_revision(a, 777)
+    db.maj_pdf_revision(b, 778)
+    db.maj_pdf_revision(db.creer_revision("fiche", "à l'admin", []), 779)
+    with db.pour_compte(invite):
+        supprimes.mettre_de_cote("revision", "OSPF", [("revisions", b)])
+    db.supprimer_compte(invite)
+    assert sorted(db.corbeille()) == [777, 778]
+
+
+def test_relancer_une_campagne_remet_les_essais_a_zero(base):
+    with db.connect() as c:
+        k = c.execute("INSERT INTO campagnes (titre, statut, debut, fin) "
+                      "VALUES ('Partiels', 'erreur', now(), now()) RETURNING id").fetchone()["id"]
+    r = db.creer_revision("fiche", "VLAN", [])
+    with db.connect() as c:
+        c.execute("UPDATE revisions SET campagne_id = %s, statut = 'erreur', essais = 3 WHERE id = %s", (k, r))
+    db.relancer_campagne(k)
+    assert (db.revision(r)["statut"], db.revision(r)["essais"]) == ("en_attente", 0)
+
+
+def test_tout_voir_ne_retire_pas_la_cle_d_un_autre(base):
+    invite = db.creer_compte("camille", "h", "invite", [])
+    with db.pour_compte(invite):
+        db.ajouter_cle({"id": "k2", "cle_publique": b"x", "compteur": 0, "rp_id": "h"}, "iPhone")
+    with db.pour_compte(1, tout_voir=True):
+        db.supprimer_cle("k2", 1)
+    assert len(db.cles_du_compte(invite)) == 1
+    with db.pour_compte(invite):
+        db.supprimer_cle("k2", invite)
+    assert db.cles_du_compte(invite) == []
+
+
+def test_noms_de_matieres_gardes_par_compte(base):
+    """La liste gardée une minute par le site est celle du compte, jamais celle du visiteur d'avant."""
+    from claunote import main
+    a, b = (db.creer_compte(x, "h", "invite", ["bibliotheque"]) for x in ("camille", "dominique"))
+    with db.pour_compte(a):
+        db.creer(200, "x.pdf")
+        with db.connect() as c:
+            c.execute("UPDATE documents SET matiere = 'Réseaux'")
+    main._matieres_cours.clear()
+    for _ in range(2):   # B d'abord, puis A, puis B avec le cache de A
+        with db.pour_compte(b):
+            assert main.matiere_lisible("SISR - RESEAUX") == "Sisr - reseaux"
+        with db.pour_compte(a):
+            assert main.matiere_lisible("SISR - RESEAUX") == "Réseaux"
+# --- Clés d'accès (empreinte, visage) : à qui elles sont, et quand elles tombent ---
+
+MDP = "un-mot-de-passe-solide"
+
+
+@pytest.fixture
+def site(base, monkeypatch):
+    """Le vrai site sur la vraie base ; renvoie l'identifiant de camille (invité)."""
+    from claunote import auth, cles, comptes, main, verrou
+    monkeypatch.setattr(verrou, "ACTIF", False)
+    monkeypatch.setattr(verrou, "CONNEXION", False)
+    monkeypatch.setenv("STOCKAGE", "local")
+    monkeypatch.setattr(cles, "verifier_connexion", lambda *a, **k: 1)   # signature du téléphone : simulée
+    comptes.oublier()
+    monkeypatch.setattr(main.app.state, "secret", "x" * 20, raising=False)
+    monkeypatch.setattr(main.app.state, "limiteur", auth.Limiteur(), raising=False)
+    camille = db.creer_compte("camille", auth.hacher(MDP), "invite", ["bibliotheque", "notes"])
+    db.maj_compte(1, hash=auth.hacher(MDP))
+    for i in (1, camille):
+        db.maj_compte(i, conditions_version=comptes.CONDITIONS_VERSION)
+        with db.pour_compte(i):
+            db.ajouter_cle({"id": f"cle-{i}", "cle_publique": b"k", "compteur": 0, "rp_id": "localhost"}, f"Clé de {i}")
+    yield camille
+    comptes.oublier()
+
+
+def _entrer(identifiant=None, mdp=MDP):
+    from fastapi.testclient import TestClient
+    from claunote import main
+    c = TestClient(main.app, base_url="http://localhost")
+    if identifiant:
+        r = c.post("/connexion", data={"utilisateur": identifiant, "mot_de_passe": mdp}, follow_redirects=False)
+        assert r.status_code == 303
+    return c
+
+
+def _par_cle(c, cle):
+    return c.post("/cles/connexion", json={"cle": {"id": cle}}).status_code
+
+
+def test_nouveau_mot_de_passe_retire_les_cles_si_coche(site):
+    c, nouveau, encore = _entrer("camille"), "nouveau-mdp-solide-2026", "encore-un-mdp-solide-42"
+    case = c.get("/compte").text.split('name="retirer_cles"')[1].split(">")[0]
+    assert "checked" in case                                   # coché d'office
+    c.post("/compte", data={"actuel": MDP, "nouveau": nouveau, "confirmation": nouveau})   # décoché : gardées
+    assert _par_cle(_entrer(), f"cle-{site}") == 200
+    r = c.post("/compte", data={"actuel": nouveau, "nouveau": encore, "confirmation": encore, "retirer_cles": "1"})
+    assert "Empreintes et visages retirés" in r.text and 'name="retirer_cles"' not in r.text
+    assert _par_cle(_entrer(), f"cle-{site}") == 400 and _par_cle(_entrer(), "cle-1") == 200   # les siennes seulement
+
+
+def test_lien_de_mot_de_passe_retire_les_cles(site):
+    import re
+    admin = _entrer("admin")
+    assert f"Clé de {site}" in admin.get(f"/comptes/{site}").text   # l'admin voit les clés du compte
+    jeton = re.search(r"[A-Z2-9]{5}(?:-[A-Z2-9]{5}){4}", admin.post(f"/comptes/{site}/mot-de-passe").text).group(0)
+    _entrer().post("/invitation", data={"jeton": jeton, "mot_de_passe": "nouveau-mdp-solide-2026",
+                                        "confirmation": "nouveau-mdp-solide-2026"})
+    assert db.cles_du_compte(site) == [] and len(db.cles_du_compte(1)) == 1
+
+
+def test_reinitialiser_l_admin_sur_la_vm_retire_ses_cles(site, monkeypatch):
+    import runpy
+    import sys
+    monkeypatch.setattr(sys, "argv", ["auth", "reinitialiser"])
+    with pytest.raises(SystemExit):
+        runpy.run_module("claunote.auth", run_name="__main__")
+    assert db.cles_du_compte(1) == [] and len(db.cles_du_compte(site)) == 1
+
+
+def test_tout_voir_ne_melange_pas_les_cles(site):
+    from claunote import comptes
+    db.maj_compte(1, tout_voir=True)
+    comptes.oublier()
+    admin = _entrer("admin")
+    page = admin.get("/compte").text
+    assert "Clé de 1" in page and f"Clé de {site}" not in page
+    admin.post(f"/cles/cle-{site}/supprimer")
+    assert len(db.cles_du_compte(site)) == 1
+    admin.post("/cles/cle-1/supprimer")
+    assert db.cles_du_compte(1) == []
+
+
+def test_cle_d_un_autre_compte_alors_qu_on_est_connecte(site):
+    c = _entrer("camille")
+    assert _par_cle(c, "cle-1") == 200 and "@admin" in c.get("/tes-donnees").text
+    assert db.cles_du_compte(1)[0]["utilisee_le"]
+
+
+def test_admin_avec_fin_d_acces_ne_compte_pas(base):
+    import datetime as dt
+    autre = db.creer_compte("dominique", "h", "admin", [])
+    assert db.nb_admins_actifs(sauf=1) == 1
+    db.maj_compte(autre, expire_le=dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3))
+    assert db.nb_admins_actifs(sauf=1) == 0
+
+
+def test_bilan_compte_tous_les_echecs_de_connexion(base):
+    with db.connect() as c:
+        for t in [*db.TYPES_ECHEC, "restauration_echec", "connexion_ok"]:
+            c.execute("INSERT INTO securite (type, gravite) VALUES (%s, 'attention')", (t,))
+    assert db.securite_bilan()["echecs_7j"] == len(db.TYPES_ECHEC)
+
+
+@pytest.mark.parametrize("deja_supprime", [False, True])
+def test_compte_supprime_son_contenu_public_redevient_prive(base, deja_supprime):
+    """À la suppression ; et au démarrage suivant pour un compte supprimé avant cette règle (entretien.sql)."""
+    invite, autre = (db.creer_compte(n, "h", "invite", []) for n in ("camille", "dominique"))
+    publics = {}
+    for k in (invite, autre):
+        with db.pour_compte(k):
+            publics[k] = [db.creer(100 + k, "a.pdf"), db.creer(200 + k, "b.pdf")]
+            db.maj(publics[k][0], statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+            db.maj(publics[k][1], statut="classe", niveau="BTS2", matiere="Réseaux", titre="OSPF")   # public par sa matière
+            db.rendre_matiere("BTS2", "Réseaux", True)
+            db.creer_note("Trunk", "x", "BTS2", "Réseaux")
+            db.creer_revision("fiche", "VLAN", [])
+            with db.connect() as c:
+                c.execute("INSERT INTO campagnes (titre, debut, fin) VALUES ('Bac blanc', now(), now())")
+    with db.connect() as c:
+        c.execute("UPDATE notes SET public = true; UPDATE revisions SET public = true; UPDATE campagnes SET public = true; "
+                  "UPDATE documents SET public = true WHERE nom = 'a.pdf'")
+        if deja_supprime:
+            c.execute("UPDATE comptes SET actif = false, supprime_le = now() WHERE id = %s", (invite,))
+    db.init() if deja_supprime else db.fermer_compte(invite)
+    with db.connect() as c:
+        for t in ("documents", "notes", "revisions", "campagnes"):
+            assert {x["compte_id"] for x in c.execute(f"SELECT compte_id FROM {t} WHERE public").fetchall()} == {autre}, t  # noqa: S608
+        assert [x["compte_id"] for x in c.execute("SELECT compte_id FROM matieres_publiques").fetchall()] == [autre]
+        assert c.execute("SELECT count(*) AS n FROM documents WHERE compte_id = %s", (invite,)).fetchone()["n"] == 2
+
+
+@pytest.mark.parametrize("coupe", [
+    "UPDATE comptes SET actif = false WHERE id = %s",                       # désactivé (Sécurité du compte)
+    "UPDATE comptes SET expire_le = now() - interval '1 day' WHERE id = %s",  # fin d'accès passée
+])
+def test_compte_desactive_ou_expire_cache_son_contenu_partage(base, coupe):
+    """Désactiver un compte (ou sa fin d'accès passée) retire son contenu des « Partagés », comme la suppression ;
+    rien n'est effacé : réactiver le compte le rend de nouveau visible."""
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    dominique = db.creer_compte("dominique", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    with db.pour_compte(camille):
+        doc = db.creer(300, "vlan.pdf")
+        db.maj(doc, statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+        assert db.changer_visibilite("documents", doc, True)
+        note = db.creer_note("Trunk", "x", "BTS2", "Réseaux")["id"]
+        assert db.changer_visibilite("notes", note, True)
+        with db.connect() as c:
+            rev = c.execute("INSERT INTO revisions (genre, sujet, doc_ids, statut, public) VALUES "
+                            "('fiche', 'VLAN', %s, 'pret', true) RETURNING id", ([doc],)).fetchone()["id"]
+    with db.pour_compte(dominique):                                   # compte actif : tout est bien partagé
+        assert [d["nom"] for d in db.partages_documents()] == ["vlan.pdf"]
+        assert [n["id"] for n in db.partages_notes()] == [note]
+        assert [r["id"] for r in db.partages_revisions()] == [rev]
+    with db.connect() as c:
+        c.execute(coupe, (camille,))
+    with db.pour_compte(dominique):                                  # compte coupé : plus rien de partagé
+        assert db.partages_documents() == []
+        assert db.document_partage(doc) is None
+        assert db.partages_notes() == [] and db.note_partagee(note) is None
+        assert db.partages_revisions() == [] and db.revision_partagee(rev) is None
+    with db.connect() as c:                                           # réactivé : de nouveau visible (rien n'a été effacé)
+        c.execute("UPDATE comptes SET actif = true, expire_le = NULL WHERE id = %s", (camille,))
+    with db.pour_compte(dominique):
+        assert [d["nom"] for d in db.partages_documents()] == ["vlan.pdf"]
+        assert [n["id"] for n in db.partages_notes()] == [note]
+
+
+def test_compte_coupe_ne_cache_pas_la_recherche_des_autres_ni_ne_reste_chez_l_admin(base):
+    """La recherche globale choisit d'abord 40 éléments sans la règle de la base : ceux d'un compte coupé prenaient toutes
+    les places, puis étaient cachés, et dominique ne trouvait plus sa propre note. Et l'admin en « Tout voir » voit sur
+    « Partagés » la même chose que les autres : rien d'un compte coupé."""
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    dominique = db.creer_compte("dominique", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    with db.pour_compte(camille), db.connect() as c:
+        doc = db.creer(300, "vlan.pdf")
+        db.maj(doc, statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+        assert db.changer_visibilite("documents", doc, True)
+        c.execute("INSERT INTO notes (titre, contenu, matiere, public) SELECT 'vlan vlan', 'vlan vlan', 'Réseaux', true FROM generate_series(1, 45)")
+        c.execute("INSERT INTO revisions (doc_ids, genre, sujet, contenu, statut, public) "
+                  "SELECT '{}', 'fiche', 'vlan vlan', 'vlan vlan', 'pret', true FROM generate_series(1, 45)")
+        campagne = c.execute("INSERT INTO campagnes (titre, debut, fin, public) VALUES ('Partiel', current_date, current_date, true) "
+                             "RETURNING id").fetchone()["id"]
+    with db.pour_compte(dominique), db.connect() as c:
+        note = c.execute("INSERT INTO notes (titre, contenu) VALUES ('Mon cours', 'un mot sur le vlan, parmi beaucoup d''autres') "
+                         "RETURNING id").fetchone()["id"]
+        rev = c.execute("INSERT INTO revisions (doc_ids, genre, sujet, contenu, statut) VALUES ('{}', 'fiche', 'Mon sujet', "
+                        "'un mot sur le vlan, parmi beaucoup d''autres', 'pret') RETURNING id").fetchone()["id"]
+    with db.connect() as c:
+        c.execute("UPDATE comptes SET actif = false WHERE id = %s", (camille,))
+    with db.pour_compte(dominique):
+        assert list(db.global_lignes("note", db.global_mots("note", "vlan"))) == [note]
+        assert list(db.global_lignes("revision", db.global_mots("revision", "vlan"))) == [rev]
+    with db.pour_compte(1, tout_voir=True):
+        assert db.document(doc)["nom"] == "vlan.pdf"          # il garde l'accès par ses propres pages
+        assert db.partages_documents() == [] and db.document_partage(doc) is None and db.bibliotheque_partagee() == []
+        assert camille not in {n["compte_id"] for n in db.partages_notes() + db.notes(publiques_des_autres=True)}
+        assert camille not in {n["compte_id"] for n in db.notes_pour_question("vlan", None, None)}
+        assert not any(m["publiques"] for m in db.notes_par_matiere().values())
+        assert db.partages_revisions() == [] and db.partages_campagnes() == [] and db.campagne_partagee(campagne) == (None, [])
+
+
+@pytest.mark.parametrize("coupe", ["actif = false", "expire_le = now() - interval '1 minute'"])
+def test_la_base_elle_meme_cache_un_compte_coupe(base, coupe):
+    """La règle de la base, sans les conditions redites dans db.py : bibliothèque, chat, « Réviser avec les cours partagés »
+    et repères des fiches lisent ces tables sans les redire."""
+    camille = db.creer_compte("camille", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    dominique = db.creer_compte("dominique", "h", "invite", ["bibliotheque", "reviser", "notes"])
+    with db.pour_compte(camille), db.connect() as c:
+        doc = db.creer(300, "vlan.pdf")
+        db.maj(doc, statut="classe", niveau="BTS2", matiere="Réseaux", titre="VLAN")
+        db.rendre_matiere("BTS2", "Réseaux", True)                     # public par sa matière, pas un par un
+        c.execute("INSERT INTO passages (document_id, rang, texte) VALUES (%s, 0, 'vlan')", (doc,))
+        c.execute("INSERT INTO notes (titre, contenu, public) VALUES ('VLAN', 'x', true)")
+        campagne = c.execute("INSERT INTO campagnes (titre, debut, fin, public) VALUES ('Partiel', current_date, current_date, true) "
+                             "RETURNING id").fetchone()["id"]
+        rev = c.execute("INSERT INTO revisions (genre, sujet, doc_ids, statut, campagne_id) VALUES ('cartes', 'VLAN', %s, 'pret', %s) "
+                        "RETURNING id", ([doc], campagne)).fetchone()["id"]   # publique par sa campagne
+        c.execute("INSERT INTO cartes (revision_id, recto, verso) VALUES (%s, 'r', 'v')", (rev,))
+
+    def lus() -> dict:
+        with db.pour_compte(dominique), db.partages(), db.connect() as c:
+            return {t: c.execute(f"SELECT count(*) AS n FROM {t}").fetchone()["n"]  # noqa: S608
+                    for t in ("documents", "passages", "notes", "campagnes", "revisions", "cartes")}
+    assert set(lus().values()) == {1}, lus()
+    with db.connect() as c:
+        c.execute(f"UPDATE comptes SET {coupe} WHERE id = %s", (camille,))  # noqa: S608
+    assert set(lus().values()) == {0}, lus()
+    with db.connect() as c:
+        c.execute("UPDATE comptes SET actif = true, expire_le = now() + interval '1 day' WHERE id = %s", (camille,))
+    assert set(lus().values()) == {1}, lus()

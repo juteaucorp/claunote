@@ -42,6 +42,7 @@ ecrire() {  # ecrire <filtre jq> [args jq...] : modifie l'état sans perdre le r
   { jq "$@" "$f" "$ETAT" 2>/dev/null || jq -n "$@" "{} | $f"; } | sur "$ETAT"
 }
 fin() {  # fin <ok|erreur> <message>
+  appliquer_interrupteurs   # demandes faites sur le site PENDANT l'action (« appliqué à la fin »), succès ou échec
   ecrire '.statut=$s | .message=$m | .fin=$t | .fin_estimee=null' --arg s "$1" --arg m "$2" --arg t "$(maintenant)"
   publier
   echo "== $2"
@@ -49,14 +50,17 @@ fin() {  # fin <ok|erreur> <message>
 }
 # Tunnel Cloudflare allumé depuis le site (Réglages → Configuration du site) : le profil « tunnel » est actif pour
 # toutes les commandes docker compose (comme COMPOSE_PROFILES=tunnel dans .env), donc aussi aux mises à jour.
-if [ -f /maj/tunnel_actif ]; then
+profil_tunnel() {  # relu à chaque demande : le tunnel peut être allumé ou éteint pendant une action
+  if [ ! -f /maj/tunnel_actif ]; then unset COMPOSE_PROFILES; return 0; fi   # le .env seul compte
   profils=$(sed -n 's/^COMPOSE_PROFILES=//p' "$DEPOT/.env" 2>/dev/null | tail -1 | tr -d "\"' \r")
   case ",$profils," in *,tunnel,*) ;; *) profils="${profils:+$profils,}tunnel" ;; esac
   export COMPOSE_PROFILES="$profils"
-fi
+}
+profil_tunnel
 appliquer_tunnel() {  # demande ponctuelle du site : (re)démarre cloudflared avec le nouveau jeton, ou l'arrête
   [ -f /maj/tunnel_relancer ] || return 0
   rm -f /maj/tunnel_relancer
+  profil_tunnel
   if [ -f /maj/tunnel_actif ]; then
     echo "== tunnel Cloudflare allumé depuis le site : (re)démarrage de cloudflared"
     docker compose up -d --force-recreate cloudflared
@@ -167,6 +171,9 @@ images_perimees() { for svc in $CONSTRUITS; do image_perimee "$svc" && printf '%
 a_installer() {  # services dont la version en service est en retard sur le code de la VM
   for svc in $CONSTRUITS caddy; do a_jour "$svc" || printf '%s ' "$svc"; done
 }
+en_service() {  # commit que le site fait vraiment tourner ; rien si on ne sait pas
+  base=$(cat "$MARQUES/web" 2>/dev/null) && git_ cat-file -e "$base^{commit}" 2>/dev/null && echo "$base"
+}
 noter_installe() { for svc in $CONSTRUITS caddy; do git_ rev-parse HEAD | sur "$MARQUES/$svc"; done; }
 
 appliquer_locaux() {  # l'interrupteur du site : arrête les modèles locaux, ou les relance sur demande
@@ -184,6 +191,7 @@ appliquer_locaux() {  # l'interrupteur du site : arrête les modèles locaux, ou
     docker compose up -d $LOCAUX
   fi
 }
+appliquer_interrupteurs() { appliquer_locaux; appliquer_tunnel; }   # au début et à la fin de chaque action
 
 releve() {  # processeur et mémoire de chaque conteneur, pour la page Analyses
   conso=$(docker stats --no-stream --format '{{json .}}' 2>/dev/null \
@@ -232,6 +240,13 @@ garder_images() {  # garder_images <services…>
     if docker tag "$id" "claunote-precedent/$svc:avant" 2>/dev/null; then SAUVES="$SAUVES $svc=$nom"; fi
   done
 }
+images_neuves() {  # vrai si au moins une image gardée a été remplacée depuis (mise de côté ne veut pas dire changée)
+  for p in $SAUVES; do
+    [ "$(docker image inspect -f '{{.Id}}' "claunote-precedent/${p%%=*}:avant" 2>/dev/null)" \
+      = "$(docker image inspect -f '{{.Id}}' "${p#*=}" 2>/dev/null)" ] || return 0
+  done
+  return 1
+}
 oublier_images() {  # le nom en plus seulement : l'image part ensuite avec les autres anciennes (elaguer)
   for p in $SAUVES; do docker rmi "claunote-precedent/${p%%=*}:avant" > /dev/null 2>&1; done
   SAUVES=""
@@ -264,16 +279,25 @@ sante_ok() {  # vrai si le site répond et que rien ne redémarre en boucle ; si
   done
   site_repond || { panne="le site ne répond plus"; return 1; }
 }
+raison_conversion() {  # raison_conversion <depuis> : pourquoi le passage de la base à PostgreSQL 19 a échoué, s'il a échoué
+  # Écrite par le service « conversion » (infra/postgres/convertir.sh), que le retour arrière efface avec son journal
+  f=/maj/conversion.log
+  [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c %Y "$f")" -ge "$1" ] || return 0
+  sed -n 's/.*ÉCHEC : //p' "$f" | tail -1 | cut -c1-300
+}
 revenir() {  # revenir <commit d'avant> <commit refusé> : appelé quand la nouvelle version ne démarre pas
   pourquoi="$panne"
-  if [ "$1" = "$2" ] && [ -z "$SAUVES" ]; then   # ni code ni image neufs : rien à défaire, la panne vient d'ailleurs
+  if [ "$1" = "$2" ] && ! images_neuves; then   # ni code ni image neufs : rien à défaire, la panne vient d'ailleurs
     docker compose logs --no-color --tail=30 $CRITIQUES 2>&1 | tail -90
+    oublier_images
     fin erreur "Après le redémarrage, $pourquoi. Aucune version neuve installée, donc pas de retour arrière : voir le journal."
   fi
   etape "La nouvelle version ne démarre pas ($pourquoi) : retour à la version d'avant…"
   echo "== derniers messages des services (pour comprendre la panne) :"
   docker compose logs --no-color --tail=30 $CRITIQUES 2>&1 | tail -90
   # --keep : revient au commit d'avant sans jamais effacer une modification faite à la main sur la VM
+  # Index relu d'abord : rendre() a changé la date des fichiers (chown), et git les croirait modifiés à la main
+  git_ update-index -q --refresh
   git_ reset --keep "$1"; code=$?; rendre
   for p in $SAUVES; do docker tag "claunote-precedent/${p%%=*}:avant" "${p#*=}"; done
   docker compose up -d --no-build --remove-orphans $(services)
@@ -295,14 +319,13 @@ revenir() {  # revenir <commit d'avant> <commit refusé> : appelé quand la nouv
 ( while :; do date -Iseconds | sur /maj/action-vu; sleep 10; done ) &
 BATTEMENT=$!
 EN_PAUSE=""   # services mis en pause pour la construction : toujours relancés à la sortie, même après un échec
-trap 'kill $BATTEMENT 2>/dev/null; rm -f /maj/action-vu; [ -n "$EN_PAUSE" ] && docker compose up -d $EN_PAUSE >/dev/null 2>&1; publier' EXIT
+trap 'kill $BATTEMENT 2>/dev/null; rm -f /maj/action-vu; [ -n "$EN_PAUSE" ] && ! locaux_eteints && docker compose up -d $EN_PAUSE >/dev/null 2>&1; publier' EXIT
 
 ecrire '.action=$a | .statut="en_cours" | .debut=$t | .fin=null | .message=null | .fin_estimee=null' \
   --arg a "$action" --arg t "$(maintenant)"
 publier
 echo "== $action ($(maintenant))"
-appliquer_locaux
-appliquer_tunnel
+appliquer_interrupteurs
 case "$action" in
   verifier)
     releve
@@ -314,6 +337,11 @@ case "$action" in
     git_ pull --ff-only; ok=$?; rendre
     [ $ok = 0 ] || fin erreur "git pull refusé, rien n'a été changé (fichier modifié à la main sur la VM ? voir le journal)."
     apres=$(git_ rev-parse HEAD)
+    # « avant » = la version en service, pas celle d'avant ce git pull : si un clic précédent a récupéré le code puis
+    # échoué, les deux diffèrent, et la base serait migrée sans copie, sans version où revenir. Une version en service
+    # hors de cette branche (changée à la main) ne sert qu'à chercher les migrations : y revenir casserait la branche.
+    service=$(en_service)
+    if [ -n "$service" ] && git_ merge-base --is-ancestor "$service" "$apres"; then avant="$service"; fi
     construire="" ; relancer="" ; CONSTRUITES=""
     for svc in $CONSTRUITS; do
       if ! a_jour "$svc" || image_perimee "$svc"; then construire="$construire $svc"; fi
@@ -355,7 +383,7 @@ case "$action" in
       echo "== rien à reconstruire : ce qui tourne correspond déjà au code"
     fi
     # Images prises telles quelles (Caddy, PostgreSQL, cloudflared, Ollama) : correctifs de sécurité de leur tag
-    # (caddy:2.11-alpine reçoit les 2.11.x, pgvector:pg16 les 16.x). Gardées d'abord pour le retour arrière.
+    # (caddy:2.11-alpine reçoit les 2.11.x, pgvector:pg19 les 19.x). Gardées d'abord pour le retour arrière.
     # Docker Hub injoignable : on continue avec celles déjà là.
     etape "Correctifs de sécurité des images…"
     tirees=$(docker compose config --format json 2>/dev/null \
@@ -368,7 +396,8 @@ case "$action" in
     # Nouvelle migration de la base (app/claunote/migrations) : copie de la base AVANT que le nouveau code ne la
     # modifie au démarrage. Les migrations n'enlèvent jamais rien (l'ancien code marche sur la nouvelle base, d'où
     # un retour arrière sans danger) : cette copie est le filet si une migration abîme des données. 3 gardées.
-    if [ "$avant" != "$apres" ] && [ -n "$(git_ diff --name-only "$avant" "$apres" -- app/claunote/migrations)" ]; then
+    # Version en service inconnue : copie aussi, par prudence.
+    if [ -z "$service" ] || [ -n "$(git_ diff --name-only "$service" "$apres" -- app/claunote/migrations)" ]; then
       etape "Copie de la base avant sa mise à jour…"
       # Dossier à root seul (700) : le site, qui écrit aussi dans /maj, ne peut ni y lire la copie ni y poser un lien
       [ -L /maj/sauvegardes ] && rm -f /maj/sauvegardes
@@ -391,7 +420,9 @@ case "$action" in
     t=$(date +%s)
     # up -d ne recrée que les conteneurs dont l'image ou la configuration a changé
     if ! docker compose up -d --remove-orphans $(services); then
-      panne="échec du redémarrage"; revenir "$avant" "$apres"
+      docker compose logs --no-color --tail=40 conversion 2>/dev/null
+      panne=$(raison_conversion "$t")
+      panne="${panne:+base de données non convertie : }${panne:-échec du redémarrage}"; revenir "$avant" "$apres"
     fi
     if [ -n "$relancer" ] && ! docker compose restart $relancer; then
       panne="échec du redémarrage de $relancer"; revenir "$avant" "$apres"

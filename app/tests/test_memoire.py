@@ -35,4 +35,5 @@ def test_page_memoire(client, monkeypatch):
     monkeypatch.setattr(memoire, "reglage", lambda compte_id=None: {"active": True, "depuis": None})
     r = client.get("/reglages/memoire")
     assert r.status_code == 200 and "je confonds VLAN natif" in r.text and "Tout effacer" in r.text
-    assert "Ma mémoire IA" in client.get("/reglages").text
+    assert "Ce que l'IA sait de moi" in client.get("/reglages").text.replace("&#39;", "'")
+    assert 'href="/reglages/memoire"' in client.get("/reglages/profil").text

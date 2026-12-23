@@ -1,14 +1,19 @@
+import random
+import threading
 import base64
+import re
 from datetime import date
 
 from pathlib import Path
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from claunote import index, lecture, question
 from claunote import appareils, db, main, securite, supprimes
 from claunote.pages import acces as pages_acces
 from claunote.pages import reviser as pages_reviser
-from tests.conftest import patcher_site
+from tests.conftest import avec_style, patcher_site
 
 DOC = {"id": 1, "kdrive_id": 77, "nom": "2025-03-12_vlan.pdf", "statut": "classe", "titre": "Les VLAN",
        "niveau": "BTS1", "matiere": "Réseaux", "type": "TP", "chapitre": "Commutation",
@@ -32,7 +37,9 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "nb_hors_cours", lambda: 2)
     monkeypatch.setattr(db, "nb_documents", lambda: 8)
     monkeypatch.setattr(db, "evenements_a_venir", lambda genre=None, jours=60, **_: [])
-    monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])
+    monkeypatch.setattr(db, "documents_pronote", lambda limite=30: [])   # Scolarité les lit même sans Pronote relié
+    monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [])
+    monkeypatch.setattr(db, "matieres_pronote", lambda: [])
     monkeypatch.setattr(db, "nb_cartes_a_revoir", lambda rev_id=None, nouvelles_max=None: 0)
     monkeypatch.setattr(db, "points_fiche", lambda rev_id: {"total": 0, "vus": 0, "a_revoir": 0})
     monkeypatch.setattr(db, "noter_ouverture", lambda rev_id: None)
@@ -54,7 +61,6 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "demander_scan", lambda **_: appels.append("scan"))
     monkeypatch.setattr(db, "maj", lambda i, **k: appels.append(("maj", i, k)))
     monkeypatch.setattr(db, "niveaux_matieres", lambda: [{"niveau": "BTS1", "matiere": "Réseaux"}])
-    monkeypatch.setattr(db, "revisions", lambda limite=30: [])
     monkeypatch.setattr(db, "choisir_documents", lambda n, m, q="": [1] if q == "" or q == "vlan" else [])
     monkeypatch.setattr(db, "creer_revision", lambda *a, **k: appels.append(("rev",) + a + ((k,) if k.get("campagne_id") else ())) or 5)
     monkeypatch.setattr(db, "campagne_du_jour", lambda jour: None)
@@ -82,7 +88,6 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "notes_par_matiere", lambda: {})   # pastilles « Notes · n » de l'onglet Cours (test_notes.py)
     monkeypatch.setattr(db, "notes_lisibles", lambda ids: [])
     monkeypatch.setattr(db, "notes_pour_revision", lambda *a, **k: [])
-    monkeypatch.setattr(db, "chercher_notes", lambda q, limite=10: [])
     monkeypatch.setattr(db, "notes_pour_question", lambda q, n, m, limite=3: [])
     monkeypatch.setattr(db, "partages_notes", lambda: [])
     monkeypatch.setattr(db, "notes", lambda *a, **k: [])
@@ -110,8 +115,8 @@ def anonyme(monkeypatch):
     monkeypatch.setattr(db, "tendances", lambda *a, **k: [])
     monkeypatch.setattr(db, "actualites_depuis", lambda depuis, limite=5: {"nouveaux": 0, "alertes": 0, "histoires": 0,
                                                                            "non_lus": 0, "a_la_une": []})
-    monkeypatch.setattr(main.lecture, "etat", lambda: {})                 # service lecture absent
-    monkeypatch.setattr(main.lecture, "classer", lambda *a, **k: None)
+    monkeypatch.setattr(lecture, "etat", lambda: {})                 # service lecture absent
+    monkeypatch.setattr(lecture, "classer", lambda *a, **k: None)
     monkeypatch.setattr(db, "pieces_jointes", lambda revision_id=None, campagne_id=None, contenu=False: [])
     monkeypatch.setattr(db, "ajouter_pieces", lambda f, revision_id=None, campagne_id=None:
                         appels.append(("pieces", [n for n, _ in f], revision_id, campagne_id)))
@@ -132,7 +137,7 @@ def client(anonyme):
 def test_bibliotheque(client):
     r = client.get("/bibliotheque")
     assert r.status_code == 200
-    assert "BTS1" in r.text and "TP · 3" in r.text and "1 document à vérifier" in r.text and '<span class="badge">1</span>' in r.text
+    assert "BTS1" in r.text and "3 documents" in r.text and "1 document à vérifier" in r.text and '<span class="badge">1</span>' in r.text
 
 
 def test_document_neutralise_le_html(client):
@@ -175,7 +180,7 @@ def test_classer_sans_attendre_kdrive(client, monkeypatch):
 def test_page_reviser(client):
     r = client.get("/reviser")
     assert r.status_code == 200 and "/reviser/nouvelle" in r.text and "/campagne/nouvelle" in r.text
-    assert "Déjà fait" in r.text and "Épreuve blanche" in r.text
+    assert "Mes révisions" in r.text and "Épreuve blanche" in r.text
     r = client.get("/reviser/nouvelle")
     assert 'value="BTS1|Réseaux"' in r.text and "Plan de révision" in r.text and 'name="consigne"' in r.text
 
@@ -187,9 +192,9 @@ def test_reviser_met_les_controles_proches_en_premier(client, monkeypatch):
         {"id": "eval:1", "genre": "evaluation", "titre": "Contrôle VLAN", "matiere": "RESEAUX", "le": le,
          "revision_id": None, "revision_statut": None}] if genre == "evaluation" else [])
     r = client.get("/reviser")
-    assert "À faire maintenant" in r.text and "Contrôle VLAN" in r.text and 'value="eval:1"' in r.text
-    # La demande en une phrase d'abord (avec le contrôle en exemple), puis ce qui presse, puis l'historique
-    assert r.text.index("Dis-moi ce que tu veux réviser") < r.text.index("À faire maintenant") < r.text.index("Déjà fait")
+    assert "À faire maintenant" in r.text and "Contrôle VLAN" in r.text and 'href="/reviser/controle/eval:1"' in r.text
+    # Ce qui presse d'abord, puis la demande en une phrase (avec le contrôle en exemple), puis l'historique
+    assert r.text.index("À faire maintenant") < r.text.index("Dis-moi ce que tu veux réviser") < r.text.index('id="deja"')
     assert "Une fiche pour le contrôle de Réseaux du" in r.text
 
 
@@ -274,12 +279,14 @@ def test_revision_controle_hors_sujet_et_attente_opus(client, monkeypatch):
     r = client.get("/revision/5").text
     assert "Peut-être hors sujet" in r and "partie OSPF : routage" in r
     assert "Recentrée automatiquement" in client.get("/revision/6").text and "partie NAT" in client.get("/revision/6").text
-    assert "attend Opus 5.5" not in client.get("/revision/7").text
+    assert "attend Opus 5.6" not in client.get("/revision/7").text
     reprise = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2)).isoformat()
     monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)
     monkeypatch.setattr(db, "etat_valeur", lambda cle: json.dumps({"modeles": {"opus": {"jusqu_a": reprise}}})
                         if cle == "service" else None)
-    assert "attend Opus 5.5" in client.get("/revision/7").text
+    assert "attend Opus 5.6" in client.get("/revision/7").text
+    monkeypatch.setitem(modeles.NOMS, "opus", "Opus 7")   # le nom suit le modèle réellement utilisé
+    assert "attend Opus 7, en pause" in client.get("/revision/7").text
     assert modeles.obligatoire("fiche")
 
 
@@ -530,19 +537,39 @@ def test_agenda_connexion_qr(agenda):
     assert ("etat", "pronote_documents", "oui") in agenda.appels and "scan" in agenda.appels   # documents seuls
 
 
-def test_agenda_connecte(agenda):
+def test_agenda_connecte(agenda, monkeypatch):
     FauxPronote.etat_ = {"connecte": True, "nom": "MARTIN Camille", "classe": "BTS SIO 2"}
     r = agenda.get("/agenda")
-    assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours : Réseaux" in r.text
+    assert 'aria-label="Évaluations et devoirs à venir"' in r.text and "tes cours&nbsp;: Réseaux" in r.text
     # Refonte : évaluations et devoirs sur une seule frise, compte Pronote replié en bas
     assert r.text.index("Évaluation de Sisr") < r.text.index("Lire le dossier 4") < r.text.index('id="pronote"')
     assert "pas de cours classés pour cette matière" in r.text  # anglais
     assert "Test &lt;b&gt;unit 4&lt;/b&gt;" in r.text
-    assert "15,5/20" in r.text and "coef 2" in r.text and "ven. 23/10 à 14 h 00" in r.text
-    assert '<li class="fait">' in r.text
+    # Les notes sont sous l'onglet Résultats, les profs et leurs documents restent sur la page
+    assert "ven. 23/10 à 14 h 00" in r.text and 'href="/agenda/resultats"' in r.text
+    monkeypatch.setattr(db, "resultats_donnees", lambda: {"periodes": [], "notes": []})
+    notes = agenda.get("/agenda/resultats").text
+    assert "15,5/20" in notes and "coef 2" in notes
+    assert '<li class="avenir-fait"' in r.text
     assert '<a href="/doc/12">Les VLAN</a>' in r.text and "classé" in r.text
     assert 'href="https://www.netacad.com/pt"' in r.text and "javascript:" not in r.text
     assert "en analyse…" in r.text
+
+
+def test_agenda_css_sans_reste_colle(agenda):
+    """Un reste de règle collé avalait la suivante : la barre de défilement des jours n'était plus cachée."""
+    import tinycss2
+    css = re.search(r"<style>(\s*\.agenda-synchro.*?)</style>", agenda.get("/agenda").text, re.S).group(1)
+    regles = [tinycss2.serialize(r.prelude).strip() for r in tinycss2.parse_stylesheet(css, True, True)]
+    assert ".edt-jours::-webkit-scrollbar" in regles and not any(";" in r for r in regles)
+
+
+def test_agenda_coefficient_a_virgule(agenda, monkeypatch):
+    FauxPronote.etat_ = {"connecte": True}
+    [n] = db.notes_recentes()
+    monkeypatch.setattr(db, "notes_recentes", lambda limite=20: [{**n, "coefficient": 1.0499999523162842}])   # REAL en base
+    monkeypatch.setattr(db, "resultats_donnees", lambda: {"periodes": [], "notes": []})
+    assert "coef 1,05<" in agenda.get("/agenda/resultats").text
 
 
 def test_agenda_emploi_du_temps(agenda, monkeypatch):
@@ -683,7 +710,7 @@ def cartes(client, monkeypatch):
     monkeypatch.setattr(db, "cartes", lambda rev_id=None: [CARTE] if rev_id in (None, 8) else [])
     monkeypatch.setattr(db, "carte", lambda i: CARTE if i == 31 else None)
     monkeypatch.setattr(db, "revision", lambda i: {"id": i, "genre": "cartes", "sujet": "VLAN", "statut": "pret"})
-    monkeypatch.setattr(db, "maj_carte", lambda *a: client.appels.append(("carte",) + a))
+    monkeypatch.setattr(db, "maj_carte", lambda *a, lue=None: client.appels.append(("carte",) + a) or True)
     return client
 
 
@@ -703,7 +730,7 @@ def test_session_et_notation(cartes):
     _, cid, note, m = cartes.appels[-1]
     assert (cid, note, m["repetitions"]) == (31, 4, 1) and m["fsrs"]["state"] == 1   # en apprentissage
     assert cartes.post("/cartes/31/noter", data={"note": "2"}).status_code == 400
-    assert cartes.post("/cartes/99/noter", data={"note": "4"}).status_code == 400
+    assert cartes.post("/cartes/99/noter", data={"note": "4"}).status_code == 200   # supprimée entre-temps : la suite, pas une erreur
 
 
 def test_export_anki(cartes):
@@ -912,16 +939,23 @@ def test_plus_de_page_aujourd_hui_actualites_dans_les_onglets(client):
 def test_page_reglages_mene_a_tout(client):
     r = client.get("/reglages")
     assert r.status_code == 200
-    for url in ("/compte", "/notifications", "/tes-donnees", "/installer", "/comptes", "/securite", "/etat",
-                "/reglages/installation", "/comptes/tout-voir", "/deconnexion", "/cursus"):
+    for url in ("/compte", "/notifications", "/tes-donnees", "/comptes", "/securite", "/etat",
+                "/reglages/installation", "/comptes/tout-voir", "/deconnexion",
+                "/reglages/profil", "/reglages/apparence", "/reglages/telephone", "/mise-a-jour"):
         assert f'"{url}"' in r.text, url
-    # Administration : 6 entrées claires (+ Cursus, Fonctionnalités) (plus de doublons Activité / État / Mise à jour / Demandes IA)
+    # Administration : 5 entrées ; Cursus et Fonctionnalités sont des onglets de Configuration du site
     admin = r.text.split("Administration</h2>")[1].split("</div>")[0]
-    assert admin.count('class="ligne-reglage"') == 6
-    for titre in ("Comptes", "Sécurité", "Serveur", "Cursus", "Configuration du site"):
+    assert admin.count('class="ligne-reglage"') == 5
+    for titre in ("Comptes", "Sécurité", "Serveur", "Mise à jour", "Configuration du site"):
         assert f"<strong>{titre}</strong>" in admin, titre
     assert "Activité" not in r.text and "Installation du site" not in r.text
-    # Serveur = onglets État · Analyses · Mise à jour ; Comptes = onglets Comptes · Demandes IA
+    # Ce qui a quitté la page reste à un toucher, sur la page qui le regroupe
+    for groupe, urls in {"/reglages/telephone": ("/installer", "/raccourci", "/raccourci#siri-widget"),
+                         "/reglages/profil": ("/reglages/memoire",), "/tes-donnees": ("/supprimes",),
+                         "/reglages/installation": ("/cursus", "/reglages/fonctionnalites")}.items():
+        page = client.get(groupe).text
+        assert all(f'href="{u}"' in page for u in urls), groupe
+    # Serveur = onglets État · Ressources · Sauvegardes · Analyses · Erreurs ; Comptes = onglets Comptes · Demandes IA
     onglets = client.get("/comptes").text.split('class="onglets-page"')[1].split("</nav>")[0]
     assert '"/comptes"' in onglets and '"/demandes"' in onglets
     # Les pages de réglages ont un retour vers Réglages au lieu d'une rangée d'onglets
@@ -989,8 +1023,51 @@ def test_documents_en_erreur(client, monkeypatch):
     assert moves == [] and client.appels[-2] == ("maj", 3, {"statut": "nouveau", "erreur": None})
     client.post("/doc/1/reessayer")  # déjà rangé : remis dans l'inbox
     assert moves == [(77, main.INBOX_ID)]
+    # Dossier Inbox choisi dans l'assistant (base, pas .env), donc connu après le démarrage : c'est lui qui sert
+    monkeypatch.setattr(main, "INBOX_ID", 502)
+    client.post("/doc/1/reessayer")
+    assert moves[-1] == (77, 502)
     monkeypatch.setattr(db, "reessayer_erreurs", lambda: 2)
     assert client.post("/a-verifier/reessayer-tout", follow_redirects=False).status_code == 303
+
+
+def _introuvable(code=404):
+    demande = httpx.Request("GET", "https://kdrive")
+    return httpx.HTTPStatusError(str(code), request=demande, response=httpx.Response(code, request=demande))
+
+
+def test_reessayer_un_document_disparu_de_kdrive(client, monkeypatch):
+    present = []
+
+    class KD:
+        def move(self, fid, dest):
+            raise _introuvable()
+
+        def stat(self, fid):
+            if not present:
+                raise _introuvable()
+            return {"id": fid}
+    monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: KD()))
+    monkeypatch.setattr(db, "document", lambda i: DOC)
+    r = client.post("/doc/1/reessayer")
+    assert r.status_code == 404 and "plus à sa place" in r.text
+    assert not any(a[0] == "maj" for a in client.appels)   # rien relancé : il n'y a plus de fichier
+    present.append(1)   # le fichier est là : c'est l'inbox qui est introuvable, une panne à voir comme telle
+    assert client.post("/doc/1/reessayer").status_code == 500
+
+
+def test_apercu_import_d_une_image_disparue(client, monkeypatch):
+    class KD:
+        def download(self, fid, dest):
+            raise _introuvable(codes[0])
+    codes = [404]
+    monkeypatch.setattr(main.KDrive, "from_env", classmethod(lambda cls: KD()))
+    monkeypatch.setattr(db, "import_connus", lambda ids: {7: "document"})
+    monkeypatch.setattr(db, "import_fichiers", lambda d, ids=None: [{"nom": "page1.jpg"}])
+    r = client.get("/import/fichier/7")
+    assert r.status_code == 404 and "plus à sa place" in r.text
+    codes[0] = 403   # un refus n'est pas un fichier disparu
+    assert client.get("/import/fichier/7").status_code == 500
 
 
 def test_explication_erreur():
@@ -1046,6 +1123,9 @@ def test_page_notifications(client, monkeypatch):
     assert client.post("/notifications/abonnement", json={"endpoint": "e"}).status_code == 400
     client.post("/notifications/abonnement", json={"endpoint": "https://web.push.apple.com/x",
                                                    "keys": {"p256dh": "p", "auth": "a"}, "appareil": "iPhone (appli)"})
+    # Une adresse interne (Ollama, la base…) n'est pas un appareil : le site l'appellerait à chaque notification
+    assert client.post("/notifications/abonnement", json={"endpoint": "http://ollama:11434/api", "keys": {
+        "p256dh": "p", "auth": "a"}}).status_code == 400 and len(abos) == 1
     assert abos[0]["appareil"] == "iPhone (appli)" and "iPhone (appli)" in client.get("/notifications").text
     monkeypatch.setattr(main.notifications, "envoyer_a_tous", lambda *a: (1, []))
     assert client.post("/notifications/test").text == "Envoyée sur 1 appareil."
@@ -1204,7 +1284,7 @@ def test_page_campagne(client, monkeypatch):
     assert 'href="/revision/5"' in r.text and "Génération en cours · 1/2" in r.text and 'data-vivant="recharger"' in r.text
     assert "/campagne/9/pdf" in r.text
     vu = []
-    monkeypatch.setattr(db, "basculer_tache", lambda i, cle: vu.append(cle) or True)
+    monkeypatch.setattr(db, "basculer_tache", lambda i, cle, fait=None: vu.append(cle) or True)
     r = client.post("/campagne/9/tache", data={"cle": f"{jour}:1"}, headers={"HX-Request": "true"})
     assert r.status_code == 200 and vu == [f"{jour}:1"] and '"fait": true' in r.headers["HX-Trigger"]
     assert client.post("/campagne/9/tache", data={"cle": "x"}).status_code == 400
@@ -1239,11 +1319,12 @@ def test_bandeau_et_page_etat(client, monkeypatch):
     page = client.get("/etat").text
     assert "Limite d'usage atteinte" in page and "12</strong> fichiers à analyser" in page
     assert "Épreuve blanche" in page and "Opus" in page and "Limite de ton forfait" not in page
-    # Onglets de Serveur (État · Ressources · Sauvegardes · Analyses · Mise à jour, #200), retour vers Réglages ;
+    # Onglets de Serveur (État · Ressources · Sauvegardes · Analyses · Erreurs, #200), retour vers Réglages ;
     # le disque est sur Ressources (plus sur État, ni dans Comptes)
     assert 'href="/reglages">Réglages</a> ›' in page
     onglets = page.split('class="onglets-page"')[1].split("</nav>")[0]
-    assert all(u in onglets for u in ('"/etat"', '"/etat/ressources"', '"/etat/sauvegardes"', '"/analyses"', '"/mise-a-jour"'))
+    assert all(u in onglets for u in ('"/etat"', '"/etat/ressources"', '"/etat/sauvegardes"', '"/analyses"', '"/etat/erreurs"'))
+    assert '"/mise-a-jour"' not in onglets and 'aria-label="Mise à jour' not in onglets   # sa ligne à elle, dans Réglages
     assert 'id="disque"' not in page and 'id="sante"' not in page
     page = client.get("/etat/ressources").text
     assert 'id="disque"' in page and 'hx-post="/etat/nettoyer"' in page
@@ -1306,7 +1387,7 @@ def test_bibliotheque_plus_recent_en_haut(client, monkeypatch):
         {"niveau": "BTS2", "matiere": "CEJM", "type": "Cours", "n": 2},
         {"niveau": "Terminale", "matiere": "Maths", "type": "Cours", "n": 3}])
     page = client.get("/bibliotheque").text
-    assert page.index("<h2>BTS2</h2>") < page.index("<h2>Terminale</h2>") < page.index("<h2>3e</h2>")
+    assert page.index("<h2>BTS2</h2>") < page.index("<strong>Terminale</strong>") < page.index("<strong>3e</strong>")   # années passées repliées
 
 
 # --- Demander (chat) et matières en double --------------------------------------
@@ -1322,7 +1403,7 @@ def chat(client, monkeypatch):
                     "maj_le": None}
         return i
 
-    def ajouter(conv_id, role, contenu="", statut="pret", reperes=None, web=None, modele=None):
+    def ajouter(conv_id, role, contenu="", statut="pret", reperes=None, web=None, modele=None, passage=None):
         i = len(msgs) + 1
         msgs[i] = {"id": i, "conversation_id": conv_id, "role": role, "contenu": contenu, "statut": statut,
                    "reperes": reperes or {}, "sources_web": web or [], "modele": modele, "erreur": None}
@@ -1345,7 +1426,7 @@ def chat(client, monkeypatch):
     monkeypatch.setattr(db, "chercher_passages", lambda q, v, niveau=None, matiere=None, limite=8, tags=None:
                         cherches.append((q, niveau, matiere)) or ([passage] if "vlan" in q else []))
     monkeypatch.setattr(db, "cours_pour_question", lambda *a, **k: [])
-    monkeypatch.setattr(main.index, "vecteur_question", lambda q: None)
+    monkeypatch.setattr(index, "vecteur_question", lambda q: None)
     monkeypatch.setattr(main.local, "disponible", lambda: "modèle local pas installé")
     monkeypatch.setattr(db, "noter_controle", lambda *a: client.appels.append(("controle",) + a))
 
@@ -1356,7 +1437,7 @@ def chat(client, monkeypatch):
         def start(self):
             self.target(*self.args)
 
-    monkeypatch.setattr(main.threading, "Thread", FilImmediat)
+    monkeypatch.setattr(threading, "Thread", FilImmediat)
     client.convs, client.msgs, client.cherches = convs, msgs, cherches
     return client
 
@@ -1377,12 +1458,12 @@ def test_demander_ia_dans_une_conversation(chat, monkeypatch):
     chat.post("/demander", data={"question": "vlan ?", "mode": "local"})
     vu = {}
 
-    def repondre(q, historique, passages, portee="", agenda="", brouillon=None):
+    def repondre(q, historique, passages, portee="", agenda="", brouillon=None, passage=None):
         vu.update(q=q, historique=[m["contenu"][:6] for m in historique], docs=[p["document_id"] for p in passages],
                   brouillon=brouillon)
         return "Un trunk transporte plusieurs VLAN [D1].", {"D1": 1}, [], "sonnet", None
 
-    monkeypatch.setattr(main.question, "repondre_ia", repondre)
+    monkeypatch.setattr(question, "repondre_ia", repondre)
     r = chat.post("/demander", data={"question": "Et un trunk vlan ?", "mode": "ia", "conversation": 1},
                   headers={"HX-Request": "true"})
     assert r.status_code == 200  # fragment ajouté au fil
@@ -1396,7 +1477,7 @@ def test_demander_repli_sans_ia_si_limite(chat, monkeypatch):
     def limite(*a, **k):
         raise LimiteAtteinte("usage limit reached")
 
-    monkeypatch.setattr(main.question, "repondre_ia", limite)
+    monkeypatch.setattr(question, "repondre_ia", limite)
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     reponse = chat.msgs[2]
     assert reponse["role"] == "local" and reponse["statut"] == "pret" and "limite de ton forfait" in reponse["contenu"]
@@ -1404,7 +1485,7 @@ def test_demander_repli_sans_ia_si_limite(chat, monkeypatch):
 
 def test_demander_ia_en_pause_repond_sans_ia(chat, monkeypatch):
     patcher_site(monkeypatch, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     assert chat.msgs[2]["role"] == "local"
     assert "L'IA est en pause" in chat.get("/demander/1").text
@@ -1421,7 +1502,7 @@ def test_demander_reponse_en_attente_puis_prete(chat):
 
 def test_demander_a_l_ia_apres_reponse_locale(chat, monkeypatch):
     chat.post("/demander", data={"question": "vlan", "mode": "local"})
-    monkeypatch.setattr(main.question, "repondre_ia", lambda q, h, c, p="", a="", b=None: (f"IA : {q}", {}, [], "sonnet", None))
+    monkeypatch.setattr(question, "repondre_ia", lambda q, h, c, p="", a="", b=None, passage=None: (f"IA : {q}", {}, [], "sonnet", None))
     r = chat.post("/demander/message/2/ia")
     assert "IA : vlan" in r.text and chat.msgs[3]["contenu"] == "vlan"
 
@@ -1479,6 +1560,13 @@ def test_page_analyses(client, monkeypatch):
     assert "1 analyse en cours" in r.text and "Analyse de « a.pdf »" in r.text
     assert "modèle local</span>" in r.text and "2 échecs" in r.text and "en attente</span>" in r.text
     assert "3 documents à relire avec Claude" in r.text and "OCR Tesseract : installé" in r.text
+    # Fichier confié à Claude alors que le réglage l'interdit : la file dit pourquoi il n'avance pas
+    monkeypatch.setattr(db, "file_analyse", lambda: [
+        {"kdrive_id": 5, "nom": "tp.pdf", "chemin": "tp.pdf", "lot": "", "taille": 0, "decision": "analyser",
+         "moteur": "claude", "essais": 0, "cree_le": None, "doc_id": None}])
+    assert "Claude</span>" in client.get("/analyses").text
+    client.etat["analyse_locale"] = "toujours"
+    assert "Claude (coupé par le réglage « Local uniquement »)</span>" in client.get("/analyses").text
     assert "85 %</strong>" in r.text and "8 / 8 documents découpés en 30 passages" in r.text
 
 
@@ -1510,14 +1598,14 @@ def test_actions_de_masse_sur_la_file(client, monkeypatch):
 
 def _local_pret(monkeypatch, reponse, confiance=0.9, aide=False):
     monkeypatch.setattr(main.local, "disponible", lambda: None)
-    monkeypatch.setattr(main.question, "repondre_local", lambda q, h, p, a="", portee="": {
+    monkeypatch.setattr(question, "repondre_local", lambda q, h, p, a="", portee="", passage=None: {
         "reponse": reponse, "confiance": confiance, "aide": aide, "demande": "", "reperes": {"D1": 1}})
 
 
 def test_demander_local_d_abord_sur_de_lui(chat, monkeypatch):
     _local_pret(monkeypatch, "Un VLAN segmente un switch [D1].")
-    monkeypatch.setattr(main.random, "random", lambda: 0.99)  # pas de contrôle par échantillon
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
+    monkeypatch.setattr(random, "random", lambda: 0.99)  # pas de contrôle par échantillon
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     m = chat.msgs[2]
     assert m["modele"] == "local" and m["contenu"] == "Un VLAN segmente un switch [D1]." and "90%" in m["detail"]
@@ -1528,11 +1616,11 @@ def test_demander_local_doute_claude_verifie(chat, monkeypatch):
     _local_pret(monkeypatch, "Peut-être 802.11 ?", confiance=0.4, aide=True)
     vu = {}
 
-    def repondre_ia(q, h, p, portee="", agenda="", brouillon=None):
+    def repondre_ia(q, h, p, portee="", agenda="", brouillon=None, passage=None):
         vu["brouillon"] = brouillon
         return "C'est 802.1Q [D1].", {"D1": 1}, [], "sonnet", False
 
-    monkeypatch.setattr(main.question, "repondre_ia", repondre_ia)
+    monkeypatch.setattr(question, "repondre_ia", repondre_ia)
     chat.post("/demander", data={"question": "vlan norme", "mode": "ia"})
     m = chat.msgs[2]
     assert vu["brouillon"]["reponse"] == "Peut-être 802.11 ?" and m["contenu"] == "C'est 802.1Q [D1]."
@@ -1543,7 +1631,7 @@ def test_demander_local_doute_claude_verifie(chat, monkeypatch):
 def test_demander_claude_en_pause_le_local_repond(chat, monkeypatch):
     patcher_site(monkeypatch, "_claude_en_pause", lambda: "limite de ton forfait Claude atteinte")
     _local_pret(monkeypatch, "Je crois que oui.", confiance=0.5, aide=True)
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: pytest.fail("Claude ne doit pas être appelé"))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     m = chat.msgs[2]
     assert m["role"] == "ia" and m["modele"] == "local" and "n'est pas sûr de lui" in m["contenu"]
@@ -1552,8 +1640,8 @@ def test_demander_claude_en_pause_le_local_repond(chat, monkeypatch):
 def test_demander_reglage_claude_d_abord(chat, monkeypatch):
     _local_pret(monkeypatch, "réponse locale")
     monkeypatch.setattr(main.local, "reglages", lambda: {"mode": "auto", "relire": True, "pause": False})
-    monkeypatch.setattr(main.question, "repondre_local", lambda *a, **k: pytest.fail("pas de modèle local"))
-    monkeypatch.setattr(main.question, "repondre_ia", lambda *a, **k: ("Claude", {}, [], "sonnet", None))
+    monkeypatch.setattr(question, "repondre_local", lambda *a, **k: pytest.fail("pas de modèle local"))
+    monkeypatch.setattr(question, "repondre_ia", lambda *a, **k: ("Claude", {}, [], "sonnet", None))
     chat.post("/demander", data={"question": "vlan", "mode": "ia"})
     assert chat.msgs[2]["contenu"] == "Claude"
 
@@ -1935,6 +2023,10 @@ def test_agenda_pronote_bloque_et_lien_ical(agenda, monkeypatch):
     r = agenda.get("/agenda")
     assert "Pronote bloque Claunote pour le moment" in r.text and jusqu.strftime("%H:%M") in r.text
     assert "Ajoute le lien iCal de Pronote" in r.text and "disabled" in r.text
+    # 3 échecs de suite de CE compte : ni l'adresse IP de la maison, ni les autres comptes
+    valeurs["pronote_pause"] = json.dumps({"jusqu": jusqu.isoformat(), "niveau": 1, "bloque": False})
+    r = agenda.get("/agenda")
+    assert "Pronote répond mal pour le moment" in r.text and "adresse IP" not in r.text and "tous les comptes" not in r.text
     # Lien collé : vérifié, gardé, et lu tout de suite puisque Pronote est en pause
     from tests.test_ical import ICS
     monkeypatch.setattr(ical, "telecharger", lambda url, client=None: ICS)
@@ -1963,6 +2055,11 @@ def test_agenda_sans_pronote_mais_avec_lien_ical(agenda, monkeypatch):
     monkeypatch.setattr(db, "etat_valeur", lambda k: valeurs.get(k))
     r = agenda.get("/agenda")
     assert "Connecter Pronote" in r.text and "Emploi du temps" in r.text and "B12" in r.text
+    # Vacances : emploi du temps connu, mais vide sur 2 semaines
+    valeurs["pronote_edt"] = json.dumps({**edt, "creneaux": []})
+    assert "Pas de cours dans les deux semaines qui viennent." in agenda.get("/agenda").text
+    del valeurs["pronote_edt"]
+    assert "arrive à la prochaine synchronisation" in agenda.get("/agenda").text
 
 
 def test_logo_anime_pendant_une_creation(client, monkeypatch):
@@ -2002,10 +2099,10 @@ def test_scripts_d_animation_versionnes(client):
 
 def test_finitions_premium(client):
     """Échelle commune et profondeur en sombre ; icônes au trait à la place des émojis ; états vides illustrés."""
-    page = client.get("/bibliotheque").text
+    page = avec_style(client, "/bibliotheque")
     assert "--elev-1:" in page and "--anneau:" in page and page.count("--elev-1:") >= 3   # clair + sombre (auto et forcé)
     assert "⚠️ Mot de passe" not in page and "Mot de passe par défaut" in page
-    assert "📁" not in page and 'class="doux ligne-icone"' in page
+    assert "📁" not in page and '<div class="carte lignes-matieres pied-cours">\n  <a href="/bibliotheque/carte"><svg' in page
     assert "Échelle d" not in page and "Brouillon" not in page   # commentaires en Jinja, jamais envoyés
 
 
@@ -2041,7 +2138,7 @@ def test_menu_plus_de_l_entete_reserve_a_base():
     """Le style « .menu-plus » d'une page (menu ••• d'une révision) écrasait le bouton ••• de l'en-tête (points écrasés)."""
     from pathlib import Path
     dossier = Path(main.__file__).parent / "templates"
-    fautifs = [f.name for f in dossier.glob("*.html") if f.name != "base.html" and "menu-plus" in f.read_text()]
+    fautifs = [f.name for f in dossier.glob("*.html") if f.name not in ("base.html", "_style_commun.html") and "menu-plus" in f.read_text()]
     assert fautifs == []
 
 
@@ -2112,7 +2209,7 @@ def test_pages_menu_centrees(client):
     for url in ("/reglages", "/compte", "/reglages/apparence"):
         assert '<main class="etroite">' in client.get(url).text, url
     assert '<main class="">' in client.get("/bibliotheque").text
-    assert "main.etroite { max-width: 760px; }" in client.get("/reglages").text
+    assert "main.etroite { max-width: 760px; }" in avec_style(client, "/reglages")
 
 
 def test_revue_cours_noms_fils_et_onglets(client, monkeypatch):
@@ -2181,3 +2278,33 @@ def test_synchroniser_pas_deux_fois_en_dix_minutes(agenda, monkeypatch):
     monkeypatch.setattr(pronote, "synchro_recente", lambda: dt.timedelta(minutes=11))
     r = agenda.post("/agenda/synchroniser")
     assert "Synchronisé : 2 évaluation(s)" in r.text and appels == [1]
+
+
+def test_cursus_double_envoi_ne_retire_qu_une_formation(client, monkeypatch):
+    from claunote import cursus
+    monkeypatch.setattr(cursus, "_cache", {"brut": object(), "cursus": None, "erreur_le": 0.0})
+    monkeypatch.setattr(db, "niveaux_utilises", lambda: {})
+    page = client.get("/cursus").text
+    noms = [f["nom"] for f in cursus.lire()["formations"]]
+    repere = cursus.repere(cursus.lire()["formations"][0])
+    assert page.count(f'name="repere" value="{repere}"') == 4   # monter, descendre, modifier, retirer
+    client.post("/cursus/0/supprimer", data={"repere": repere})
+    r = client.post("/cursus/0/supprimer", data={"repere": repere})
+    assert "Le cursus a changé entre-temps" in r.text and [f["nom"] for f in cursus.lire()["formations"]] == noms[1:]
+    client.post("/cursus/0/modifier", data={"nom": "Écrasée", "annees": "X1", "repere": repere})
+    client.post("/cursus/0/deplacer", data={"sens": "1", "repere": repere})
+    assert [f["nom"] for f in cursus.lire()["formations"]] == noms[1:]
+
+
+def test_extrait_de_recherche_garde_les_nombres_et_les_signes():
+    from claunote import main
+    assert str(main.surligner("Réforme de 2024. Le <b>VLAN</b> a - b > c")) == "Réforme de 2024. Le <b>VLAN</b> a - b &gt; c"
+    assert str(main.surligner("## Titre\n- un\n  2. deux\n> - trois\n2024. Fin")) == "Titre un deux trois 2024. Fin"
+
+
+def test_reglages_ne_comptent_pas_les_comptes_supprimes(client, faux_comptes):
+    i = faux_comptes.creer_compte("camille", "h", "invite", [])
+    assert "2 comptes" in client.get("/reglages").text
+    db.fermer_compte(i)
+    page = client.get("/reglages").text
+    assert "2 comptes" not in page and "1 compte" in page

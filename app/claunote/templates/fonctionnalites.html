@@ -3,7 +3,7 @@
 {% from "_icones.html" import icone %}
 {% block largeur %}etroite{% endblock %}
 {% block contenu %}
-<p class="fil"><a href="/reglages">Réglages</a> › Fonctionnalités</p>
+{% from "_onglets.html" import onglets %}{{ onglets('site', 'fonctionnalites') }}
 <h1>Fonctionnalités</h1>
 <p class="doux">Ce que ce site propose, <strong>à tous les comptes, toi compris</strong>. Une fonctionnalité décochée <strong>n'apparaît plus nulle part</strong> : onglets, menus, recherche, notifications, Siri, travaux de fond. <strong>Rien n'est effacé</strong> : recoche-la et tout revient tel quel.</p>
 {% if message %}<p class="carte" style="color: var(--ok)">{{ message }}</p>{% endif %}

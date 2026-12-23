@@ -84,11 +84,12 @@
   <p class="alerte">L'empreinte ou le visage ne marche qu'en HTTPS : ouvre le site par son adresse <code>https://</code> (page <a href="/installer">Installer</a>).</p>
   {% else %}
   <form id="ajout-cle" class="actions">
-    <input name="nom" placeholder="Nom de l'appareil (ex. mon téléphone)" maxlength="60" required style="flex: 1; min-width: 180px">
+    <input name="nom" aria-label="Nom de l'appareil" placeholder="Nom de l'appareil (ex. mon téléphone)" maxlength="60" required style="flex: 1; min-width: 180px">
+    <input type="password" name="mot_de_passe" placeholder="Ton mot de passe" aria-label="Ton mot de passe" autocomplete="current-password" required style="flex: 1; min-width: 180px">
     <button>Ajouter cet appareil</button>
   </form>
   <p class="alerte" id="erreur-cle" hidden></p>
-  <script src="/static/cles.js"></script>
+  <script src="{{ statique('cles.js') }}"></script>
   <script>
     (() => {
       const form = document.getElementById("ajout-cle"), erreur = document.getElementById("erreur-cle");
@@ -98,7 +99,7 @@
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         erreur.hidden = true;
-        try { await ajouterCle(form.nom.value); location.reload(); }
+        try { await ajouterCle(form.nom.value, form.mot_de_passe.value); location.reload(); }
         catch (err) { erreur.textContent = err.message; erreur.hidden = false; }
       });
     })();
@@ -155,8 +156,11 @@
   {% if message %}<p style="color: var(--ok)">{{ message }}</p>{% endif %}
   <input type="text" name="utilisateur" value="{{ utilisateur }}" autocomplete="username" hidden>
   <p><label>Mot de passe actuel<br><input type="password" name="actuel" autocomplete="current-password" required style="width: 100%"></label></p>
-  <p><label>Nouveau mot de passe (8 caractères minimum)<br><input type="password" name="nouveau" minlength="8" autocomplete="new-password" required style="width: 100%"></label></p>
-  <p><label>Encore une fois<br><input type="password" name="confirmation" minlength="8" autocomplete="new-password" required style="width: 100%"></label></p>
+  <p><label>Nouveau mot de passe ({{ mdp_min }} caractères minimum)<br><input type="password" name="nouveau" minlength="{{ mdp_min }}" autocomplete="new-password" required style="width: 100%"></label></p>
+  <p><label>Encore une fois<br><input type="password" name="confirmation" minlength="{{ mdp_min }}" autocomplete="new-password" required style="width: 100%"></label></p>
+  {% if cles %}
+  <p><label><input type="checkbox" name="retirer_cles" value="1" checked> Retirer aussi mes empreintes et visages : sinon, ils ouvrent toujours ton compte</label></p>
+  {% endif %}
   <button class="principal">Changer</button>
   <p class="doux">Les autres appareils seront déconnectés.</p>
   <details class="aide-repliee"><summary>Mot de passe oublié ?</summary><p class="doux">

@@ -1,11 +1,12 @@
 import contextvars
 import json
 import subprocess
+import datetime as dt
 from datetime import date
 
 import pytest
 
-from claunote import agent
+from claunote import agent, modeles
 from claunote.agent import ErreurAgent, LimiteAtteinte, parse_reponse
 
 REPONSE = {
@@ -218,7 +219,7 @@ def test_creation_de_contenu_par_opus_5_5(claude, tmp_path):
     for genre in ("fiche", "quiz", "cartes", "plan", "programme", "examen"):
         reponses.append(ok("x"))
         assert agent.demander(genre, "p", tmp_path) == ("x", "opus")
-    assert set(claude.ids) == {"claude-opus-5-5"}  # identifiant exact, pas l'alias
+    assert set(claude.ids) == {"claude-opus-5-6"}  # identifiant exact, pas l'alias
     assert all("--fallback-model" not in c for c in claude.options)  # pas de Sonnet en douce si Opus est surchargé
 
 
@@ -268,9 +269,9 @@ def test_modele_refuse_par_le_forfait(claude, tmp_path, monkeypatch):
     refus = (1, {"is_error": True, "result": "model: claude-opus is not available on your plan"})
     # Identifiant exact inconnu (Claude Code ancien) : l'alias « opus » d'abord ; refusé aussi : pas de Sonnet
     reponses += [refus, refus]
-    with pytest.raises(agent.ErreurAgent, match="Opus 5.5"):
+    with pytest.raises(agent.ErreurAgent, match="Opus 5.6"):
         agent.demander("examen", "p", tmp_path)
-    assert claude.ids == ["claude-opus-5-5", "opus"]
+    assert claude.ids == ["claude-opus-5-6", "opus"]
     reponses += [refus, ok("x")]   # seconde avis d'un classement : Sonnet prend le relais
     assert agent.demander("scan", "p", tmp_path, modele="opus") == ("x", "sonnet")
 
@@ -403,6 +404,7 @@ def test_interrompre_une_analyse(monkeypatch, tmp_path):
     assert agent.interrompre({"fiche"}) == 0  # une révision n'est pas visée
     assert agent.interrompre() == 1
     fil.join(5)
+    agent.reprendre()
     assert not fil.is_alive() and erreurs and not agent._processus
 
 
@@ -493,6 +495,26 @@ def test_appel_claude_avec_les_interdits(monkeypatch, tmp_path):
     cmd = vus[0]
     assert cmd[cmd.index("--settings") + 1] == agent.REGLAGES_CLAUDE
     assert "Bash" in cmd[cmd.index("--disallowedTools") + 1].split(",")
+    # Seulement les outils demandés : un nouvel outil de Claude Code n'arrive pas tout seul
+    assert cmd[cmd.index("--tools") + 1] == "Read" and "--strict-mcp-config" in cmd
+    with agent.forfait(True):
+        agent.appeler_claude("x", tmp_path)   # tri d'articles : aucun outil
+        agent.appeler_claude("x", tmp_path, outils=["WebSearch"])   # texte d'un autre compte : aucune page ouverte
+        agent.appeler_claude("x", tmp_path, outils=["WebSearch", "WebFetch(domain:a.fr)", "WebFetch(domain:b.fr)"])
+    assert [c[c.index("--tools") + 1] for c in vus[1:]] == ["", "WebSearch", "WebSearch,WebFetch"]
+    assert vus[3][vus[3].index("--allowedTools") + 1] == "WebSearch,WebFetch(domain:a.fr),WebFetch(domain:b.fr)"
+    assert all("mcp__*" in c[c.index("--disallowedTools") + 1].split(",") for c in vus)   # --tools ne les retire pas
+
+
+def test_essai_du_jeton_claude_sans_les_secrets(monkeypatch):
+    from claunote import reglages
+    vus = {}
+    monkeypatch.setenv("POSTGRES_PASSWORD", "mdp")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "facture")
+    monkeypatch.setattr(reglages.subprocess, "run", lambda cmd, env, **k: vus.update(env) or
+                        subprocess.CompletedProcess(cmd, 0, stdout="OK", stderr=""))
+    assert reglages.tester_claude("sk-ant-oat-neuf")[0] and vus["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat-neuf"
+    assert not {"POSTGRES_PASSWORD", "ANTHROPIC_API_KEY"} & set(vus)
 
 
 def test_sonnet_et_haiku_par_leur_dernier_identifiant(claude, tmp_path):
@@ -500,11 +522,59 @@ def test_sonnet_et_haiku_par_leur_dernier_identifiant(claude, tmp_path):
     reponses += [ok("a"), ok("b")]
     assert agent.demander("scan", "p", tmp_path) == ("a", "sonnet")
     assert agent.demander("dossiers", "p", tmp_path) == ("b", "haiku")
-    assert claude.ids == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+    assert claude.ids == ["claude-sonnet-5-6", "claude-haiku-5-5"]
     # Claude Code trop ancien pour l'identifiant exact : l'alias « sonnet », sans descendre à Haiku
-    refus = (1, {"is_error": True, "result": "model: claude-sonnet-5-5 not found"})
+    refus = (1, {"is_error": True, "result": "model: claude-sonnet-5-6 not found"})
     from claunote import modeles
     modeles._alias_seul.clear()
     reponses += [refus, ok("c")]
     assert agent.demander("scan", "p", tmp_path) == ("c", "sonnet")
-    assert claude.ids[-2:] == ["claude-sonnet-5-5", "sonnet"]
+    assert claude.ids[-2:] == ["claude-sonnet-5-6", "sonnet"]
+
+
+def test_arret_ne_laisse_pas_partir_les_morceaux_suivants(monkeypatch, tmp_path):
+    """« Arrêter maintenant » pendant un long scan : les morceaux qui attendaient leur place ne partent plus."""
+    import threading
+    import time as t
+    faux, trace = tmp_path / "claude", tmp_path / "trace"
+    faux.write_text(f'#!/bin/sh\necho d >> {trace}\nsleep 2\necho \'{{"result":"texte lu"}}\'\n')
+    faux.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{agent.os.environ['PATH']}")
+    monkeypatch.setattr(agent, "ENV_FORFAIT", dict(agent.os.environ))
+    monkeypatch.setattr(agent, "consigne_lecture", lambda c: ("Lis", None))
+    scan = _pdf(tmp_path / "s.pdf", ["p"] * 64)   # 8 morceaux, PARALLELE à la fois
+    erreurs = []
+    ctx = contextvars.copy_context()
+    fil = threading.Thread(target=lambda: ctx.run(lambda: erreurs.append(pytest.raises(
+        agent.Interrompu, agent.transcrire_par_morceaux, scan, tmp_path / "m"))))
+    fil.start()
+    try:
+        for _ in range(200):
+            if len(agent._processus) == agent.PARALLELE and trace.exists() \
+                    and len(trace.read_text().split()) == agent.PARALLELE:
+                break
+            t.sleep(0.05)
+        assert agent.interrompre() == agent.PARALLELE
+        fil.join(20)
+        assert not fil.is_alive() and erreurs and len(trace.read_text().split()) == agent.PARALLELE
+    finally:
+        agent.reprendre()
+    assert agent.appeler_claude("x", tmp_path, tache="scan") == "texte lu"   # « Reprendre » : ça repart
+
+
+def test_verification_du_modele_local_arretee_aussi():
+    assert "controle" in agent.TACHES_ANALYSE
+
+
+def test_demande_trop_longue_n_est_pas_la_limite_du_forfait():
+    e = agent._classer_echec("Context limit reached · /compact or /clear to continue", 1, "opus")
+    assert isinstance(e, agent.ErreurAgent)
+    assert isinstance(agent._classer_echec("5-hour limit reached ∙ resets 7pm", 1, "opus"), agent.LimiteAtteinte)
+
+
+def test_messages_avec_le_nom_du_modele_utilise(monkeypatch, tmp_path):
+    monkeypatch.setitem(modeles.NOMS, "opus", "Opus 7")
+    monkeypatch.setattr(modeles, "attente_opus", lambda: dt.datetime.now(dt.timezone.utc))
+    monkeypatch.delenv("CLAUDE_REPLI_CREATION", raising=False)
+    with pytest.raises(agent.OpusEnPause, match="Opus 7 est en pause"):
+        agent.demander("fiche", "x", tmp_path)

@@ -61,3 +61,22 @@ def test_date_du_controle_pronote():
     evs = [{"matiere": "CULTURE ECONOMIQUE JURIDIQUE ET MANAGERIALE", "le": dt.datetime(2026, 11, 24, 8, tzinfo=pronote.PARIS)}]
     c = lire("quiz de cejm", evaluations=evs)
     assert c["date"] == dt.date(2026, 11, 24) and c["source_date"] == "pronote"
+
+
+def test_mots_du_sujet_pas_pris_pour_une_annee_ou_un_support():
+    choix = [{"niveau": n, "matiere": "Histoire", "n": 3} for n in ("Seconde", "Première", "Terminale")] + CHOIX
+
+    def lire_histoire(texte):
+        return demande.comprendre(texte, choix, aujourdhui=SAMEDI)
+    c = lire_histoire("fiche d'histoire sur la seconde guerre mondiale")
+    assert c["matieres"] == [{"niveau": "Terminale", "matiere": "Histoire"}] and c["sujet"] == "seconde guerre mondiale"
+    assert lire_histoire("fiche d'histoire de seconde sur les croisades")["matieres"][0]["niveau"] == "Seconde"
+    c = lire("fiche de réseaux sur la carte mère")
+    assert c["genres"] == ["fiche"] and c["sujet"] == "carte mère"
+    assert lire("cartes de réseaux sur les VLAN")["genres"] == ["cartes"]
+
+
+def test_29_fevrier_apres_une_annee_bissextile():
+    mars = dt.date(2028, 3, 5)
+    assert demande.comprendre("fiche de CEJM pour le 29 février", CHOIX, aujourdhui=mars)["date"] is None
+    assert demande.comprendre("fiche de CEJM pour le 5 janvier", CHOIX, aujourdhui=mars)["date"] == dt.date(2029, 1, 5)

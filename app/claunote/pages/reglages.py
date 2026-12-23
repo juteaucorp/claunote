@@ -10,7 +10,7 @@ from urllib.parse import quote, urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-from claunote import appareils, apparence, auth, comptes, cursus, db, demandes_ia, disque, emploi_du_temps, erreurs, export, fonctions, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
+from claunote import appareils, apparence, auth, comptes, cursus, db, demandes_ia, disque, emploi_du_temps, export, fonctions, installation, kdrive_seul, maj, memoire, notifications, profil, pronote, reglages, securite, supprimes, verrou, version
 from claunote.kdrive import KDrive
 
 from claunote.main import (_contexte_compte, _cookie_session, _duree_min, _echec_code, _fait, _noter_reglage, _page_installation, _refus_apercu, _sans_erreur, adresse_https, apercu_en_cours, app, bandeau_service, etat_service, moi, templates)
@@ -69,7 +69,7 @@ def page_compte(request: Request, erreur_export: str = ""):
 
 @app.post("/compte", response_class=HTMLResponse)
 def changer_mot_de_passe(request: Request, actuel: str = Form(...), nouveau: str = Form(...),
-                         confirmation: str = Form(...)):
+                         confirmation: str = Form(...), retirer_cles: str = Form("")):
     compte = db.compte(moi()["id"])
     limiteur = request.app.state.limiteur
     ip = appareils.ip_client(request)
@@ -84,12 +84,15 @@ def changer_mot_de_passe(request: Request, actuel: str = Form(...), nouveau: str
         return templates.TemplateResponse(request, "compte.html", _contexte_compte(request, erreur=erreur),
                                           status_code=400)
     # Nouveau mot de passe = nouvelles signatures : les autres appareils sont déconnectés, pas celui-ci
-    comptes.changer_mot_de_passe(compte["id"], nouveau)
-    securite.noter("mot_de_passe", request, f"changé sur la page Compte ({compte['identifiant']})", alerte=(
+    retirer = retirer_cles == "1"
+    comptes.changer_mot_de_passe(compte["id"], nouveau, retirer_cles=retirer)
+    securite.noter("mot_de_passe", request, f"changé sur la page Compte ({compte['identifiant']})"
+                   + (", empreintes et visages retirés" if retirer else ""), alerte=(
         "Le mot de passe du site vient d'être changé. Si ce n'est pas toi : sur la VM, "
         "docker compose exec web python -m claunote.auth reinitialiser"))
     r = templates.TemplateResponse(request, "compte.html", _contexte_compte(
-        request, message="Mot de passe changé. Les autres appareils devront se reconnecter."))
+        request, message="Mot de passe changé. Les autres appareils devront se reconnecter."
+                         + (" Empreintes et visages retirés : rajoute les tiens plus haut." if retirer else "")))
     _cookie_session(request, r, compte)
     return r
 
@@ -205,7 +208,13 @@ async def enregistrer_fonctionnalites(request: Request):
                             status_code=303)
 
 
-# --- Conditions d'utilisation, mentions légales, « Tes données » (pages publiques) -------
+@app.get("/reglages/telephone", response_class=HTMLResponse)
+def page_telephone(request: Request):
+    """Ce qui se règle sur le téléphone, au même endroit ; chaque ligne ouvre la page qui existait déjà."""
+    return templates.TemplateResponse(request, "telephone.html", {})
+
+
+# --- Conditions d'utilisation, mentions légales, « Mes données » (pages publiques) -------
 
 @app.get("/conditions", response_class=HTMLResponse)
 def page_conditions(request: Request):
@@ -235,6 +244,7 @@ def page_tes_donnees(request: Request, erreur_export: str = ""):
     return templates.TemplateResponse(request, "tes_donnees.html", {
         "compte": compte, "sans_nav": not compte or comptes.doit_accepter(compte), "droits": comptes.DROITS,
         "version": comptes.CONDITIONS_VERSION, "erreur_export": erreur_export[:200],
+        "public_apres_suppression": comptes.PUBLIC_APRES_SUPPRESSION, "copie_kdrive": reglages.stockage() == "les_deux",
         "utilisateur": (compte or {}).get("identifiant", "")})
 
 
@@ -363,19 +373,16 @@ def memoire_effacer(confirmer: str = Form("")):
 
 
 def _resume_serveur() -> dict:
-    """Une ligne pour l'entrée « Serveur » des Réglages : le plus urgent d'abord (panne, pause, disque, mise à jour)."""
+    """Une ligne pour l'entrée « Serveur » des Réglages : le plus urgent d'abord (panne, disque, pause)."""
     panne = _sans_erreur(bandeau_service)
     pause = _sans_erreur(lambda: db.etat_valeur("analyses_pause") == "oui", False)
     dq = _sans_erreur(disque.etat)
-    maj_n = _sans_erreur(maj.disponibles, 0) or 0
     if panne:
         return {"phrase": panne[0], "badge": "!", "alerte": True}
     if dq and dq["niveau"] in ("attention", "critique"):
         return {"phrase": f"Peu de place : {dq['libre_go']:.1f} Go libres", "badge": "!", "alerte": True}
     if pause:
         return {"phrase": "Analyses en pause", "badge": "pause", "alerte": True}
-    if maj_n:
-        return {"phrase": f"{maj_n} nouveauté{'s' if maj_n > 1 else ''} à installer", "badge": maj_n, "alerte": False}
     libre = f" · {dq['libre_go']:.0f} Go libres" if dq else ""
     return {"phrase": f"Tout tourne{libre}", "badge": 0, "alerte": False}
 
@@ -400,9 +407,10 @@ def page_reglages(request: Request):
            "nb_supprimes": _sans_erreur(supprimes.nombre, 0) or 0}
     if admin:
         ctx.update({
-            "nb_comptes": len(_sans_erreur(db.comptes, []) or []),
+            "nb_comptes": len([k for k in _sans_erreur(db.comptes, []) or [] if not k.get("supprime_le")]),
             "alertes": _sans_erreur(securite.nb_nouvelles_alertes, 0),
             "serveur": _resume_serveur(),
+            "nb_maj": _sans_erreur(maj.disponibles, 0) or 0,
             "inst_a_faire": _sans_erreur(installation.a_faire, False),
             "nb_demandes": demandes_ia.nb_en_attente(),
             "cursus_resume": _resume_cursus(),
@@ -415,11 +423,12 @@ def page_reglages(request: Request):
 def page_notifications(request: Request, message: str = ""):
     # Seuls les réglages qui vont avec ses droits : sans « Scolarité », rien sur Pronote
     permis = notifications.reglages_permis(moi())
+    p = notifications.preferences()
     return templates.TemplateResponse(request, "notifications.html", {
-        "p": notifications.preferences(), "appareils": db.abonnements(), "permis": permis,
+        "p": p, "appareils": db.abonnements(), "permis": permis,
         "admin": comptes.est_admin(moi()), "pronote_a_moi": permis["pronote"],
-        "edt": emploi_du_temps.resume(dt.datetime.now(pronote.PARIS),
-                                      notifications._heure(notifications.preferences()["heure"])),
+        "edt": emploi_du_temps.resume(dt.datetime.now(pronote.PARIS), notifications._heure(p["heure"]),
+                                      notifications._avec_edt(p)),
         "recentes": db.notifications_recentes(8), "cle": notifications.cle_publique(),
         "attente": notifications.raison_attente(dt.datetime.now(pronote.PARIS)),
         "worker_a_jour": version.worker_a_jour(etat_service()),
@@ -428,19 +437,24 @@ def page_notifications(request: Request, message: str = ""):
 
 @app.post("/notifications/abonnement")
 async def abonner(request: Request):
-    d = await request.json()
     try:
+        d = await request.json()
+        if not await run_in_threadpool(notifications.adresse_push_sure, d["endpoint"]):
+            raise HTTPException(400, "adresse d'abonnement refusée")
         db.enregistrer_abonnement(d["endpoint"], d["keys"]["p256dh"], d["keys"]["auth"],
                                   str(d.get("appareil") or "")[:80])
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, ValueError):   # ValueError : corps qui n'est pas du JSON
         raise HTTPException(400, "abonnement incomplet")
     return {"ok": True}
 
 
 @app.post("/notifications/desabonnement")
 async def desabonner(request: Request):
-    d = await request.json()
-    db.retirer_abonnement(str(d.get("endpoint") or ""))
+    try:
+        endpoint = str((await request.json()).get("endpoint") or "")
+    except (AttributeError, ValueError):
+        raise HTTPException(400, "abonnement incomplet")
+    db.retirer_abonnement(endpoint)
     return {"ok": True}
 
 

@@ -14,6 +14,7 @@ semestres ou trimestres (et reprend les moyennes officielles de l'année quand P
 import datetime as dt
 import re
 
+from claunote.emploi_du_temps import PARIS
 from claunote.progression import sur_20
 
 ANNEE = "annee"
@@ -71,19 +72,21 @@ def _calculees(notes: list[dict], champ: str = "note") -> dict[str, float]:
     for n in notes:
         if n.get(champ) is not None:
             par.setdefault(n["matiere"], []).append(n)
-    sortie = {}
-    for m, liste in par.items():
-        base = [(n[champ], n["coef"]) for n in liste if not (n["bonus"] or n["facultative"])]
-        moy = _moyenne(base)
-        for n in liste:
-            if n["bonus"] or n["facultative"]:
-                essai = _moyenne(base + [(n[champ], n["coef"])])
-                if moy is None or (essai is not None and essai > moy):
-                    base.append((n[champ], n["coef"]))
-                    moy = essai
-        if moy is not None:
-            sortie[m] = moy
-    return sortie
+    calculees = {m: _calculee(liste, champ) for m, liste in par.items()}
+    return {m: moy for m, moy in calculees.items() if moy is not None}
+
+
+def _calculee(liste: list[dict], champ: str) -> float | None:
+    """Moyenne /20 d'une matière, d'après ses notes (toutes avec `champ`)."""
+    base = [(n[champ], n["coef"]) for n in liste if not (n["bonus"] or n["facultative"])]
+    moy = _moyenne(base)
+    for n in liste:
+        if n["bonus"] or n["facultative"]:
+            essai = _moyenne(base + [(n[champ], n["coef"])])
+            if moy is None or (essai is not None and essai > moy):
+                base.append((n[champ], n["coef"]))
+                moy = essai
+    return moy
 
 
 def _matieres(notes: list[dict], officielles: list[dict]) -> list[dict]:
@@ -116,18 +119,28 @@ def _generale(lignes: list[dict], champ: str) -> float | None:
 def evolution(notes: list[dict]) -> list[dict]:
     """Moyenne générale au fil des notes : après chaque jour de notes, moyenne des moyennes de matière connues ce
     jour-là (toi, et la classe d'après les moyennes de classe de chaque devoir)."""
-    points, vues = [], []
+    points = []
+    # Seules les matières notées ce jour-là sont recalculées (sinon toute l'année l'était, à chaque jour de notes)
+    connues: dict[str, dict[str, list[dict]]] = {"note": {}, "classe": {}}
+    moyennes: dict[str, dict[str, float | None]] = {"note": {}, "classe": {}}
     jours: dict = {}
     for n in notes:
         if n["le"] is None:
             continue
-        jours.setdefault(n["le"].date(), []).append(n)
+        # Heure de Paris : la base rend de l'UTC, où une note du 10 (minuit à Paris) est encore du 9
+        jours.setdefault(n["le"].astimezone(PARIS).date(), []).append(n)
     for jour in sorted(jours):
-        vues.extend(jours[jour])
-        moi, classe = _calculees(vues), _calculees(vues, "classe")
+        generales = {}
+        for champ in ("note", "classe"):
+            for n in jours[jour]:
+                if n.get(champ) is not None:
+                    connues[champ].setdefault(n["matiere"], []).append(n)
+            for m in {n["matiere"]: None for n in jours[jour] if n.get(champ) is not None}:
+                moyennes[champ][m] = _calculee(connues[champ][m], champ)
+            valeurs = [v for v in moyennes[champ].values() if v is not None]
+            generales[champ] = round(sum(valeurs) / len(valeurs), 2) if valeurs else None
         points.append({
-            "jour": jour, "moi": round(sum(moi.values()) / len(moi), 2) if moi else None,
-            "classe": round(sum(classe.values()) / len(classe), 2) if classe else None,
+            "jour": jour, "moi": generales["note"], "classe": generales["classe"],
             "notes": [{"matiere": n["matiere"], "note": n["note"], "classe": n["classe"]} for n in jours[jour]]})
     return points
 
@@ -300,7 +313,7 @@ def calculer(d: dict, choix: str | None, maintenant: dt.datetime) -> dict:
         if len(classees) >= 3 else [],
         "graphe": graphe_evolution(points), "repartition": repartition(notes),
         "max_tranche": max([t["n"] for t in repartition(notes)] + [1]),
-        "dernieres": list(reversed(notes[-8:])), "comparaison": comparaison,
+        "comparaison": comparaison,
         "par_matiere": {m: [n for n in notes if n["matiere"] == m] for m in {n["matiere"] for n in notes}},
     }
 

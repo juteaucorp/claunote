@@ -15,19 +15,21 @@ import datetime as dt
 import hashlib
 import hmac
 import re
+from urllib.parse import quote
 
 from claunote import comptes, db, memoire, revision
 
 # Pages qu'on peut lire sans réseau : du contenu d'études, jamais un réglage, un journal ou un jeton
 # (« / » renvoie vers le premier onglet : sans réseau, sw.js montre /hors-ligne et ce qui est gardé)
-PAGES = re.compile(r"^/(actualites|bibliotheque|doc/\d+|doc/\d+/carte-mentale|reviser|revision/\d+"
-                   r"|revision/\d+/carte-mentale|campagne/\d+|cartes|cartes/hors-ligne|notes|notes/\d+|agenda"
+PAGES = re.compile(r"^/(actualites|bibliotheque|doc/\d+|doc/\d+/carte-mentale|reviser|reviser/controle/.+|revision/\d+"
+                   r"|revision/\d+/carte-mentale|campagne/\d+|cartes|cartes/hors-ligne|notes|notes/\d+|agenda|agenda/resultats"
                    r"|progression|partages/(revision|campagne|note|doc)/\d+|partages/revision/\d+/carte-mentale)$")
 ENTETE_COMPTE = "X-Claunote-Compte"
 ENTETE_GARDER = "X-Claunote-Hors-Ligne"
 ENTETE_PRECHARGE = "X-Claunote-Prechargement"   # téléchargement par sw.js : pas une vraie ouverture de la page
 # Une réponse donnée hors ligne il y a plus longtemps que ça (horloge fausse…) : comptée maintenant
 ANCIENNETE_MAX = dt.timedelta(days=30)
+JOURS_CONTROLES, NB_CONTROLES = 14, 4   # « À faire maintenant » de Réviser, gardé aussi sur le téléphone
 
 
 def gardable(chemin: str) -> bool:
@@ -55,6 +57,10 @@ def paquet(compte: dict) -> dict:
                               ("/notes", "Notes", "notes")):
         if peut(droit):
             pages.append({"url": url, "v": jour, "titre": titre, "genre": "page"})
+    if peut("reviser") and peut("agenda"):   # « Réviser » d'un contrôle proche mène à ses fiches, gardées elles aussi
+        for e in db.evenements_a_venir("evaluation", JOURS_CONTROLES, a_faire=True)[:NB_CONTROLES]:
+            pages.append({"url": "/reviser/controle/" + quote(e["id"], safe=":/"), "v": f"{jour}:{e.get('revision_id') or ''}",
+                          "titre": f"Contrôle : {e['matiere']}", "genre": "page"})
     if peut("reviser"):
         for r in db.revisions_hors_ligne():
             pages.append({"url": f"/revision/{r['id']}", "v": r["v"], "titre": r["sujet"], "genre": r["genre"]})
@@ -72,7 +78,7 @@ def cartes(rendu, lien, maintenant: dt.datetime | None = None, nouvelles_max: in
 
     `rendu` : texte → HTML (formules comprises, filtre « maths ») ; `lien` : repère → adresse du cours/de la note."""
     maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
-    res = []
+    res, neuve = [], {}
     for k in db.cartes_hors_ligne():
         echeance = k.get("echeance") or dt.datetime.combine(k["prochaine"], dt.time(), revision.PARIS)
         reperes = k.get("reperes") or {}
@@ -82,8 +88,8 @@ def cartes(rendu, lien, maintenant: dt.datetime | None = None, nouvelles_max: in
             "recto": str(rendu(k["recto"])), "verso": str(rendu(k["verso"])),
             "echeance": echeance.astimezone(dt.timezone.utc).isoformat(), "nouvelle": k.get("vue_le") is None,
             "source": ({"repere": source, "url": lien(reperes[source]),
-                        "quoi": "la note" if int(reperes[source]) < 0 else "le cours"} if source in reperes else None),
-            "apercu": {str(n): revision.delai(k, n, maintenant) for n in revision.NOTES}})
+                        "quoi": "la note" if int(reperes[source]) < 0 else "le cours"} if source in reperes and lien(reperes[source]) else None),
+            "apercu": {str(n): d for n, d in revision.delais(k, maintenant, neuve).items()}})
     return {"cartes": res, "notes": {str(n): l for n, l in revision.NOTES.items()},
             "nouvelles_max": nouvelles_max or 0,
             "nouvelles_vues": db.nouvelles_vues_aujourdhui() if nouvelles_max else 0,

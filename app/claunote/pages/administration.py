@@ -6,15 +6,16 @@ import base64
 import datetime as dt
 import html
 import os
+from collections.abc import Callable
 from urllib.parse import urlencode
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData
-from claunote import apercu, appareils, auth, cloudflare, comptes, cursus, db, demandes_ia, disque, erreurs, fonctions, installation, kdrive_seul, local, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, resultats, sante, securite, stockage_local, turnstile, verrou
+from claunote import apercu, appareils, auth, cloudflare, comptes, cursus, db, demandes_ia, disque, erreurs, fonctions, installation, kdrive_seul, local, main, maj, modeles, notifications, plafond, pronote, raccourci, reglages, ressources, restauration, sante, securite, stockage_local, turnstile, verrou
 from claunote.kdrive import KDrive
 
-from claunote.main import (INBOX_ID, _appliquer_reglages, _cle_sessions, _cookie_session, _heure_fr, _https, _instant, _navigation_interne, _noter_reglage, _origine, _page_installation, _premiere_page, _refus_apercu, _retour_comptes, _sans_erreur, _suite_sure, apercu_en_cours, app, etat_service, moi, templates)
+from claunote.main import (_appliquer_reglages, _cle_sessions, _cookie_session, _heure_fr, _https, _instant, _navigation_interne, _noter_reglage, _origine, _page_installation, _premiere_page, _refus_apercu, _retour_comptes, _sans_erreur, _suite_sure, apercu_en_cours, app, etat_service, moi, templates)
 
 
 @app.get("/installation")
@@ -142,81 +143,94 @@ def _etape_claude(request: Request, form: FormData, action: str) -> tuple[str | 
     return "Jeton Claude enregistré (chiffré). « Tester » vérifie qu'il marche.", None
 
 
-def _turnstile(request: Request, form: FormData, action: str) -> tuple[str, str | None]:
-    """Clés du captcha Turnstile : (message, erreur). Clé du site vide = captcha éteint."""
+# Page « Accès par Internet » : chaque partie est d'abord vérifiée, et rend de quoi l'enregistrer. Rien n'est écrit
+# tant que toutes n'ont pas été acceptées (sinon une erreur s'affichait alors que la moitié était enregistrée).
+Verifie = tuple[str, str | None, Callable[[], str] | None]   # (message, erreur, enregistrer() → suite du message)
+
+
+def _turnstile(request: Request, form: FormData, action: str) -> Verifie:
+    """Clés du captcha Turnstile. Clé du site vide = captcha éteint."""
     cle_site = (form.get("turnstile_site") or "").strip()
     saisi = (form.get("turnstile_secret") or "").strip()
     secret = saisi or os.environ.get("TURNSTILE_SECRET_KEY", "")
     if cle_site and not turnstile.format_ok(cle_site):
-        return "", "Clé du site Turnstile : elle ressemble à 0x4AAAA… (Turnstile → ton widget)."
+        return "", "Clé du site Turnstile : elle ressemble à 0x4AAAA… (Turnstile → ton widget).", None
     if saisi and not turnstile.format_ok(saisi):
-        return "", "Clé secrète Turnstile : elle ressemble à 0x4AAAA… (Turnstile → ton widget → Clé secrète)."
+        return "", "Clé secrète Turnstile : elle ressemble à 0x4AAAA… (Turnstile → ton widget → Clé secrète).", None
     if cle_site and not secret:
-        return "", "Pour allumer le captcha, colle aussi la clé secrète Turnstile."
+        return "", "Pour allumer le captcha, colle aussi la clé secrète Turnstile.", None
     message = ""
     if saisi or (action == "tester" and secret):
         etat, message = turnstile.tester(secret)
         if etat == "refuse":
-            return "", message
+            return "", message, None
         message = " " + message
     if action == "tester":
-        return (message.strip(), None) if secret else ("", "Colle d'abord la clé secrète Turnstile.")
-    avant = turnstile.actif()
-    compte_id = moi()["id"]
-    if saisi:
-        reglages.ecrire("TURNSTILE_SECRET_KEY", saisi, compte_id)
-    reglages.ecrire("TURNSTILE_SITE_KEY", cle_site, compte_id)
-    if saisi or avant != turnstile.actif():
-        _noter_reglage(request, "captcha Turnstile " + ("allumé" if turnstile.actif() else "éteint"))
-    return message, None
+        return (message.strip(), None, None) if secret else ("", "Colle d'abord la clé secrète Turnstile.", None)
+
+    def enregistrer() -> str:
+        avant = turnstile.actif()
+        compte_id = moi()["id"]
+        if saisi:
+            reglages.ecrire("TURNSTILE_SECRET_KEY", saisi, compte_id)
+        reglages.ecrire("TURNSTILE_SITE_KEY", cle_site, compte_id)
+        if saisi or avant != turnstile.actif():
+            _noter_reglage(request, "captcha Turnstile " + ("allumé" if turnstile.actif() else "éteint"))
+        if not cle_site and turnstile.actif():
+            return " Le captcha reste allumé : ses clés sont aussi dans le fichier .env de la VM."
+        return ""
+    return message, None, enregistrer
 
 
-def _supervision(request: Request, form: FormData, action: str) -> tuple[str, str | None]:
-    """Jeton API Cloudflare en lecture seule + identifiants : (message, erreur). Jeton vide = garder l'ancien."""
+def _supervision(request: Request, form: FormData, action: str) -> Verifie:
+    """Jeton API Cloudflare en lecture seule + identifiants. Jeton vide = garder l'ancien."""
     zone = (form.get("cf_zone") or "").strip().lower()
     compte = (form.get("cf_compte") or "").strip().lower()
     saisi = (form.get("cf_jeton") or "").strip()
     jeton = saisi or os.environ.get("CLOUDFLARE_API_TOKEN", "")
     if zone and not cloudflare.id_ok(zone):
-        return "", "Identifiant de zone Cloudflare : 32 caractères (ton domaine → Vue d'ensemble → colonne « API »)."
+        return "", "Identifiant de zone Cloudflare : 32 caractères (ton domaine → Vue d'ensemble → colonne « API »).", None
     if compte and not cloudflare.id_ok(compte):
-        return "", "Identifiant de compte Cloudflare : 32 caractères (même endroit que l'ID de zone)."
+        return "", "Identifiant de compte Cloudflare : 32 caractères (même endroit que l'ID de zone).", None
     if saisi and (len(saisi) > 200 or not saisi.isascii() or any(c.isspace() for c in saisi)):
-        return "", "Jeton API Cloudflare : colle-le tel quel (une seule ligne, sans espace)."
+        return "", "Jeton API Cloudflare : colle-le tel quel (une seule ligne, sans espace).", None
     if action == "tester_cf":
         if not (jeton and zone):
-            return "", "Pour tester la supervision : colle le jeton API et l'identifiant de zone."
+            return "", "Pour tester la supervision : colle le jeton API et l'identifiant de zone.", None
         etat, message = cloudflare.tester(jeton, zone, compte)
-        return (message, None) if etat == "ok" else ("", message)
+        return (message, None, None) if etat == "ok" else ("", message, None)
     if action == "tester":
-        return "", None
+        return "", None, None
     message = ""
     if saisi and zone:
         etat, texte = cloudflare.tester(jeton, zone, compte)
         if etat == "refuse":
-            return "", texte + " Rien n'a été enregistré."
+            return "", texte + " Rien n'a été enregistré.", None
         message = " " + texte
-    avant = cloudflare.actif()
-    compte_id = moi()["id"]
-    if saisi:
-        reglages.ecrire("CLOUDFLARE_API_TOKEN", saisi, compte_id)
-    reglages.ecrire("CLOUDFLARE_ZONE_ID", zone, compte_id)
-    reglages.ecrire("CLOUDFLARE_ACCOUNT_ID", compte, compte_id)
-    if saisi or avant != cloudflare.actif():
-        _noter_reglage(request, "supervision Cloudflare " + ("allumée" if cloudflare.actif() else "éteinte"))
-    return message, None
+
+    def enregistrer() -> str:
+        avant = cloudflare.actif()
+        compte_id = moi()["id"]
+        if saisi:
+            reglages.ecrire("CLOUDFLARE_API_TOKEN", saisi, compte_id)
+        reglages.ecrire("CLOUDFLARE_ZONE_ID", zone, compte_id)
+        reglages.ecrire("CLOUDFLARE_ACCOUNT_ID", compte, compte_id)
+        if saisi or avant != cloudflare.actif():
+            _noter_reglage(request, "supervision Cloudflare " + ("allumée" if cloudflare.actif() else "éteinte"))
+        return ""
+    return message, None, enregistrer
 
 
 def _etape_cloudflare(request: Request, form: FormData, action: str = "enregistrer") -> tuple[str | None, str | None]:
     pays, erreur = installation.pays(form.get("pays"))
     if erreur:
         return None, erreur
-    message_supervision, erreur = _supervision(request, form, action)
+    message_supervision, erreur, ecrire_supervision = _supervision(request, form, action)
     if erreur:
         return None, erreur
     if action == "tester_cf":
         return message_supervision, None
-    message_captcha, erreur = _turnstile(request, form, action)
+    message_captcha, erreur, ecrire_captcha = _turnstile(request, form, action)
     if erreur:
         return None, erreur
     if action == "tester":
@@ -226,6 +240,12 @@ def _etape_cloudflare(request: Request, form: FormData, action: str = "enregistr
     actif = form.get("tunnel") == "1"
     if actif and not (saisi or os.environ.get("CLOUDFLARE_TUNNEL_TOKEN")):
         return None, "Pour allumer le tunnel, colle son jeton (Zero Trust → Réseaux → Tunnels)."
+    if not actif and maj.tunnel_par_env():   # l'éteindre ici ne tiendrait que jusqu'à la prochaine mise à jour
+        return None, ("Rien n'a été enregistré : le tunnel est allumé par le fichier .env de la VM. Pour le couper, mets un # "
+                      "devant la ligne COMPOSE_PROFILES (ou retire « tunnel » de cette ligne), puis lance sur la VM : "
+                      "docker compose --profile tunnel stop cloudflared")
+    message_supervision += ecrire_supervision()
+    message_captcha += ecrire_captcha()
     if saisi:
         reglages.ecrire("CLOUDFLARE_TUNNEL_TOKEN", saisi, compte_id)
     reglages.ecrire("CLAUNOTE_PAYS", pays, compte_id)
@@ -287,7 +307,7 @@ def _contexte_comptes(**plus) -> dict:
     # Droits d'une fonctionnalité coupée (fonctions.py) : cachés ici, mais gardés sur chaque compte
     coupes = fonctions.droits_coupes()
     return {"droits": {d: comptes.DROITS[d] for d in comptes.DROITS_CASES if d not in coupes}, "forfaits": comptes.FORFAIT,
-            "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
+            "public_apres_suppression": comptes.PUBLIC_APRES_SUPPRESSION, "niveau_forfait": comptes.niveau_forfait, "roles": comptes.ROLES, "duree_min": comptes.DUREE_JETON // 60,
             "maintenant": dt.datetime.now(dt.timezone.utc), **plus}
 
 
@@ -295,7 +315,7 @@ def _page_comptes(request: Request, statut: int = 200, **plus):
     tous = db.comptes()
     return templates.TemplateResponse(request, "comptes.html", _contexte_comptes(
         comptes=[k for k in tous if not k.get("supprime_le")], supprimes=[k for k in tous if k.get("supprime_le")],
-        appareils_internet=appareils.par_compte(), **plus), status_code=statut)
+        appareils_internet=appareils.par_compte(), copie_kdrive=reglages.stockage() == "les_deux", **plus), status_code=statut)
 
 
 # Modèles d'invitation : un choix au lieu de 8 cases (les cases restent sous « Personnaliser »)
@@ -326,7 +346,7 @@ def _page_compte(request: Request, compte_id: int, statut: int = 200, **plus):
     return templates.TemplateResponse(request, "comptes_fiche.html", _contexte_comptes(
         k=k, autres=[c for c in tous if c["id"] != compte_id and c["actif"]], plusieurs=len(tous) > 1,
         ses_appareils=appareils.par_compte().get(compte_id, []), abonnes=db.nb_appareils_par_compte().get(compte_id, 0),
-        tunnel=appareils.actif(), double_auth_k=verrou.etat(compte_id), **plus), status_code=statut)
+        tunnel=appareils.actif(), cles=db.cles_du_compte(compte_id), double_auth_k=verrou.etat(compte_id), **plus), status_code=statut)
 
 
 def _lien_jeton(request: Request, jeton: str) -> str:
@@ -411,20 +431,23 @@ def modifier_compte(request: Request, compte_id: int, role: str = Form("invite")
     cible = _cible(compte_id)
     role = role if role in comptes.ROLES else "invite"
     actif_ = actif == "1"
-    perd_admin = cible["role"] == "admin" and (role != "admin" or not actif_)
-    if perd_admin and (compte_id == moi()["id"] or db.nb_admins_actifs(sauf=compte_id) == 0):
-        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif, et tu ne peux "
-                                                             "pas te retirer tes propres droits d'admin.")
-    if compte_id == 1 and role != "admin":
-        return _page_compte(request, compte_id, 400, erreur="Le compte d'origine reste admin.")
     try:
         fin = dt.datetime.combine(dt.date.fromisoformat(expire_le), dt.time(23, 59), pronote.PARIS) if expire_le else None
     except ValueError:
         return _page_compte(request, compte_id, 400, erreur="Date de fin d'accès illisible.")
+    # Une nouvelle date de fin ferme aussi un admin dehors, tout de suite ou le jour venu
+    nouvelle_fin = fin is not None and fin != cible.get("expire_le")
+    perd_admin = cible["role"] == "admin" and (role != "admin" or not actif_ or nouvelle_fin)
+    if perd_admin and (compte_id == moi()["id"] or db.nb_admins_actifs(sauf=compte_id) == 0):
+        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif et sans fin d'accès, "
+                                                             "et tu ne peux pas te retirer tes propres droits d'admin.")
+    if compte_id == 1 and (role != "admin" or nouvelle_fin):
+        return _page_compte(request, compte_id, 400, erreur="Le compte d'origine reste admin, sans fin d'accès.")
     # Cases des fonctionnalités coupées absentes du formulaire : ses droits d'avant restent tels quels
     droits = [d for d in droits if not fonctions.droit_coupe(d)] + [
         d for d in (cible.get("droits") or []) if fonctions.droit_coupe(d)]
-    droits_ = comptes.avec_forfait(droits, forfait)
+    # La fiche d'un admin n'a pas de cases (il a tout) : ses droits d'invité restent gardés, pour le jour où il le redevient
+    droits_ = list(cible.get("droits") or []) if comptes.est_admin(cible) else comptes.avec_forfait(droits, forfait)
     db.maj_compte(compte_id, role=role, droits=droits_, actif=actif_, expire_le=fin, nom=nom.strip()[:60] or None,
                   **({"tout_voir": False} if role != "admin" else {}))
     if not actif_:
@@ -552,7 +575,7 @@ def supprimer_compte(request: Request, compte_id: int, confirmation: str = Form(
     if confirmation.strip().lower() != cible["identifiant"]:
         return _page_compte(request, compte_id, 400, erreur=f"Pour supprimer, tape exactement « {cible['identifiant']} ».")
     if cible["role"] == "admin" and db.nb_admins_actifs(sauf=compte_id) == 0:
-        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif.")
+        return _page_compte(request, compte_id, 400, erreur="Il faut toujours au moins un admin actif et sans fin d'accès.")
     db.fermer_compte(compte_id)
     comptes.oublier(compte_id)
     appareils.retirer_du_compte(compte_id)
@@ -895,7 +918,7 @@ def page_erreurs(request: Request, vue: str = "bugs", message: str = ""):
     vue = vue if vue in ("bugs", "pannes", "resolues") else "bugs"
     nb = _sans_erreur(db.erreurs_compter) or {}
     liste = _sans_erreur(lambda: db.erreurs_liste(vue)) or []
-    if not apercu_en_cours():
+    if not apercu_en_cours() and _navigation_interne(request):   # comme la page Sécurité : pas par un lien extérieur
         db.etat_ecrire("erreurs_vu", dt.datetime.now(dt.timezone.utc).isoformat())
     r = templates.TemplateResponse(request, "etat_erreurs.html", {
         "vue": vue, "nb": nb, "liste": liste, "heure": _heure_fr, "seuil": erreurs.SEUIL, "message": message[:200]})
@@ -933,19 +956,19 @@ def demander_restauration(request: Request):
 def nettoyer_disque(request: Request):
     """« Libérer de la place » : images Docker inutilisées, cache de construction (1 Go gardé), anciens modèles Ollama."""
     if not maj.present():
-        return HTMLResponse("Le service maj ne tourne pas sur la VM : voir l'onglet Mise à jour.")
+        return HTMLResponse("Le service maj ne tourne pas sur la VM : voir Réglages › Mise à jour.")
     try:
         maj.demander("nettoyer")
         securite.noter("mise_a_jour", request, "nettoyer")
     except RuntimeError as e:
         return HTMLResponse(html.escape(str(e)))
-    return HTMLResponse("Nettoyage lancé : le suivi est dans l'onglet <a href=\"/mise-a-jour\">Mise à jour</a>.")
+    return HTMLResponse("Nettoyage lancé : le suivi est sur la page <a href=\"/mise-a-jour\">Mise à jour</a>.")
 
 
 @app.get("/health")
 def health():
     try:
-        KDrive.from_env().stat(INBOX_ID)
+        KDrive.from_env().stat(main.INBOX_ID)
         return {"ok": True, "kdrive": True}
     except Exception as e:
         return {"ok": False, "kdrive": False, "erreur": str(e)}
@@ -985,13 +1008,15 @@ def _vers_cursus(message: str = "", erreur: str = "", ouverte: int | None = None
 def page_cursus(request: Request, message: str = "", erreur: str = "", ouverte: int | None = None):
     fs = cursus.lire()["formations"]
     return templates.TemplateResponse(request, "cursus.html", {
-        "formations": fs, "textes": [cursus.texte_annees(f) for f in fs], "modeles": cursus.NOMS_MODELES,
+        "formations": fs, "textes": [cursus.texte_annees(f) for f in fs], "reperes": [cursus.repere(f) for f in fs], "modeles": cursus.NOMS_MODELES,
         "utilises": _sans_erreur(db.niveaux_utilises) or {}, "personnalise": cursus.personnalise(),
         "message": message[:300], "erreur": erreur[:400], "ouverte": ouverte})
 
 
-def _changer_cursus(request: Request, action, quoi: str, ouverte: int | None = None) -> RedirectResponse:
+def _changer_cursus(request: Request, action, quoi: str, ouverte: int | None = None, i: int | None = None,
+                    repere: str | None = None) -> RedirectResponse:
     try:
+        cursus.verifier_repere(i, repere)
         action(db.niveaux_utilises())
     except cursus.Refus as e:
         return _vers_cursus(erreur=str(e), ouverte=ouverte)
@@ -1008,16 +1033,17 @@ def ajouter_formation_cursus(request: Request, modele: str = Form(...)):
 
 @app.post("/cursus/{i}/modifier")
 def modifier_formation_cursus(request: Request, i: int, nom: str = Form(""), options: str = Form(""),
-                              annees: str = Form("")):
+                              annees: str = Form(""), repere: str | None = Form(None)):
     return _changer_cursus(request, lambda u: cursus.modifier(i, nom, options[:4000], annees[:4000], u),
-                           f"« {nom[:80]} » modifiée", ouverte=i)
+                           f"« {nom[:80]} » modifiée", ouverte=i, i=i, repere=repere)
 
 
 @app.post("/cursus/{i}/deplacer")
-def deplacer_formation_cursus(request: Request, i: int, sens: int = Form(1)):
-    return _changer_cursus(request, lambda u: cursus.deplacer(i, sens, u), "ordre des formations")
+def deplacer_formation_cursus(request: Request, i: int, sens: int = Form(1), repere: str | None = Form(None)):
+    return _changer_cursus(request, lambda u: cursus.deplacer(i, sens, u), "ordre des formations", i=i,
+                           repere=repere)
 
 
 @app.post("/cursus/{i}/supprimer")
-def supprimer_formation_cursus(request: Request, i: int):
-    return _changer_cursus(request, lambda u: cursus.supprimer(i, u), "formation retirée")
+def supprimer_formation_cursus(request: Request, i: int, repere: str | None = Form(None)):
+    return _changer_cursus(request, lambda u: cursus.supprimer(i, u), "formation retirée", i=i, repere=repere)

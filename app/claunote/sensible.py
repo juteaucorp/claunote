@@ -12,7 +12,8 @@ Un document repéré n'est jamais envoyé à Claude.
   le fichier n'est ni analysé ni supprimé, tu choisis sur la page Import.
 
 Les cours en parlent aussi (CEJM : bulletin de paie, RIB…) : une expression seule dans un long
-document ne compte que si elle est dans l'en-tête, et sans preuve chiffrée ce n'est qu'un doute.
+document ne compte que si elle est dans l'en-tête, et sans preuve chiffrée ce n'est qu'un doute. Pareil pour le
+nom : « TP mots de passe.pdf » ou « fiche de paie.pdf » dans un dossier de matière n'est qu'un doute.
 """
 import re
 import unicodedata
@@ -78,6 +79,18 @@ _NOMS_DOUTE = [
     (r"mdp", "secret"),
     (r"banque|bancaire", "banque"),
 ]
+# Mots d'un document de cours : le nom seul ne prouve plus rien
+_MOTS_COURS = re.compile(r" (cours|tps?|tds?|exercices?|exos?|chapitres?|chap|lecons?|seances?|sequences?|activites?|"
+                         r"modules?|evaluations?|controles?|ds|qcm|quiz|sujets?|corriges?|corrections?|devoirs?|exposes?|"
+                         r"revisions?|resume|synthese|introduction|politiques?|robustes?|gestion|gestionnaires?|securiser|"
+                         r"comprendre|lire|analyser|calculer|cejm|cyber\w*|contrat de travail)\d* ")
+
+
+def _scolaire(stem: str, dossiers: list[str]) -> bool:
+    """Un nom de cours, ou un fichier rangé dans un dossier d'année ou de matière."""
+    from claunote import importation
+    i = importation.indices(dossiers)
+    return bool(_MOTS_COURS.search(stem) or i["niveau"] or i["matiere"])
 
 
 def examiner_nom(nom: str, dossiers: list[str] | None = None) -> Verdict:
@@ -85,7 +98,7 @@ def examiner_nom(nom: str, dossiers: list[str] | None = None) -> Verdict:
     stem = _simple(PurePosixPath(nom).stem)
     for motif, cat in _NOMS_SURS:
         if re.search(rf" (?:{motif}) ", stem):
-            v.ajouter("sur", cat, f"nom du fichier « {nom} »")
+            v.ajouter("doute" if _scolaire(stem, dossiers or []) else "sur", cat, f"nom du fichier « {nom} »")
             return v
     for motif, cat in _NOMS_DOUTE:
         if re.search(rf" (?:{motif}) ", stem):

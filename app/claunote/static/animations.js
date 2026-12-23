@@ -20,7 +20,7 @@
   const rebond = (bounce = 0.45, duration = 420) => spring({ bounce, duration });
   // Fin d'animation : on rend l'élément à sa feuille de style (un transform resté en ligne casserait
   // les position: fixed/sticky de ses enfants, ex. le bandeau « Annuler » des notes)
-  // Un formulaire avec un champ name="style" (Réglages › Apparence) masque son vrai style : form.style est le champ.
+  // Un formulaire avec un champ name="style" (page Vigie) masque son vrai style : form.style est le champ.
   // L'erreur arrêtait le nettoyage des blocs suivants (transform restés en ligne)
   const styleDe = (el) => {
     const s = el && el.style;
@@ -37,7 +37,7 @@
 
   // ── 1. Arrivée sur une page : le contenu monte en cascade (seulement ce qui est à l'écran) ──
   const SELECTEUR_BLOCS = ":scope > *, :scope > .grille > *, :scope > ul.lignes > li, :scope > section > *";
-  // Un formulaire avec un champ nommé « style » (Réglages → Apparence) masque el.style : Anime.js ne peut pas l'animer
+  // Un formulaire avec un champ nommé « style » (page Vigie) masque el.style : Anime.js ne peut pas l'animer
   const ignorer = (el) => !(el.style instanceof CSSStyleDeclaration) || el.matches("script, style, template, [hidden], .grille, ul.lignes, section, .toast-collage, .toast-apercu");
   function entree() {
     const zone = document.getElementById("contenu");
@@ -135,6 +135,7 @@
   document.addEventListener("pointerdown", (e) => {
     const el = e.target.closest && e.target.closest(PRESSABLES);
     if (!el || el.closest("nav.onglets > a, .notes-carte, .zone-photo")) return;
+    relacher();   // deuxième doigt sur un autre bouton : le premier restait rétréci
     presse = el;
     animate(el, { scale: 0.95, duration: 110, ease: "outQuad" });
   }, { passive: true });

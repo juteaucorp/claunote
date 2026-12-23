@@ -14,8 +14,8 @@ en plus, même titre + même texte en moins de 20 h = pas renvoyé, et plus de 3
 - le dimanche, s'il y a du ménage à faire : révisions, flashcards et campagnes qui ne servent plus,
   à archiver (archivage.py ; jamais archivé sans toi) ;
 - tout de suite : révision prête, nouveau contrôle annoncé sur Pronote, documents des profs,
-  cours de la semaine modifié (salle, prof, annulé…) et nouvelle note (alertes.py, vérifié toutes les 15 min
-  en journée), actualités importantes des sujets suivis (actualites.py).
+  cours de la semaine modifié (salle, prof, annulé…) et nouvelle note (alertes.py, vérifié environ toutes les
+  30 min en journée), actualités importantes des sujets suivis (actualites.py).
 Rien ne part pendant les heures de silence : la file attend le matin, sauf les alertes 🚨 Actualités
 (réglage « Alertes graves même la nuit », activé par défaut).
 Calé sur l'emploi du temps Pronote (emploi_du_temps.py) : rien ne sonne pendant un cours ni au travail
@@ -26,15 +26,16 @@ les alertes graves des actualités, le disque plein.
 import datetime as dt
 import json
 import os
+import socket
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from py_vapid import Vapid02 as Vapid
 from py_vapid.utils import b64urlencode
 from cryptography.hazmat.primitives import serialization
 from pywebpush import WebPushException, webpush
 
-from claunote import archivage, db, journal, emploi_du_temps, points_faibles, profil, pronote, revision
+from claunote import archivage, db, journal, emploi_du_temps, points_faibles, profil, pronote, reseau, revision, saisie
 
 PARIS = pronote.PARIS
 CONTACT = os.environ.get("CLAUNOTE_PUSH_CONTACT") or "mailto:claunote@example.com"
@@ -48,13 +49,16 @@ MAX_PAR_TOUR = 3        # au-delà, les notifications du tour partent en un seul
 DEFAUT = {"heure": "18:00", "silence_debut": "22:00", "silence_fin": "07:30",
           "rappel": True, "pronote": True, "revisions": True, "actualites": True, "securite": True,
           "edt": True, "alertes_nuit": True}
-# Partent même en cours ou au travail : elles n'ont plus de sens plus tard
+# Partent même en cours ou au travail : elles n'ont plus de sens plus tard (edt: un cours de la semaine modifié)
 URGENTES = ("jour:", "edt:", "actu-alerte:", "disque:", "test-verrouille:")
-# Passent même pendant le silence de nuit (réglage « alertes_nuit », activé par défaut) : les alertes 🚨 Actualités
 # Jamais fondues dans le résumé « N nouveautés » : à 7 h 30, la file de la nuit (Pronote, imports…) partait d'un
 # bloc et noyait « L'essentiel » ou le rappel du jour dans un titre sans contenu
 SEULES = ("actu-jour:", "rappel:")
-NUIT = ("actu-alerte:", "test-verrouille:")   # le test « écran verrouillé » : demandé exprès, il part   # edt: un cours de la semaine modifié (alertes.py)
+# Passent même pendant le silence de nuit (réglage « alertes_nuit », activé par défaut) : les alertes 🚨 Actualités,
+# et le test « écran verrouillé », demandé exprès
+NUIT = ("actu-alerte:", "test-verrouille:")
+# Rappels de l'admin d'origine, envoyés aussi aux autres admins : chacun peut les couper pour lui (réglage « rappel »)
+RAPPELS = ("rappel:", "jour:", "archivage:")
 PRETE = {"fiche": "Fiche prête", "quiz": "Quiz prêt", "cartes": "Flashcards prêtes", "plan": "Plan de révision prêt",
          "examen": "Épreuve blanche prête", "oral": "Oral blanc prêt : le jury t'attend"}
 # Chaque réglage ne sert qu'avec le droit qui va avec (au moins un) : sans « Scolarité », rien de Pronote
@@ -174,16 +178,37 @@ def badge() -> int:
     return db.nb_cartes_a_revoir(nouvelles_max=profil.nouvelles_max()) + db.nb_evaluations_proches()
 
 
-def envoyer(abo: dict, charge: dict) -> str | None:
-    """None si c'est parti, « expire » si l'appareil s'est désabonné, sinon l'erreur."""
+def adresse_push_sure(endpoint: str) -> bool:
+    """L'adresse d'un abonnement vient du navigateur, donc de n'importe qui : https vers un hôte public seulement, sinon
+    « Envoyer un test » ferait appeler Ollama ou la base par le site. Un nom introuvable passe (DNS en panne un
+    instant) : reseau.SessionInternet revérifie à chaque envoi."""
     try:
-        webpush({"endpoint": abo["endpoint"], "keys": {"p256dh": abo["p256dh"], "auth": abo["auth"]}},
-                json.dumps(charge), vapid_private_key=vapid(), vapid_claims={"sub": CONTACT},
-                ttl=DUREE_VIE, timeout=15, headers={"Urgency": URGENCE})
+        u = urlsplit(endpoint)
+        if u.scheme != "https" or not u.hostname or u.username or u.password:
+            return False
+        infos = socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return True
+    except (ValueError, TypeError, AttributeError):   # adresse illisible, ou pas un texte
+        return False
+    return all(reseau.adresse_publique(i[4][0]) for i in infos)
+
+
+def envoyer(abo: dict, charge: dict) -> str | None:
+    """None si c'est parti, « expire » si l'appareil s'est désabonné, sinon l'erreur (sans le texte de la réponse :
+    il va dans le journal, l'erreur s'affiche au compte)."""
+    try:
+        with reseau.SessionInternet() as session:
+            webpush({"endpoint": abo["endpoint"], "keys": {"p256dh": abo["p256dh"], "auth": abo["auth"]}},
+                    json.dumps(charge), vapid_private_key=vapid(), vapid_claims={"sub": CONTACT},
+                    ttl=DUREE_VIE, timeout=15, headers={"Urgency": URGENCE}, requests_session=session)
         return None
     except WebPushException as e:
         code = e.response.status_code if e.response is not None else None
-        return "expire" if code in (404, 410) else f"{code or ''} {e.message}".strip()[:300]
+        if code in (404, 410):
+            return "expire"
+        log(f"envoi refusé : {e.message}"[:500])
+        return f"{code} {e.response.reason or ''}".strip() if code else str(e.message)[:300]
     except Exception as e:
         return str(e)[:300]
 
@@ -206,6 +231,8 @@ def envoyer_a_tous(titre: str, corps: str, url: str, tag: str = "", compte_id=IC
     charge = {"titre": titre, "corps": corps, "url": url, "tag": tag, "badge": pastille}
     envoyes, erreurs = 0, []
     for abo in db.abonnements_de(compte_id):
+        if compte_id is None and tag.startswith(RAPPELS) and not preferences(abo.get("compte_id"))["rappel"]:
+            continue
         erreur = envoyer(abo, charge)
         if erreur == "expire":
             db.retirer_abonnement(abo["endpoint"])
@@ -380,7 +407,7 @@ def _points_faibles() -> tuple[str, str, str] | None:
 def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
     """Le rappel quotidien le plus utile : (titre, texte, page à ouvrir), ou None s'il n'y a rien."""
     evals = [(e, (e["le"].astimezone(PARIS).date() - aujourd_hui).days)
-             for e in db.evenements_a_venir("evaluation", 8)]
+             for e in db.evenements_a_venir("evaluation", 8, a_faire=True)]
     detail = db.a_revoir_detail(nouvelles_max=profil.nouvelles_max())   # flashcards + points de fiches oubliés
     dues = detail["cartes"] + detail["points"]
     sans_fiche = [(e, j) for e, j in evals if not e["revision_id"]]
@@ -423,7 +450,18 @@ def rappel_du_jour(aujourd_hui: dt.date) -> tuple[str, str, str] | None:
 
 
 def planifier(maintenant: dt.datetime):
-    """Ajoute à la file les rappels du jour quand c'est l'heure (une seule fois par jour)."""
+    """Ajoute à la file les rappels du jour quand c'est l'heure (une seule fois par jour). Une étape en panne est
+    notée et n'empêche ni les autres, ni l'envoi de la file."""
+    for etape in (_planifier_admin, planifier_invites, proposer_archivage):
+        try:
+            etape(maintenant)
+        except Exception as e:
+            log(f"rappels impossibles ({etape.__name__}) : {e}")
+            from claunote import erreurs
+            erreurs.noter(e, "worker", "notifications")
+
+
+def _planifier_admin(maintenant: dt.datetime):
     p = preferences()
     jour = maintenant.date()
     if p["rappel"] and maintenant >= moment_rappel(jour, p) and not db.notification_connue(f"rappel:{jour}"):
@@ -433,18 +471,35 @@ def planifier(maintenant: dt.datetime):
             db.notifier(f"rappel:{jour}", *r)
         else:
             db.notifier(f"rappel:{jour}", "Rien à proposer aujourd'hui", statut="ignore")
-    planifier_invites(maintenant)
-    if p["rappel"] and maintenant.weekday() == DIMANCHE and maintenant.time() >= _heure(p["heure"]):
-        proposer_archivage(maintenant)
     if p["rappel"] and maintenant.time() >= _heure(p["silence_fin"]):
         with db.pour_compte(1):   # ses contrôles à lui : chaque invité a les siens (planifier_invites)
-            du_jour = db.evenements_a_venir("evaluation", 1)
-        for e in du_jour:
-            if e["le"].astimezone(PARIS).date() == jour and e["le"] > maintenant:
-                url = f"/revision/{e['revision_id']}" if e["revision_id"] else "/agenda"
-                heure = e["le"].astimezone(PARIS)
-                db.notifier(f"jour:{e['matiere']}:{heure:%Y-%m-%dT%H:%M}", f"{e['matiere']} aujourd'hui à {heure:%H:%M}",
-                            "Un dernier coup d'œil à ta fiche ?" if e["revision_id"] else e["titre"], url)
+            du_jour = _controles_du_jour(maintenant)
+        for n in du_jour:
+            db.notifier(*n)
+
+
+def _controles_du_jour(maintenant: dt.datetime) -> list[tuple[str, str, str, str]]:
+    """(clé, titre, texte, page) des contrôles d'aujourd'hui pas encore passés, pour le rappel du matin.
+
+    Un contrôle annoncé dans le travail à faire n'a pas d'heure (minuit) : rappelé le matin seulement, et pas si
+    l'emploi du temps donne déjà l'heure du même contrôle."""
+    sortie = []
+    du_jour = [(e, e["le"].astimezone(PARIS)) for e in db.evenements_a_venir("evaluation", 1, meme_passes=True, a_faire=True)]
+    du_jour = [(e, le) for e, le in du_jour if le.date() == maintenant.date()]
+    avec_heure = {e["matiere"] for e, le in du_jour if le.time() != dt.time(0)}
+    for e, le in du_jour:
+        if le.time() == dt.time(0):
+            if maintenant.hour >= 12 or e["matiere"] in avec_heure:
+                continue
+            quand = "aujourd'hui"
+        elif le > maintenant:
+            quand = f"aujourd'hui à {le:%H:%M}"
+        else:
+            continue
+        sortie.append((f"jour:{e['matiere']}:{le:%Y-%m-%dT%H:%M}", f"{e['matiere']} {quand}",
+                       "Un dernier coup d'œil à ta fiche ?" if e["revision_id"] else e["titre"],
+                       f"/revision/{e['revision_id']}" if e["revision_id"] else "/agenda"))
+    return sortie
 
 
 def planifier_invites(maintenant: dt.datetime):
@@ -479,13 +534,8 @@ def _planifier_compte(maintenant: dt.datetime, jour: dt.date, i: int, p: dict):
         else:
             db.notifier_compte(i, cle, "Rien à proposer aujourd'hui", statut="ignore")
     if p.get("controle", True) and maintenant.time() >= _heure(p["silence_fin"]):
-        for e in db.evenements_a_venir("evaluation", 1):
-            if e["le"].astimezone(PARIS).date() == jour and e["le"] > maintenant:
-                url = f"/revision/{e['revision_id']}" if e["revision_id"] else "/agenda"
-                heure = e["le"].astimezone(PARIS)
-                db.notifier_compte(i, f"jour:{e['matiere']}:{heure:%Y-%m-%dT%H:%M}@{i}",
-                                   f"{e['matiere']} aujourd'hui à {heure:%H:%M}",
-                                   "Un dernier coup d'œil à ta fiche ?" if e["revision_id"] else e["titre"], url)
+        for cle, *n in _controles_du_jour(maintenant):
+            db.notifier_compte(i, f"{cle}@{i}", *n)
 
 
 DIMANCHE = 6
@@ -500,10 +550,16 @@ def moment_rappel(jour: dt.date, p: dict | None = None) -> dt.datetime:
 
 
 def proposer_archivage(maintenant: dt.datetime):
-    """Une fois par semaine et par compte : le ménage proposé, s'il y a assez à ranger pour déranger."""
+    """Le dimanche, une fois par compte, à SON heure s'il a gardé SON rappel : le ménage proposé, s'il y a assez à
+    ranger pour déranger."""
+    if maintenant.weekday() != DIMANCHE:
+        return
     annee, semaine, _ = maintenant.isocalendar()
     for compte in db.comptes():
         if not compte.get("actif", True):
+            continue
+        p = preferences(compte["id"])
+        if not p["rappel"] or maintenant.time() < _heure(p["heure"]):
             continue
         cle = f"archivage:{compte['id']}:{annee}-S{semaine:02d}"
         if db.notification_connue(cle):
@@ -549,8 +605,9 @@ def campagne_prete(campagne_id: int):
                     + (f" ({erreurs} en erreur, à relancer)" if erreurs else ""), f"/campagne/{campagne_id}")
 
 
-def apres_synchro_pronote(documents_deposes: int = 0, compte_id: int | None = None):
-    """Nouveaux contrôles et documents des profs vus pendant la synchro Pronote du compte (sous ses droits)."""
+def apres_synchro_pronote(documents_deposes: int = 0, compte_id: int | None = None) -> bool:
+    """Nouveaux contrôles et documents des profs vus pendant la synchro Pronote du compte (sous ses droits). Faux si
+    rien n'a été annoncé (premier passage, réglage coupé, aucun appareil)."""
     i = int(compte_id or db.compte_actuel() or 1)
     suffixe = "" if i == 1 else f"@{i}"
     actif = effectives(preferences(None if i == 1 else i), i)["pronote"] and bool(db.abonnements_de(None if i == 1 else i))
@@ -560,17 +617,22 @@ def apres_synchro_pronote(documents_deposes: int = 0, compte_id: int | None = No
     if not db.etat_valeur(premier):
         actif = False
         db.etat_ecrire(premier, "1")
-    for e in db.evenements_a_venir("evaluation", 60):
+    # Un contrôle saisi à la main n'est pas une nouvelle pour celui qui l'a saisi ; le même annoncé ensuite par Pronote
+    # non plus : noté comme connu, sans sonner (ni maintenant, ni s'il supprime sa saisie plus tard)
+    annonces = [(x, saisie.a_la_main(e)) for e in db.evenements_a_venir("evaluation", 60) for x in e.get("pronote") or [e]
+                if not saisie.a_la_main(x)]
+    for e, connu in annonces:
         le = e["le"].astimezone(PARIS)
         # Clé tirée du contenu (matière + date), jamais d'un id Pronote : ceux-là changent à chaque connexion.
         db.notifier(f"nouvelle:{e['matiere']}:{le:%Y-%m-%dT%H:%M}{suffixe}", f"Nouveau contrôle : {e['matiere']}",
                     f"{JOURS[le.weekday()]} {le:%d/%m} · {e['titre']}", "/agenda",
-                    statut="attente" if actif else "ignore")
+                    statut="attente" if actif and not connu else "ignore")
     if actif and documents_deposes:
         db.notifier(f"documents:{int(time.time())}{suffixe}", "Nouveaux documents des profs",
                     f"{documents_deposes} document{'s' if documents_deposes > 1 else ''} récupéré"
                     f"{'s' if documents_deposes > 1 else ''} sur Pronote, rangé{'s' if documents_deposes > 1 else ''} "
-                    "dans tes cours d'ici quelques minutes.", "/agenda")
+                    "dans tes cours d'ici quelques minutes.", "/agenda?vue=documents")
+    return actif
 
 
 def pronote_deconnecte(compte_id: int):
@@ -581,13 +643,15 @@ def pronote_deconnecte(compte_id: int):
                        "/agenda#reconnexion")
 
 
-def pronote_bloque(compte_id: int, jusqu: dt.datetime):
-    """Pronote vient de bloquer Claunote : une fois par pause, pour dire ce qui continue de marcher."""
+def pronote_bloque(compte_id: int, jusqu: dt.datetime, bloque: bool = True):
+    """Pronote vient de bloquer Claunote (ou `bloque` faux : 3 échecs de suite pour ce compte) : une fois par pause,
+    pour dire ce qui continue de marcher."""
     from claunote import ical
     secours = ("ton emploi du temps vient du lien iCal en attendant (sans notes ni documents)."
                if ical.lien(compte_id) else "ajoute le lien iCal de Pronote sur la page Scolarité pour garder ton emploi du temps.")
     db.notifier_compte(None if compte_id == 1 else compte_id, f"pronote-bloque:{jusqu:%Y-%m-%dT%H}@{compte_id}",
-                       "Pronote bloque Claunote", f"Pause jusqu'à {jusqu.astimezone(PARIS):%H:%M} : {secours}",
+                       "Pronote bloque Claunote" if bloque else "Pronote répond mal",
+                       f"Pause jusqu'à {jusqu.astimezone(PARIS):%H:%M} : {secours}",
                        "/agenda")
 
 
@@ -625,6 +689,12 @@ def tour(maintenant: dt.datetime | None = None):
 
 def boucle():
     """Tourne à côté du worker : les analyses longues ne retardent pas les rappels."""
+    try:
+        repris = db.reprendre_notifications()
+        if repris:
+            log(f"{repris} notification(s) reprise(s) après un arrêt en plein envoi")
+    except Exception as e:
+        log(f"reprise de la file impossible : {e}")
     while True:
         try:
             tour()

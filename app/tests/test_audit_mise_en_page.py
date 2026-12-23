@@ -18,7 +18,9 @@ def test_pages_principales_sur_etat_vide(client, chemin):
 
 
 def _lire(nom):
-    return (GABARITS / nom).read_text(encoding="utf-8")
+    """Le gabarit ; base.html avec le style commun des pages, servi à part (_style_commun.html)."""
+    texte = (GABARITS / nom).read_text(encoding="utf-8")
+    return texte + _lire("_style_commun.html") if nom == "base.html" else texte
 
 
 def test_hauteur_entete_definie_pour_les_barres_collantes():
@@ -56,7 +58,7 @@ def test_ombre_entete_sans_collision_de_classe():
     assert 'h.classList.toggle("entete-defilee"' in js
     assert "header.entete-defilee {" in _lire("base.html")
     for nom in GABARITS.glob("*.html"):
-        assert ".entete-defilee" not in nom.read_text(encoding="utf-8") or nom.name == "base.html", nom.name
+        assert ".entete-defilee" not in nom.read_text(encoding="utf-8") or nom.name == "_style_commun.html", nom.name
 
 
 def test_haut_net_sur_iphone():

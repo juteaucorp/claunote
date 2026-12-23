@@ -2,6 +2,7 @@
 import atexit
 import contextvars
 import datetime as dt
+import functools
 import hashlib
 import os
 import pathlib
@@ -10,6 +11,7 @@ import secrets
 import threading
 import time
 import weakref
+from collections import deque
 from contextlib import contextmanager, nullcontext
 
 import psycopg
@@ -19,6 +21,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from claunote import jsonrapide
+from claunote.duel import DECOMPTE, EXPIRE_INVITATION, REVELATION
 
 jsonrapide.installer_psycopg()   # colonnes json/jsonb lues et écrites par orjson
 
@@ -46,12 +49,6 @@ def migrations() -> list[tuple[int, str, str]]:
 def version_code() -> int:
     """Dernière migration connue de ce code."""
     return len(migrations())
-
-
-def schema_complet() -> str:
-    """Tout le SQL des migrations (tests, recherche d'un index)."""
-    return "\n".join(texte for _, _, texte in migrations())
-
 
 
 CHAMPS = {"nom", "statut", "titre", "niveau", "matiere", "type", "chapitre", "date_doc",
@@ -83,7 +80,24 @@ _VIDE = sql.SQL("")
 _pool: ConnectionPool | None = None
 _verrou = threading.Lock()
 _rendues: dict[int, float] = {}   # connexion → moment où elle est revenue dans le pool
+PREPARER_APRES = 2                # une requête déjà faite 2 fois sur une connexion y est préparée (analysée une seule fois)
 VERIFIER_APRES = 30.0             # secondes de repos avant de revérifier une connexion
+
+
+class _Pile(deque):
+    """La dernière connexion rendue est la première reprise : elle a déjà le bon compte et ses requêtes préparées.
+    (Le pool les fait tourner : après une pointe, chaque requête d'une page tombait sur une connexion froide.)"""
+    popleft = deque.pop
+
+
+class _Reserve(ConnectionPool):
+    """`_pool` est la file interne de psycopg-pool (version fixée dans requirements.txt) ; si elle change de nom,
+    on retrouve simplement la rotation d'origine."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, open=False, **kwargs)
+        self._pool = _Pile(getattr(self, "_pool", ()))
+        self.open()
 
 
 def _rendue(conn):
@@ -126,6 +140,11 @@ def compte_actuel() -> int | None:
     return ctx[0] if ctx else None
 
 
+def contexte_compte() -> tuple:
+    """(compte et « Tout voir », partages) : ce dont dépend le résultat des requêtes, pour ranger un cache en mémoire."""
+    return _compte.get(), _partages.get()
+
+
 @contextmanager
 def partages():
     """Le temps du bloc, la base montre en plus, en lecture seule, ce que les autres comptes ont rendu public."""
@@ -148,6 +167,101 @@ def lecture_seule():
 
 def en_lecture_seule() -> bool:
     return _lecture_seule.get() and _compte.get() is not None
+
+
+# --- Mémoire d'une requête : une page demande plusieurs fois la même chose (« y a-t-il d'autres comptes ? », la liste
+# des matières, les contrôles à venir), depuis le menu, la page et ses morceaux. Le temps d'UNE requête GET du site, la
+# réponse est gardée ; elle meurt avec la requête, n'est jamais partagée entre deux requêtes ni entre deux comptes (la
+# clé porte le contexte complet : compte, « Tout voir », partages), et la moindre écriture la vide. Hors d'une requête GET
+# (worker, action), elle n'existe pas : tout est lu en base.
+_memoire: contextvars.ContextVar[dict | None] = contextvars.ContextVar("memoire_requete", default=None)
+MEMOIRE_MAX = 5.0   # secondes : une requête qui dure (téléchargement…) relit la base
+
+
+@contextmanager
+def memoire_requete():
+    jeton = _memoire.set({"": time.monotonic()})
+    try:
+        yield
+    finally:
+        _memoire.reset(jeton)
+
+
+def _memoire_vive() -> dict | None:
+    m = _memoire.get()
+    return m if m is not None and time.monotonic() - m[""] < MEMOIRE_MAX else None
+
+
+def _cle_memoire(nom: str, args: tuple, kwargs: dict) -> tuple:
+    return nom, args, tuple(sorted(kwargs.items())), contexte_compte()
+
+
+def _copie(v):
+    """Copie rendue à chaque appel : une page qui complète ses lignes ne change pas celles de la suivante."""
+    if isinstance(v, list):
+        return [dict(x) if isinstance(x, dict) else x for x in v]
+    return dict(v) if isinstance(v, dict) else v
+
+
+def une_fois(f):
+    """Lecture faite une seule fois par requête du site (voir memoire_requete)."""
+    @functools.wraps(f)
+    def lue(*args, **kwargs):
+        m = _memoire_vive()
+        if m is None:
+            return f(*args, **kwargs)
+        cle = _cle_memoire(f.__name__, args, kwargs)
+        try:
+            hash(cle)
+        except TypeError:   # une liste parmi les arguments : lue sans mémoire
+            return f(*args, **kwargs)
+        if cle not in m:
+            v = f(*args, **kwargs)
+            m[cle] = v
+        else:
+            v = m[cle]
+        return _copie(v)
+    return lue
+
+
+def _poser(nom: str, valeur, *args, **kwargs):
+    """Réponse déjà connue (lue avec d'autres, voir precharger_pastilles) : la fonction `nom` ne relira pas la base."""
+    m = _memoire_vive()
+    if m is not None:
+        m[_cle_memoire(nom, args, kwargs)] = valeur
+
+
+_ECRITURE = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE)\b", re.I)
+
+
+def _lecture_simple(requete) -> bool:
+    """Requête qui ne change rien dans la base, d'après ses premiers mots ; dans le doute, non."""
+    texte = requete if isinstance(requete, str) else requete.as_string() if isinstance(requete, sql.Composable) else ""
+    debut = texte.lstrip()[:7].upper()
+    return debut.startswith(("SELECT", "SET ", "RESET", "SHOW")) or (debut.startswith("WITH") and not _ECRITURE.search(texte))
+
+
+class Curseur(psycopg.Cursor):
+    """Curseur de tout le site : une écriture vide la mémoire de la requête en cours."""
+    def execute(self, query, params=None, **options):
+        m = _memoire.get()
+        if m is None or len(m) == 1 or _lecture_simple(query):
+            return super().execute(query, params, **options)
+        try:
+            return super().execute(query, params, **options)
+        finally:
+            _vider_memoire(m)
+
+    def executemany(self, query, params_seq, **options):
+        try:
+            return super().executemany(query, params_seq, **options)
+        finally:
+            _vider_memoire(_memoire.get())
+
+
+def _vider_memoire(m: dict | None):
+    for cle in [k for k in m or () if k]:
+        m.pop(cle, None)
 
 
 def _appliquer_compte(conn):
@@ -179,9 +293,10 @@ def connect():
                 # jit=off : la compilation LLVM de PostgreSQL (activée par défaut dans l'image pgvector) se déclenche sur
                 # les requêtes estimées chères (comptes des sources, recherches) et coûte 50 à 300 ms à chacune pour
                 # des requêtes qui en durent quelques-unes : jamais rentable pour un site, encore moins sur 4 vCPU
-                _pool = ConnectionPool(os.environ["DATABASE_URL"], min_size=1, max_size=12, open=True,
-                                       kwargs={"row_factory": dict_row, "autocommit": True, "options": "-c jit=off"},
-                                       check=_verifier, reset=_rendue)
+                _pool = _Reserve(os.environ["DATABASE_URL"], min_size=1, max_size=12,
+                                 kwargs={"row_factory": dict_row, "autocommit": True, "options": "-c jit=off",
+                                         "cursor_factory": Curseur, "prepare_threshold": PREPARER_APRES},
+                                 check=_verifier, reset=_rendue)
     with _pool.connection() as c:
         _appliquer_compte(c)
         yield c
@@ -249,13 +364,19 @@ def creer(kdrive_id: int, nom: str) -> int:
             (kdrive_id, nom)).fetchone()["id"]
 
 
-def maj(doc_id: int, **champs):
+# Écriture seulement si le document attend toujours ce travail : pendant l'appel à l'IA, l'élève l'a peut-être classé
+ATTEND = {"relire": sql.SQL(" AND relire"), "reclasser": sql.SQL(" AND statut = 'reclasser'"), None: sql.SQL("")}
+
+
+def maj(doc_id: int, si: str | None = None, **champs) -> bool:
+    """`si` (ATTEND) : n'écrit que si le document attend toujours ce travail. Faux si rien n'a été écrit."""
     inconnus = set(champs) - CHAMPS
     if inconnus:
         raise ValueError(f"champs inconnus : {inconnus}")
     cols = _colonnes(champs)
     with connect() as c:
-        c.execute(_q("UPDATE documents SET {cols}, maj_le = now() WHERE id = %s", cols=cols), (*champs.values(), doc_id))
+        return c.execute(_q("UPDATE documents SET {cols}, maj_le = now() WHERE id = %s{si}", cols=cols, si=ATTEND[si]),
+                         (*champs.values(), doc_id)).rowcount > 0
 
 
 def document(doc_id: int):
@@ -293,14 +414,6 @@ def tags_matiere(niveau: str | None, matiere: str, type_: str = "") -> list[dict
                  AND (%(type)s = '' OR type = %(type)s)
                GROUP BY t ORDER BY n DESC, lower(t)""",
             {"niveau": niveau, "matiere": matiere, "type": type_ or ""}).fetchall()
-
-
-def matieres_avec_tags() -> dict[tuple, int]:
-    """(année, matière) → nombre de tags différents, pour le lien « Tags » de la page Cours."""
-    with connect() as c:
-        return {(r["niveau"], r["matiere"]): r["n"] for r in c.execute(
-            """SELECT niveau, matiere, count(DISTINCT t) AS n FROM documents, unnest(tags) AS t
-               WHERE statut = 'classe' GROUP BY niveau, matiere""").fetchall()}
 
 
 def tags_du_compte() -> list[str]:
@@ -455,11 +568,13 @@ def a_verifier_ailleurs() -> list[dict]:
                GROUP BY d.compte_id, qui ORDER BY n DESC""").fetchall()
 
 
+@une_fois
 def nb_documents() -> int:
     with connect() as c:
         return c.execute("SELECT count(*) AS n FROM documents WHERE statut = 'classe'").fetchone()["n"]
 
 
+@une_fois
 def nb_a_verifier() -> int:
     with connect() as c:
         return c.execute(_q("SELECT count(*) AS n FROM documents WHERE statut IN ('a_verifier', 'erreur') "
@@ -578,7 +693,7 @@ def corbeille_faite(kdrive_id: int):
 
 def a_reclasser(limite: int):
     with connect() as c:
-        return c.execute("SELECT * FROM documents WHERE statut = 'reclasser' ORDER BY maj_le LIMIT %s",
+        return c.execute("SELECT * FROM documents WHERE statut = 'reclasser' ORDER BY essais, maj_le LIMIT %s",
                          (limite,)).fetchall()
 
 
@@ -604,6 +719,7 @@ def nb_hors_cours() -> int:
         return c.execute("SELECT count(*) AS n FROM documents WHERE statut = 'hors_cours'").fetchone()["n"]
 
 
+@une_fois
 def matieres() -> list[str]:
     with connect() as c:
         rows = c.execute("SELECT DISTINCT matiere FROM documents WHERE matiere IS NOT NULL ORDER BY 1").fetchall()
@@ -641,7 +757,7 @@ def garder_distinctes(niveau: str, noms: list[str]) -> int:
 
 def oublier_distinctes() -> int:
     with connect() as c:
-        return c.execute("DELETE FROM matieres_distinctes").rowcount
+        return c.execute(_q("DELETE FROM matieres_distinctes WHERE {A_MOI}", A_MOI=sql.SQL(A_MOI))).rowcount
 
 
 def titres_par_matiere(par_matiere: int = 4) -> dict[tuple, list[str]]:
@@ -660,37 +776,54 @@ def titres_par_matiere(par_matiere: int = 4) -> dict[tuple, list[str]]:
 
 
 def fusionner_matieres(niveau: str, anciennes: list[str], nouvelle: str) -> int:
-    """Une seule matière pour une année : documents et révisions renommés ; le worker déplace les fichiers."""
+    """Une seule matière pour une année : cours, notes, révisions, conversations et souvenirs de l'IA renommés ; le
+    worker déplace les fichiers. Seulement ses données : même en « Tout voir », l'admin ne range pas chez les autres."""
     anciennes = [m for m in anciennes if m != nouvelle]
     if not anciennes:
         return 0
     with connect() as c, c.transaction():
-        n = c.execute("""UPDATE documents SET matiere = %s, maj_le = now(), a_ranger = (statut = 'classe' OR a_ranger)
-                         WHERE niveau = %s AND matiere = ANY(%s) AND statut <> 'nouveau'""",
+        moi = sql.SQL(A_MOI)
+        n = c.execute(_q("""UPDATE documents SET matiere = %s, maj_le = now(), a_ranger = (statut = 'classe' OR a_ranger)
+                            WHERE niveau = %s AND matiere = ANY(%s) AND statut <> 'nouveau' AND {moi}""", moi=moi),
                       (nouvelle, niveau, anciennes)).rowcount
-        c.execute("UPDATE revisions SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s)",
+        # kdrive_copie_le vidé : la copie .md change de dossier, sans faire passer la note pour modifiée
+        c.execute(_q("UPDATE notes SET matiere = %s, kdrive_copie_le = NULL "
+                     "WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi), (nouvelle, niveau, anciennes))
+        c.execute(_q("UPDATE revisions SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi),
                   (nouvelle, niveau, anciennes))
-        c.execute("UPDATE conversations SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s)",
+        c.execute(_q("UPDATE conversations SET matiere = %s WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi),
                   (nouvelle, niveau, anciennes))
+        # Les souvenirs n'ont pas d'année : renommés seulement si aucune autre année ne garde l'ancien nom. La moyenne
+        # des quiz (clé tirée du nom de la matière) est retirée : le prochain quiz la recalcule sous le nouveau nom.
+        plus_utilise = sql.SQL("s.matiere = ANY(%s) AND (claunote_compte() IS NULL OR s.compte_id = claunote_compte()) "
+                               "AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.compte_id = s.compte_id "
+                               "AND d.matiere = s.matiere AND d.statut <> 'nouveau')")
+        c.execute(_q("DELETE FROM souvenirs s WHERE starts_with(s.cle, 'quiz-matiere:') AND NOT s.epingle AND {plus_utilise}",
+                     plus_utilise=plus_utilise), (anciennes,))
+        c.execute(_q("UPDATE souvenirs s SET matiere = %s WHERE {plus_utilise}", plus_utilise=plus_utilise),
+                  (nouvelle, anciennes))
         _poser_regles(c, niveau, anciennes, nouvelle)
         # Une matière publique le reste sous son nouveau nom
-        c.execute("""INSERT INTO matieres_publiques (compte_id, niveau, matiere)
-                     SELECT DISTINCT compte_id, niveau, %s FROM matieres_publiques WHERE niveau = %s AND matiere = ANY(%s)
-                     ON CONFLICT DO NOTHING""", (nouvelle, niveau, anciennes))
-        c.execute("DELETE FROM matieres_publiques WHERE niveau = %s AND matiere = ANY(%s)", (niveau, anciennes))
+        c.execute(_q("""INSERT INTO matieres_publiques (compte_id, niveau, matiere)
+                        SELECT DISTINCT compte_id, niveau, %s FROM matieres_publiques
+                        WHERE niveau = %s AND matiere = ANY(%s) AND {moi} ON CONFLICT DO NOTHING""", moi=moi),
+                  (nouvelle, niveau, anciennes))
+        c.execute(_q("DELETE FROM matieres_publiques WHERE niveau = %s AND matiere = ANY(%s) AND {moi}", moi=moi),
+                  (niveau, anciennes))
     return n
 
 
 def _poser_regles(c, niveau: str, anciennes: list[str], nouvelle: str):
     """Les prochains documents nommés comme une ancienne matière iront dans la nouvelle (et les règles
     qui menaient à une ancienne mènent maintenant à la nouvelle)."""
-    c.execute("UPDATE matieres_regles SET cible = %s, le = now() WHERE niveau = %s AND cible = ANY(%s)",
+    moi = sql.SQL(A_MOI)
+    c.execute(_q("UPDATE matieres_regles SET cible = %s, le = now() WHERE niveau = %s AND cible = ANY(%s) AND {moi}", moi=moi),
               (nouvelle, niveau, anciennes))
     for a in anciennes:
         c.execute("""INSERT INTO matieres_regles (niveau, source, cible) VALUES (%s, %s, %s)
                      ON CONFLICT (compte_id, niveau, source) DO UPDATE SET cible = EXCLUDED.cible, le = now()""",
                   (niveau, a, nouvelle))
-    c.execute("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s", (niveau, nouvelle))
+    c.execute(_q("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s AND {moi}", moi=moi), (niveau, nouvelle))
 
 
 def matieres_regles() -> dict[tuple, str]:
@@ -700,14 +833,10 @@ def matieres_regles() -> dict[tuple, str]:
                 for r in c.execute("SELECT niveau, source, cible FROM matieres_regles").fetchall()}
 
 
-def regles_liste() -> list[dict]:
-    with connect() as c:
-        return c.execute("SELECT niveau, source, cible, le FROM matieres_regles ORDER BY niveau, cible, source").fetchall()
-
-
 def supprimer_regle(niveau: str, source: str) -> int:
     with connect() as c:
-        return c.execute("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s", (niveau, source)).rowcount
+        return c.execute(_q("DELETE FROM matieres_regles WHERE niveau = %s AND source = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)),
+                         (niveau, source)).rowcount
 
 
 # --- Formations et référentiels (formations.py) --------------------------------------
@@ -768,7 +897,7 @@ def definir_formation(niveau: str, nom: str):
     """Nouvelle formation (ou nouveau nom) : référentiel à (re)chercher par le worker. Nom vide : oubliée."""
     with connect() as c:
         if not nom:
-            c.execute("DELETE FROM formations WHERE niveau = %s", (niveau,))
+            c.execute(_q("DELETE FROM formations WHERE niveau = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (niveau,))
             return
         c.execute("""INSERT INTO formations (niveau, nom) VALUES (%s, %s)
                      ON CONFLICT (compte_id, niveau) DO UPDATE SET nom = EXCLUDED.nom, statut = 'a_chercher',
@@ -793,12 +922,33 @@ def maj_formation(compte_id: int, niveau: str, **champs):
                   (*champs.values(), compte_id, niveau))
 
 
+CHIFFRE = "chiffre:"   # devant une valeur de `etat` chiffrée avec la clé du volume secrets
+
+
 def secret_session() -> str:
-    """Clé de signature des cookies, créée une fois et gardée en base (survit aux redémarrages)."""
+    """Clé de signature des cookies, créée une fois et gardée en base (survit aux redémarrages), chiffrée avec la clé
+    du volume secrets comme les jetons : lire la base ne suffit pas à fabriquer une session. Une clé encore en clair
+    est chiffrée sur place, même valeur : personne n'est déconnecté. Sans volume secrets : en clair, comme avant."""
+    from claunote import reglages   # import tardif : reglages se sert de db
     with connect() as c, _proprietaire(c):
         c.execute("INSERT INTO etat VALUES ('secret_session', %s) ON CONFLICT (cle) DO NOTHING",
                   (secrets.token_hex(32),))
-        return c.execute("SELECT valeur FROM etat WHERE cle = 'secret_session'").fetchone()["valeur"]
+        garde = c.execute("SELECT valeur FROM etat WHERE cle = 'secret_session'").fetchone()["valeur"]
+        chiffree = garde.startswith(CHIFFRE)
+        if not reglages.CLE.parent.is_dir():   # pas de volume : n'y crée rien, la clé serait perdue au redémarrage
+            return secrets.token_hex(32) if chiffree else garde
+        cle = reglages.dechiffrer(garde.removeprefix(CHIFFRE)) if chiffree else garde
+        if chiffree and cle:
+            return cle
+        if not cle:   # base restaurée avec une autre clé : le texte chiffré ne sert jamais de clé à sa place
+            print("clé des sessions illisible (volume secrets changé ?) : chacun devra se reconnecter", flush=True)
+            cle = secrets.token_hex(32)
+        try:
+            c.execute("UPDATE etat SET valeur = %s WHERE cle = 'secret_session' AND valeur = %s",
+                      (CHIFFRE + reglages.chiffrer(cle), garde))
+        except reglages.CleIndisponible as e:
+            print(f"clé des sessions pas chiffrée : {e}", flush=True)
+        return cle
 
 
 def etat_initialiser(cle: str, valeur: str) -> str:
@@ -869,6 +1019,7 @@ def choisir_documents(niveau: str, matiere: str, q: str = "", limite: int | None
         return [r["id"] for r in rows]
 
 
+@une_fois
 def niveaux_matieres():
     """Couples (niveau, matière) qui ont des documents classés."""
     with connect() as c:
@@ -903,12 +1054,6 @@ def revision(rev_id: int):
                          "LEFT JOIN campagnes k ON k.id = r.campagne_id WHERE r.id = %s", (rev_id,)).fetchone()
 
 
-def revisions(limite: int = 30):
-    with connect() as c:
-        return c.execute("SELECT id, genre, sujet, statut, date_eval, cree_le FROM revisions "
-                         "WHERE archive_le IS NULL ORDER BY cree_le DESC LIMIT %s", (limite,)).fetchall()
-
-
 def historique(genre: str = "", matiere: str = "", q: str = "", limite: int = 20, decalage: int = 0):
     """Révisions déjà générées, filtrées ; renvoie (lignes, total)."""
     where = sql.SQL("WHERE r.archive_le IS NULL "
@@ -916,29 +1061,57 @@ def historique(genre: str = "", matiere: str = "", q: str = "", limite: int = 20
                     "AND (%(q)s = '' OR r.sujet ILIKE '%%' || %(q)s || '%%' OR k.titre ILIKE '%%' || %(q)s || '%%')")
     p = {"genre": genre, "matiere": matiere, "q": q.strip(), "limite": limite, "decalage": decalage}
     with connect() as c:
-        total = c.execute(_q("SELECT count(*) AS n FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id "
-                             "{where}", where=where), p).fetchone()["n"]
         lignes = c.execute(
             _q("""SELECT r.id, r.genre, r.sujet, r.statut, r.date_eval, r.cree_le, r.niveau, r.matiere, r.fait_le,
-                       r.score, r.campagne_id, k.titre AS campagne_titre
+                       r.score, r.campagne_id, k.titre AS campagne_titre, count(*) OVER () AS total_
                 FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id {where}
                 ORDER BY r.cree_le DESC, r.id DESC LIMIT %(limite)s OFFSET %(decalage)s""", where=where), p).fetchall()
+        if lignes:   # compté dans la même lecture
+            return [{k: v for k, v in l.items() if k != "total_"} for l in lignes], lignes[0]["total_"]
+        if not decalage:
+            return [], 0
+        total = c.execute(_q("SELECT count(*) AS n FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id "
+                             "{where}", where=where), p).fetchone()["n"]
     return lignes, total
+
+
+@une_fois
+def _revisions_comptees() -> list[dict]:
+    """Ses révisions comptées par matière et par genre : la page Réviser en tire ses filtres et ses compteurs."""
+    with connect() as c:
+        return c.execute("SELECT matiere, genre, count(*) FILTER (WHERE archive_le IS NULL) AS n, "
+                         "count(*) FILTER (WHERE archive_le IS NULL AND statut = 'en_attente') AS attente "
+                         "FROM revisions GROUP BY matiere, genre ORDER BY matiere, genre").fetchall()
 
 
 def compte_revisions() -> dict:
     """Nombre de révisions par genre, et combien sont en préparation."""
-    with connect() as c:
-        rows = c.execute("SELECT genre, count(*) AS n, count(*) FILTER (WHERE statut = 'en_attente') AS attente "
-                         "FROM revisions WHERE archive_le IS NULL GROUP BY genre").fetchall()
-    return {"genres": {r["genre"]: r["n"] for r in rows}, "attente": sum(r["attente"] for r in rows),
-            "total": sum(r["n"] for r in rows)}
+    genres: dict[str, int] = {}
+    lignes = [r for r in _revisions_comptees() if r["n"]]
+    for r in lignes:
+        genres[r["genre"]] = genres.get(r["genre"], 0) + r["n"]
+    return {"genres": genres, "attente": sum(r["attente"] for r in lignes), "total": sum(genres.values())}
 
 
 def matieres_revisions() -> list[str]:
+    """Les matières de ses révisions (archivées comprises), dans l'ordre de la base."""
+    return list(dict.fromkeys(r["matiere"] for r in _revisions_comptees() if r["matiere"] is not None))
+
+
+def supports_prets(matiere: str, genres: tuple[str, ...]) -> list[dict]:
+    """Ses supports lisibles de cette matière (ni en préparation, ni archivés), avec le nombre de flashcards."""
     with connect() as c:
-        return [r["matiere"] for r in c.execute(
-            "SELECT DISTINCT matiere FROM revisions WHERE matiere IS NOT NULL ORDER BY matiere").fetchall()]
+        return c.execute(
+            _q("""SELECT r.id, r.genre, r.sujet, r.niveau, r.cree_le, r.score, r.fait_le,
+                         (SELECT count(*) FROM cartes k WHERE k.revision_id = r.id AND k.origine = 'carte') AS nb_cartes
+                    FROM revisions r WHERE r.statut = 'pret' AND r.archive_le IS NULL AND r.genre = ANY(%s) AND r.matiere = %s
+                     AND {A_MOI} ORDER BY r.cree_le DESC, r.id DESC""", A_MOI=sql.SQL(A_MOI)), (list(genres), matiere)).fetchall()
+
+
+def nb_cours_matiere(niveau: str, matiere: str) -> int:
+    with connect() as c:
+        return c.execute("SELECT count(*) AS n FROM documents WHERE statut = 'classe' AND niveau = %s AND matiere = %s",
+                         (niveau, matiere)).fetchone()["n"]
 
 
 def revisions_en_attente():
@@ -951,14 +1124,15 @@ def revisions_en_attente():
 # Clés : « r12 » (fiche, quiz, plan, cartes, modification…), « c3 » (programme de campagne), « f:BTS1 » (référentiel).
 # Une demande qui attend l'accord de l'admin (validation « attente ») ou refusée n'est pas « en cours ».
 _GENERATIONS = """
-    SELECT 'r' || id AS cle, statut, validation, genre, sujet, retouche IS NOT NULL AS retouche FROM revisions
+    SELECT 'r' || id AS cle, statut, validation, genre, sujet, retouche IS NOT NULL AS retouche,
+           erreur IS NOT NULL AS ratee FROM revisions
      WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'r' || id = ANY(%(suivies)s))
     UNION ALL
-    SELECT 'c' || id, statut, validation, 'campagne', titre, false FROM campagnes
+    SELECT 'c' || id, statut, validation, 'campagne', titre, false, false FROM campagnes
      WHERE compte_id = %(compte)s AND (statut = 'en_attente' OR 'c' || id = ANY(%(suivies)s))
     UNION ALL
     SELECT 'f:' || niveau, CASE WHEN statut IN ('a_chercher', 'en_cours') THEN 'en_attente' ELSE statut END, NULL,
-           'formation', niveau, false
+           'formation', niveau, false, false
       FROM formations
      WHERE compte_id = %(compte)s AND (statut IN ('a_chercher', 'en_cours') OR 'f:' || niveau = ANY(%(suivies)s))"""
 
@@ -980,15 +1154,21 @@ def libelle_generation(genre: str, sujet: str, retouche: bool = False) -> str:
     return f"{'Modification' if retouche else 'Création'} {quoi}{nom}"
 
 
+@une_fois
 def generations(compte_id: int, suivies: list[str] | tuple = ()) -> dict:
     """{"actives": clés en cours, "finies": parmi `suivies`, celles maintenant prêtes, "quoi": {clé: libellé}}.
     Filtre explicite par compte : l'admin en « Tout voir » ne voit tourner que ses propres demandes."""
     suivies = [str(c)[:80] for c in suivies][:50]
     with connect() as c:
         lignes = c.execute(_GENERATIONS, {"compte": compte_id, "suivies": suivies}).fetchall()
+    return _generations(lignes, suivies)
+
+
+def _generations(lignes: list[dict], suivies: list[str]) -> dict:
     actives = sorted(l["cle"] for l in lignes
                      if l["statut"] == "en_attente" and l["validation"] not in ("attente", "refusee"))
-    finies = sorted(l["cle"] for l in lignes if l["statut"] == "pret" and l["cle"] in suivies)
+    # « Refaire » ou modification ratée : le support redevient prêt, avec l'erreur. Rien à fêter
+    finies = sorted(l["cle"] for l in lignes if l["statut"] == "pret" and not l["ratee"] and l["cle"] in suivies)
     garder = set(actives) | set(finies)
     quoi = {l["cle"]: libelle_generation(l["genre"], l["sujet"], l["retouche"]) for l in lignes if l["cle"] in garder}
     return {"actives": actives, "finies": finies, "quoi": quoi}
@@ -996,9 +1176,19 @@ def generations(compte_id: int, suivies: list[str] | tuple = ()) -> dict:
 
 def maj_revision(rev_id: int, statut: str, contenu=None, reperes=None, erreur=None, kdrive_id=None, web=None,
                  controle=None):
+    """Prête : nouveau contenu, donc plus de score, de « Fait » ni de réponses d'oral de l'ancien (les notes des
+    passages restent). En erreur : un support refait garde sa version d'avant, prête et lisible, avec l'erreur ;
+    rien ne bouge si la demande a été annulée entre-temps, ou remplacée par une modification."""
     with connect() as c:
+        if statut == "erreur":
+            c.execute("UPDATE revisions SET statut = CASE WHEN contenu IS NULL THEN 'erreur' ELSE 'pret' END, "
+                      "erreur = %s WHERE id = %s AND statut = 'en_attente' AND (retouche IS NULL OR contenu IS NULL)",
+                      (erreur, rev_id))
+            return
         c.execute("UPDATE revisions SET statut = %s, contenu = %s, reperes = %s, erreur = %s, kdrive_id = %s, "
-                  "sources_web = %s, controle = %s WHERE id = %s",
+                  "sources_web = %s, controle = %s, score = NULL, fait_le = NULL, "
+                  "oral = CASE WHEN genre = 'oral' AND oral IS NOT NULL THEN "
+                  "jsonb_build_object('passages', coalesce(oral->'passages', '[]')) ELSE oral END WHERE id = %s",
                   (statut, contenu, Jsonb(reperes or {}), erreur, kdrive_id, Jsonb(web or []),
                    Jsonb(controle) if controle else None, rev_id))
 
@@ -1008,7 +1198,7 @@ def supports_de_la_matiere(matiere: str | None, sauf: int | None, genres=("fiche
     """Supports prêts de la matière (tous si elle est inconnue), les plus récents d'abord : repères d'une nouvelle fiche."""
     with connect() as c:
         return c.execute(
-            """SELECT id, genre, sujet, left(contenu, 20000) AS contenu, cree_le, niveau, matiere FROM revisions
+            """SELECT id, genre, sujet, left(contenu, 20000) AS contenu, cree_le, niveau, matiere, compte_id FROM revisions
                WHERE statut = 'pret' AND genre = ANY(%(g)s) AND id <> %(sauf)s AND contenu IS NOT NULL
                  AND (%(m)s::text IS NULL OR matiere = %(m)s)
                ORDER BY cree_le DESC LIMIT %(n)s""",
@@ -1021,13 +1211,17 @@ def renommer_revision(rev_id: int, sujet: str):
 
 
 def relancer_revision(rev_id: int):
+    """Remise en file, ses essais repartent de zéro ; l'ancienne version n'est remplacée qu'à l'arrivée de la nouvelle."""
     with connect() as c:
-        # Relancée : ses essais repartent de zéro ; un oral blanc a de nouvelles questions, ses réponses partent
-        # (les notes des passages restent)
         c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, retouche = NULL, "
-                  "validation = NULL, essais = 0, oral = CASE WHEN genre = 'oral' AND oral IS NOT NULL THEN "
-                  "jsonb_build_object('passages', coalesce(oral->'passages', '[]')) ELSE oral END WHERE id = %s",
-                  (rev_id,))
+                  "validation = NULL, essais = 0 WHERE id = %s", (rev_id,))
+
+
+def annuler_relance(rev_id: int) -> bool:
+    """« Refaire » annulé : la version d'avant redevient prête. Faux s'il n'y en a pas (première création)."""
+    with connect() as c:
+        return c.execute("UPDATE revisions SET statut = 'pret', retouche = NULL, validation = NULL WHERE id = %s "
+                         "AND statut = 'en_attente' AND contenu IS NOT NULL", (rev_id,)).rowcount == 1
 
 
 def demander_retouche(rev_id: int, demande: str) -> bool:
@@ -1039,17 +1233,20 @@ def demander_retouche(rev_id: int, demande: str) -> bool:
                          (demande, rev_id)).rowcount == 1
 
 
-def finir_retouche(rev_id: int, contenu: str | None = None, web=None, erreur: str | None = None):
-    """Modification faite (nouveau contenu, gardée dans l'historique) ou ratée (l'ancien contenu reste, avec l'erreur)."""
+def finir_retouche(rev_id: int, contenu: str | None = None, web=None, erreur: str | None = None,
+                   demande: str | None = None) -> bool:
+    """Modification faite (nouveau contenu, gardée dans l'historique) ou ratée (l'ancien contenu reste, avec l'erreur).
+    `demande` : celle que le worker a traitée ; annulée ou remplacée entre-temps, rien n'est écrit (renvoie faux)."""
     with connect() as c:
         if contenu is None:
-            c.execute("UPDATE revisions SET statut = 'pret', retouche = NULL, erreur = %s WHERE id = %s",
-                      (erreur, rev_id))
-        else:
-            c.execute("UPDATE revisions SET statut = 'pret', contenu = %s, sources_web = %s, erreur = NULL, "
-                      "kdrive_id = NULL, retouches = retouches || jsonb_build_array(jsonb_build_object("
-                      "'demande', retouche, 'le', now())), retouche = NULL WHERE id = %s",
-                      (contenu, Jsonb(web or []), rev_id))
+            return c.execute("UPDATE revisions SET statut = 'pret', retouche = NULL, erreur = %s WHERE id = %s "
+                             "AND (%s::text IS NULL OR (statut = 'en_attente' AND retouche = %s))",
+                             (erreur, rev_id, demande, demande)).rowcount == 1
+        return c.execute("UPDATE revisions SET statut = 'pret', contenu = %s, sources_web = %s, erreur = NULL, "
+                         "kdrive_id = NULL, retouches = retouches || jsonb_build_array(jsonb_build_object("
+                         "'demande', retouche, 'le', now())), retouche = NULL WHERE id = %s "
+                         "AND (%s::text IS NULL OR (statut = 'en_attente' AND retouche = %s))",
+                         (contenu, Jsonb(web or []), rev_id, demande, demande)).rowcount == 1
 
 
 def marquer_fait(rev_id: int, fait: bool = True, score: dict | None = None):
@@ -1157,11 +1354,13 @@ COMPTE_INACTIF = "Compte supprimé, désactivé ou expiré : création arrêtée
 
 def arreter_travaux_comptes_inactifs() -> int:
     """Fiches, quiz, programmes de campagne, référentiels et reclassements encore en file d'un compte supprimé,
-    désactivé ou expiré : en erreur, au lieu de partir sur le forfait Claude de l'admin. Relancer remet en file
+    désactivé ou expiré : en erreur, au lieu de partir sur le forfait Claude de l'admin (un support qu'il refaisait
+    garde sa version d'avant, lisible). Relancer remet en file
     (le worker les arrête de nouveau tant que le compte n'est pas réactivé)."""
     inactifs = sql.SQL("SELECT id FROM comptes WHERE NOT actif OR (expire_le IS NOT NULL AND expire_le <= now())")
     with sans_compte(), connect() as c:
-        n = 0
+        n = c.execute(_q("UPDATE revisions SET statut = 'pret', retouche = NULL, erreur = %s WHERE statut = 'en_attente' "
+                         "AND contenu IS NOT NULL AND compte_id IN ({inactifs})", inactifs=inactifs), (COMPTE_INACTIF,)).rowcount
         for table, statuts in (("revisions", "('en_attente')"), ("campagnes", "('en_attente')"),
                                ("formations", "('a_chercher', 'en_cours')")):
             n += c.execute(_q("UPDATE {table} SET statut = 'erreur', erreur = %s "
@@ -1177,52 +1376,153 @@ def campagnes_en_attente():
 
 
 def maj_campagne(campagne_id: int, statut: str, programme=None, erreur=None):
+    """Un nouveau programme part sans coche : elles désignent une tâche par son numéro, donc celles de l'ancien."""
     with connect() as c:
-        c.execute("UPDATE campagnes SET statut = %s, programme = %s, erreur = %s WHERE id = %s",
+        c.execute("UPDATE campagnes SET statut = %s, programme = %s, erreur = %s, faits = '{}' WHERE id = %s",
                   (statut, Jsonb(programme) if programme is not None else None, erreur, campagne_id))
 
 
 def relancer_campagne(campagne_id: int):
+    """« Relancer ce qui a échoué » : le programme déjà prêt et les supports réussis ne bougent pas."""
     with connect() as c:
         c.execute("UPDATE campagnes SET statut = 'en_attente', erreur = NULL, "
-                  "validation = NULL, essais = 0 WHERE id = %s", (campagne_id,))
-        c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, validation = NULL "
+                  "validation = NULL, essais = 0 WHERE id = %s AND statut <> 'pret'", (campagne_id,))
+        c.execute("UPDATE revisions SET statut = 'en_attente', erreur = NULL, validation = NULL, essais = 0 "
                   "WHERE campagne_id = %s AND statut = 'erreur'", (campagne_id,))
 
 
-def basculer_tache(campagne_id: int, cle: str) -> bool:
-    """Coche ou décoche une tâche du programme ; renvoie vrai si elle est maintenant faite."""
+def basculer_tache(campagne_id: int, cle: str, fait: bool | None = None) -> bool:
+    """Coche (`fait` vrai), décoche (faux) ou inverse (None) une tâche ; renvoie vrai si elle est maintenant faite."""
     with connect() as c:
         r = c.execute(
-            """UPDATE campagnes SET faits = CASE WHEN %(cle)s = ANY(faits) THEN array_remove(faits, %(cle)s)
-                                                 ELSE array_append(faits, %(cle)s) END
-               WHERE id = %(id)s RETURNING %(cle)s = ANY(faits) AS fait""", {"cle": cle, "id": campagne_id}).fetchone()
+            """UPDATE campagnes SET faits = CASE WHEN coalesce(%(fait)s::boolean, NOT %(cle)s = ANY(faits))
+                                                 THEN array_append(array_remove(faits, %(cle)s), %(cle)s)
+                                                 ELSE array_remove(faits, %(cle)s) END
+               WHERE id = %(id)s RETURNING %(cle)s = ANY(faits) AS fait""",
+            {"cle": cle, "id": campagne_id, "fait": fait}).fetchone()
         return bool(r and r["fait"])
-
-
-def supprimer_campagne(campagne_id: int, avec_revisions: bool = True):
-    with connect() as c, c.transaction():
-        if avec_revisions:
-            c.execute("DELETE FROM revisions WHERE campagne_id = %s", (campagne_id,))
-        c.execute("DELETE FROM campagnes WHERE id = %s", (campagne_id,))
 
 
 # --- Flashcards -------------------------------------------------------------
 
-# Carte à revoir : son échéance FSRS est passée (ou dans moins de 20 min, comme Anki), sinon sa date SM-2
+# Carte à revoir : son échéance FSRS est passée (ou dans moins de 20 min, comme Anki), sinon sa date SM-2.
+# Seulement les siennes : en « Tout voir », l'admin ne révise pas à la place d'un élève
 A_REVOIR = ("COALESCE(k.echeance, k.prochaine::timestamp AT TIME ZONE 'Europe/Paris') "
-            "<= now() + interval '20 minutes'")
+            "<= now() + interval '20 minutes' AND (claunote_compte() IS NULL OR k.compte_id = claunote_compte())")
 # Point de fiche jamais testé : il ne revient pas tout seul (seuls les points déjà vus sont « à revoir »)
 SUIVIE = "(k.origine = 'carte' OR k.vue_le IS NOT NULL)"
 # Paquet archivé : ses cartes ne reviennent plus (ni dans « à revoir », ni dans les rappels)
 ACTIVE = "k.revision_id IN (SELECT id FROM revisions WHERE archive_le IS NULL) AND " + SUIVIE
 
-def creer_cartes(rev_id: int, cartes: list[dict]):
+def _repere_du_cours(reperes: dict, doc_id: int) -> str:
+    """Le repère [Dn] de ce cours dans le paquet ; ajouté à `reperes` s'il n'y est pas encore."""
+    for r, i in reperes.items():
+        if int(i) == doc_id:
+            return r
+    n = 1 + max((int(r[1:]) for r in reperes if r[:1] == "D" and r[1:].isdigit()), default=0)
+    reperes[f"D{n}"] = doc_id
+    return f"D{n}"
+
+
+def creer_cartes(rev_id: int, cartes: list[dict], reperes: dict | None = None) -> dict:
+    """Cartes rendues par l'IA, à la place des anciennes ; celles écrites ou corrigées à la main restent.
+
+    Rend `reperes` (ceux de la nouvelle version), complété par les cours des cartes gardées : leur [D2] d'avant peut
+    désigner un autre cours maintenant."""
+    reperes = dict(reperes or {})
     with connect() as c, c.transaction():
-        c.execute("DELETE FROM cartes WHERE revision_id = %s", (rev_id,))
+        gardees = c.execute("SELECT k.id, k.recto, k.point, k.source, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id "
+                            "WHERE k.revision_id = %s AND k.a_la_main ORDER BY k.id", (rev_id,)).fetchall()
+        for k in gardees:
+            vise = (k["reperes"] or {}).get(k["source"])
+            source = _repere_du_cours(reperes, int(vise)) if vise is not None else k["source"] if k["source"] == "IA" else ""
+            c.execute("UPDATE cartes SET source = %s WHERE id = %s", (source, k["id"]))
+        c.execute("DELETE FROM cartes WHERE revision_id = %s AND NOT a_la_main", (rev_id,))
+        deja = {x for k in gardees for x in (k["recto"], k["point"])}   # corrigée : ni l'une, ni son texte d'origine en double
         for k in cartes:
-            c.execute("INSERT INTO cartes (revision_id, recto, verso, source) VALUES (%s, %s, %s, %s)",
-                      (rev_id, k["recto"], k["verso"], k.get("source") or ""))
+            if k["recto"] not in deja:
+                c.execute("INSERT INTO cartes (revision_id, recto, verso, source) VALUES (%s, %s, %s, %s)",
+                          (rev_id, k["recto"], k["verso"], k.get("source") or ""))
+    return reperes
+
+
+# --- Flashcards à la main ---
+
+def _recopier_cartes(c, rev_id: int):
+    c.execute("""UPDATE revisions r SET contenu = (
+                     SELECT coalesce(jsonb_agg(jsonb_build_object('recto', k.recto, 'verso', k.verso, 'source', k.source)
+                                               ORDER BY k.id), '[]')::text
+                     FROM cartes k WHERE k.revision_id = r.id AND k.origine = 'carte'),
+                     kdrive_id = NULL, pdf_essais = 0
+                 WHERE r.id = %s AND r.genre = 'cartes' AND r.contenu IS NOT NULL""", (rev_id,))
+
+
+def recopier_cartes(rev_id: int):
+    """Le contenu du paquet suit ses cartes : la recherche, la copie hors ligne et le PDF kDrive le lisent là."""
+    with connect() as c:
+        _recopier_cartes(c, rev_id)
+
+
+class PaquetFerme(Exception):
+    """Ce paquet n'accepte pas de carte maintenant (archivé, en préparation, pas à soi…)."""
+
+
+def ajouter_carte(recto: str, verso: str, niveau: str | None = None, matiere: str | None = None,
+                  doc_id: int | None = None, paquet: int | None = None) -> dict:
+    """Une carte écrite à la main, dans `paquet`, sinon dans celui de la matière (créé à la première carte).
+
+    `doc_id` : cours lié, déjà vérifié lisible par ce compte. La même carte (recto et verso) déjà dans le paquet n'est
+    pas ajoutée deux fois : elle est rendue avec « deja » (double clic, renvoi après une coupure du réseau)."""
+    with connect() as c, c.transaction():
+        # Deux envois au même moment : l'un après l'autre, sinon deux paquets « Mes cartes » ou deux fois la carte
+        c.execute("SELECT pg_advisory_xact_lock(hashtext('cartes_a_la_main'), coalesce(claunote_compte(), 1))")
+        if paquet:
+            r = c.execute("SELECT id, sujet, reperes FROM revisions WHERE id = %s AND genre = 'cartes' AND statut = 'pret' "
+                          "AND archive_le IS NULL AND compte_id = coalesce(claunote_compte(), 1) FOR UPDATE", (paquet,)).fetchone()
+            if r is None:
+                raise PaquetFerme(paquet)
+        else:
+            r = c.execute("SELECT id, sujet, reperes FROM revisions WHERE a_la_main AND genre = 'cartes' AND archive_le IS NULL "
+                          "AND statut = 'pret' AND campagne_id IS NULL AND compte_id = coalesce(claunote_compte(), 1) "
+                          "AND niveau IS NOT DISTINCT FROM %s AND matiere IS NOT DISTINCT FROM %s ORDER BY id LIMIT 1 FOR UPDATE",
+                          (niveau, matiere)).fetchone()
+            if r is None:
+                r = c.execute("INSERT INTO revisions (genre, sujet, doc_ids, niveau, matiere, statut, contenu, a_la_main) "
+                              "VALUES ('cartes', %s, '{}', %s, %s, 'pret', '[]', true) RETURNING id, sujet, reperes",
+                              (f"Mes cartes · {matiere}" if matiere else "Mes cartes", niveau, matiere)).fetchone()
+        deja = c.execute("SELECT * FROM cartes WHERE revision_id = %s AND origine = 'carte' AND recto = %s AND verso = %s "
+                         "ORDER BY id LIMIT 1", (r["id"], recto, verso)).fetchone()
+        if deja:
+            return {**deja, "sujet": r["sujet"], "deja": True}
+        source = ""
+        if doc_id:
+            reperes = dict(r["reperes"] or {})
+            source = _repere_du_cours(reperes, doc_id)
+            c.execute("UPDATE revisions SET reperes = %s, doc_ids = CASE WHEN %s = ANY(doc_ids) THEN doc_ids "
+                      "ELSE array_append(doc_ids, %s) END WHERE id = %s", (Jsonb(reperes), doc_id, doc_id, r["id"]))
+        k = c.execute("INSERT INTO cartes (revision_id, recto, verso, source, a_la_main) VALUES (%s, %s, %s, %s, true) RETURNING *",
+                      (r["id"], recto, verso, source)).fetchone()
+        _recopier_cartes(c, r["id"])
+        return {**k, "sujet": r["sujet"], "deja": False}
+
+
+def corriger_carte(carte_id: int, recto: str, verso: str) -> bool:
+    """Nouveau texte d'une de SES cartes ; sa progression (FSRS) ne bouge pas."""
+    with connect() as c, c.transaction():
+        k = c.execute("UPDATE cartes SET point = coalesce(point, recto), recto = %s, "
+                      "verso = %s, a_la_main = true WHERE id = %s AND compte_id = coalesce(claunote_compte(), 1) "
+                      "RETURNING revision_id", (recto, verso, carte_id)).fetchone()
+        if k:
+            _recopier_cartes(c, k["revision_id"])
+        return k is not None
+
+
+def retirer_point(carte_id: int):
+    """Point de fiche supprimé : il ne revient pas au prochain « Me tester » (synchroniser_points)."""
+    with connect() as c:
+        c.execute("UPDATE revisions r SET points_retires = array_append(r.points_retires, coalesce(k.point, k.recto)) "
+                  "FROM cartes k WHERE k.id = %s AND k.origine = 'fiche' AND r.id = k.revision_id "
+                  "AND NOT coalesce(k.point, k.recto) = ANY(r.points_retires)", (carte_id,))
 
 
 def paquets():
@@ -1274,22 +1574,75 @@ def prochaine_carte(rev_id: int | None = None, nouvelles_max: int | None = None)
             (rev_id, rev_id)).fetchone()
 
 
+def cartes_a_revoir(limite: int, rev_id: int | None = None, nouvelles_max: int | None = None) -> list[dict]:
+    """Les `limite` prochaines cartes, dans l'ordre de prochaine_carte (session de 10 minutes) : au plus
+    `nouvelles_max` nouvelles par jour ; avec `rev_id`, celles de ce paquet ou de cette fiche seulement."""
+    with connect() as c:
+        reste = _nouvelles_restantes(c, nouvelles_max)
+        return c.execute(
+            _q("""SELECT id, vue_le FROM (
+                    SELECT k.id, k.vue_le, COALESCE(k.echeance, k.prochaine::timestamptz) AS le,
+                           row_number() OVER (PARTITION BY k.vue_le IS NULL ORDER BY COALESCE(k.echeance, k.prochaine::timestamptz), k.id) AS rang
+                      FROM cartes k WHERE {A_REVOIR} AND ((%(r)s::int IS NULL AND {ACTIVE}) OR k.revision_id = %(r)s)) x
+                   WHERE vue_le IS NOT NULL OR %(n)s::int IS NULL OR rang <= %(n)s
+                   ORDER BY le > now(), vue_le IS NULL, le, vue_le NULLS FIRST, id LIMIT %(l)s""",
+               A_REVOIR=sql.SQL(A_REVOIR), ACTIVE=sql.SQL(ACTIVE)), {"r": rev_id, "n": reste, "l": limite}).fetchall()
+
+
+def cartes_encore_dues(ids: list[int]) -> set[int]:
+    """Parmi ces cartes, celles qui sont toujours à revoir : ni supprimées, ni archivées, ni revues ailleurs depuis."""
+    with connect() as c:
+        return {r["id"] for r in c.execute(
+            _q("SELECT k.id FROM cartes k JOIN revisions r ON r.id = k.revision_id "
+               "WHERE k.id = ANY(%s) AND r.archive_le IS NULL AND {A_REVOIR}", A_REVOIR=sql.SQL(A_REVOIR)), (ids,)).fetchall()}
+
+
+def carte_en_session(carte_id: int):
+    """Une carte avec le sujet et les repères de son paquet, comme prochaine_carte."""
+    with connect() as c:
+        return c.execute("SELECT k.*, r.sujet, r.reperes FROM cartes k JOIN revisions r ON r.id = k.revision_id "
+                         "WHERE k.id = %s", (carte_id,)).fetchone()
+
+
+def prochaine_echeance():
+    """Quand la prochaine carte suivie reviendra ; None s'il n'y en a pas."""
+    with connect() as c:
+        return c.execute(_q("SELECT min(COALESCE(k.echeance, k.prochaine::timestamp AT TIME ZONE 'Europe/Paris')) AS le "
+                            "FROM cartes k WHERE {ACTIVE} AND k.vue_le IS NOT NULL", ACTIVE=sql.SQL(ACTIVE))).fetchone()["le"]
+
+
+def supports_a_essayer() -> dict:
+    """{"quiz", "fiche"} : son dernier quiz jamais fait et sa dernière fiche jamais testée (ou None)."""
+    with connect() as c:
+        return {
+            "quiz": c.execute("SELECT id, sujet FROM revisions WHERE genre = 'quiz' AND statut = 'pret' AND fait_le IS NULL "
+                              "AND score IS NULL AND archive_le IS NULL ORDER BY cree_le DESC, id DESC LIMIT 1").fetchone(),
+            "fiche": c.execute("SELECT id, sujet FROM revisions r WHERE genre = 'fiche' AND statut = 'pret' AND archive_le IS NULL "
+                               "AND NOT EXISTS (SELECT 1 FROM cartes k WHERE k.revision_id = r.id AND k.vue_le IS NOT NULL) "
+                               "ORDER BY cree_le DESC, id DESC LIMIT 1").fetchone()}
+
+
 def carte(carte_id: int):
     with connect() as c:
         return c.execute("SELECT * FROM cartes WHERE id = %s", (carte_id,)).fetchone()
 
 
-def maj_carte(carte_id: int, note: int, m: dict, quand: dt.datetime | None = None):
+def maj_carte(carte_id: int, note: int, m: dict, quand: dt.datetime | None = None, lue: dict | None = None) -> bool:
     """Enregistre la réponse (revues_cartes) et le nouvel état FSRS calculé par revision.repetition.
 
-    `quand` : instant de la réponse donnée hors ligne (hors_ligne.py), sinon maintenant."""
+    `quand` : instant de la réponse donnée hors ligne (hors_ligne.py), sinon maintenant. `lue` : la carte d'où vient
+    ce calcul ; notée entre-temps (double toucher), cette réponse-ci est ignorée (renvoie faux)."""
     with connect() as c, c.transaction():
-        c.execute("UPDATE cartes SET fsrs = %s, echeance = %s, prochaine = %s, intervalle = %s, repetitions = %s, "
-                  "vue_le = COALESCE(%s, now()) WHERE id = %s",
-                  (Jsonb(m["fsrs"]), m["echeance"], m["prochaine"], m["intervalle"], m["repetitions"], quand, carte_id))
+        if not c.execute(
+                "UPDATE cartes SET fsrs = %s, echeance = %s, prochaine = %s, intervalle = %s, repetitions = %s, "
+                "vue_le = COALESCE(%s, now()) WHERE id = %s AND (%s OR vue_le IS NOT DISTINCT FROM %s)",
+                (Jsonb(m["fsrs"]), m["echeance"], m["prochaine"], m["intervalle"], m["repetitions"], quand, carte_id,
+                 lue is None, (lue or {}).get("vue_le"))).rowcount:
+            return False
         c.execute("INSERT INTO revues_cartes (carte_id, note, retenue, stabilite, difficulte, le) "
                   "VALUES (%s, %s, %s, %s, %s, COALESCE(%s, now()))",
                   (carte_id, note, m["retenue"], m["stabilite"], m["difficulte"], quand))
+    return True
 
 
 # --- Hors ligne (hors_ligne.py) : ce que l'iPhone garde pour le lire sans réseau ----------------------------
@@ -1299,7 +1652,10 @@ def revisions_hors_ligne():
     with connect() as c:
         return c.execute(
             """SELECT id, genre, sujet, md5(concat_ws('|', statut, md5(coalesce(contenu, '')), sujet, public::text,
-                                                    jsonb_array_length(retouches), retouche, archive_le::text)) AS v
+                                                    jsonb_array_length(retouches), retouche, archive_le::text,
+                                                    -- une copie corrigée montre aussi ses flashcards, corrigeables à part
+                                                    CASE WHEN genre = 'copie' THEN (SELECT md5(string_agg(k.recto || k.verso, '|' ORDER BY k.id))
+                                                      FROM cartes k WHERE k.revision_id = revisions.id AND k.a_la_main) END)) AS v
                FROM revisions WHERE statut = 'pret' AND archive_le IS NULL AND compte_id = claunote_compte()
                ORDER BY cree_le DESC, id DESC""").fetchall()
 
@@ -1336,6 +1692,7 @@ def nouvelles_vues_aujourdhui() -> int:
         return c.execute(NOUVELLES_DU_JOUR).fetchone()["n"]
 
 
+@une_fois
 def nb_cartes_a_revoir(rev_id: int | None = None, nouvelles_max: int | None = None) -> int:
     with connect() as c:
         r = c.execute(_q("SELECT count(*) FILTER (WHERE k.vue_le IS NOT NULL) AS vues, "
@@ -1361,14 +1718,22 @@ def a_revoir_detail(nouvelles_max: int | None = None) -> dict:
 
 def synchroniser_points(rev_id: int, points: list[dict]) -> int:
     """Points d'une fiche (points.extraire) dans `cartes` : nouveaux ajoutés, disparus retirés, ceux qui restent
-    (même recto) gardent leur progression FSRS. Renvoie le nombre de points de la fiche."""
+    (même recto) gardent leur progression FSRS. Corrigé à la main : il garde son texte ; supprimé : il ne revient pas.
+    Renvoie le nombre de points à tester."""
     with connect() as c, c.transaction():
-        avant = {k["recto"]: k["id"] for k in c.execute(
-            "SELECT id, recto FROM cartes WHERE revision_id = %s AND origine = 'fiche'", (rev_id,)).fetchall()}
+        retires = c.execute("SELECT points_retires FROM revisions WHERE id = %s", (rev_id,)).fetchone()
+        retires = set(retires["points_retires"]) if retires else set()
+        lignes = c.execute("SELECT id, coalesce(point, recto) AS recto, a_la_main FROM cartes WHERE revision_id = %s "
+                           "AND origine = 'fiche'", (rev_id,)).fetchall()
+        avant, corriges = {k["recto"]: k["id"] for k in lignes}, {k["id"] for k in lignes if k["a_la_main"]}
+        points = [p for p in points if p["recto"] in avant or p["recto"] not in retires]   # remis par « Annuler » : il compte
         gardes = set()
         for p in points:
             if p["recto"] in avant:
                 gardes.add(avant[p["recto"]])
+                if avant[p["recto"]] in corriges:
+                    c.execute("UPDATE cartes SET source = %s WHERE id = %s", (p.get("source") or "", avant[p["recto"]]))
+                    continue
                 c.execute("UPDATE cartes SET verso = %s, source = %s WHERE id = %s",
                           (p["verso"], p.get("source") or "", avant[p["recto"]]))
             else:
@@ -1536,7 +1901,8 @@ def cles_acces():
 
 
 def cle_acces(cle_id: str):
-    with connect() as c:
+    """En propriétaire : se connecter à un autre compte que celui déjà ouvert dans ce navigateur trouve bien sa clé."""
+    with sans_compte(), connect() as c:
         return c.execute("SELECT * FROM cles_acces WHERE id = %s", (cle_id,)).fetchone()
 
 
@@ -1547,13 +1913,19 @@ def ajouter_cle(cle: dict, nom: str):
 
 
 def cle_utilisee(cle_id: str, compteur: int):
-    with connect() as c:
+    with sans_compte(), connect() as c:
         c.execute("UPDATE cles_acces SET compteur = %s, utilisee_le = now() WHERE id = %s", (compteur, cle_id))
 
 
-def supprimer_cle(cle_id: str):
+def supprimer_cle(cle_id: str, compte_id: int):
+    """Seulement une clé de ce compte, même pour un admin en « Tout voir »."""
     with connect() as c:
-        c.execute("DELETE FROM cles_acces WHERE id = %s", (cle_id,))
+        c.execute("DELETE FROM cles_acces WHERE id = %s AND compte_id = %s", (cle_id, compte_id))
+
+
+def supprimer_cles_du_compte(compte_id: int):
+    with sans_compte(), connect() as c:
+        c.execute("DELETE FROM cles_acces WHERE compte_id = %s", (compte_id,))
 
 
 def cles_du_compte(compte_id: int):
@@ -1685,6 +2057,13 @@ def etat_frais(cle: str):
     return r["valeur"] if r else None
 
 
+def demandes_analyses() -> dict[str, str]:
+    """Pause et arrêt des analyses demandés depuis le site, lus à l'instant (worker : toutes les 3 s)."""
+    with connect() as c, _proprietaire(c):
+        return {r["cle"]: r["valeur"] for r in c.execute(
+            "SELECT cle, valeur FROM etat WHERE cle IN ('analyses_pause', 'analyses_arreter')").fetchall()}
+
+
 def etat_consommer(cle: str) -> bool:
     """Vrai si la clé était posée ; la retire (demande ponctuelle du site au worker)."""
     _etat_perime()
@@ -1720,15 +2099,19 @@ def _cours_carte(avec_matiere: bool = True) -> sql.Composed:
 
 
 def signature_carte_notions() -> str:
-    """Change dès qu'un passage de ses cours est vectorisé ou retiré : la carte en cache est alors refaite."""
+    """Change dès qu'un passage de ses cours est vectorisé ou retiré, ou qu'un cours change de titre, d'année, de matière
+    ou de mots-clés : la carte en cache est alors refaite."""
     with connect() as c:
         try:
-            r = c.execute(_q("""SELECT count(*) AS n, coalesce(max(p.id), 0) AS m FROM passages p
+            r = c.execute(_q("""SELECT count(*) AS n, coalesce(max(p.id), 0) AS m,
+                                    md5(string_agg(DISTINCT to_jsonb(ARRAY[d.id::text, d.titre, d.nom, d.niveau, d.matiere,
+                                                                           d.mots_cles::text])::text, '')) AS empreinte
+                             FROM passages p
                              JOIN documents d ON d.id = p.document_id
                              WHERE {cours}""", cours=_cours_carte(False))).fetchone()
         except psycopg.Error:
             return ""
-    return f"{r['n']}:{r['m']}"
+    return f"{r['n']}:{r['m']}-{r['empreinte'] or ''}"
 
 
 def cle_du_compte(nom: str, compte_id: int | None = None) -> str:
@@ -1749,6 +2132,25 @@ def etat_ecrire(cle: str, valeur: str | None):
             else:
                 c.execute("INSERT INTO etat VALUES (%s, %s) ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur",
                           (cle, valeur))
+    finally:
+        _etat_perime()
+
+
+def etat_modifier(cle: str, f):
+    """Remplace la valeur par f(valeur actuelle ou None), sous verrou : deux réponses envoyées en même temps (double
+    toucher, deux appareils) ne s'effacent pas. Renvoie la valeur gardée ; f rend None ou la même valeur : rien ne change."""
+    _etat_perime()
+    try:
+        with connect() as c, _proprietaire(c), c.transaction():
+            c.execute("SELECT pg_advisory_xact_lock(hashtextextended('etat:' || %s, 0))", (cle,))
+            r = c.execute("SELECT valeur FROM etat WHERE cle = %s", (cle,)).fetchone()
+            avant = r["valeur"] if r else None
+            apres = f(avant)
+            if apres is None or apres == avant:
+                return avant
+            c.execute("INSERT INTO etat VALUES (%s, %s) ON CONFLICT (cle) DO UPDATE SET valeur = EXCLUDED.valeur",
+                      (cle, apres))
+            return apres
     finally:
         _etat_perime()
 
@@ -1789,6 +2191,8 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
     """Les notes d'une période remplacent celles d'avant (les ids Pronote changent à chaque connexion)."""
     c.execute("DELETE FROM pronote_notes WHERE periode IS NOT DISTINCT FROM %s", (periode,))
     for n in notes:
+        # « Ramenée sur 20 » voyage avec le barème : c'est lui qu'elle concerne (simulateur.py). Absente = pas encore su
+        sur = n["sur"] if n.get("ramenee") is None or not isinstance(n["sur"], dict) else {**n["sur"], "ramenee": bool(n["ramenee"])}
         c.execute(
             """INSERT INTO pronote_notes (id, matiere, le, valeur, sur, moyenne_classe, coefficient,
                  commentaire, periode, note_min, note_max, bonus, facultative)
@@ -1797,14 +2201,29 @@ def _remplacer_notes(c, notes: list[dict], periode: str | None):
                  moyenne_classe = EXCLUDED.moyenne_classe, commentaire = EXCLUDED.commentaire,
                  periode = EXCLUDED.periode, note_min = EXCLUDED.note_min, note_max = EXCLUDED.note_max,
                  bonus = EXCLUDED.bonus, facultative = EXCLUDED.facultative""",
-            (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(n["sur"]),
+            (n["id"], n["matiere"], n["date"], Jsonb(n["valeur"]), Jsonb(sur),
              Jsonb(n["moyenne_classe"]), n["coefficient"], n["commentaire"], periode,
              Jsonb(n.get("min")), Jsonb(n.get("max")), bool(n.get("bonus")), bool(n.get("facultative"))))
 
 
 def enregistrer_periodes(periodes: list[dict]):
-    """Liste des périodes de notes du compte (noms, dates, ordre de Pronote), sans toucher à celles déjà lues."""
+    """Liste des périodes de notes du compte (noms, dates, ordre de Pronote), sans toucher à celles déjà lues.
+
+    Nouvelle année scolaire : le même nom revient avec d'autres dates (plus de 6 mois d'écart, un semestre décalé ne
+    suffit pas) → ses moyennes et ses notes d'avant ne valent plus rien, la période redevient « jamais lue ». Celles
+    que Pronote ne donne plus et qui étaient finies avant cette année (trimestres du lycée, puis semestres du BTS)
+    restent en base avec ordre = -1, cachées."""
+    if not periodes:
+        return
     with connect() as c, c.transaction():
+        for p in periodes:
+            if c.execute("""UPDATE pronote_periodes SET lu_le = NULL, moyenne = NULL, moyenne_classe = NULL, moyennes = '[]'
+                             WHERE nom = %s AND abs(extract(epoch FROM debut - %s::timestamptz)) > 180 * 86400
+                             RETURNING nom""", (p["nom"], p.get("debut"))).fetchone():
+                c.execute("DELETE FROM pronote_notes WHERE periode = %s", (p["nom"],))
+        c.execute("""UPDATE pronote_periodes SET ordre = -1 WHERE NOT (nom = ANY(%s))
+                       AND fin < (SELECT min(d) FROM unnest(%s::timestamptz[]) d) + interval '30 days'""",
+                  ([p["nom"] for p in periodes], [p.get("debut") for p in periodes]))
         for i, p in enumerate(periodes):
             c.execute("""INSERT INTO pronote_periodes (nom, ordre, debut, fin) VALUES (%s, %s, %s, %s)
                          ON CONFLICT (compte_id, nom) DO UPDATE SET ordre = EXCLUDED.ordre, debut = EXCLUDED.debut,
@@ -1826,44 +2245,118 @@ def enregistrer_periode_notes(bloc: dict):
 
 def periodes_notes() -> list[dict]:
     with connect() as c:
-        return c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall()
+        return c.execute("SELECT * FROM pronote_periodes WHERE ordre >= 0 ORDER BY ordre, debut NULLS LAST").fetchall()
 
 
 def resultats_donnees() -> dict:
-    """Tout ce qu'il faut à la page Résultats (resultats.py) : périodes et notes du compte."""
+    """Tout ce qu'il faut à la page Résultats (resultats.py) : périodes et notes du compte, sans celles d'une année
+    finie (ordre = -1, voir enregistrer_periodes)."""
     with connect() as c:
         return {
-            "periodes": c.execute("SELECT * FROM pronote_periodes ORDER BY ordre, debut NULLS LAST").fetchall(),
+            "periodes": c.execute("SELECT * FROM pronote_periodes WHERE ordre >= 0 ORDER BY ordre, debut NULLS LAST").fetchall(),
             "notes": c.execute(
                 """SELECT matiere, le, valeur, sur, moyenne_classe, note_min, note_max, coefficient, commentaire,
-                          periode, bonus, facultative FROM pronote_notes ORDER BY le NULLS FIRST, id""").fetchall(),
+                          periode, bonus, facultative FROM pronote_notes n
+                    WHERE NOT EXISTS (SELECT 1 FROM pronote_periodes p
+                                      WHERE p.nom = n.periode AND p.compte_id = n.compte_id AND p.ordre < 0)
+                    ORDER BY le NULLS FIRST, id""").fetchall(),
         }
 
 
-# Encore « à venir » : l'heure n'est pas passée. Un événement sans heure (minuit à Paris : devoir à rendre, évaluation
-# datée du jour seulement) le reste jusqu'au soir. Un contrôle de 08h10 ne compte plus à 19h (pastille de Scolarité).
-PAS_PASSE = """(e.le >= now() OR (e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
-                 AND (e.le AT TIME ZONE 'Europe/Paris')::time = '00:00'))"""
+def _fondre(lignes: list[dict]) -> list[dict]:
+    """Un contrôle saisi à la main et annoncé aussi par Pronote : une seule ligne (saisie.py)."""
+    from claunote import saisie   # saisie importe ce module
+    return saisie.fondre(lignes, matieres)
 
 
-def evenements_a_venir(genre: str | None = None, jours: int = 60, *, meme_passes: bool = False):
-    """Évaluations/devoirs pas encore passés (meme_passes : tous ceux d'aujourd'hui, pour raconter la journée)."""
-    debut = sql.SQL("e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'"
-                    if meme_passes else PAS_PASSE)
+def _evenements_lus(genre: str | None, jours: int) -> list[dict]:
+    """Lignes d'evenements_a_venir. Dans une même page, « les contrôles des 7 jours » (pastille) sont pris dans une
+    lecture plus large déjà faite (Scolarité, Réviser), au lieu d'être relus."""
+    m = _memoire_vive()
+    deja = m.setdefault(_cle_memoire("_evenements_lus", (), {}), []) if m is not None else []
+    for g, j, le, lignes in deja:
+        if g in (None, genre) and jours <= j:
+            fin = le + dt.timedelta(days=jours)
+            return [dict(e) for e in lignes if (genre is None or e["genre"] == genre) and e["le"] < fin]
     with connect() as c:
-        return c.execute(
-            _q("""SELECT e.*, r.statut AS revision_statut, r.genre AS revision_genre FROM pronote_evenements e
+        lignes = c.execute(
+            """SELECT e.*, r.statut AS revision_statut, r.genre AS revision_genre, now() AS lu_a FROM pronote_evenements e
                LEFT JOIN revisions r ON r.id = e.revision_id
-               WHERE {debut} AND e.le < now() + make_interval(days => %s)
-                 AND (%s::text IS NULL OR e.genre = %s)
-               ORDER BY e.le""", debut=debut), (jours, genre, genre)).fetchall()
+               WHERE (claunote_compte() IS NULL OR e.compte_id = claunote_compte()) AND e.le >= date_trunc('day', now() AT TIME ZONE 'Europe/Paris') AT TIME ZONE 'Europe/Paris'
+                 AND e.le < now() + make_interval(days => %s) AND (%s::text IS NULL OR e.genre = %s)
+               ORDER BY e.le, e.matiere, e.id""", (jours, genre, genre)).fetchall()
+    le = next((e["lu_a"] for e in lignes), dt.datetime.now(dt.timezone.utc))
+    for e in lignes:
+        del e["lu_a"]
+    deja.append((genre, jours, le, lignes))
+    return [dict(e) for e in lignes]
+
+
+def evenements_a_venir(genre: str | None = None, jours: int = 60, *, meme_passes: bool = False, a_faire: bool = False):
+    """Évaluations/devoirs pas encore passés (meme_passes : tous ceux d'aujourd'hui, pour raconter la journée), de
+    Pronote et saisis à la main. `a_faire` : sans les saisies marquées « fait ».
+
+    Encore « à venir » : l'heure n'est pas passée ; sans heure (minuit à Paris : devoir à rendre, évaluation datée du
+    jour seulement), jusqu'au soir. Un contrôle de 08h10 ne compte plus à 19h (pastille de Scolarité). Décidé après la
+    fusion : c'est Pronote qui donne l'heure d'un contrôle saisi sans heure. Les siens seulement, même en « Tout voir »."""
+    from claunote import saisie
+    lignes = _evenements_lus(genre, jours)
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    return [e for e in _fondre(lignes) if (meme_passes or not saisie.passee(e, maintenant))
+            and not (a_faire and saisie.finie(e))]
 
 
 def evenement(ev_id: str):
     """Son évaluation. Deux élèves de la même classe ont le même id (tiré du contenu) : avec « Tout voir », l'admin
-    tombait sur celle d'un autre et la liait à sa propre révision."""
+    tombait sur celle d'un autre et la liait à sa propre révision. Une saisie arrive avec ce que Pronote en dit."""
     with connect() as c:
-        return c.execute(_q("SELECT * FROM pronote_evenements WHERE id = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (ev_id,)).fetchone()
+        e = c.execute(_q("SELECT * FROM pronote_evenements WHERE id = %s AND {A_MOI}", A_MOI=sql.SQL(A_MOI)), (ev_id,)).fetchone()
+        if e is None or not ev_id.startswith("main:"):
+            return e
+        voisins = c.execute(_q("""SELECT * FROM pronote_evenements WHERE genre = %s AND id NOT LIKE 'main:%%' AND {A_MOI}
+                                   AND le >= %s AND le < %s ORDER BY le""", A_MOI=sql.SQL(A_MOI)),
+                            (e["genre"], e["le"], e["le"] + dt.timedelta(days=1))).fetchall()
+    return next(x for x in _fondre([e, *voisins]) if x["id"] == ev_id)
+
+
+def saisie(ev_id: str):
+    """Un contrôle ou un devoir saisi à la main par le compte, tel qu'écrit (sans ce que Pronote y ajoute)."""
+    with connect() as c:
+        return c.execute(_q("SELECT * FROM pronote_evenements WHERE id = %s AND id LIKE 'main:%%' AND {A_MOI}",
+                            A_MOI=sql.SQL(A_MOI)), (ev_id,)).fetchone()
+
+
+def creer_saisie(ev_id: str, champs: dict) -> bool:
+    """Faux si cet id existe déjà (formulaire envoyé deux fois)."""
+    with connect() as c:
+        return c.execute("""INSERT INTO pronote_evenements (id, genre, matiere, titre, description, le)
+                            VALUES (%(id)s, %(genre)s, %(matiere)s, %(titre)s, %(description)s, %(le)s)
+                            ON CONFLICT (compte_id, id) DO NOTHING""", {**champs, "id": ev_id}).rowcount == 1
+
+
+def maj_saisie(ev_id: str, **champs) -> bool:
+    if not champs or not set(champs) <= {"genre", "matiere", "titre", "description", "le", "fait", "revision_id"}:
+        raise ValueError(f"colonnes inattendues : {sorted(champs)}")
+    with connect() as c:
+        return c.execute(_q("UPDATE pronote_evenements SET {champs} WHERE id = %s AND id LIKE 'main:%%' AND {A_MOI}",
+                            champs=_colonnes(champs), A_MOI=sql.SQL(A_MOI)), (*champs.values(), ev_id)).rowcount == 1
+
+
+def partager_fiche(ev_id: str):
+    """Saisie et contrôle de Pronote montrés sur une seule ligne : la fiche est notée des deux côtés. Sinon elle se perdait
+    (et la préparation automatique en refaisait une) quand Pronote retire le sien ou que la saisie est supprimée."""
+    e = evenement(ev_id)
+    if e and e.get("revision_id") and e.get("pronote"):
+        with connect() as c:
+            c.execute(_q("UPDATE pronote_evenements SET revision_id = %s WHERE id = ANY(%s) AND revision_id IS NULL AND {A_MOI}",
+                         A_MOI=sql.SQL(A_MOI)), (e["revision_id"], [e["id"], *(p["id"] for p in e["pronote"])]))
+
+
+def matieres_pronote() -> list[str]:
+    """Noms de matières connus par Scolarité (Pronote et saisies), pour les proposer."""
+    with connect() as c:
+        return [r["matiere"] for r in c.execute(
+            "SELECT matiere FROM pronote_evenements UNION SELECT matiere FROM pronote_notes ORDER BY 1").fetchall()]
 
 
 def lier_revision(ev_id: str, rev_id: int):
@@ -1877,10 +2370,7 @@ def notes_recentes(limite: int = 20):
 
 
 def nb_evaluations_proches(jours: int = 7) -> int:
-    with connect() as c:
-        return c.execute(_q("SELECT count(*) AS n FROM pronote_evenements e WHERE genre = 'evaluation' "
-                            "AND {PAS_PASSE} AND e.le < now() + make_interval(days => %s)", PAS_PASSE=sql.SQL(PAS_PASSE)),
-                         (jours,)).fetchone()["n"]
+    return len(evenements_a_venir("evaluation", jours, a_faire=True))
 
 
 ESSAIS_DOCUMENT = 3
@@ -1995,7 +2485,7 @@ def notification_connue(cle: str) -> bool:
 
 def reserver_notifications(seulement: tuple[str, ...] | None = None):
     """Prend la file d'un coup (statut « envoi ») : un second worker, ou un tour suivant, ne peut
-    pas renvoyer les mêmes. Un arrêt en plein envoi en perd au pire une, jamais de doublon.
+    pas renvoyer les mêmes. Après un arrêt en plein envoi : reprendre_notifications.
 
     `seulement` : préfixes de clé à prendre (en cours ou au travail, seules les urgentes partent)."""
     with connect() as c, _proprietaire(c):
@@ -2009,6 +2499,15 @@ def reserver_notifications(seulement: tuple[str, ...] | None = None):
         # cree_le dans le futur : notification programmée (test « écran verrouillé »), pas encore à envoyer
         return sorted(c.execute(_q("UPDATE notifications SET statut = 'envoi' WHERE statut = 'attente' AND cree_le <= now()"
                                    "{filtre} RETURNING *", filtre=filtre), params).fetchall(), key=lambda n: n["id"])
+
+
+def reprendre_notifications() -> int:
+    """Au démarrage du worker : celles réservées par un worker arrêté en plein envoi repartent (avant, toute la file
+    prise d'un coup était perdue). Au pire, celle qui partait à cet instant arrive deux fois. Pas les alertes de
+    sécurité : le site les envoie lui-même (notification_directe)."""
+    with connect() as c, _proprietaire(c):
+        return c.execute("UPDATE notifications SET statut = 'attente' WHERE statut = 'envoi' "
+                         "AND cree_le > now() - interval '20 hours' AND NOT starts_with(cle, 'securite:')").rowcount
 
 
 def oublier_notifications(prefixe: str, raison: str) -> int:
@@ -2057,10 +2556,15 @@ def nouveaux_cours_sans_revision(jours: int = 7, minimum: int = 3):
 
 
 def evenements_entre(debut, fin):
-    """Évaluations et devoirs Pronote entre deux dates (incluses), pour le programme d'une campagne."""
-    with connect() as c:
-        return c.execute("SELECT genre, matiere, titre, le FROM pronote_evenements "
-                         "WHERE le >= %s AND le < %s::date + 1 ORDER BY le", (debut, fin)).fetchall()
+    """Évaluations et devoirs (Pronote et saisis à la main) entre deux dates incluses, pour le programme d'une campagne."""
+    from claunote import saisie as saisies
+    with connect() as c:   # jours de Paris : un devoir du 12 est rangé à minuit, soit le 11 à 23 h en UTC
+        lignes = c.execute(_q("""SELECT id, compte_id, genre, matiere, titre, description, le, fait, revision_id
+                                FROM pronote_evenements
+                               WHERE le >= %s::date::timestamp AT TIME ZONE 'Europe/Paris'
+                                 AND le < (%s::date + 1)::timestamp AT TIME ZONE 'Europe/Paris' AND {A_MOI} ORDER BY le""", A_MOI=sql.SQL(A_MOI)),
+                           (debut, fin)).fetchall()
+    return [e for e in _fondre(lignes) if not saisies.finie(e)]
 
 
 # --- Import de dossiers entiers ------------------------------------------------
@@ -2167,6 +2671,7 @@ def import_basculer(ancien: int, nouveau: int):
                   (nouveau, ancien))
 
 
+@une_fois
 def nb_import_a_confirmer() -> int:
     """Fichiers inutiles proposés à la suppression, scans au découpage incertain, documents peut-être personnels."""
     with connect() as c:
@@ -2237,8 +2742,9 @@ def compter_essai(table: str, ligne_id: int) -> int:
     if table not in ("documents", "revisions", "campagnes"):
         raise ValueError(table)
     with connect() as c:
-        return c.execute(_q("UPDATE {table} SET essais = essais + 1 WHERE id = %s RETURNING essais", table=sql.Identifier(table)),
-                         (ligne_id,)).fetchone()["essais"]
+        ligne = c.execute(_q("UPDATE {table} SET essais = essais + 1 WHERE id = %s RETURNING essais", table=sql.Identifier(table)),
+                          (ligne_id,)).fetchone()
+        return ligne["essais"] if ligne else 0   # supprimé entre-temps : plus rien à compter
 
 
 def revisions_sans_pdf(limite: int = 5):
@@ -2246,7 +2752,7 @@ def revisions_sans_pdf(limite: int = 5):
     with connect() as c:
         return c.execute(
             """SELECT r.*, k.titre AS campagne_titre FROM revisions r LEFT JOIN campagnes k ON k.id = r.campagne_id
-               WHERE r.statut = 'pret' AND r.kdrive_id IS NULL AND r.pdf_essais < 5 AND r.genre <> 'oral'
+               WHERE r.statut = 'pret' AND r.kdrive_id IS NULL AND r.pdf_essais < 5 AND r.genre <> 'oral' AND NOT r.a_la_main
                  AND r.cree_le > now() - interval '30 days' ORDER BY r.id LIMIT %s""", (limite,)).fetchall()
 
 
@@ -2419,7 +2925,7 @@ def cours_pour_question(requete: str, niveau: str | None = None, matiere: str | 
     texte = sql.SQL(", transcription" if avec_texte else "")
     with connect() as c:
         return c.execute(
-            _q("""SELECT id, nom, titre, niveau, matiere, type, statut, resume{texte},
+            _q("""SELECT id, nom, titre, niveau, matiere, type, statut, compte_id, resume{texte},
                        ts_headline('french', coalesce(transcription, ''), requete,
                                    'StartSel=**, StopSel=**, MaxFragments=2, MaxWords=35, MinWords=12, '
                                    'FragmentDelimiter=" … "') AS extrait
@@ -2450,19 +2956,16 @@ def conversations(limite: int = 20):
                          (limite,)).fetchall()
 
 
-def supprimer_conversation(conv_id: int):
-    with connect() as c:
-        c.execute("DELETE FROM conversations WHERE id = %s", (conv_id,))
-
-
 def ajouter_message(conv_id: int, role: str, contenu: str = "", statut: str = "pret", reperes=None, web=None,
-                    modele: str | None = None) -> int:
+                    modele: str | None = None, passage: dict | None = None) -> int:
+    """`passage` : extrait d'un cours à expliquer, {"doc", "titre", "texte"} (question.py), à part de la question."""
     with connect() as c, c.transaction():
         c.execute("UPDATE conversations SET maj_le = now() WHERE id = %s", (conv_id,))
         return c.execute(
-            "INSERT INTO messages (conversation_id, role, contenu, statut, reperes, sources_web, modele) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
-            (conv_id, role, contenu, statut, Jsonb(reperes or {}), Jsonb(web or []), modele)).fetchone()["id"]
+            "INSERT INTO messages (conversation_id, role, contenu, statut, reperes, sources_web, modele, passage) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (conv_id, role, contenu, statut, Jsonb(reperes or {}), Jsonb(web or []), modele,
+             Jsonb(passage) if passage else None)).fetchone()["id"]
 
 
 def message(msg_id: int):
@@ -2534,11 +3037,13 @@ def import_choix(ids: list[int]) -> tuple[set[int], dict[int, str]]:
             {r["kdrive_id"]: r["moteur"] for r in rows if r["moteur"]})
 
 
-def a_relire(limite: int = 10):
-    """Documents analysés sans Claude, à relire par Claude quand il est disponible."""
+def a_relire(limite: int = 10, sauf=()):
+    """Documents analysés sans Claude, à relire par Claude quand il est disponible ; ceux qui l'ont déjà fait planter
+    en dernier. `sauf` : comptes au plafond du jour (leurs relectures attendent demain sans boucher la file)."""
     with connect() as c:
         return c.execute("SELECT * FROM documents WHERE relire AND statut NOT IN ('nouveau', 'reclasser') "
-                         "ORDER BY maj_le LIMIT %s", (limite,)).fetchall()
+                         "AND NOT (compte_id = ANY(%s)) ORDER BY essais, maj_le LIMIT %s",
+                         (list(sauf), limite)).fetchall()
 
 
 def nb_a_relire() -> int:
@@ -2630,7 +3135,8 @@ def passages_sans_vecteur(limite: int = 64):
     if not vecteurs_possibles():
         return []
     with connect() as c:
-        return c.execute("SELECT id, texte FROM passages WHERE vecteur IS NULL ORDER BY id LIMIT %s",
+        return c.execute("SELECT p.id, p.texte, d.titre, d.nom FROM passages p JOIN documents d ON d.id = p.document_id "
+                         "WHERE p.vecteur IS NULL ORDER BY p.id LIMIT %s",
                          (limite,)).fetchall()
 
 
@@ -2641,6 +3147,7 @@ def poser_vecteurs(ids: list[int], vecteurs: list):
 
 
 def bilan_index() -> dict:
+    vecteurs = vecteurs_possibles()   # lu avant : sinon deux connexions prises à la fois
     with connect() as c:
         r = c.execute(
             """SELECT (SELECT count(*) FROM documents WHERE statut = ANY(%(s)s)
@@ -2648,8 +3155,9 @@ def bilan_index() -> dict:
                       (SELECT count(*) FROM documents WHERE statut = ANY(%(s)s) AND coalesce(transcription, '') <> ''
                         AND indexe_le IS NOT NULL AND indexe_le >= maj_le) AS indexes,
                       (SELECT count(*) FROM passages) AS passages""", {"s": list(STATUTS_UTILES)}).fetchone()
-        r["vecteurs"] = c.execute("SELECT count(vecteur) AS n FROM passages").fetchone()["n"] \
-            if vecteurs_possibles() else None
+        # Ceux qui manquent ont leur index (passages_sans_vecteur) : compter les autres ouvrait chaque passage
+        r["vecteurs"] = r["passages"] - c.execute("SELECT count(*) AS n FROM passages WHERE vecteur IS NULL"
+                                                  ).fetchone()["n"] if vecteurs else None
     return r
 
 
@@ -2688,9 +3196,13 @@ def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | N
                     du_tag.add(r["id"])
         if vecteur is not None and vecteurs_possibles():
             sens = c.execute(
-                _q("""SELECT p.id, d.tags && %(tags)s::text[] AS du_tag FROM passages p JOIN documents d ON d.id = p.document_id
-                    WHERE {where} AND p.vecteur IS NOT NULL AND p.vecteur <=> %(v)s::vector < %(dmax)s
-                    ORDER BY p.vecteur <=> %(v)s::vector LIMIT 25""", where=where),
+                # Calcul exact sur les passages visibles (MATERIALIZED : l'index des vecteurs ne sert pas). L'index rend
+                # les plus proches de TOUS les comptes, puis la règle retire ceux des autres : il en manquait la moitié
+                _q("""WITH visibles AS MATERIALIZED (
+                          SELECT p.id, d.tags && %(tags)s::text[] AS du_tag, p.vecteur <=> %(v)s::vector AS distance
+                          FROM passages p JOIN documents d ON d.id = p.document_id
+                          WHERE {where} AND p.vecteur IS NOT NULL)
+                      SELECT id, du_tag FROM visibles WHERE distance < %(dmax)s ORDER BY distance LIMIT 25""", where=where),
                 {**p, "v": str(vecteur), "dmax": DISTANCE_MAX}).fetchall()
             for rang, r in enumerate(sens):
                 rangs[r["id"]] = rangs.get(r["id"], 0) + 1 / (60 + rang)
@@ -2843,11 +3355,6 @@ def flux_supprimer(flux_id: int):
         c.execute("DELETE FROM flux WHERE id = %s", (flux_id,))
 
 
-def flux_un(flux_id: int):
-    with connect() as c:
-        return c.execute("SELECT * FROM flux WHERE id = %s", (flux_id,)).fetchone()
-
-
 def articles_ajouter(flux_id: int, items: list[dict], annonce: bool) -> int:
     """Ajoute les nouveaux articles d'un flux (ceux déjà vus, même dans un autre flux, sont ignorés)."""
     n = 0
@@ -2907,20 +3414,24 @@ def articles_a_annoncer(jours_alertes: int = 2):
                ORDER BY a.publie_le""", compte=_du_compte()), (jours_alertes,)).fetchall()
 
 
-def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte_id: int | None = None) -> bool:
+def alerte_deja_envoyee(cles: list[str], cves: list[str], jours: int = 7, compte_id: int | None = None,
+                        sonnees: bool = False) -> bool:
     """Une de ces clés a déjà servi, ou une alerte des derniers jours pour ce compte (None : les admins)
-    citait déjà une de ces CVE. Chaque compte a la sienne : l'alerte d'un autre ne l'empêche pas de sonner."""
+    citait déjà une de ces CVE. Chaque compte a la sienne : l'alerte d'un autre ne l'empêche pas de sonner.
+    `sonnees` : une alerte d'article notée sans sonner (statut « ignore ») ne compte pas."""
     with connect() as c, _proprietaire(c):
         return c.execute(
-            """SELECT 1 FROM notifications WHERE cle = ANY(%(cles)s)
+            """SELECT 1 FROM notifications WHERE NOT (%(sonnees)s AND statut = 'ignore' AND cle LIKE 'actu-alerte:%%')
+                  AND (cle = ANY(%(cles)s)
                   OR (cle LIKE 'actu-alerte:%%' AND cree_le > now() - make_interval(days => %(jours)s)
                       AND compte_id IS NOT DISTINCT FROM %(compte)s::int
                       AND EXISTS (SELECT 1 FROM unnest(%(cves)s::text[]) v
-                                  WHERE notifications.titre || ' ' || notifications.corps ILIKE '%%' || v || '%%'))
-               LIMIT 1""", {"cles": cles, "cves": cves, "jours": jours, "compte": compte_id}).fetchone() is not None
+                                  WHERE notifications.titre || ' ' || notifications.corps ILIKE '%%' || v || '%%')))
+               LIMIT 1""", {"cles": cles, "cves": cves, "jours": jours, "compte": compte_id,
+                            "sonnees": sonnees}).fetchone() is not None
 
 
-def notifications_recentes(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
+def notifications_par_prefixe(prefixe: str, heures: int = 72, compte_id: int | None | str = "actuel") -> list[dict]:
     """Notifications de ce compte (« actuel » : le compte en cours ; None : les admins) dont la clé commence par
     `prefixe`, des dernières heures, parties ou non (statut « ignore » : notées sans sonner), les plus anciennes
     d'abord. Sert à reconnaître une histoire déjà annoncée sous une autre clé."""
@@ -3035,6 +3546,13 @@ def articles_miroir(compte_id: int, depuis, jours: int = 14) -> int:
                    RETURNING id)
                SELECT (SELECT count(*) FROM changes) + (SELECT count(*) FROM nouveaux) AS n""",
             {"moi": compte_id, "depuis": depuis, "jours": jours}).fetchone()["n"]
+
+
+def miroir_attente_depuis() -> dt.datetime | None:
+    """Arrivée du plus ancien article de l'admin ni trié ni annoncé (None : aucun), voir actualites.miroir."""
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT min(cree_le) AS le FROM articles WHERE compte_id = 1 AND tri = 'attente' "
+                         "AND NOT annonce").fetchone()["le"]
 
 
 def cles_articles(ids: list[int]) -> dict[int, str]:
@@ -3343,6 +3861,7 @@ def _nb_actualites_nouvelles() -> int:
 ALERTE_POPUP_HEURES = 48   # une alerte plus vieille ne surgit plus : elle reste marquée « ! » dans Actualités
 
 
+@une_fois
 def alertes_a_montrer(heures: int = ALERTE_POPUP_HEURES) -> list[dict]:
     """Alertes urgentes du compte en cours pas encore vues (ni lues, ni montrées en pop-up, ni vues sur Actualités),
     les plus récentes d'abord. Rien en « Tout voir » ni sans compte : on ne surgit pas avec l'alerte d'un autre."""
@@ -3402,6 +3921,11 @@ def securite_journal(gravite: str | None = None, limite: int = 100, decalage: in
     return lignes, total
 
 
+# Types du journal comptés comme « échecs de connexion » (tuile de la page Sécurité)
+TYPES_ECHEC = ["connexion_echec", "faceid_echec", "code_echec", "code_2fa_echec", "code_admin_echec", "raccourci_echec",
+               "invitation_echec"]
+
+
 def securite_bilan() -> dict:
     """Comptes des dernières 24 h et 7 jours, par gravité, et dernière alerte."""
     with sans_compte(), connect() as c:
@@ -3409,14 +3933,14 @@ def securite_bilan() -> dict:
               count(*) FILTER (WHERE le > now() - interval '24 hours' AND gravite = 'alerte') AS alertes_24h,
               count(*) FILTER (WHERE le > now() - interval '24 hours' AND gravite = 'attention') AS attention_24h,
               count(*) FILTER (WHERE le > now() - interval '7 days' AND gravite = 'alerte') AS alertes_7j,
-              count(*) FILTER (WHERE le > now() - interval '7 days' AND type IN ('connexion_echec', 'code_echec',
-                                                                               'faceid_echec')) AS echecs_7j,
+              count(*) FILTER (WHERE le > now() - interval '7 days' AND type = ANY(%s)) AS echecs_7j,
               count(DISTINCT ip) FILTER (WHERE le > now() - interval '7 days' AND internet) AS ips_internet_7j,
               max(le) FILTER (WHERE gravite = 'alerte') AS derniere_alerte
-            FROM securite""").fetchone()
+            FROM securite""", (TYPES_ECHEC,)).fetchone()
     return dict(r)
 
 
+@une_fois
 def securite_nb_alertes_depuis(depuis: str | None) -> int:
     with sans_compte(), connect() as c:
         return c.execute("SELECT count(*) AS n FROM securite WHERE gravite = 'alerte' AND le > COALESCE(%s::timestamptz, "
@@ -3484,17 +4008,23 @@ def deconnecter_compte(compte_id: int):
 
 def fermer_compte(compte_id: int):
     """Supprimer un compte : il ne se connecte plus (sessions coupées, plus de notifications), ses données restent.
-    Elles ne partent qu'à la demande de la personne, par effacer_compte."""
+    Elles ne partent qu'à la demande de la personne, par supprimer_compte.
+    Ce qu'il avait rendu public redevient privé (choix d'Anto, dit par comptes.PUBLIC_APRES_SUPPRESSION) : un compte
+    rétabli ne le republie pas tout seul."""
     with sans_compte(), connect() as c:
         c.execute("UPDATE comptes SET actif = false, tout_voir = false, generation = generation + 1, "
                   "supprime_le = COALESCE(supprime_le, now()) WHERE id = %s", (compte_id,))
         c.execute("DELETE FROM abonnements_push WHERE compte_id = %s", (compte_id,))
         c.execute("DELETE FROM invitations WHERE compte_id = %s AND utilise_le IS NULL", (compte_id,))
+        for table in ("documents", "notes", "revisions", "campagnes"):
+            c.execute(_q("UPDATE {t} SET public = false WHERE compte_id = %s AND public", t=sql.Identifier(table)), (compte_id,))
+        c.execute("DELETE FROM matieres_publiques WHERE compte_id = %s", (compte_id,))
 
 
 def supprimer_compte(compte_id: int):
     """Effacer : le compte et toutes ses données (documents, révisions, cartes…) partent avec lui (ON DELETE CASCADE).
-    Les fichiers de ses cours (scan, transcription, variante) et de ses dépôts pas encore triés partent à la corbeille
+    Les fichiers de ses cours (scan, transcription, variante), les PDF de ses fiches (aussi celles de « Récemment
+    supprimés ») et ses dépôts pas encore triés partent à la corbeille
     (le worker les y envoie) : sans ça, ils restaient sur kDrive ou la VM, rattachés à personne. Ses réglages rangés
     dans `etat` (jeton du raccourci iOS, apparence, Pronote…) partent aussi."""
     with sans_compte(), connect() as c:
@@ -3502,6 +4032,10 @@ def supprimer_compte(compte_id: int):
             """INSERT INTO kdrive_corbeille (kdrive_id)
                SELECT f FROM (SELECT unnest(ARRAY[kdrive_id, kdrive_md_id, variante_kdrive_id]) AS f
                               FROM documents WHERE compte_id = %(id)s
+                              UNION SELECT kdrive_id FROM revisions WHERE compte_id = %(id)s
+                              UNION SELECT (l->'ligne'->>'kdrive_id')::bigint
+                                      FROM supprimes s, jsonb_array_elements(s.lignes) l
+                                     WHERE s.compte_id = %(id)s AND l->>'table' = 'revisions'
                               UNION SELECT kdrive_id FROM depots WHERE compte_id = %(id)s) x
                WHERE f IS NOT NULL ON CONFLICT DO NOTHING""", {"id": compte_id})
         c.execute("DELETE FROM comptes WHERE id = %s", (compte_id,))
@@ -3511,9 +4045,10 @@ def supprimer_compte(compte_id: int):
 
 
 def nb_admins_actifs(sauf: int | None = None) -> int:
+    """Admins sur qui compter : actifs et sans fin d'accès (un admin temporaire ne sera plus là le jour venu)."""
     with sans_compte(), connect() as c:
-        return c.execute("SELECT count(*) AS n FROM comptes WHERE role = 'admin' AND actif AND id IS DISTINCT FROM %s",
-                         (sauf,)).fetchone()["n"]
+        return c.execute("SELECT count(*) AS n FROM comptes WHERE role = 'admin' AND actif AND expire_le IS NULL "
+                         "AND id IS DISTINCT FROM %s", (sauf,)).fetchone()["n"]
 
 
 def creer_invitation(empreinte: str, genre: str, expire_le, role: str = "invite", droits: list[str] | None = None,
@@ -3557,13 +4092,41 @@ def annuler_invitation(invitation_id: int):
         c.execute("UPDATE invitations SET expire_le = now() WHERE id = %s AND utilise_le IS NULL", (invitation_id,))
 
 
-def noter_depot(kdrive_id: int, compte_id: int | None):
-    """Fichier envoyé dans l'inbox par ce compte : le worker lui donnera le document."""
+def noter_depot(kdrive_id: int, compte_id: int | None, nom: str | None = None):
+    """Fichier envoyé dans l'inbox par ce compte : le worker lui donnera le document. `nom` : déposé par la personne
+    elle-même, suivi dans « Mes derniers dépôts »."""
     if compte_id is None:
         return
     with sans_compte(), connect() as c:
-        c.execute("INSERT INTO depots (kdrive_id, compte_id) VALUES (%s, %s) ON CONFLICT (kdrive_id) DO UPDATE "
-                  "SET compte_id = EXCLUDED.compte_id", (kdrive_id, compte_id))
+        c.execute("INSERT INTO depots (kdrive_id, compte_id, nom) VALUES (%s, %s, %s) ON CONFLICT (kdrive_id) DO UPDATE "
+                  "SET compte_id = EXCLUDED.compte_id", (kdrive_id, compte_id, nom))
+
+
+def depots_recents(limite: int) -> list[dict]:
+    """Dépôts suivis du compte, du dernier mois, avec leur tri et leur document (depots.py). Une page fusionnée ou un
+    autre format (PDF + Word) suit le document gardé ; un fichier supprimé depuis n'y est plus."""
+    with connect() as c:
+        return c.execute(
+            _q("""SELECT p.kdrive_id, p.nom, p.le, d.id AS doc, d.statut, d.titre, d.niveau, d.matiere, d.type, d.relire,
+                      coalesce(g.decision, f.decision) AS decision, coalesce(g.sur, f.sur) AS sur, f.groupe, f.decision = 'fusionne' AS reunie,
+                      EXISTS (SELECT 1 FROM sensibles s WHERE s.kdrive_id = p.kdrive_id AND s.decision = 'corbeille') AS personnel
+               FROM (SELECT * FROM depots WHERE {A_MOI} AND nom IS NOT NULL AND le > now() - interval '30 days') p
+               LEFT JOIN import_fichiers f ON f.kdrive_id = p.kdrive_id
+               -- g : le fichier gardé à sa place (PDF réuni, autre format) ; c'est son état qui compte
+               LEFT JOIN LATERAL (SELECT x.* FROM import_fichiers x WHERE x.compte_id = f.compte_id AND CASE
+                    WHEN f.decision = 'fusionne' THEN x.groupe = f.groupe AND x.decision <> 'fusionne'
+                    ELSE x.kdrive_id = f.principal END ORDER BY x.cree_le DESC LIMIT 1) g ON true
+               LEFT JOIN documents d ON d.kdrive_id = coalesce(g.kdrive_id, f.principal, p.kdrive_id)
+               WHERE (d.id IS NULL AND ((coalesce(g.decision, f.decision) = 'fait' AND f.categorie = 'document')
+                                        OR (f.decision = 'fusionne' AND g.kdrive_id IS NULL))) IS NOT TRUE
+                 AND NOT EXISTS (SELECT 1 FROM kdrive_corbeille k WHERE k.kdrive_id = p.kdrive_id)
+               ORDER BY p.le DESC, p.kdrive_id DESC LIMIT %s""", A_MOI=sql.SQL(A_MOI)), (limite,)).fetchall()
+
+
+def depot_supprime(kdrive_id: int):
+    """Fichier supprimé (inutile, document effacé) : il sort de « Mes derniers dépôts »."""
+    with sans_compte(), connect() as c:
+        c.execute("UPDATE depots SET nom = NULL WHERE kdrive_id = %s", (kdrive_id,))
 
 
 def proprietaires(kdrive_ids: list[int]) -> dict[int, int]:
@@ -3574,12 +4137,6 @@ def proprietaires(kdrive_ids: list[int]) -> dict[int, int]:
         lus = {r["kdrive_id"]: r["compte_id"] for r in c.execute(
             "SELECT kdrive_id, compte_id FROM depots WHERE kdrive_id = ANY(%s)", (list(kdrive_ids),)).fetchall()}
     return {i: lus.get(i, 1) for i in kdrive_ids}
-
-
-def proprietaire_document(doc_id: int) -> int:
-    with sans_compte(), connect() as c:
-        r = c.execute("SELECT compte_id FROM documents WHERE id = %s", (doc_id,)).fetchone()
-        return r["compte_id"] if r else 1
 
 
 def compte_du_fichier(kdrive_id: int) -> int:
@@ -3664,11 +4221,12 @@ def copie_kdrive_faite(chemin: str, taille: int, mtime: float, kdrive_id: int | 
 
 # --- « kDrive seul » (kdrive_seul.py) ------------------------------------------------------
 
-def pieces_a_ranger(limite: int = 20) -> list[dict]:
-    """Pièces jointes encore gardées dans la base (contenu compris), les plus anciennes d'abord."""
+def pieces_a_ranger(limite: int = 20, sauf: list[int] | None = None) -> list[dict]:
+    """Pièces jointes encore gardées dans la base (contenu compris), les plus anciennes d'abord ; `sauf` : celles que
+    kDrive a refusées."""
     with sans_compte(), connect() as c:
         return c.execute("SELECT id, nom, contenu, compte_id FROM pieces_jointes WHERE contenu IS NOT NULL "
-                         "ORDER BY id LIMIT %s", (limite,)).fetchall()
+                         "AND NOT (id = ANY(%s::bigint[])) ORDER BY id LIMIT %s", (list(sauf or []), limite)).fetchall()
 
 
 def piece_rangee(piece_id: int, kdrive_id: int) -> bool:
@@ -3694,12 +4252,12 @@ def compacter_pieces():
         c.execute("VACUUM FULL pieces_jointes")
 
 
-def notes_a_copier(limite: int = 30) -> list[dict]:
-    """Notes jamais copiées sur kDrive, ou modifiées depuis la dernière copie."""
+def notes_a_copier(limite: int = 30, sauf: list[int] | None = None) -> list[dict]:
+    """Notes jamais copiées sur kDrive, ou modifiées depuis la dernière copie ; `sauf` : celles que kDrive a refusées."""
     with sans_compte(), connect() as c:
         return c.execute("SELECT id, compte_id, titre, contenu, niveau, matiere, maj_le, kdrive_id FROM notes "
-                         "WHERE kdrive_copie_le IS NULL OR maj_le > kdrive_copie_le ORDER BY maj_le LIMIT %s",
-                         (limite,)).fetchall()
+                         "WHERE (kdrive_copie_le IS NULL OR maj_le > kdrive_copie_le) AND NOT (id = ANY(%s::bigint[])) "
+                         "ORDER BY maj_le LIMIT %s", (list(sauf or []), limite)).fetchall()
 
 
 def note_copiee(note_id: int, kdrive_id: int, version) -> bool:
@@ -3745,6 +4303,7 @@ def rendre_matiere(niveau: str, matiere: str, public: bool):
                       "AND matiere = %s", (niveau, matiere))
 
 
+@une_fois
 def plusieurs_comptes() -> bool:
     """Le partage n'a de sens qu'à plusieurs : seul sur l'environnement, les boutons restent cachés."""
     with connect() as c:
@@ -3752,12 +4311,13 @@ def plusieurs_comptes() -> bool:
 
 
 # Pages « Partagés » : ce que les AUTRES comptes ont rendu public, en lecture seule. Les conditions sont redites
-# ici (pas seulement dans la base) : avec « Tout voir », l'admin y voit la même chose que les autres.
+# ici (pas seulement dans la base) : avec « Tout voir », l'admin y voit la même chose que les autres (rien d'un compte
+# coupé ou expiré, claunote_compte_actif), et une recherche qui choisit sans la règle ne garde pas ses éléments cachés.
 _AUTEUR = "coalesce(nullif(a.nom, ''), a.identifiant) AS auteur"
 _DOC_PUBLIC = ("d.statut = 'classe' AND d.compte_id <> claunote_compte() "
-               "AND claunote_document_public(d.compte_id, d.public, d.niveau, d.matiere)")
+               "AND claunote_compte_actif(d.compte_id) AND claunote_document_public(d.compte_id, d.public, d.niveau, d.matiere)")
 _REV_PUBLIQUE = ("r.statut = 'pret' AND r.compte_id <> claunote_compte() "
-                 "AND (r.public OR claunote_campagne_publique(r.campagne_id))")
+                 "AND claunote_compte_actif(r.compte_id) AND (r.public OR claunote_campagne_publique(r.campagne_id))")
 
 
 def partages_documents():
@@ -3781,7 +4341,7 @@ def partages_campagnes():
         return c.execute(
             _q("""SELECT k.id, k.titre, k.debut, k.fin, k.compte_id, {_AUTEUR}
                 FROM campagnes k JOIN comptes a ON a.id = k.compte_id
-                WHERE k.public AND k.compte_id <> claunote_compte() ORDER BY k.debut DESC, k.id DESC""", _AUTEUR=sql.SQL(_AUTEUR))).fetchall()
+                WHERE k.public AND k.compte_id <> claunote_compte() AND claunote_compte_actif(k.compte_id) ORDER BY k.debut DESC, k.id DESC""", _AUTEUR=sql.SQL(_AUTEUR))).fetchall()
 
 
 def document_partage(doc_id: int):
@@ -3806,7 +4366,7 @@ def campagne_partagee(campagne_id: int):
     """La campagne publique et ses révisions prêtes."""
     with partages(), connect() as c:
         k = c.execute(_q("SELECT k.*, {_AUTEUR} FROM campagnes k JOIN comptes a ON a.id = k.compte_id "
-                         "WHERE k.id = %s AND k.public AND k.compte_id <> claunote_compte()", _AUTEUR=sql.SQL(_AUTEUR)), (campagne_id,)).fetchone()
+                         "WHERE k.id = %s AND k.public AND k.compte_id <> claunote_compte() AND claunote_compte_actif(k.compte_id)", _AUTEUR=sql.SQL(_AUTEUR)), (campagne_id,)).fetchone()
         if k is None:
             return None, []
         revs = c.execute("SELECT id, genre, sujet, matiere, niveau FROM revisions WHERE campagne_id = %s "
@@ -3821,6 +4381,62 @@ def documents_partages(ids: list[int]):
                          (ids,)).fetchall()
     par_id = {r["id"]: r for r in rows}
     return [par_id[i] for i in ids if i in par_id]
+
+
+# --- Pastilles du menu, lues ensemble -------------------------------------------------------------------------------
+
+def precharger_pastilles(compte_id: int, nouvelles_max: int | None = None, admin: bool = False,
+                         alertes_depuis: str | None = None):
+    """Les compteurs du menu en une requête (deux pour l'admin) au lieu d'une chacun : posés dans la mémoire de la
+    requête, où nb_a_verifier(), nb_documents()… les trouvent. Rien n'est gardé après la page : jamais un compteur
+    périmé. Une page qui s'en sert aussi (Réviser, Cours) appelle au début ; le menu ne relit alors que si elle a écrit.
+    Sans mémoire de requête (worker, tests d'une fonction), rien n'est lu."""
+    ctx, m = _compte.get(), _memoire_vive()
+    deja = _cle_memoire("precharger_pastilles", (compte_id, nouvelles_max, admin, alertes_depuis), {})
+    if m is None or not ctx or deja in m:
+        return
+    with connect() as c:
+        r = c.execute(_q("""
+            SELECT k.vues, k.nouvelles, d.classes, d.a_verifier,
+                   {jour} AS nouvelles_du_jour,
+                   (SELECT count(*) FROM import_fichiers WHERE decision = 'inutile' AND {A_MOI})
+                     + (SELECT count(DISTINCT groupe) FROM import_fichiers WHERE decision = 'page' AND NOT sur AND {A_MOI})
+                     + (SELECT count(*) FROM sensibles WHERE decision = 'doute' AND {A_MOI}) AS imports,
+                   (SELECT count(*) > 1 FROM comptes WHERE actif) AS plusieurs,
+                   EXISTS (SELECT 1 FROM articles a WHERE {compte} AND a.alerte AND NOT a.alerte_vue AND NOT a.lu
+                             AND a.publie_le > now() - make_interval(hours => %(heures)s)) AS alertes,
+                   (SELECT coalesce(jsonb_agg(to_jsonb(g)), '[]') FROM ({GENERATIONS}) g) AS generations
+              FROM (SELECT count(*) FILTER (WHERE k.vue_le IS NOT NULL) AS vues,
+                           count(*) FILTER (WHERE k.vue_le IS NULL) AS nouvelles
+                      FROM cartes k WHERE {A_REVOIR} AND {ACTIVE}) k,
+                   (SELECT count(*) FILTER (WHERE statut = 'classe') AS classes,
+                           count(*) FILTER (WHERE statut <> 'classe' AND {A_MOI}) AS a_verifier
+                      FROM documents WHERE statut IN ('classe', 'a_verifier', 'erreur')) d""",
+                         jour=_q("({NOUVELLES_DU_JOUR})", NOUVELLES_DU_JOUR=sql.SQL(NOUVELLES_DU_JOUR)) if nouvelles_max else sql.SQL("0"),
+                         A_MOI=sql.SQL(A_MOI), compte=_du_compte(), GENERATIONS=sql.SQL(_GENERATIONS),
+                         A_REVOIR=sql.SQL(A_REVOIR), ACTIVE=sql.SQL(ACTIVE)),
+                      {"heures": ALERTE_POPUP_HEURES, "compte": compte_id, "suivies": []}).fetchone()
+    nouvelles = min(r["nouvelles"], max(0, nouvelles_max - r["nouvelles_du_jour"])) if nouvelles_max else r["nouvelles"]
+    _poser("nb_cartes_a_revoir", r["vues"] + nouvelles, nouvelles_max=nouvelles_max)
+    _poser("nb_documents", r["classes"])
+    _poser("nb_a_verifier", r["a_verifier"])
+    _poser("nb_import_a_confirmer", r["imports"])
+    _poser("plusieurs_comptes", r["plusieurs"])
+    _poser("generations", _generations(r["generations"], []), compte_id)
+    if not r["alertes"]:   # presque toujours : pas d'alerte à faire surgir, donc rien à lire
+        _poser("alertes_a_montrer", [])
+    if admin:
+        with sans_compte(), connect() as c:
+            a = c.execute(_q("SELECT ({NB_DUELS}) AS duels, (SELECT count(*) FROM securite WHERE gravite = 'alerte' "
+                             "AND le > COALESCE(%(depuis)s::timestamptz, now() - interval '7 days')) AS securite, "
+                             "(SELECT count(*) FROM revisions r WHERE r.validation = 'attente' AND r.statut = 'en_attente' "
+                             "AND {_SEULE}) + (SELECT count(*) FROM campagnes WHERE validation = 'attente' "
+                             "AND statut = 'en_attente') AS demandes", _SEULE=sql.SQL(_SEULE), NB_DUELS=sql.SQL(NB_DUELS)),
+                          {"depuis": alertes_depuis, **_p_duels(compte_id)}).fetchone()
+        _poser("nb_duels_a_jouer", a["duels"], compte_id)
+        _poser("securite_nb_alertes_depuis", a["securite"], alertes_depuis)
+        _poser("nb_demandes_ia", a["demandes"])
+    m[deja] = True
 
 
 # --- Demandes IA des comptes sans forfait Claude (demandes_ia.py) ------------------------
@@ -3838,14 +4454,19 @@ def mettre_en_demande(table: str, item_id: int) -> bool:
         return ok
 
 
+# Support qui a sa propre demande : hors campagne, ou d'une campagne qui n'attend plus rien (relancé seul)
+_SEULE = """NOT EXISTS (SELECT 1 FROM campagnes g WHERE g.id = r.campagne_id AND g.validation = 'attente'
+                        AND g.statut = 'en_attente')"""
+
+
 def demandes_ia():
-    """Demandes en attente de l'admin, les plus anciennes d'abord (supports d'une campagne : avec elle)."""
+    """Demandes en attente de l'admin, les plus anciennes d'abord (supports d'une campagne qui attend : avec elle)."""
     with sans_compte(), connect() as c:
         revs = c.execute(
             _q("""SELECT 'revision' AS quoi, r.id, r.genre, r.sujet, r.consigne, r.retouche, r.doc_ids, r.niveau,
                        r.matiere, r.demande_le, r.compte_id, {_AUTEUR}
                 FROM revisions r JOIN comptes a ON a.id = r.compte_id
-                WHERE r.validation = 'attente' AND r.statut = 'en_attente' AND r.campagne_id IS NULL""", _AUTEUR=sql.SQL(_AUTEUR))).fetchall()
+                WHERE r.validation = 'attente' AND r.statut = 'en_attente' AND {_SEULE}""", _AUTEUR=sql.SQL(_AUTEUR), _SEULE=sql.SQL(_SEULE))).fetchall()
         camps = c.execute(
             _q("""SELECT 'campagne' AS quoi, k.id, 'campagne' AS genre, k.titre AS sujet, k.consigne, NULL AS retouche,
                        k.debut, k.fin, k.demande_le, k.compte_id, {_AUTEUR},
@@ -3855,12 +4476,13 @@ def demandes_ia():
     return sorted([*revs, *camps], key=lambda d: (d["demande_le"] is None, d["demande_le"]))
 
 
+@une_fois
 def nb_demandes_ia() -> int:
     with sans_compte(), connect() as c:
         return c.execute(
-            "SELECT (SELECT count(*) FROM revisions WHERE validation = 'attente' AND statut = 'en_attente' "
-            "AND campagne_id IS NULL) + (SELECT count(*) FROM campagnes WHERE validation = 'attente' "
-            "AND statut = 'en_attente') AS n").fetchone()["n"]
+            _q("SELECT (SELECT count(*) FROM revisions r WHERE r.validation = 'attente' AND r.statut = 'en_attente' "
+               "AND {_SEULE}) + (SELECT count(*) FROM campagnes WHERE validation = 'attente' "
+               "AND statut = 'en_attente') AS n", _SEULE=sql.SQL(_SEULE))).fetchone()["n"]
 
 
 def decider_demande(quoi: str, item_id: int, oui: bool, erreur: str = ""):
@@ -3873,18 +4495,19 @@ def decider_demande(quoi: str, item_id: int, oui: bool, erreur: str = ""):
                           "WHERE id = %s AND validation = 'attente' RETURNING id, titre AS sujet, compte_id",
                           ("acceptee" if oui else "refusee", oui, oui, erreur, item_id)).fetchone()
             if k:
-                c.execute("UPDATE revisions SET validation = %s, statut = CASE WHEN %s THEN statut ELSE 'erreur' END, "
-                          "erreur = CASE WHEN %s THEN erreur ELSE %s END "
+                c.execute("UPDATE revisions SET validation = %s, statut = CASE WHEN %s THEN statut "
+                          "WHEN contenu IS NOT NULL THEN 'pret' ELSE 'erreur' END, "
+                          "retouche = CASE WHEN %s THEN retouche END, erreur = CASE WHEN %s THEN erreur ELSE %s END "
                           "WHERE campagne_id = %s AND statut = 'en_attente'",
-                          ("acceptee" if oui else "refusee", oui, oui, erreur, item_id))
+                          ("acceptee" if oui else "refusee", oui, oui, oui, erreur, item_id))
             return k
         if oui:
             return c.execute("UPDATE revisions SET validation = 'acceptee' WHERE id = %s AND validation = 'attente' "
                              "RETURNING id, genre, sujet, compte_id, retouche", (item_id,)).fetchone()
-        # Refus d'une modification : la fiche reste prête, avec la raison ; sinon la révision passe en erreur
+        # Refus d'une modification (ou de « Refaire ») : la fiche reste prête, avec la raison ; sinon en erreur
         return c.execute(
             """UPDATE revisions SET validation = 'refusee', erreur = %(e)s,
-                      statut = CASE WHEN retouche IS NOT NULL AND contenu IS NOT NULL THEN 'pret' ELSE 'erreur' END,
+                      statut = CASE WHEN contenu IS NOT NULL THEN 'pret' ELSE 'erreur' END,
                       retouche = NULL
                WHERE id = %(id)s AND validation = 'attente' RETURNING id, genre, sujet, compte_id""",
             {"e": erreur, "id": item_id}).fetchone()
@@ -3903,18 +4526,19 @@ def bibliotheque_partagee():
     """Cours que les autres comptes ont rendus publics, comptés par niveau, matière, type (lecture seule)."""
     with partages(), connect() as c:
         return c.execute(
-            _q("""SELECT d.niveau, d.matiere, d.type, count(*) AS n, string_agg(DISTINCT coalesce(nullif(a.nom, ''), a.identifiant), ', ') AS auteurs
+            _q("""SELECT d.niveau, d.matiere, d.type, count(*) AS n, array_agg(DISTINCT coalesce(nullif(a.nom, ''), a.identifiant)) AS auteurs
                 FROM documents d JOIN comptes a ON a.id = d.compte_id WHERE {_DOC_PUBLIC}
                 GROUP BY d.niveau, d.matiere, d.type ORDER BY d.niveau, d.matiere, d.type""", _DOC_PUBLIC=sql.SQL(_DOC_PUBLIC))).fetchall()
 
 
-def liste_partagee(niveau: str, matiere: str, type_: str):
+def liste_partagee(niveau: str, matiere: str, type_: str = ""):
     with partages(), connect() as c:
         return c.execute(
-            _q("""SELECT d.id, d.titre, d.nom, d.chapitre, d.date_doc, d.resume, d.tags, {_AUTEUR}
+            _q("""SELECT d.id, d.titre, d.nom, d.type, d.chapitre, d.date_doc, d.resume, d.tags, {_AUTEUR}
                 FROM documents d JOIN comptes a ON a.id = d.compte_id
-                WHERE {_DOC_PUBLIC} AND d.niveau = %s AND d.matiere = %s AND d.type = %s
-                ORDER BY d.date_doc DESC NULLS LAST, d.id DESC""", _AUTEUR=sql.SQL(_AUTEUR), _DOC_PUBLIC=sql.SQL(_DOC_PUBLIC)), (niveau, matiere, type_)).fetchall()
+                WHERE {_DOC_PUBLIC} AND d.niveau = %(niveau)s AND d.matiere = %(matiere)s AND (%(type)s = '' OR d.type = %(type)s)
+                ORDER BY d.date_doc DESC NULLS LAST, d.id DESC""", _AUTEUR=sql.SQL(_AUTEUR), _DOC_PUBLIC=sql.SQL(_DOC_PUBLIC)),
+            {"niveau": niveau, "matiere": matiere, "type": type_ or ""}).fetchall()
 
 
 def titres_documents_tous(ids: list[int]) -> dict[int, str]:
@@ -3997,11 +4621,6 @@ def ajouter_a_note_titree(titre: str, morceau: str) -> int:
         return c.execute("INSERT INTO notes (titre, contenu) VALUES (%s, %s) RETURNING id", (titre, morceau)).fetchone()["id"]
 
 
-def supprimer_note(note_id: int) -> bool:
-    with connect() as c:
-        return c.execute(_q("DELETE FROM notes WHERE id = %s AND {_A_L_AUTEUR}", _A_L_AUTEUR=sql.SQL(_A_L_AUTEUR)), (note_id,)).rowcount == 1
-
-
 def versions_note(note_id: int) -> list[dict]:
     """Les versions gardées d'une note, de la plus récente à la plus ancienne (lisibles par son auteur, et par
     l'admin en « Tout voir », comme la note)."""
@@ -4053,7 +4672,8 @@ def notes(q: str = "", niveau: str | None = None, matiere: str | None = None, li
     from claunote import notes as n_
     conditions = [sql.SQL("n.archive_le IS NOT NULL" if archivees and not publiques_des_autres else "n.archive_le IS NULL")]
     if publiques_des_autres:
-        conditions += [sql.SQL("n.public"), sql.SQL("n.compte_id <> claunote_compte()")]
+        conditions += [sql.SQL("n.public"), sql.SQL("n.compte_id <> claunote_compte()"),
+                       sql.SQL("claunote_compte_actif(n.compte_id)")]
     params: list = []
     if genre:   # « Configs » : seulement le carnet de configs
         conditions.append(sql.SQL("n.genre = %s"))
@@ -4099,7 +4719,7 @@ def notes_par_matiere() -> dict:
             par.setdefault((r["niveau"], r["matiere"]), {"miennes": 0, "publiques": 0})["miennes"] = r["n"]
     with partages(), connect() as c:
         for r in c.execute("SELECT niveau, matiere, count(*) AS n FROM notes WHERE archive_le IS NULL AND public "
-                           "AND matiere IS NOT NULL AND compte_id <> claunote_compte() GROUP BY niveau, matiere").fetchall():
+                           "AND matiere IS NOT NULL AND compte_id <> claunote_compte() AND claunote_compte_actif(compte_id) GROUP BY niveau, matiere").fetchall():
             par.setdefault((r["niveau"], r["matiere"]), {"miennes": 0, "publiques": 0})["publiques"] = r["n"]
     return par
 
@@ -4130,7 +4750,7 @@ def notes_publiques_du_document(doc_id: int):
     """Les notes que les autres comptes ont rendues publiques sur ce cours (lecture seule)."""
     with partages(), connect() as c:
         return c.execute(_q("SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.document_id = %s AND n.public "
-                            "AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() ORDER BY n.maj_le DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE)),
+                            "AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() AND claunote_compte_actif(n.compte_id) ORDER BY n.maj_le DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE)),
                          (doc_id,)).fetchall()
 
 
@@ -4175,7 +4795,7 @@ def notes_pour_revision(doc_ids: list[int], matieres: list[tuple[str | None, str
         return c.execute(
             _q("""SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE}
                WHERE n.archive_le IS NULL AND length(btrim(n.contenu)) > 0
-                 AND (n.compte_id = claunote_compte() OR n.public) AND NOT (n.id = ANY(%(exclues)s))
+                 AND (n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id))) AND NOT (n.id = ANY(%(exclues)s))
                  AND (n.id = ANY(%(choisies)s) OR n.document_id = ANY(%(docs)s)
                       OR (EXISTS (SELECT 1 FROM unnest(%(niveaux)s::text[], %(noms)s::text[]) AS m(niv, mat)
                                   WHERE n.matiere = m.mat AND coalesce(n.niveau, '') = m.niv)
@@ -4194,7 +4814,7 @@ def notes_lisibles(ids: list[int]):
         return []
     with partages(), connect() as c:
         lignes = c.execute(_q("SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} "
-                              "WHERE n.id = ANY(%s) AND (n.compte_id = claunote_compte() OR n.public)", _NOTE_DE=sql.SQL(_NOTE_DE)),
+                              "WHERE n.id = ANY(%s) AND (n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id)))", _NOTE_DE=sql.SQL(_NOTE_DE)),
                            (list(ids),)).fetchall()
     par_id = {n["id"]: n for n in lignes}
     return [par_id[i] for i in ids if i in par_id]
@@ -4216,7 +4836,7 @@ def notes_pour_question(q: str, niveau: str | None, matiere: str | None, limite:
     requete = n_.requete_prefixe(q)
     if not requete:
         return []
-    conditions = [sql.SQL("(n.compte_id = claunote_compte() OR n.public)"), sql.SQL("n.archive_le IS NULL"),
+    conditions = [sql.SQL("(n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id)))"), sql.SQL("n.archive_le IS NULL"),
                   sql.SQL("n.recherche @@ to_tsquery('french', %s)")]
     params = [requete]
     if matiere:
@@ -4234,17 +4854,6 @@ def notes_pour_question(q: str, niveau: str | None, matiere: str | None, limite:
                             "ORDER BY ts_rank(n.recherche, to_tsquery('french', %s)) DESC, n.compte_id <> claunote_compte() "
                             "LIMIT %s", _NOTE_DE=sql.SQL(_NOTE_DE), conditions=_et(conditions)),
                          (*params, requete, limite)).fetchall()
-
-
-def chercher_notes(q: str, limite: int | None = 10):
-    """Recherche du site : ses notes en cours qui contiennent tous les mots, extrait surligné (limite=None : toutes)."""
-    with connect() as c:
-        return c.execute(
-            _q("""SELECT n.id, n.titre, n.niveau, n.matiere, n.maj_le, left(n.contenu, 600) AS debut,
-                      ts_headline('french', n.contenu, requete, 'MaxFragments=2, MaxWords=25, MinWords=8') AS extrait
-               FROM notes n, websearch_to_tsquery('french', %s) AS requete
-               WHERE n.recherche @@ requete AND n.archive_le IS NULL AND n.{_A_L_AUTEUR}
-               ORDER BY ts_rank(n.recherche, requete) DESC LIMIT %s""", _A_L_AUTEUR=sql.SQL(_A_L_AUTEUR)), (q, limite)).fetchall()
 
 
 def cours_pour_note(niveau: str, matiere: str):
@@ -4274,13 +4883,13 @@ def cours_lisible(doc_id: int):
 def partages_notes():
     with partages(), connect() as c:
         return c.execute(_q("SELECT {_NOTE_COLS} FROM {_NOTE_DE} WHERE n.public AND n.archive_le IS NULL "
-                            "AND n.compte_id <> claunote_compte() ORDER BY n.maj_le DESC, n.id DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE))).fetchall()
+                            "AND n.compte_id <> claunote_compte() AND claunote_compte_actif(n.compte_id) ORDER BY n.maj_le DESC, n.id DESC", _NOTE_COLS=sql.SQL(_NOTE_COLS), _NOTE_DE=sql.SQL(_NOTE_DE))).fetchall()
 
 
 def note_partagee(note_id: int):
     with partages(), connect() as c:
         return c.execute(_q("SELECT n.*, coalesce(nullif(a.nom, ''), a.identifiant) AS auteur FROM {_NOTE_DE} "
-                            "WHERE n.id = %s AND n.public AND n.archive_le IS NULL AND n.compte_id <> claunote_compte()", _NOTE_DE=sql.SQL(_NOTE_DE)),
+                            "WHERE n.id = %s AND n.public AND n.archive_le IS NULL AND n.compte_id <> claunote_compte() AND claunote_compte_actif(n.compte_id)", _NOTE_DE=sql.SQL(_NOTE_DE)),
                          (note_id,)).fetchone()
 
 
@@ -4358,7 +4967,8 @@ def sante_purger(jours: int = 14) -> int:
                              (jours,)).rowcount
 
 
-# --- Mode duel (duel.py) : toujours sans compte, chaque fonction vérifie que le compte est l'un des deux joueurs ---
+# --- Mode duel (duel.py) : toujours sans compte ; ce sont les routes qui vérifient que le compte est l'un des deux
+# joueurs (pages/reviser.py, _duel_ou_404) ---
 
 _DUEL = """SELECT d.*, coalesce(nullif(a.nom, ''), a.identifiant) AS createur_nom,
                   coalesce(nullif(b.nom, ''), b.identifiant) AS adversaire_nom
@@ -4380,18 +4990,30 @@ def duel(duel_id: int, compte_id: int):
                          (duel_id, compte_id)).fetchone()
 
 
-def duels_du_compte(compte_id: int, limite: int = 30):
+def duels_du_compte(compte_id: int, limite: int | None = 30):
     with sans_compte(), connect() as c:
         return c.execute(_q("{_DUEL} WHERE %s IN (d.createur_id, d.adversaire_id) ORDER BY d.cree_le DESC, d.id DESC "
                             "LIMIT %s", _DUEL=sql.SQL(_DUEL)), (compte_id, limite)).fetchall()
 
 
+NB_DUELS = """SELECT count(*) AS n FROM duels
+               WHERE (((adversaire_id = %(k)s AND statut = 'invite') OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'pret'))
+                      AND cree_le > now() - make_interval(secs => %(expire)s))
+                  OR (%(k)s IN (createur_id, adversaire_id) AND statut = 'en_cours'
+                      AND debut_ms + 1000 * (%(decompte)s + jsonb_array_length(questions) * (duree + %(revelation)s))::bigint
+                          > extract(epoch FROM now()) * 1000)"""
+
+
+def _p_duels(compte_id: int) -> dict:
+    return {"k": compte_id, "expire": EXPIRE_INVITATION, "decompte": DECOMPTE, "revelation": REVELATION}
+
+
+@une_fois
 def nb_duels_a_jouer(compte_id: int) -> int:
-    """Défis reçus pas encore acceptés, et duels prêts ou en cours (pastille, carte sur Réviser)."""
+    """Défis reçus pas encore acceptés, et duels prêts ou en cours (pastille, carte sur Réviser). Le statut ne change
+    que quand quelqu'un ouvre le duel : un défi périmé ou un duel dont le temps est écoulé ne compte pas."""
     with sans_compte(), connect() as c:
-        return c.execute("SELECT count(*) AS n FROM duels WHERE (adversaire_id = %s AND statut = 'invite') "
-                         "OR (%s IN (createur_id, adversaire_id) AND statut IN ('pret', 'en_cours'))",
-                         (compte_id, compte_id)).fetchone()["n"]
+        return c.execute(NB_DUELS, _p_duels(compte_id)).fetchone()["n"]
 
 
 def changer_statut_duel(duel_id: int, avant: tuple[str, ...], apres: str, debut_ms: int | None = None) -> bool:
@@ -4444,9 +5066,9 @@ _ART_SENS = "left(coalesce(nullif(a.titre_ia, ''), a.titre) || E'\\n' || a.extra
 # Même expression que l'index revisions_recherche (sinon la base relit chaque révision)
 _REV_MOTS = ("(setweight(to_tsvector('french', coalesce(r.sujet, '')), 'A') || "
              "setweight(to_tsvector('french', left(coalesce(r.contenu, ''), 200000)), 'C'))")
-_NOTE_VISIBLE = "n.archive_le IS NULL AND (n.compte_id = claunote_compte() OR n.public)"
+_NOTE_VISIBLE = "n.archive_le IS NULL AND (n.compte_id = claunote_compte() OR (n.public AND claunote_compte_actif(n.compte_id)))"
 _REV_VISIBLE = ("r.statut = 'pret' AND r.archive_le IS NULL AND (r.compte_id = claunote_compte() "
-                "OR r.public OR claunote_campagne_publique(r.campagne_id))")
+                "OR (claunote_compte_actif(r.compte_id) AND (r.public OR claunote_campagne_publique(r.campagne_id))))")
 
 
 def sens_a_calculer(genre: str, limite: int, apres: int = 0) -> list[dict]:
@@ -4804,8 +5426,8 @@ def points_faibles(compte_id: int, jours: int = 60, minimum: int = 3, limite: in
     with connect() as c:
         return c.execute(
             """WITH reponses AS (
-                   SELECT q.matiere, q.doc_id, q.notion AS repli, q.juste
-                     FROM reponses_quiz q
+                   SELECT coalesce(r.matiere, q.matiere) AS matiere, q.doc_id, q.notion AS repli, q.juste
+                     FROM reponses_quiz q LEFT JOIN revisions r ON r.id = q.revision_id   -- matière renommée depuis
                     WHERE q.compte_id = %(c)s AND q.le > now() - make_interval(days => %(j)s)
                    UNION ALL
                    SELECT r.matiere,
@@ -4822,6 +5444,21 @@ def points_faibles(compte_id: int, jours: int = 60, minimum: int = 3, limite: in
                 ORDER BY count(*) FILTER (WHERE NOT x.juste)::float / count(*) DESC,
                          count(*) FILTER (WHERE NOT x.juste) DESC, 2
                 LIMIT %(l)s""", {"c": compte_id, "j": jours, "m": minimum, "l": limite}).fetchall()
+
+
+def questions_ratees(compte_id: int, jours: int = 60, limite: int = 60) -> list[dict]:
+    """Questions de quiz dont la DERNIÈRE réponse est fausse : {revision_id, question, doc_id}, la plus récente d'abord.
+    Sans score, le quiz a été refait par l'IA depuis (maj_revision) : ses anciens numéros visent d'autres questions."""
+    with connect() as c:
+        return c.execute(
+            """SELECT x.revision_id, x.question, x.doc_id FROM (
+                   SELECT DISTINCT ON (q.revision_id, q.question) q.revision_id, q.question, q.doc_id, q.juste, q.le, q.id
+                     FROM reponses_quiz q JOIN revisions r ON r.id = q.revision_id
+                    WHERE q.compte_id = %s AND r.compte_id = q.compte_id AND q.le > now() - make_interval(days => %s)
+                      AND r.genre = 'quiz' AND r.statut = 'pret' AND r.archive_le IS NULL AND r.score IS NOT NULL
+                    ORDER BY q.revision_id, q.question, q.le DESC, q.id DESC) x
+                WHERE NOT x.juste ORDER BY x.le DESC, x.revision_id, x.question LIMIT %s""",
+            (compte_id, jours, limite)).fetchall()
 
 
 # --- Incidents suivis en direct (incidents.py) : tables communes, toujours en propriétaire --------------------------
@@ -4844,7 +5481,7 @@ def incident_rattacher(service: str, nom: str, cle: str, evenement: str | None, 
     """Rattache un article à l'incident ouvert de ce service, ou en ouvre un. Un article publié avant la clôture
     d'un incident clos depuis moins de `rouvrir_apres` secondes (article en retard) va à cet incident.
     Renvoie (id, nouveau)."""
-    with sans_compte(), connect() as c:
+    with sans_compte(), connect() as c, c.transaction():   # le verrou tient jusqu'à la fin de la transaction
         c.execute("SELECT pg_advisory_xact_lock(hashtext('incident:' || %s))", (service,))
         r = c.execute(
             """SELECT id FROM incidents WHERE service = %(s)s
@@ -4956,13 +5593,6 @@ def incident_suiveur_maj(incident_id: int, compte_id: int, vu: int, notifie: boo
                   "WHERE incident_id = %s AND compte_id = %s", (vu, notifie, incident_id, compte_id))
 
 
-def incidents_suivis_de(compte_id: int):
-    with sans_compte(), connect() as c:
-        return c.execute("""SELECT i.id, i.nom, i.statut FROM incidents i JOIN incidents_suivis s ON s.incident_id = i.id
-                            WHERE s.compte_id = %s AND (i.statut <> 'clos' OR i.clos_le > now() - interval '1 day')
-                            ORDER BY i.debut DESC""", (compte_id,)).fetchall()
-
-
 def page_statut_connue(service: str):
     with sans_compte(), connect() as c:
         return c.execute("SELECT * FROM pages_statut WHERE service = %s", (service,)).fetchone()
@@ -4976,6 +5606,7 @@ def page_statut_noter(service: str, pages: list):
 
 
 def incidents_nettoyer(jours: int = 90) -> int:
+    """Worker, toutes les heures : les incidents clos depuis plus de `jours` jours partent."""
     with sans_compte(), connect() as c:
         return c.execute("DELETE FROM incidents WHERE statut = 'clos' AND clos_le < now() - make_interval(days => %s)",
                          (jours,)).rowcount

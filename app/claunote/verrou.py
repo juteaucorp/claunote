@@ -54,8 +54,9 @@ ATTENTE = 5 * 60                  # le temps de sortir le téléphone
 # Pages d'administration (et tout ce qui est dessous : onglets, boutons, formulaires)
 PAGES = ("/comptes", "/demandes", "/securite", "/etat", "/analyses", "/mise-a-jour", "/installation",
          "/reglages/installation")
-# Hors des pages d'admin mais qui donneraient la clé : ajouter une clé Face ID à un compte admin
-ACTIONS = ("/cles/inscription",)
+# Hors des pages d'admin mais qui donneraient un accès durable à un compte admin : clé Face ID, appareil par Internet,
+# jeton du raccourci iOS
+ACTIONS = ("/cles/inscription", "/appareils/code", "/raccourci/jeton")
 # Mon compte (mot de passe, appareils, code 2FA…) : admin seulement, une fois le code ou Face ID en place
 COMPTE = ("/compte",)
 COMMANDE = "docker compose exec web python -m claunote.totp"
@@ -105,7 +106,7 @@ def _code(secret: str, pas: int) -> str:
 
 def pas_du_code(secret: str, code: str, maintenant: float | None = None) -> int | None:
     """Le pas de 30 s auquel ce code correspond (horloge ± 30 s), ou None."""
-    if not CODE.match(code or ""):
+    if not secret or not CODE.match(code or ""):   # secret vide : le code serait calculable par n'importe qui
         return None
     pas = int((maintenant or time.time()) // PAS)
     for p in range(pas - DERIVE, pas + DERIVE + 1):
@@ -144,8 +145,9 @@ def a_la_connexion(compte: dict | None) -> bool:
     return CONNEXION and bool(compte) and (exigee(compte) or actif(compte["id"]))
 
 
-def _secret(ligne: dict) -> str:
-    return reglages.dechiffrer(ligne["secret"]) or ""
+def _secret(ligne: dict) -> str | None:
+    """None : illisible (clé de chiffrement perdue ou changée, ex. restauration sans le bon claunote.key)."""
+    return reglages.dechiffrer(ligne["secret"]) or None
 
 
 def preparer(compte_id: int) -> str | None:
@@ -179,7 +181,8 @@ def bloque(compte_id: int) -> int:
 
 
 def verifier(compte_id: int, code: str) -> dict:
-    """{"ok", "restant" (essais avant blocage), "bloque" (secondes), "deconnecte", "echecs", "tente" (code essayé)}."""
+    """{"ok", "restant" (essais avant blocage), "bloque" (secondes), "deconnecte", "echecs", "tente" (code essayé)} ;
+    "illisible" si le secret ne se déchiffre plus : aucun code n'est accepté, il faut réinitialiser."""
     ligne = db.totp_admin(compte_id)
     if not ligne or not ligne["actif"]:
         return {"ok": False, "restant": 0, "bloque": 0, "deconnecte": False, "echecs": 0, "tente": False,
@@ -188,7 +191,11 @@ def verifier(compte_id: int, code: str) -> dict:
     if attente:
         return {"ok": False, "restant": 0, "bloque": attente, "deconnecte": False, "echecs": ligne["echecs"],
                 "tente": False}
-    pas = pas_du_code(_secret(ligne), (code or "").strip())
+    secret = _secret(ligne)
+    if not secret:
+        return {"ok": False, "restant": 0, "bloque": 0, "deconnecte": False, "echecs": ligne["echecs"], "tente": False,
+                "illisible": True}
+    pas = pas_du_code(secret, (code or "").strip())
     if pas is not None and db.totp_reussite(compte_id, pas):   # un code déjà utilisé ne repasse pas
         return {"ok": True, "restant": ESSAIS, "bloque": 0, "deconnecte": False, "echecs": 0, "tente": True}
     echecs = db.totp_echec(compte_id)

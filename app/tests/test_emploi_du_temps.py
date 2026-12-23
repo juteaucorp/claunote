@@ -204,3 +204,10 @@ def test_essentiel_jamais_fondu_dans_le_resume(monkeypatch):
              {"id": 10, "cle": "rappel:2026-12-02", "titre": "Rappel", "corps": "", "url": "/"}]
     nt._vider(file, None)
     assert partis[:2] == ["📰 L'essentiel", "Rappel"] and partis[2] == "4 nouveautés sur Claunote"
+
+
+def test_resume_quand_le_calage_est_coupe(monkeypatch):
+    etat = {"pronote_edt": json.dumps(DONNEES)}
+    monkeypatch.setattr(db, "etat_valeur", lambda k: etat.get(k))
+    assert "(à la sortie des cours)" in edt.resume(h(LUNDI, 7), dt.time(23))
+    assert edt.resume(h(LUNDI, 7), dt.time(23), cale=False).endswith("Rappel du jour à 23:00 (heure choisie).")

@@ -1,0 +1,82 @@
+{# Haut commun d'Actualités (Pour toi, Tout, Favoris, Failles) : le titre, « ••• » et une seule rangée d'onglets.
+   ici : l'onglet ouvert (« pour_toi », « tout », « favoris », « failles », ou « » quand un filtre est actif)
+   articles : réglages de la liste dans le menu (ordre, affichage, tout lu, recherche, clavier) ; Failles n'en a pas #}
+{% from "_icones.html" import icone %}
+<div class="entete-actu">
+  <h1>Actualités</h1>
+  <details class="menu-actions menu-actu" data-menu>
+    <summary class="bouton-icone" title="Options" aria-label="Options d'Actualités">{{ icone('plus', 20) }}</summary>
+    <div class="feuille-menu">
+      <button type="button" hx-post="/actualites/relever" hx-target="#retour-releve" data-ferme-menu title="Relever tous les flux maintenant">{{ icone('relancer', 18) }}Actualiser</button>
+      {% if articles %}
+      {# La loupe de l'en-tête suffit sur téléphone ; sur ordinateur (champ de l'en-tête) ou sans loupe, les filtres s'ouvrent ici #}
+      <button type="button" class="{{ 'sans-loupe' if peut_chercher() }}" data-ouvrir-recherche data-ferme-menu>{{ icone('recherche', 18) }}Chercher et filtrer</button>
+      {% if avec_ordre %}
+      <div class="ligne-choix"><span>Ordre</span><div class="segments" role="group" aria-label="Ordre">
+        <a href="/actualites" class="{{ 'actif' if tri == 'importance' }}" title="Le plus important d'abord"{{ ' aria-current=true' if tri == 'importance' }}>Important</a>
+        <a href="/actualites?vue=pour_toi&amp;tri=recents" class="{{ 'actif' if tri == 'recents' }}" title="Le plus récent d'abord"{{ ' aria-current=true' if tri == 'recents' }}>Récent</a>
+      </div></div>
+      {% endif %}
+      {% if avec_liste %}
+      <div class="ligne-choix"><span>Affichage</span><div class="segments" role="group" aria-label="Affichage">
+        <button type="button" data-affichage="cartes" aria-pressed="true">Résumés</button>
+        <button type="button" data-affichage="titres" aria-pressed="false">Titres</button>
+      </div></div>
+      {% if avec_tout_lu %}
+      <form method="post" action="/actualites/tout-lu"><input type="hidden" name="vue" value="{{ vue }}">
+        <button>{{ icone('check', 18) }}Tout marquer comme lu</button></form>
+      {% endif %}
+      {% endif %}
+      {% endif %}
+      <a href="/actualites/sources">{{ icone('organiser', 18) }}Sources et sujets</a>
+      {% if articles and avec_liste %}<button type="button" class="aide-clavier" data-ferme-menu title="Touche ?">{{ icone('ecran', 18) }}Raccourcis clavier</button>{% endif %}
+    </div>
+  </details>
+</div>
+<nav class="onglets-page onglets-actu" aria-label="Actualités">
+  {% for cle, url, libelle in (('pour_toi', '/actualites', 'Pour toi'), ('tout', '/actualites?vue=tout', 'Tout'),
+                               ('favoris', '/actualites?vue=favoris', 'Favoris'), ('failles', '/actualites/failles', 'Failles')) %}
+  <a href="{{ url }}" class="{{ 'actif' if cle == ici }}"{{ ' aria-current=page' if cle == ici }}>{{ libelle }}</a>
+  {% endfor %}
+</nav>
+<p id="retour-releve" class="doux" role="status"></p>
+<style>
+  .entete-actu { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .entete-actu h1 { margin: 0; }
+  #retour-releve { margin: 0 0 10px; }
+  #retour-releve:empty { display: none; }
+  .onglets-page { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 6px 0 10px; padding: 2px 0; }
+  .onglets-page::-webkit-scrollbar { display: none; }
+  .onglets-page a { flex: none; display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 7px 14px; border-radius: 999px;
+    border: 1px solid var(--bord); background: var(--carte); color: var(--texte); text-decoration: none; font-weight: 500; font-size: .92rem; }
+  .onglets-page a.actif { border-color: var(--accent); background: var(--accent-pale); color: var(--accent-fonce); }
+  @media (max-width: 760px) { .onglets-page { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; } }
+  /* Menus « ••• » et « Sujets » : placés par static/menus.js, la position d'ici sert sans lui */
+  .menu-actions { position: relative; flex: none; margin: 0; }
+  .menu-actions > summary { list-style: none; cursor: pointer; }
+  .menu-actions > summary::-webkit-details-marker { display: none; }
+  .menu-actu > summary { width: 44px; height: 44px; box-sizing: border-box; }
+  .menu-actions .feuille-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; box-sizing: border-box; padding: 6px; border-radius: 16px;
+    background: var(--carte); border: 1px solid var(--bord); box-shadow: var(--verre-ombre); }
+  .menu-actu .feuille-menu { width: 290px; }
+  .menu-actu .feuille-menu > a, .menu-actu .feuille-menu > button, .menu-actu .feuille-menu form button { display: flex; align-items: center; gap: 10px; width: 100%;
+    min-height: 44px; margin: 0; padding: 8px 12px; border: 0; border-radius: 10px; background: none; box-shadow: none; color: var(--texte); text-decoration: none; text-align: left; font-weight: 500; }
+  .menu-actu .feuille-menu > a:hover, .menu-actu .feuille-menu > button:hover, .menu-actu .feuille-menu form button:hover { background: var(--fond-doux); }
+  .menu-actu .feuille-menu form { margin: 0; }
+  .menu-actu .feuille-menu svg { flex: none; color: var(--doux); }
+  .ligne-choix { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 3px 6px 3px 12px; font-weight: 500; }
+  .segments { display: inline-flex; border: 1px solid var(--bord); border-radius: 999px; overflow: hidden; background: var(--carte); }
+  .segments a, .segments button { display: inline-flex; align-items: center; min-height: 42px; margin: 0; padding: 5px 12px; font-size: .86rem; font-weight: 500; color: var(--doux);
+    text-decoration: none; border: 0; background: none; box-shadow: none; border-radius: 0; cursor: pointer; }
+  .segments .actif, .segments [aria-pressed="true"] { background: var(--accent-pale); color: var(--accent-fonce); font-weight: 600; }
+  @media (max-width: 1100px) { .menu-actu .sans-loupe { display: none !important; } }
+  /* Raccourcis clavier : inutiles au doigt */
+  @media (hover: none), (pointer: coarse), (max-width: 760px) { .menu-actu .aide-clavier, .raccourcis { display: none !important; } }
+</style>
+<script>
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest(".menu-actu [data-ferme-menu]");
+    const m = b && b.closest("details");
+    if (m) (window.fermerMenu || ((x) => { x.open = false; }))(m);
+  });
+</script>

@@ -63,7 +63,7 @@
       <tr><th>Service</th><th>Processeur</th><th>Mémoire</th></tr>
       {% for c in lignes %}<tr><td>{{ c.nom }}</td><td>{{ c.cpu }}</td><td>{{ c.mem }}</td></tr>{% endfor %}
     </table>
-    <p class="doux petit">100 % = un cœur entier. Relevé à chaque vérification (Serveur → Mise à jour → Vérifier) et toutes les 6 h.</p>
+    <p class="doux petit">100 % = un cœur entier. Relevé à chaque vérification (Réglages → Mise à jour → Vérifier) et toutes les 6 h.</p>
   </details>
   {% endif %}
 </div>
@@ -140,7 +140,7 @@
       <div class="corps">
         <span class="titre">{{ f.nom }}</span>
         {% if f.decision == 'suspendu' %}<span class="pastille">en attente</span>{% endif %}
-        {% if f.moteur == 'local' %}<span class="pastille">modèle local</span>{% elif f.moteur == 'claude' %}<span class="pastille">Claude</span>{% endif %}
+        {% if f.moteur == 'local' %}<span class="pastille">modèle local</span>{% elif f.moteur == 'claude' %}<span class="pastille">Claude{{ ' (coupé par le réglage « Local uniquement »)' if r.mode == 'toujours' }}</span>{% endif %}
         {% if f.attend_claude %}<span class="pastille">attend Claude</span>{% endif %}
         {% if f.chemin.startswith('Pronote/') %}<span class="pastille">prof</span>{% endif %}
         {% if f.essais %}<span class="pastille alerte">{{ f.essais }} échec{{ 's' if f.essais > 1 }}</span>{% endif %}
@@ -150,27 +150,28 @@
     {% endfor %}
   </ul>
 </form>
-<script>
-  (() => {
-    const form = document.getElementById("file"), tout = document.getElementById("tout");
-    const cases = () => [...form.querySelectorAll("input[name=ids]")];
-    const maj = () => {
-      const n = cases().filter((c) => c.checked).length;
-      document.getElementById("nb").textContent = n;
-      document.getElementById("appliquer").disabled = n === 0;
-      tout.checked = n > 0 && n === cases().length;
-    };
-    tout.addEventListener("change", () => { cases().forEach((c) => c.checked = tout.checked); maj(); });
-    form.addEventListener("change", (e) => { if (e.target.name === "ids") maj(); });
-    form.addEventListener("submit", (e) => {
-      if (form.action.value === "supprimer") confirmerEnvoi(e, "Mettre ces fichiers à la corbeille kDrive ? Récupérables 30 jours depuis kDrive.", { bouton: "Mettre à la corbeille", danger: true });
-    });
-  })();
-</script>
 {% else %}
 <div class="carte">La file est vide{% if attente.scans %} ({{ attente.scans }} en cours de tri){% endif %}. Dépose des documents depuis <a href="/deposer">Déposer</a>.</div>
 {% endif %}
 
+<script>
+  // Écouté sur le document : la file peut apparaître toute seule après l'ouverture (rafraîchissement invisible)
+  (() => {
+    const cases = () => [...document.querySelectorAll("#file input[name=ids]")];
+    document.addEventListener("change", (e) => {
+      if (!e.target.matches("#tout, #file input[name=ids]")) return;
+      const tout = document.getElementById("tout");
+      if (e.target === tout) cases().forEach((c) => { c.checked = tout.checked; });
+      const n = cases().filter((c) => c.checked).length;
+      document.getElementById("nb").textContent = n;
+      document.getElementById("appliquer").disabled = n === 0;
+      tout.checked = n > 0 && n === cases().length;
+    });
+    document.addEventListener("submit", (e) => {
+      if (e.target.id === "file" && e.target.action.value === "supprimer") confirmerEnvoi(e, "Mettre ces fichiers à la corbeille kDrive ? Récupérables 30 jours depuis kDrive.", { bouton: "Mettre à la corbeille", danger: true });
+    });
+  })();
+</script>
 <style>
   .en-ce-moment { display: grid; gap: 10px; }
   .rangee { display: flex; align-items: center; gap: 12px; }

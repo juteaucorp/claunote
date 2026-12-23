@@ -146,6 +146,10 @@
     {% endif %}
     {% endif %}
   </div>
+  {% if cles %}
+  <p class="doux"><strong>Empreinte ou visage</strong> · {% for c in cles %}{{ c.nom }} (ajouté {{ c.cree_le|paris }}){{ ', ' if not loop.last }}{% endfor %}.
+    « Déconnecter partout » ne les retire pas ; le lien de nouveau mot de passe, si.</p>
+  {% endif %}
   <form method="post" action="/comptes/{{ k.id }}/acces" class="acces">
     <p><label><input type="checkbox" name="actif" value="1" {{ 'checked' if k.actif }}> Compte actif <span class="doux">(décoché : il ne peut plus se connecter)</span></label></p>
     <p><label>Fin d'accès <span class="doux">(facultatif)</span><br><input type="date" name="expire_le" value="{{ k.expire_le.astimezone(paris_tz).date().isoformat() if k.expire_le else '' }}"></label></p>
@@ -154,7 +158,7 @@
   {% if k.id != 1 and k.id != moi().id %}
   <form method="post" action="/comptes/{{ k.id }}/supprimer" class="supprimer">
     <p><strong>Supprimer le compte</strong><br><span class="doux">Il ne peut plus se connecter. <strong>Ses données restent sur le site</strong>
-      (documents, fiches, notes, contenus publics) : elles ne s'effacent que si la personne le demande.</span></p>
+      (documents, fiches, notes) et ne s'effacent que si la personne le demande. Ce qu'il a rendu public {{ public_apres_suppression }}.</span></p>
     <input name="confirmation" placeholder="tape {{ k.identifiant }} pour confirmer" autocomplete="off" autocapitalize="none" aria-label="Confirmation">
     <button class="lien-danger">Supprimer</button>
   </form>

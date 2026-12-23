@@ -15,7 +15,8 @@ const MAX_REDIRECTIONS = 5;
 const UA_BUREAU = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131.0";
 const MARQUE_VERSION = />PRONOTE \d+\.\d+\.\d+/u; // ce que Pawnote cherche dans la page
 const AUTRES_VERSIONS = [
-  /PRONOTE(?:\s|&nbsp;|\u00A0)*(?:-|–)?(?:\s|&nbsp;|\u00A0)*(\d{4}\.\d+\.\d+)/u,
+  // \s contient déjà l'espace insécable : le citer une 2e fois doublait le temps à chaque espace (32 espaces : 23 s, service figé)
+  /PRONOTE(?:\s|&nbsp;)*(?:[-–](?:\s|&nbsp;)*)?(\d{4}\.\d+\.\d+)/u,
   /["']?version["']?\s*[:=]\s*["']?(\d{4}\.\d+\.\d+)/iu,
   /\b(20\d{2}\.\d{1,2}\.\d{1,3})\b/u,
 ];
@@ -23,8 +24,8 @@ const AUTRES_VERSIONS = [
 const titre = (html) =>
   (html.match(/<title[^>]*>([^<]*)<\/title>/iu)?.[1] ?? "").replace(/\s+/gu, " ").trim();
 
-const apercu = (html) =>
-  html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/giu, " ").replace(/<[^>]+>/gu, " ")
+const apercu = (html) =>   // le début suffit : sur une page faite exprès, le tout prendrait des secondes
+  html.slice(0, 50_000).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/giu, " ").replace(/<[^<>]+>/gu, " ")
     .replace(/\s+/gu, " ").trim().slice(0, 300);
 
 /**
@@ -189,6 +190,8 @@ const MESSAGES = {
 };
 
 const BLOCAGES = ["SuspendedIPError", "RateLimitedError"];
+// Pronote marche, c'est la personne qui doit corriger (PIN, mot de passe, compte) : 401, pas compté comme une panne
+const REFUS = ["BadCredentialsError", "SecurityError", "AccountDisabledError"];
 const IP_SUSPENDUE = /adresse IP (?:est |a été )?(?:provisoirement )?suspendue|trop de (?:requêtes|connexions)/iu;
 
 export class ErreurPronote extends Error {
@@ -206,7 +209,7 @@ export const traduire = (e, fetcher = null) => {
     message += ` (dernière réponse : ${d.methode} ${d.url} → HTTP ${d.statut}${d.lieu ? `, redirige vers ${d.lieu}` : ""}`
       + `${d.titre ? `, page « ${d.titre} »` : ""})`;
   }
-  const err = new ErreurPronote(message, 502);
+  const err = new ErreurPronote(message, REFUS.includes(e?.name) ? 401 : 502);
   err.cause = e; // gardé pour les logs du service
   // Pronote nous voit comme une attaque (trop de connexions) : Claunote arrête d'insister et passe au calendrier iCal
   err.bloque = BLOCAGES.includes(e?.name) || [403, 429].includes(d?.statut) || Boolean(d?.suspendu);
@@ -366,6 +369,7 @@ export function extraireNotes(apercu, periode) {
       commentaire: g.comment ?? "",
       bonus: Boolean(g.isBonus),
       facultative: Boolean(g.isOptional),
+      ramenee: Boolean(g.isOutOf20),   // comptée sur 20 dans la moyenne, quel que soit son barème
     })),
   };
 }
@@ -399,7 +403,15 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
   verifierHote = fetch === fetchInternet ? verifierHotePublic : null, limiteur = null, qui = "",
   reutilisation = REUTILISATION, maintenant: horloge = () => Date.now() }) {
   let file = Promise.resolve(); // une seule opération à la fois : le jeton change à chaque connexion
-  const enFile = (f) => (file = file.then(f, f));
+  let attendent = 0;            // opérations qui attendent leur tour (un lot de documents leur cède la place)
+  const enFile = (f) => {
+    attendent++;
+    const passer = () => {
+      attendent--;
+      return f();
+    };
+    return (file = file.then(passer, passer));
+  };
 
   // Session ouverte gardée et réutilisée (voir REUTILISATION) : synchro + documents + vérifications = UNE connexion
   // à Pronote au lieu d'une par appel. `ouverte` : heure de la connexion ; `vue` : dernier échange réussi.
@@ -465,9 +477,10 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
       const refresh = await pawnote.loginToken(session, { ...etat.refresh, deviceUUID: etat.deviceUUID });
       await ecrire(memoriser(refresh, etat.deviceUUID, session));
     } catch (e) {
-      // Jeton refusé (ou Pronote qui exige désormais la double authentification) : il faut se reconnecter,
-      // le site le montre et propose le QR code
-      if (["BadCredentialsError", "SecurityError"].includes(e?.name)) await ecrire({ ...etat, expire: true });
+      // Jeton refusé, compte désactivé (ou Pronote qui exige désormais la double authentification) : il faut se
+      // reconnecter, le site le montre et propose le QR code. Tout REFUS s'arrête ici : Claunote ne les compte pas
+      // comme des pannes, il réessaierait donc sans fin
+      if (REFUS.includes(e?.name)) await ecrire({ ...etat, expire: true });
       throw traduire(e, fetcher);
     }
     garder(session, fetcher);
@@ -579,7 +592,8 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
       const donnees = lireQr(qr);
       pin = String(pin ?? "").trim();
       if (!/^\d{4}$/.test(pin)) throw new ErreurPronote("Le code PIN fait 4 chiffres.");
-      return premiereConnexion((session) => pawnote.loginQrCode(session, { deviceUUID: randomUUID(), pin, qr: donnees }));
+      // Le même identifiant d'appareil que celui gardé dans le fichier : c'est avec lui que Pronote nous reconnaît
+      return premiereConnexion((session, deviceUUID) => pawnote.loginQrCode(session, { deviceUUID, pin, qr: donnees }));
     }),
 
     connexionIdentifiants: ({ url, username, password }) => enFile(async () => {
@@ -630,55 +644,72 @@ export function creerCompte({ pawnote, fichier, fetch = fetchInternet, journal =
 
     /**
      * Documents déposés par les profs (Contenu et ressources + pièces jointes du Travail à faire)
-     * depuis la rentrée. Télécharge ceux dont la clé n'est pas dans `deja`, jusqu'à `maxOctets`.
+     * depuis la rentrée. Télécharge ceux dont la clé n'est pas dans `deja`, jusqu'à `maxOctets` ou DUREE_LOT (le
+     * reste au lot suivant), ou jusqu'à ce qu'une autre opération attende (bouton Synchroniser).
      * La liste est demandée une fois par session : les lots suivants la reprennent (pas de nouvel appel).
      */
     documents: ({ deja = [], maxOctets = MAX_OCTETS_LOT, maintenant = new Date() } = {}) => enFile(() => avecSession(async (session, erreurs) => {
-      let liste = pieces?.session === session ? pieces.liste : null;
-      if (!liste) {
+      const depart = horloge();
+      const lister = async () => {
         const fin = new Date(maintenant.getTime() + 28 * JOUR);
         const rentree = session.instance?.firstDate ?? new Date(maintenant.getTime() - 120 * JOUR);
         const ressources = await section("contenu et ressources", () =>
           pawnote.resourcesFromIntervals(session, rentree, fin), erreurs);
         const devoirs = await section("travail à faire", () =>
           pawnote.assignmentsFromIntervals(session, rentree, fin), erreurs);
-        liste = listerPieces(ressources ?? [], devoirs ?? []);
+        const liste = listerPieces(ressources ?? [], devoirs ?? []);
         if (ressources && devoirs) pieces = { session, liste };
-      }
+        return liste;
+      };
 
-      const vus = new Set(deja);
-      let octets = 0;
-      let restant = 0;
-      let telecharges = 0;
-      const documents = [];
-      for (const piece of liste) {
-        if (vus.has(piece.cle)) continue;
-        vus.add(piece.cle);
-        if (piece.lien) {
-          documents.push({ ...piece, url: piece.lien });
-          continue;
-        }
-        if (octets >= maxOctets) {
-          restant++;
-          continue;
-        }
-        // Un fichier à la fois, espacés comme une personne qui clique : pas de rafale de téléchargements
-        if (telecharges++ && reutilisation.entreTelechargements > 0) await attendre(reutilisation.entreTelechargements);
-        try {
-          const r = await telechargerPiece(piece.url, { fetch, verifierHote });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const contenu = Buffer.from(await r.arrayBuffer());
-          if (contenu.length > MAX_OCTETS_FICHIER) {
-            documents.push({ ...piece, url: undefined, erreur: `fichier trop gros (${Math.round(contenu.length / 1e6)} Mo)` });
+      const telechargerLot = async (liste) => {
+        const vus = new Set(deja);
+        let octets = 0;
+        let restant = 0;
+        let telecharges = 0;
+        let refuses = 0;
+        const documents = [];
+        for (const piece of liste) {
+          if (vus.has(piece.cle)) continue;
+          vus.add(piece.cle);
+          if (piece.lien) {
+            documents.push({ ...piece, url: piece.lien });
             continue;
           }
-          octets += contenu.length;
-          documents.push({ ...piece, url: undefined, contenu: contenu.toString("base64") });
-        } catch (e) {
-          documents.push({ ...piece, url: undefined, erreur: `téléchargement impossible : ${e.message}` });
+          // Au moins un fichier par lot, sinon les lots se suivraient sans avancer
+          if (telecharges && (octets >= maxOctets || horloge() - depart >= DUREE_LOT || attendent > 0)) {
+            restant++;
+            continue;
+          }
+          // Un fichier à la fois, espacés comme une personne qui clique : pas de rafale de téléchargements
+          if (telecharges++ && reutilisation.entreTelechargements > 0) await attendre(reutilisation.entreTelechargements);
+          try {
+            const r = await telechargerPiece(piece.url, { fetch, verifierHote });
+            if ([401, 403].includes(r.status)) refuses++;
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const contenu = Buffer.from(await r.arrayBuffer());
+            if (contenu.length > MAX_OCTETS_FICHIER) {
+              documents.push({ ...piece, url: undefined, erreur: `fichier trop gros (${Math.round(contenu.length / 1e6)} Mo)` });
+              continue;
+            }
+            octets += contenu.length;
+            documents.push({ ...piece, url: undefined, contenu: contenu.toString("base64") });
+          } catch (e) {
+            documents.push({ ...piece, url: undefined, erreur: `téléchargement impossible : ${e.message}` });
+          }
         }
+        return { documents, restant, toutRefuse: refuses > 0 && refuses === telecharges };
+      };
+
+      const gardee = pieces?.session === session;
+      let lot = await telechargerLot(gardee ? pieces.liste : await lister());
+      if (gardee && lot.toutRefuse) {
+        // Adresses d'une session éteinte ? On redemande la liste : si la session a expiré, Pronote le dit ici et
+        // avecSession se reconnecte ; sinon les adresses sont neuves. Pas d'échec compté pour des fichiers sains.
+        pieces = null;
+        lot = await telechargerLot(await lister());
       }
-      return { documents, restant };
+      return { documents: lot.documents, restant: lot.restant };
     })),
   };
 }
@@ -705,6 +736,7 @@ export async function telechargerPiece(adresse, { fetch: f = fetchInternet, veri
 }
 
 const MAX_OCTETS_LOT = 40e6;
+const DUREE_LOT = 5 * 60 * 1000;   // Claunote attend un lot 10 min au plus (pronote.py, Client.documents) puis perd tout
 const MAX_OCTETS_FICHIER = 25e6;
 const UA_APPLI = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
   + "Mobile/15E148 PRONOTE Mobile APP Version/2.0.11";

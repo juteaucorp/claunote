@@ -23,7 +23,7 @@ def test_rang_des_cases_identique_entre_apercu_et_texte():
 
 def test_js_compte_aussi_les_cases_des_citations():
     js = (TEMPLATES / "note.html").read_text()
-    assert "(?:>[ \\t]?)*" in js   # même règle que notes.CASE_SOURCE côté serveur
+    assert "(?:>[ \\t]*)*" in js   # même règle que notes.CASE_SOURCE côté serveur
 
 
 def test_pdf_d_une_note_montre_des_cases_pas_des_crochets():

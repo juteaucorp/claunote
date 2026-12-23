@@ -108,3 +108,11 @@ def test_laisser_tel_quel():
 def test_memes_mots_dans_un_autre_ordre():
     assert matieres.lien("Réseaux informatiques", "Informatique réseau") == (False, "mêmes mots dans un autre ordre")
     assert matieres.lien("Mathématiques", "Mathematiques appliquees") != (False, "mêmes mots dans un autre ordre")
+
+
+def test_c_cpp_csharp_et_alphabets_non_latins_restent_distincts():
+    assert [matieres.forme(x) for x in ("C", "C++", "C#")] == ["c", "c++", "c#"]
+    assert matieres.harmoniser("C#", ["C++", "C"]) == "C#" and matieres.harmoniser("c++", ["C", "C++"]) == "C++"
+    assert matieres.proposer([c("BTS1", "C", 1), c("BTS1", "C++", 1), c("BTS1", "C#", 1)]) == []
+    assert matieres.lien("日本語", "Русский") is None and matieres.harmoniser("日本語", ["Русский"]) == "日本語"
+    assert matieres.forme("Maths+Physique") == matieres.forme("Maths Physique")

@@ -65,6 +65,10 @@
   :root[data-saison="{{ saison }}"] { {{ t.clair }} }
   @media (prefers-color-scheme: dark) { :root[data-saison="{{ saison }}"]:not([data-theme="clair"]) { {{ t.sombre }} } }
   :root[data-saison="{{ saison }}"][data-theme="sombre"] { {{ t.sombre }} }
+  {# Contraste augmenté : même but que dans _style_apple.html, avec les teintes de la saison (répété : passe après le sombre) #}
+  @media (prefers-contrast: more) { :root[data-saison][data-saison] {
+    --doux: color-mix(in srgb, var(--texte) 78%, var(--fond-doux)); --bord: color-mix(in srgb, var(--texte) 30%, var(--fond-doux));
+    --accent-fonce: color-mix(in srgb, var(--accent) 45%, var(--texte)); --verre: var(--carte); --verre-fort: var(--carte); } }
   [data-saison="{{ saison }}"] h1, [data-saison="{{ saison }}"] h2, [data-saison="{{ saison }}"] .marque { {{ t.titres }} }
   [data-saison="{{ saison }}"] .marque .logo { background: {{ t.logo_fond }}; border-color: var(--bord); color: {{ t.motif }}; }
   {% if saison == 'hiver' %}

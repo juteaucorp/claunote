@@ -1,0 +1,25 @@
+{# Schéma à trous (static/schema_trous.js) : tout est ici et dans le script, une ligne à inclure #}
+<script src="{{ statique('schema_trous.js') }}" defer></script>
+<style>
+  .panneau-trous { margin: -6px 0 18px; text-align: center; }
+  .panneau-trous p { margin: 0 0 10px; line-height: 1.4; }
+  .actions-trous { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .panneau-trous button { min-height: 44px; }
+  .panneau-trous p button { margin-left: 4px; }
+  /* Pendant le test, le panneau reste sous la main même si le schéma est plus haut que l'écran */
+  .panneau-trous.en-cours { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 2; padding: 12px; border: 1px solid var(--bord);
+    border-radius: 16px; background: var(--carte); box-shadow: 0 6px 20px rgba(0, 0, 0, .14); }
+  @media (max-width: 1000px) { .panneau-trous.en-cours { bottom: calc(88px + env(safe-area-inset-bottom)); } }   /* au-dessus des onglets */
+  @media (max-width: 480px) { .en-cours .actions-trous button { flex: 1; padding-left: 10px; padding-right: 10px; } }
+  /* Couleurs fixes : un schéma est toujours sur fond clair, même en mode sombre */
+  .en-trous .rejouer-schema { display: none; }
+  .cache-trou { cursor: pointer; }
+  .cache-trou rect { fill: #f6ddd2; stroke: #a95133; stroke-width: 1; }
+  .cache-trou text { fill: #7a3820; font-weight: 700; font-family: ui-sans-serif, system-ui, sans-serif; }
+  .cache-trou.courant rect { fill: #a95133; stroke: #5c2814; stroke-width: 2.5; }
+  .cache-trou.courant text { fill: #fff; }
+  .cache-trou.revele rect { fill: none; } .cache-trou.revele text, .cache-trou.rate text, .cache-trou.su { display: none; }
+  .cache-trou.rate rect { fill: none; stroke-width: 2; stroke-dasharray: 4 3; }
+  .cache-trou.revele, .cache-trou.rate { pointer-events: none; }
+  @media print { .panneau-trous { display: none; } }
+</style>
