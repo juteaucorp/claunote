@@ -1,0 +1,20 @@
+# La mise à jour essayée en vrai, avec Docker : version d'avant → celle-ci, relance, retour arrière (infra/essai).
+# Seulement quand un fichier qui décide du démarrage des conteneurs change : une dizaine de minutes.
+name: Conteneurs
+on:
+  pull_request:
+    paths: [docker-compose.yml, .env.example, "infra/**", "app/Dockerfile", "app/requirements.txt", "pronote/Dockerfile",
+            "app/claunote/migrations/**", .github/workflows/conteneurs.yml]
+permissions:
+  contents: read
+jobs:
+  mise-a-jour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: apres, persist-credentials: false}
+      # Dernière version en PostgreSQL 16 : le départ de la conversion
+      - uses: actions/checkout@v7
+        with: {path: avant, ref: 21c8d842d50127daad9e3e189ba48801685d6f48, persist-credentials: false}
+      - run: bash apres/infra/essai/mise-a-jour.sh avant apres
