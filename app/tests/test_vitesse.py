@@ -53,6 +53,11 @@ def test_style_garde_seulement_a_l_adresse_de_sa_version(client):
         assert "immutable" in client.get(f"/static/{chemin}?v={bonne}").headers["cache-control"]
         assert client.get(f"/static/{chemin}?v=0123456789").headers["cache-control"] == "no-store"
         assert client.get(f"/static/{chemin}").headers["cache-control"] == "public, max-age=3600"
+    # Mille écritures du même fichier ne remplissent pas la mémoire des versions
+    avant = len(main._VERSIONS_STATIQUES)
+    for autre in ("./site.js", "vendor//idiomorph.min.js", "vendor/../site.js", "site.js/"):
+        assert main._version_statique(autre) is None
+    assert len(main._VERSIONS_STATIQUES) == avant
     # Un refus (pays, adresse bannie) ou une absence n'est jamais gardé à la place du style
     assert client.get("/static/style-inconnu.css?v=1").headers["cache-control"] == "no-store"
     refus = client.get("/static/style-claunote.css?v=1", headers={"cf-connecting-ip": "203.0.113.9", "cf-ipcountry": "RU"})

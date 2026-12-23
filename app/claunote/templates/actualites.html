@@ -421,7 +421,7 @@ href="/actualites/{{ x.id }}/lire"
   .astuces code { font-size: .78rem; padding: 0 4px; border-radius: 4px; background: var(--fond-doux, rgba(0,0,0,.05)); }
   .actions-filtres { display: flex; gap: 8px; flex-wrap: wrap; }
   .resultats { font-size: .95rem; }
-  .actus mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .actus mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--texte); border-radius: 3px; padding: 0 1px; }
   .actus .genre { padding: 0 8px; border-radius: 999px; border: 1px solid var(--bord); font-size: .75rem; line-height: 20px; }
   .actus .ecouter { margin-top: 6px; }
   .actus audio { display: block; width: 100%; margin-top: 6px; }
@@ -481,8 +481,9 @@ href="/actualites/{{ x.id }}/lire"
   /* Au doigt : 44 px pour ✓, l'étoile et le titre d'un point */
   @media (pointer: coarse), (max-width: 760px) {
     .actus .fin { gap: 0; margin-right: -8px; }
-    .actus .fin button { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin: 0; }
-    .essentiel li.repliable .titre-point { min-height: 44px; margin: -8px 0; }
+    .actus .fin button { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin: 0; box-shadow: none; }
+    .essentiel li.repliable .titre-point { position: relative; }
+    .essentiel li.repliable .titre-point::after { content: ""; position: absolute; inset: -6px 0; }   /* 32 px affichés, 44 touchés */
   }
 </style>
 <script>

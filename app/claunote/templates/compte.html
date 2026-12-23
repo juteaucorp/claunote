@@ -84,7 +84,7 @@
   <p class="alerte">L'empreinte ou le visage ne marche qu'en HTTPS : ouvre le site par son adresse <code>https://</code> (page <a href="/installer">Installer</a>).</p>
   {% else %}
   <form id="ajout-cle" class="actions">
-    <input name="nom" placeholder="Nom de l'appareil (ex. mon téléphone)" maxlength="60" required style="flex: 1; min-width: 180px">
+    <input name="nom" aria-label="Nom de l'appareil" placeholder="Nom de l'appareil (ex. mon téléphone)" maxlength="60" required style="flex: 1; min-width: 180px">
     <input type="password" name="mot_de_passe" placeholder="Ton mot de passe" aria-label="Ton mot de passe" autocomplete="current-password" required style="flex: 1; min-width: 180px">
     <button>Ajouter cet appareil</button>
   </form>

@@ -738,7 +738,7 @@ def _version_statique(chemin: str) -> str | None:
     """Version servie à cette adresse (/static/<chemin>), ou None."""
     if m := re.fullmatch(r"style-([a-z]+)\.css", chemin):
         return _style(m[1])[1] if m[1] in VARIANTES_STYLE else None
-    if ".." in chemin or "//" in chemin or "/./" in chemin:   # autre écriture d'un même fichier : rien à retenir
+    if ".." in chemin or str(PurePosixPath(chemin)) != chemin:   # autre écriture d'un même fichier : rien à retenir
         return None
     return statique(chemin).rpartition("?v=")[2]
 
