@@ -16,9 +16,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates \
        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
        catdoc poppler-utils tesseract-ocr tesseract-ocr-fra graphviz \
-    && cd /tmp && apt-get download postgresql-common && dpkg-deb -x postgresql-common_*.deb pgdg \
+    && cd /tmp && apt-get download postgresql-client-common && dpkg-deb -x postgresql-client-common_*.deb pgdg \
     && install -Dm644 pgdg/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc /usr/share/keyrings/pgdg.asc \
-    && rm -r pgdg postgresql-common_*.deb \
+    && rm -r pgdg postgresql-client-common_*.deb \
     && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main 19" \
        > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
