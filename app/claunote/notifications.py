@@ -50,13 +50,13 @@ DEFAUT = {"heure": "18:00", "silence_debut": "22:00", "silence_fin": "07:30",
           "rappel": True, "pronote": True, "revisions": True, "actualites": True, "securite": True,
           "edt": True, "alertes_nuit": True}
 # Partent même en cours ou au travail : elles n'ont plus de sens plus tard (edt: un cours de la semaine modifié)
-URGENTES = ("jour:", "edt:", "actu-alerte:", "disque:", "test-verrouille:")
+URGENTES = ("jour:", "edt:", "actu-alerte:", "actu-parc:", "disque:", "test-verrouille:")
 # Jamais fondues dans le résumé « N nouveautés » : à 7 h 30, la file de la nuit (Pronote, imports…) partait d'un
 # bloc et noyait « L'essentiel » ou le rappel du jour dans un titre sans contenu
-SEULES = ("actu-jour:", "rappel:")
+SEULES = ("actu-jour:", "actu-lot:", "rappel:")
 # Passent même pendant le silence de nuit (réglage « alertes_nuit », activé par défaut) : les alertes 🚨 Actualités,
 # et le test « écran verrouillé », demandé exprès
-NUIT = ("actu-alerte:", "test-verrouille:")
+NUIT = ("actu-alerte:", "actu-parc:", "test-verrouille:")
 # Rappels de l'admin d'origine, envoyés aussi aux autres admins : chacun peut les couper pour lui (réglage « rappel »)
 RAPPELS = ("rappel:", "jour:", "archivage:")
 PRETE = {"fiche": "Fiche prête", "quiz": "Quiz prêt", "cartes": "Flashcards prêtes", "plan": "Plan de révision prêt",
@@ -70,7 +70,7 @@ REGLAGES_DROITS = {"rappel": ("reviser",), "pronote": ("agenda",), "edt": ("agen
 CLES_DROITS = (
     (("edt:", "note:", "nouvelle:", "documents:", "pronote-expire:", "pronote-bloque:", "jour:"), ("agenda",)),
     (("rappel:", "revision:", "oral:", "campagne:", "archivage:"), ("reviser",)),
-    (("actu:", "actu-alerte:", "actu-jour:", "actu-incident:"), ("actualites",)),
+    (("actu:", "actu-alerte:", "actu-jour:", "actu-incident:", "actu-parc:", "actu-lot:"), ("actualites",)),
     (("import:", "sensible:", "decoupage:"), ("deposer", "organiser")),
 )
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]

@@ -813,3 +813,14 @@ def test_article_trie_en_retard_sonne_aussi_chez_qui_suit_l_admin(base):
         actualites.miroir()
         annonces = {a["cle"]: a["annonce"] for a in db.articles("tout")[0]}
     assert annonces == {"tard": False, "avant": True}
+
+
+def test_articles_ranges_sans_ia_repris(base):
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.connect() as c:
+        recent = _article(c, flux_id, "r1", "Rangé par mots-clés", True, False, 5)
+        vieux = _article(c, flux_id, "r2", "Trop vieux", True, False, 60)
+        _article(c, flux_id, "r3", "Jugé par l'IA", True, False, 5)
+        c.execute("UPDATE articles SET tri = 'mots_cles', score = NULL WHERE id = ANY(%s)", ([recent, vieux],))
+    assert db.articles_reprendre(36) == 1
+    assert [a["id"] for a in db.articles_a_trier()] == [recent]

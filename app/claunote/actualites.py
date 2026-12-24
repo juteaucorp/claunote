@@ -5,7 +5,7 @@
     Google Actualités ┘   30 min (ETag)      (dédup par lien)  sinon mots-clés                    ├─► notification si
     (recherche d'un sujet)                                                                        │   ALERTE (rare, grave)
                                                                                                   └─► « L'essentiel » :
-                                                                         le point du jour en 3 à 5 phrases (Opus)
+                                                                         le point du jour en 2 à 7 points (Opus)
                                                                          + une notification par jour, à l'heure
                                                                            où tu lis d'habitude tes actualités
 
@@ -51,20 +51,22 @@ import feedparser
 import httpx
 from rapidfuzz import fuzz, process
 
-from claunote import agent, cve, db, incidents, journal, local, notifications, reseau
+from claunote import agent, cve, db, fuites, incidents, journal, local, notifications, reseau
 
 RELEVE = 30 * 60          # secondes entre deux relevés des flux
 LOT = 40                  # articles par appel à l'IA
 FRAIS = 14                # jours : au-delà, un article n'est pas envoyé à l'IA (mots-clés seulement)
 SANS_IA_APRES = 3 * 3600  # Claude absent plus longtemps : tri par mots-clés pour ne pas bloquer
+REPRISE_HEURES = 36       # articles rangés sans l'IA depuis moins longtemps : retriés quand Claude revient
+REPRISE_TOUTES = 3 * 3600
 SEUIL_ALERTE = 0.8        # une alerte que l'IA elle-même ne note pas au moins 0,8 n'en est pas une (trop de 🚨 noyaient les vraies)
 SEUIL_IMPORTANT = 0.75   # badge « Important » sur la page (les notifications, elles, ne partent que pour une alerte)
 AGE_NOTIF = 2             # jours : un article plus vieux ne sonne jamais (flux qui republie ses archives)
 POINT_TOUTES = 3 * 3600   # « L'essentiel » refait au plus toutes les 3 h (ou tout de suite pour une alerte)
 POINT_FENETRE = 24        # heures d'actualité prises en compte pour le point du jour
 POINT_SEUIL = 0.6         # importance minimale d'un article pour entrer dans le point
-POINT_MAX = 40            # articles lus pour le point (regroupés par information)
-POINT_HISTOIRES = 16      # histoires distinctes proposées à l'IA
+POINT_MAX = 80            # articles importants lus au plus (regroupés ensuite par histoire)
+POINT_HISTOIRES = 24      # histoires distinctes proposées à l'IA
 UA = "Mozilla/5.0 (compatible; Claunote/1.0; lecteur RSS personnel)"
 DEFAUT = {"ia": True, "quotidien": "auto"}   # quotidien : "auto" (ton heure de lecture), "HH:MM" ou "non"
 QUOTIDIEN_DEFAUT = dt.time(7, 30)   # heure de la notification du jour tant qu'on ne sait pas quand tu lis
@@ -92,6 +94,8 @@ FLUX_DEFAUT = [
     ("https://krebsonsecurity.com/feed/", "Krebs on Security", "Sécurité", "https://krebsonsecurity.com/"),
     ("https://www.cybermalveillance.gouv.fr/feed/atom-flux-actualites", "Cybermalveillance.gouv.fr", "Sécurité",
      "https://www.cybermalveillance.gouv.fr/"),
+    # Liste des fuites de données françaises : flux réécrit en articles lisibles par fuites.py
+    (fuites.FLUX, fuites.NOM, "Sécurité", fuites.SITE),
     # Tech généraliste
     ("https://next.ink/feed/", "Next", "Tech généraliste", "https://next.ink/"),
     ("https://korben.info/feed", "Korben", "Tech généraliste", "https://korben.info/"),
@@ -131,8 +135,8 @@ FLUX_AJOUTES = {"actualites_flux_2": ["Numerama", "01net"], "actualites_flux_3":
                 # les sources de ton lecteur RSS (2026-11), rangées par catégories comme chez toi
                 "actualites_flux_4": [t for _, t, _, _ in FLUX_DEFAUT
                                       if not t.startswith("CERT-FR") and t not in ("Le Monde Informatique", "01net", "Clubic")
-                                      and t not in FLUX_CYBER_2026_12],
-                "actualites_flux_5": FLUX_CYBER_2026_12}
+                                      and t not in (*FLUX_CYBER_2026_12, fuites.NOM)],
+                "actualites_flux_5": FLUX_CYBER_2026_12, "actualites_flux_6": [fuites.NOM]}
 SUJETS_DEFAUT = [   # sélection de départ (informatique), à changer sur la page Sources selon ta formation
     ("Cybersécurité", "Failles critiques à corriger, cyberattaques marquantes, rançongiciels, fuites de données, "
      "recommandations de l'ANSSI.",
@@ -193,10 +197,14 @@ Pour chaque article :
   (ANSSI, CERT-FR, NSA, CISA, NCSC…) qui demande d'agir tout de suite sur une technologie que tout le monde
   utilise (chiffrement, TLS, VPN, Wi-Fi, Windows…) ou qui remet en cause leur sécurité (« passer au chiffrement
   post-quantique immédiatement »), décision officielle qui change ses examens.
-  Une alerte a toujours un score de 0,8 au moins. Quelques-unes par semaine au plus : dans le doute, false (une
-  alerte de trop noie les vraies). La suite d'une information déjà en alerte (nouveau site, nouveau détail) garde
-  l'étiquette de cette alerte. Un tutoriel, une mise à jour courante, une faille non exploitée, une
-  revendication de pirates non confirmée, une petite structure locale : false ;
+  Une alerte a toujours un score de 0,8 au moins. Pas de quota : une semaine calme n'en a aucune, un jour chargé
+  peut en compter plusieurs. Si l'événement remplit un des critères ci-dessus, c'est true ; si sa gravité ou sa
+  réalité est douteuse, false. La source « Bonjour la fuite » recense les fuites de données françaises : « Fuite
+  confirmée » y vaut confirmation par l'organisme ou la presse ; true pour une grande enseigne, une banque, un
+  opérateur ou un service public connu de tous, false pour une petite boutique ou un petit site.
+  La suite d'une information déjà en alerte (nouveau site, nouveau détail) garde l'étiquette de cette alerte. Un
+  tutoriel, une mise à jour courante, une faille non exploitée, une revendication de pirates non confirmée, une
+  petite structure locale : false ;
 - "evenement" : une étiquette courte de l'information en minuscules avec tirets (« fuite-france-travail »,
   « fortios-cve-2026-24858 », « windows-server-2025-maj-novembre »), LA MÊME pour tous les articles qui
   racontent la même information (même sur des sites différents) ; "" si hors sujet ;
@@ -205,7 +213,7 @@ Pour chaque article :
 Réponds seulement en JSON, un objet par article, tous les articles :
 [{{"id": 12, "sujets": ["S1"], "score": 0.9, "titre": "...", "resume": "...", "alerte": true, "evenement": "...", "notion": "..."}}]"""
 
-PROMPT_POINT = """Tu fais « L'essentiel » de la veille d'un élève ou d'un étudiant : les 3 à 5 informations des
+PROMPT_POINT = """Tu fais « L'essentiel » de la veille d'un élève ou d'un étudiant : les 3 à 7 informations des
 dernières 24 heures qu'il doit vraiment connaître, en 30 secondes, d'un seul coup d'œil.
 {formation}Sur l'entrée : les histoires du jour, une par ligne en JSON (id, source, titre, resume, alerte, notion,
 sources = nombre de sites qui en parlent). Les articles qui racontent la même chose sont déjà regroupés.
@@ -213,7 +221,7 @@ sources = nombre de sites qui en parlent). Les articles qui racontent la même c
 - PERTINENCE : ce qui compte pour LUI, d'après sa formation et son futur métier (les systèmes, réseaux et outils
   qu'il apprend ou administre), avant ce qui fait du bruit. Un produit de niche qu'il n'utilise pas ne passe
   que s'il est massivement exploité ou très repris ;
-- VARIÉTÉ : pas plus de 2 points du même genre (fuites de données, failles, pannes, IA, réglementation…).
+- VARIÉTÉ : pas plus de 3 points du même genre (fuites de données, failles, pannes, IA, réglementation…).
   Plusieurs failles ou fuites de moindre ampleur = UN seul point qui les regroupe (« Failles du jour : NFS
   Linux, WP Rocket »), cite alors tous leurs ids. Mais une fuite CONFIRMÉE chez une banque, un assureur, un
   opérateur ou un grand organisme français n'est jamais noyée dans un point groupé : elle a son propre point,
@@ -221,11 +229,14 @@ sources = nombre de sites qui en parlent). Les articles qui racontent la même c
   examens, droit du numérique), fais-lui de la place ;
 - FIABILITÉ : une rumeur, une affirmation non vérifiée, une annonce sans preuve n'est PAS un point
   (« confirme » : false si tu en gardes une malgré tout, elle sera retirée) ;
-- MOINS MAIS MIEUX : 3 points forts valent mieux que 5 dont 2 faibles ; jamais deux points sur la même histoire.
+- À LA MESURE DU JOUR : un jour chargé (plusieurs alertes, fuites, failles ou pannes) mérite 5 à 7 points, un jour
+  calme 2 ou 3. Une histoire en alerte a toujours sa place, seule ou regroupée avec celles du même genre. Pas de
+  point faible pour remplir ; jamais deux points sur la même histoire ;
 Écris :
 - "en_bref" : UNE phrase de 20 mots au plus, le fait le plus important de la journée et pourquoi il compte
-  (pas deux faits collés par un point-virgule) ; si rien de marquant : « Journée calme : … » ;
-- "points" : de 2 à 5 points, du plus important au moins important :
+  (pas deux faits collés par un point-virgule) ; « Journée calme : … » seulement
+  si aucune histoire de l'entrée n'est en alerte et qu'il n'y a rien de marquant ;
+- "points" : de 2 à 7 points, du plus important au moins important :
   - "titre" : 2 à 5 mots qui disent de quoi il s'agit (« Fuite France Travail », « Faille FortiOS ») ;
   - "texte" : 25 mots au plus, en français, style dépêche : le fait, qui est touché, l'ampleur, et en quoi ça
     le concerne ; pas d'introduction, pas de « cet article » ;
@@ -727,6 +738,9 @@ def media_article(e, lien: str = "") -> dict:
     return {"media": "", "media_url": "", "duree": None}
 
 
+LIGNE = re.compile(r"<li>([^<]*)</li>", re.I)
+
+
 def lire_flux(contenu: bytes, flux_id: int = 0) -> tuple[dict, list[dict]]:
     """Contenu d'un flux → (infos du flux, articles prêts pour la base)."""
     # Jamais les octets seuls : feedparser les prendrait d'abord pour un nom de fichier du serveur et l'ouvrirait
@@ -739,15 +753,18 @@ def lire_flux(contenu: bytes, flux_id: int = 0) -> tuple[dict, list[dict]]:
         lien = lien_sur(e.get("link"))
         if not titre and not lien:
             continue
-        cle = cle_article(lien, titre, flux_id)
-        if cle in vus:
-            continue
-        vus.add(cle)
         resume = e.get("summary") or ""
         if not resume and e.get("content"):
             resume = e.content[0].get("value", "")
-        items.append({"cle": cle, "lien": lien, "titre": titre or lien, "extrait": texte_simple(resume),
-                      "publie_le": _date(e), "image": image_article(e, lien), **media_article(e, lien)})
+        item = {"cle": cle_article(lien, titre, flux_id), "lien": lien, "titre": titre or lien,
+                "extrait": texte_simple(resume), "publie_le": _date(e), "image": image_article(e, lien),
+                **media_article(e, lien)}
+        if fuites.est(lien):   # une ancre par fuite sur la même page, titre réduit au nom de l'organisme
+            item = fuites.article(item, [d for x in LIGNE.findall(resume) if (d := texte_simple(x, 80))]) or item
+        if item["cle"] in vus:
+            continue
+        vus.add(item["cle"])
+        items.append(item)
     infos = {"titre": texte_simple(f.feed.get("title"), 120), "site": lien_sur(f.feed.get("link"))}
     return infos, items
 
@@ -908,6 +925,8 @@ def relever_un(flux: dict, sujets: list[dict], client: httpx.Client) -> int:
             return 0
         r, infos, items = reparation
     premier = flux["releve_le"] is None
+    if fuites.est(flux["url"]) and not premier:
+        fuites.dater_arrivee(items)
     for i in items:
         i["sujets"] = par_mots_cles(sujets, i)
         if not sujets:
@@ -1090,12 +1109,39 @@ def _trier_sans_forfait(a_ia: list[dict], sujets: list[dict], vieux_attente: flo
     return len(faits)
 
 
+def _reprendre_sans_ia(sujets: list[dict], claude_ok) -> int:
+    """Claude revenu après une longue pause (limite du forfait), ou un lot dont la réponse était illisible : les
+    articles récents rangés par mots-clés repassent au tri. Sans cela ils ne pouvaient plus jamais sonner ni entrer
+    dans « L'essentiel ». Au plus une fois toutes les REPRISE_TOUTES, pour ne pas insister sur un lot qui échoue."""
+    if not sujets or not reglages()["ia"] or local.reglages()["mode"] == "toujours" or not agent.forfait_autorise():
+        return 0
+    if time.time() - float(db.etat_valeur(cle("actualites_reprise")) or 0) < REPRISE_TOUTES or not claude_ok():
+        return 0
+    db.etat_ecrire(cle("actualites_reprise"), str(time.time()))
+    n = db.articles_reprendre(REPRISE_HEURES)
+    if n:
+        log(f"{n} article(s) rangé(s) sans l'IA repassent au tri")
+    return n
+
+
+def _fuite_recensee(a: dict, verdict: dict, sujets: list[dict]) -> dict:
+    """Une fuite de Bonjour la fuite est un fait établi : confirmée, elle compte toujours assez pour « L'essentiel »
+    (les petites y sont regroupées, voir `histoires`) ; seulement revendiquée, elle ne sonne jamais."""
+    if not fuites.est_article(a):
+        return verdict
+    if not fuites.confirmee(a):
+        return {**verdict, "alerte": False}
+    return {**verdict, "score": max(verdict["score"], POINT_SEUIL),
+            "sujets": verdict["sujets"] or par_mots_cles(sujets, a)}
+
+
 def trier(claude_ok) -> int:
     """Trie les articles en attente ; lève LimiteAtteinte/ClaudeIndisponible (le worker met Claude en pause)."""
+    sujets = db.sujets(comptes=False)
+    _reprendre_sans_ia(sujets, claude_ok)
     attente = db.articles_a_trier(LOT * 5)
     if not attente:
         return 0
-    sujets = db.sujets(comptes=False)
     limite_fraicheur = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=FRAIS)
     vieux_attente = time.time() - SANS_IA_APRES
     ia_possible = bool(sujets) and reglages()["ia"] and local.reglages()["mode"] != "toujours"
@@ -1147,6 +1193,9 @@ def trier(claude_ok) -> int:
         except agent.ErreurAgent as e:
             log(f"tri par l'IA impossible pour {len(lot)} articles ({e}) : mots-clés")
             resultats = {}
+        for a in lot:
+            if a["id"] in resultats:
+                resultats[a["id"]] = _fuite_recensee(a, resultats[a["id"]], sujets)
         db.articles_trier([resultats.get(a["id"]) or _sans_ia(a, sujets) for a in lot])
         for a in lot:
             if a["id"] in resultats:
@@ -1191,6 +1240,7 @@ def point() -> dict | None:
 EXPLICATION_CONSEIL = re.compile(r"^(mettre|installer|v[ée]rifier|appliquer|changer|consulter|r[ée]importer|"
                                  r"d[ée]sactiver|activer|rester|surveiller|penser|il faut|pensez|faites)\b", re.I)
 URGENTS_MAX = 2
+POINTS_MAX = 7            # points au plus, un jour chargé
 # Une histoire reprise par autant de sites, que l'IA du point juge urgente, devient une alerte même si le tri
 # article par article ne l'avait pas vue (fuite à la BRED : chaque article seul n'avait pas l'air « massif »)
 SOURCES_URGENT = 3
@@ -1211,7 +1261,7 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
         raise agent.ErreurAgent("point du jour illisible")
     groupes, sources = groupes or {}, sources or {}
     points, urgents, escalade = [], 0, []
-    for p in d["points"][:8]:
+    for p in d["points"][:POINTS_MAX + 3]:
         if not isinstance(p, dict) or not str(p.get("texte") or "").strip():
             continue
         cites, tetes = [], []
@@ -1227,7 +1277,7 @@ def lire_point(texte: str, ids: set[int], groupes: dict[int, list[int]] | None =
         if double:   # la même histoire racontée deux fois : un seul point, avec toutes ses sources
             double["ids"] = list(dict.fromkeys(double["ids"] + cites))[:8]
             continue
-        if len(points) >= 5:
+        if len(points) >= POINTS_MAX:
             continue
         explication = _ligne(p.get("explication"), 140)
         if EXPLICATION_CONSEIL.search(explication) or explication.casefold() == _ligne(p["texte"], 240).casefold():
@@ -1262,6 +1312,16 @@ def histoires(candidats: list[dict], limite: int) -> list[dict]:
     """Les articles du point regroupés par information (même « evenement ») : l'IA voit des histoires distinctes,
     pas cinq fois la même fuite, avec le nombre de sites qui en parlent."""
     par_ev, liste = {}, []
+    presse = {a.get("evenement") for a in candidats if not fuites.est_article(a)} - {None, ""}
+    petites = [a for a in candidats if fuites.confirmee(a) and not a["alerte"] and a.get("evenement") not in presse]
+    if len(petites) > 1:   # dix petites fuites le même jour : une seule histoire, pas dix places prises
+        noms = list(dict.fromkeys(fuites.organisme(a) for a in petites))
+        mises = {a["id"] for a in petites}
+        candidats = [a for a in candidats if a["id"] not in mises]
+        liste.append({"id": petites[0]["id"], "ids": [a["id"] for a in petites], "noms": [petites[0]["source"]],
+                      "titre": f"{len(noms)} autres fuites de données confirmées",
+                      "resume": f"Organismes touchés : {', '.join(noms)}"[:400], "alerte": False,
+                      "notion": next((a["notion"] for a in petites if a.get("notion")), ""), "sources": 1})
     for a in candidats:
         ev = a.get("evenement")
         h = par_ev.get(ev) if ev else None
@@ -1324,7 +1384,7 @@ GARDE_MAX = 48 * 3600       # un point pas encore lu reste dans le suivant, au p
 
 def garder_non_lus(ancien: dict, nouveaux: list[dict], maintenant: float) -> list[dict]:
     """Points de l'essentiel d'avant pas encore lus (aucun de leurs articles ouvert) et absents du nouveau : ils
-    restent, signalés « Pas encore lu », même au-delà de 5 points. Ils partent dès la lecture (page) ou 48 h après
+    restent, signalés « Pas encore lu », même au-delà de POINTS_MAX points. Ils partent dès la lecture (page) ou 48 h après
     leur arrivée, quoi qu'il arrive."""
     pris = {i for x in nouveaux for i in x.get("ids") or []}
     debut = float(ancien.get("le") or 0)
@@ -1849,7 +1909,8 @@ def _cles_alerte(a: dict) -> tuple[list[str], list[str]]:
 # vraiment du neuf (fuite confirmée, faille exploitée, correctif, ampleur chiffrée) au moins une heure après.
 HISTOIRE_HEURES = 72
 SUITE_APRES = dt.timedelta(hours=1)
-ALERTES_JOUR = 3          # histoires qui sonnent par 24 h ; au-delà, seules les plus graves sonnent encore
+ALERTES_JOUR = 5          # histoires qui sonnent une par une par 24 h ; au-delà, seules les plus graves
+LOT_TOUTES = 3 * 3600     # les suivantes sonnent ensemble, en une notification au plus toutes les 3 h
 SCORE_TRES_GRAVE = 0.9
 MOTS_GENERIQUES = set("""
 fuite fuites donnee donnees faille failles critique critiques cyberattaque cyberattaques attaque attaques piratage
@@ -1943,21 +2004,21 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
     Sonne : une alerte (rare et grave, jugée par l'IA) d'un sujet « à notifier », une seule fois par histoire
     même si plusieurs sites en parlent sous des étiquettes différentes (au plus une « Suite » si l'information
     change vraiment) ; ou chaque nouveauté d'un flux marqué « tout m'intéresse ». Au-delà de ALERTES_JOUR
-    histoires en 24 h, seule une alerte très grave sonne encore : les autres restent sur la page et en pop-up.
+    histoires en 24 h, seule une alerte très grave sonne encore à part : les autres sonnent ensemble (_annoncer_lot).
     Une alerte de moins de 2 jours reste candidate même déjà décidée (relue après un changement de sujet,
     venue d'un flux à son premier relevé) : seule une notification déjà partie pour elle l'arrête.
     Sans l'IA, rien ne sonne pour les sujets : les mots-clés ne savent pas juger de la gravité.
     """
+    maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
     articles = db.articles_a_annoncer()
     if not articles:
-        return 0
-    maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
+        return _annoncer_lot([], maintenant)
     pref = notifications.preferences().get("actualites", True)   # les réglages du compte du fil
     appareils = bool(db.abonnements_de(destinataire()))
     actif = pref and appareils
     sujets = {s["id"]: s for s in db.sujets(comptes=False)}
     notifiants = {i for i, s in sujets.items() if s["notifier"]}
-    n, vus, deja = 0, set(), None
+    n, vus, deja, en_plus = 0, set(), None, []
     pannes = incidents.des_cles([a["cle"] for a in articles if a.get("alerte")])   # suivies en direct
     for a in sorted(articles, key=lambda a: -(a["score"] or 0)):
         neuf = not a.get("annonce")
@@ -1995,7 +2056,8 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
             if len(sonnees) >= ALERTES_JOUR and (a["score"] or 0) < SCORE_TRES_GRAVE:
                 notifier(cles[0], titre, corps, url, statut="ignore")
                 deja.append(note)
-                log(f"alerte notée sans sonner ({len(sonnees)} déjà en 24 h, pas assez grave) : {a['titre'][:80]}")
+                en_plus.append({"titre": titre.removeprefix("🚨 "), "corps": corps, "url": url})
+                log(f"alerte regroupée avec les suivantes ({len(sonnees)} déjà en 24 h) : {a['titre'][:80]}")
                 continue
             if notifier(cles[0], titre, corps, url):
                 n += 1
@@ -2006,7 +2068,32 @@ def annoncer(maintenant: dt.datetime | None = None) -> int:
             n += notifier(f"actu:{a['cle']}"[:380], a["titre"][:120],
                              (f"{a['source']} : {resume}" if resume else a["source"])[:300], url)
     db.articles_annonces([a["id"] for a in articles if not a.get("annonce")])
-    return n
+    return n + _annoncer_lot(en_plus, maintenant)
+
+
+def _annoncer_lot(en_plus: list[dict], maintenant: dt.datetime) -> int:
+    """Les alertes au-delà de ALERTES_JOUR : une seule notification qui les nomme, au plus toutes les LOT_TOUTES.
+    Celles arrivées entre-temps attendent la suivante : aucune ne passe sous silence."""
+    try:
+        etat = json.loads(db.etat_valeur(cle("actualites_lot")) or "{}")
+    except ValueError:
+        etat = {}
+    attente = (etat.get("attente") or []) + en_plus
+    if not attente:
+        return 0
+    le, envoyees = float(etat.get("le") or 0), 0
+    if maintenant.timestamp() - le >= LOT_TOUTES:
+        le = maintenant.timestamp()
+        if len(attente) == 1:
+            titre, corps, url = f"🚨 {attente[0]['titre']}", attente[0]["corps"], attente[0]["url"]
+        else:
+            titre, corps, url = f"🚨 {len(attente)} autres alertes", " · ".join(x["titre"] for x in attente), "/actualites"
+        envoyees = int(notifier(f"actu-lot:{int(le)}", titre[:120], corps[:300], url))
+        attente = []
+    elif not en_plus:
+        return 0   # rien n'a changé : pas d'écriture à chaque tour
+    db.etat_ecrire(cle("actualites_lot"), json.dumps({"le": le, "attente": attente[-20:]}, ensure_ascii=False))
+    return envoyees
 
 
 def _suite(a: dict, histoire: dict, deja: list[dict], note: dict, url: str, maintenant: dt.datetime,

@@ -101,7 +101,10 @@ class Base:
         monkeypatch.setattr(db, "notifier", notifier)
         monkeypatch.setattr(db, "notifications_par_prefixe", lambda prefixe, heures=72, compte_id=None: [
             h for h in self.historique if h["cle"].startswith(prefixe)])
-        monkeypatch.setattr(db, "etat_valeur", lambda k: None)
+        self.etat, self.reprises = {}, []
+        monkeypatch.setattr(db, "etat_valeur", self.etat.get)
+        monkeypatch.setattr(db, "etat_ecrire", lambda k, v: self.etat.update({k: v}))
+        monkeypatch.setattr(db, "articles_reprendre", lambda heures: self.reprises.append(heures) or 0)
         monkeypatch.setattr(db, "formations_actuelles", lambda: ["BTS Services informatiques aux organisations"])
         monkeypatch.setattr(db, "alertes_recentes", lambda jours=7: ["fuite-france-travail"])
         monkeypatch.setattr(db, "evenements_recents", lambda jours=3, limite=80: ["fuite-france-travail", "proxmox-9-1"])
@@ -1522,16 +1525,33 @@ def test_cve_differentes_meme_editeur_deux_histoires(monkeypatch):
     assert ac.annoncer(MAINTENANT) == 2
 
 
-def test_au_dela_de_trois_histoires_par_jour_seules_les_tres_graves_sonnent(monkeypatch):
-    b = Base(SUJETS, [_alerte(1, "Panne mondiale Cloudflare", "panne-cloudflare", score=0.97),
-                      _alerte(2, "Fuite à la BRED", "fuite-bred", score=0.96),
-                      _alerte(3, "Faille Exchange exploitée", "exchange-faille", score=0.95),
-                      _alerte(4, "Fuite chez Decathlon", "fuite-decathlon", score=0.85),       # notée sans sonner
-                      _alerte(5, "Avis ANSSI : couper les VPN Ivanti", "anssi-ivanti", score=0.92)])  # très grave
+def test_jour_charge_les_alertes_en_trop_sonnent_ensemble(monkeypatch):
+    """Au-delà de ALERTES_JOUR histoires, rien ne passe sous silence : une seule notification nomme les autres
+    (Anto, 2026-12-24 : « manque de notif » un jour chargé)."""
+    noms = ["Darty", "Qonto", "Ikea", "Leclerc", "Sumeria", "Crosscall", "Patagonia"]
+    b = Base(SUJETS, [_alerte(i, f"Fuite de données chez {n}", f"fuite-{n.lower()}", score=0.85)
+                      for i, n in enumerate(noms, 1)]
+             + [_alerte(9, "Avis ANSSI : couper les VPN Ivanti", "anssi-ivanti", score=0.92)])
     b.brancher(monkeypatch)
-    assert ac.annoncer(MAINTENANT) == 4
-    assert "🚨 Fuite chez Decathlon" not in [t for _, t, _, _ in b.notifs]
-    assert [t for _, t, _, _ in b.silencieuses] == ["🚨 Fuite chez Decathlon"]
+    assert ac.annoncer(MAINTENANT) == ac.ALERTES_JOUR + 1
+    titres = [t for _, t, _, _ in b.notifs]
+    assert titres[0] == "🚨 Avis ANSSI : couper les VPN Ivanti" and titres[-1] == "🚨 3 autres alertes"
+    assert b.notifs[-1][2] == "Fuite de données chez Sumeria · Fuite de données chez Crosscall · Fuite de données chez Patagonia"
+    # Une autre une heure après : gardée, puis envoyée seule, avec son vrai titre, même si aucun article n'arrive
+    b.articles_.append(_alerte(10, "Fuite de données chez Speedo", "fuite-speedo", score=0.85))
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=1)) == 0
+    b.articles_.clear()
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=2)) == 0
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=3)) == 1
+    assert b.notifs[-1][1] == "🚨 Fuite de données chez Speedo"
+    assert ac.annoncer(MAINTENANT + dt.timedelta(hours=9)) == 0   # rien en attente : rien
+
+
+def test_au_dela_du_plafond_les_tres_graves_sonnent_a_part(monkeypatch):
+    b = Base(SUJETS, [_alerte(i, f"Fuite chez {n}", f"fuite-{n.lower()}", score=0.95)
+                      for i, n in enumerate(["Darty", "Qonto", "Ikea", "Leclerc", "Sumeria", "Crosscall"], 1)])
+    b.brancher(monkeypatch)
+    assert ac.annoncer(MAINTENANT) == 6 and b.silencieuses == []
 
 
 def test_alerte_exige_un_score_de_0_8():
@@ -1611,3 +1631,67 @@ def test_marquer_ne_coupe_pas_les_codes_html():
     assert str(main.marquer("Droit & économie", "am")) == "Droit &amp; économie"
     assert str(main.marquer("L'été < l'hiver", "lt été")) == "L&#x27;<mark>été</mark> &lt; l&#x27;hiver"
     assert str(main.marquer("R&D <b>", "r&d")) == "<mark>R&amp;D</mark> &lt;b&gt;"
+
+
+# --- Bonjour la fuite, et reprise après une pause de Claude (Anto, 2026-12-24 : « un peu trop calme ») ----------
+
+def _flux_fuites(*fuites_):
+    items = "".join(f"<item><title><![CDATA[{rond} {nom}]]></title>"
+                    f"<link><![CDATA[https://bonjourlafuite.eu.org/#{nom}-{jour:%Y-%m-%d}]]></link>"
+                    f"<pubDate>{jour:%a, %d %b %Y} 00:00:00 +0000</pubDate>"
+                    f"<description><![CDATA[<ul><li>Nom, prénom</li><li>Adresse email</li></ul>]]></description></item>"
+                    for rond, nom, jour in fuites_)
+    return (f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>C’est qui qui a fuité</title>'
+            f"<link>https://bonjourlafuite.eu.org/</link>{items}</channel></rss>").encode()
+
+
+def test_bonjour_la_fuite_un_article_par_fuite():
+    _, items = ac.lire_flux(_flux_fuites(("🟢", "Darty", MAINTENANT), ("🟠", "Celinni", MAINTENANT), ("🟢", "W3C", MAINTENANT)))
+    assert [i["titre"] for i in items] == ["Fuite de données chez Darty", "Fuite revendiquée, non confirmée, chez Celinni",
+                                           "Fuite de données chez W3C"]
+    assert len({i["cle"] for i in items}) == 3   # l'ancre seule change : pas un seul article pour toute la liste
+    assert items[0]["extrait"] == (f"Fuite confirmée, datée du {MAINTENANT:%d/%m/%Y}. "
+                                   "Données touchées : Nom, prénom, Adresse email.")
+    assert [ac.fuites.confirmee(i) for i in items] == [True, False, True]
+    assert ac.par_mots_cles([{"id": 1, "nom": "x", "mots_cles": ["fuite de données"]}], items[0]) == [1]
+
+
+def test_fuite_ajoutee_en_retard_prend_l_heure_du_releve():
+    recente, archive = MAINTENANT - dt.timedelta(days=7), MAINTENANT - dt.timedelta(days=200)
+    _, items = ac.lire_flux(_flux_fuites(("🟢", "Darty", recente), ("🟢", "Vieille", archive)))
+    ac.fuites.dater_arrivee(items, MAINTENANT)
+    assert items[0]["publie_le"] == MAINTENANT and items[1]["publie_le"].date() == archive.date()
+
+
+def test_fuite_recensee_compte_toujours_assez_mais_pas_une_revendication():
+    sujets = [{"id": 7, "nom": "Cybersécurité", "mots_cles": ["fuite de données"]}]
+    _, (sure, doute) = ac.lire_flux(_flux_fuites(("🟢", "Speedo", MAINTENANT), ("🟠", "Celinni", MAINTENANT)))
+    verdict = {"score": 0.3, "sujets": [], "alerte": True}
+    assert ac._fuite_recensee(sure, verdict, sujets) == {"score": ac.POINT_SEUIL, "sujets": [7], "alerte": True}
+    assert ac._fuite_recensee(doute, verdict, sujets)["alerte"] is False
+    assert ac._fuite_recensee(article(1, "Fuite de données chez X"), verdict, sujets) is verdict
+
+
+def test_petites_fuites_du_jour_en_une_seule_histoire():
+    def fuite(i, nom, **k):
+        return {**carte(i, titre=f"Fuite de données chez {nom}", evenement=f"fuite-{nom.lower()}", **k),
+                "cle": f"bonjourlafuite.eu.org/#{nom}", "pourquoi": "", "extrait": "…"}
+    presse = {**carte(9, titre="Ikea piraté", evenement="fuite-ikea"), "pourquoi": "", "extrait": "…"}
+    h = ac.histoires([fuite(1, "Darty", alerte=True), fuite(2, "Speedo"), fuite(3, "Crosscall"), fuite(4, "Ikea"), presse], 10)
+    assert [x["ids"] for x in h] == [[2, 3], [1], [4, 9]]   # une alerte ou une fuite reprise par la presse reste à part
+    assert h[0]["titre"] == "2 autres fuites de données confirmées" and "Speedo, Crosscall" in h[0]["resume"]
+
+
+def test_claude_revenu_les_articles_ranges_sans_ia_sont_retries(monkeypatch):
+    b = Base(SUJETS, [])
+    b.brancher(monkeypatch)
+    ac.trier(lambda: False)
+    assert b.reprises == []                    # Claude encore en pause : on attend
+    ac.trier(lambda: True)
+    ac.trier(lambda: True)
+    assert b.reprises == [ac.REPRISE_HEURES]   # une fois, pas à chaque tour
+
+
+def test_essentiel_jusqu_a_sept_points():
+    points = [{"titre": f"Sujet {i}", "texte": f"Fait numéro {i}", "ids": [i]} for i in range(1, 11)]
+    assert len(ac.lire_point(json.dumps({"points": points}), set(range(1, 11)))["points"]) == ac.POINTS_MAX == 7
