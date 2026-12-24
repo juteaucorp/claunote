@@ -58,7 +58,7 @@ flowchart TD
 flowchart TD
     F["Flux RSS que tu ajoutes<br/>+ sujets suivis (option Google Actualités)"] -->|relevé toutes les 30 min| D["Dédoublonnage par lien"]
     D --> H["Claude Haiku<br/>par lots de 40"]
-    H -->|indisponible| M["Tri par mots-clés"]
+    H -->|"indisponible plus de 3 h"| M["Tri par mots-clés<br/>(refait par Haiku à son retour)"]
     H --> T["Score, résumé en 1 phrase,<br/>alerte ?, même événement ?, notion de cours"]
     M --> T
     T --> P["« Pour toi »<br/>une carte par information, « Aussi chez … »"]
@@ -71,6 +71,9 @@ flowchart TD
 - **Alerte** = rare et grave seulement (grosse fuite de données, faille critique exploitée, panne majeure).
 - **Heure de la notification du jour** : apprise de tes ouvertures des Actualités sur 28 jours (7 h 30 par défaut),
   ou fixée à la main, ou coupée (*Sources et sujets → Réglages*).
+- **Jour chargé** : 5 alertes sonnent une par une par 24 h (plus les très graves) ; les suivantes sonnent ensemble, en
+  une notification au plus toutes les 3 h.
+- **Bonjour la fuite** : les fuites de données françaises ; les petites sont regroupées en un seul point de L'essentiel.
 - Rien ne sonne pendant tes heures de silence.
 - **Page** : quatre onglets (Pour toi, Tout, Favoris, Failles) ; « ••• » pour l'ordre, l'affichage, « Tout marquer comme
   lu » et les sources ; « Sujets ▾ » pour ce qui monte, les sujets et les catégories. Dans « Pour toi », ce qui était lu

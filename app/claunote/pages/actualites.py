@@ -9,7 +9,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from fastapi import Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from markupsafe import Markup
-from claunote import actualites, apparence, article_complet, comptes, cve, db, incidents, notifications, pronote, securite
+from claunote import actualites, apparence, article_complet, comptes, cve, db, fuites, incidents, notifications, pronote, securite
 
 from claunote.main import (_entier_ou_rien, _navigation_interne, app, moi, rendu_markdown, templates)
 
@@ -349,7 +349,10 @@ def actualite_lire_ici(request: Request, article_id: int):
     a = db.article(article_id)   # sous RLS : seulement un article de son propre fil
     if not a or not a.get("lien"):
         raise HTTPException(404)
-    lu = article_complet.lire(a["lien"])
+    if fuites.est_article(a):   # une seule page pour toutes les fuites depuis des années : le résumé dit tout
+        lu = {"titre": a["titre"], "texte": a["extrait"], "site": fuites.HOTE}
+    else:
+        lu = article_complet.lire(a["lien"])
     return templates.TemplateResponse(request, "lire_article.html", {
         "a": a, "lu": lu, "texte": Markup(rendu_markdown(lu["texte"])) if lu else None,
         "minutes": article_complet.minutes_de_lecture(lu["texte"]) if lu else 0,

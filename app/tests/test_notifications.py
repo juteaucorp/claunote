@@ -438,3 +438,11 @@ def test_rien_de_pronote_sans_le_droit_scolarite(base, monkeypatch, faux_comptes
                       "alertes_nuit": False}
     assert all(nt.reglages_permis(None).values()) and nt.autorisee("import:a", i) is False
     assert nt.effectives(nt.DEFAUT, i)["edt"] is False   # pas calé sur un emploi du temps qu'il n'a pas
+
+
+def test_alerte_ton_parc_traitee_comme_une_alerte():
+    """Une faille exploitée dans ton parc attendait la fin des cours et de la nuit, contrairement aux autres 🚨."""
+    assert "actu-parc:" in nt.URGENTES and "actu-parc:" in nt.NUIT
+    droits = next(d for cles, d in nt.CLES_DROITS if "actu-alerte:" in cles)
+    assert droits == ("actualites",)
+    assert all(k in next(c for c, _ in nt.CLES_DROITS if "actu-alerte:" in c) for k in ("actu-parc:", "actu-lot:"))

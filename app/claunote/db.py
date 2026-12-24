@@ -3389,6 +3389,14 @@ def articles_trier(resultats: list[dict]):
                       {"alerte": False, "evenement": None, "notion": None, "titre_ia": None, **r})
 
 
+def articles_reprendre(heures: int) -> int:
+    """Les articles récents rangés par mots-clés faute d'IA repassent au tri."""
+    with connect() as c:
+        return c.execute(_q("UPDATE articles a SET tri = 'attente' WHERE a.tri = 'mots_cles' AND a.score IS NULL "
+                            "AND a.publie_le > now() - make_interval(hours => %s) AND {compte}", compte=_du_compte()),
+                         (heures,)).rowcount
+
+
 def articles_alerter(ids: list[int]):
     """Passe ces articles en alerte (histoire urgente très reprise, vue par « L'essentiel ») : ils sonnent au tour
     suivant (articles_a_annoncer reprend les alertes récentes même déjà décidées), une fois par événement."""
