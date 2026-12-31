@@ -43,6 +43,9 @@ def page(demo):  # noqa: F811
     page.fill("input[name=mot_de_passe]", graine.MOT_DE_PASSE)
     with page.expect_navigation():
         page.press("input[name=mot_de_passe]", "Enter")
+    # Fondu d'arrivée fini : un test qui passe aussitôt en taille de téléphone le couperait (« Transition was aborted »)
+    page.evaluate("""async () => { await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
+                                   if (document.activeViewTransition) await document.activeViewTransition.finished; }""")
     yield page
     chromium.close()
     p.stop()
