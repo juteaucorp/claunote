@@ -144,3 +144,59 @@ def test_menage_du_worker_efface_les_vieux_incidents(base, monkeypatch):  # noqa
     monkeypatch.setattr(worker.disque, "etat", lambda: None)
     worker.surveiller_disque()
     assert db.incident(vieux) is None and db.incident(recent)
+
+
+def test_faux_suivis_deja_ouverts_corriges(base, monkeypatch):  # noqa: F811
+    """Ouverts par la version d'avant (captures d'Anto, 31/12) : « Cyberattaques » et « DGFiP » sont la même coupure des
+    impôts. Au premier relevé, un seul bon suivi reste, avec leurs articles et ceux qui les suivaient."""
+    incidents._RATTACHES.clear()
+    incidents._COURANTS.clear()
+    monkeypatch.setattr(incidents, "lire_page", lambda *a: {"url": "https://www.impots.gouv.fr/", "incidents": [], "global": None})
+    monkeypatch.setattr(incidents, "releve_downdetector", lambda slug, c: None)
+    monkeypatch.setattr(incidents, "trouver_pages", lambda *a, **k: [])
+    monkeypatch.setattr(incidents.signaux, "relever", lambda *a: [])
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.connect() as c:
+        _article(c, flux_id, "c1", "Cyberattaques : le site des impôts suspendu à titre préventif jusqu'au lundi 4 janvier",
+                 "cyberattaques-coupures-services-publics", heures=4)
+        _article(c, flux_id, "c2", "Le gouvernement réunit une cellule de crise sur les cyberattaques", "cellule-crise", heures=3)
+        _article(c, flux_id, "d1", "Impots, PayFiP, Ensap… la DGFiP coupe temporairement plusieurs services en ligne",
+                 "dgfip-coupure-services", heures=5)
+        _article(c, flux_id, "f1", "Fuite chez Free : des cyberattaques en série", "fuite-free", heures=2)
+    il_y_a = lambda h: dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=h)  # noqa: E731
+    faux, _ = db.incident_rattacher("cyberattaques", "Cyberattaques", "c1", "cyberattaques-coupures-services-publics", il_y_a(4))
+    db.incident_rattacher("cyberattaques", "Cyberattaques", "c2", "cellule-crise", il_y_a(3))
+    double, _ = db.incident_rattacher("dgfip", "DGFiP", "d1", "dgfip-coupure-services", il_y_a(5))
+    rien, _ = db.incident_rattacher("serie", "Série", "f1", "fuite-free", il_y_a(2))
+    db.incident_suivre(faux, 1)
+    assert incidents.surveiller() == 3
+    (bon,) = db.incidents_ouverts()
+    assert (bon["service"], bon["nom"]) == ("impots", "Impôts") and sorted(bon["articles"]) == ["c1", "d1"]
+    assert db.incident_suivi_par(bon["id"], 1) and not db.incident_suivi_par(faux, 1)
+    assert [db.incident(i)["remplace_par"] for i in (faux, double, rien)] == [bon["id"], bon["id"], None]
+    assert db.incident(rien)["fin_raison"] == "pas une panne"
+    assert set(db.incidents_des_cles(["c1", "c2", "d1", "f1"])) == {"c1", "d1"}   # plus de pastille sur les autres
+    # Le bon suivi est relevé à son tour, et garde sa date de retour ; la détection n'en rouvre pas d'autre
+    assert incidents.surveiller() == 1
+    assert db.incident(bon["id"])["fin_prevue"] is not None and incidents.detecter() == 0
+    assert [i["id"] for i in db.incidents_ouverts()] == [bon["id"]]
+
+
+def test_mot_courant_ou_nom_propre(base):  # noqa: F811
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.connect() as c:
+        for k, t in enumerate(["Des cyberattaques en série", "Les cyberattaques de Noël", "Cyberattaques : le point",
+                               "Voir parcoursup.fr", "Sur https://ex.fr/parcoursup", "Parcoursup piraté"]):
+            _article(c, flux_id, f"a{k}", t, None)
+    assert db.mot_courant("cyberattaques") and not db.mot_courant("parcoursup") and not db.mot_courant("doctolib")
+
+
+def test_bandeau_sans_oublier_une_panne(base):  # noqa: F811
+    """La page ne lisait que les 40 derniers articles des pannes : une panne moins racontée sortait du bandeau."""
+    flux_id = db.flux_ajouter("https://ex.fr/feed", "Ex", "ex.fr")
+    with db.connect() as c:
+        for k in range(45):
+            _article(c, flux_id, f"n{k}", "x", None, heures=1)
+        _article(c, flux_id, "vieux", "x", None, heures=30)
+    assert len(db.cles_du_fil([*(f"n{k}" for k in range(45)), "vieux", "ailleurs"])) == 46
+    assert [a["cle"] for a in db.articles_d_incident(["vieux", "ailleurs"])] == ["vieux"]

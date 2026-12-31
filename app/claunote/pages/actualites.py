@@ -178,10 +178,13 @@ def page_actualites(request: Request, vue: str = "pour_toi", sujet: str = "", fl
     pannes = _pannes(cles)
     if essentiel:
         for x in essentiel["points"]:
-            inc = next((pannes[a["cle"]] for a in x["articles"] if a.get("cle") in pannes), None)
-            x["incident"] = inc
-            if inc and inc["statut"] != "en_cours":
-                x["urgent"] = False   # rétablie depuis : plus de « ! »
+            suivies = {pannes[a["cle"]]["id"]: pannes[a["cle"]] for a in x["articles"] if a.get("cle") in pannes}
+            # Un point peut parler de deux pannes (« France Titres, impôts coupés ») : chacune a sa ligne, en cours d'abord
+            x["incidents"] = sorted(suivies.values(), key=lambda i: i["statut"] != "en_cours")[:3]
+            x["incident"] = next(iter(x["incidents"]), None)
+            graves = [a for a in x["articles"] if a.get("alerte")] or x["articles"]
+            if suivies and all(pannes.get(a.get("cle"), {}).get("statut", "en_cours") != "en_cours" for a in graves):
+                x["urgent"] = False   # tout ce qui était grave est rétabli : plus de « ! »
     en_direct = _en_direct() if accueil else []
     # « Pour toi » : ce qui était déjà lu en arrivant se replie en bas. Restent à leur place une alerte, un favori,
     # l'article visé par une notification et, à la mise à jour automatique, ce qui est déjà affiché (static/site.js)
@@ -266,9 +269,11 @@ def _en_direct() -> list[dict]:
         ouverts = db.incidents_ouverts()
         if not ouverts:
             return []
-        miens = {a["cle"] for a in db.articles_des_cles([k for i in ouverts for k in i["articles"]])}
-        return [{**i, "etat": incidents.resume(i), "indicateur": incidents.indicateur(i)}
-                for i in ouverts if miens & set(i["articles"])]
+        miens = db.cles_du_fil([k for i in ouverts for k in i["articles"]])
+        ouverts = [i for i in ouverts if miens & set(i["articles"])]
+        # En cours d'abord, la plus récente en tête : les suivantes sont repliées (voir actualites.html)
+        ouverts.sort(key=lambda i: (i["statut"] != "en_cours", -(i.get("dernier_article") or i["debut"]).timestamp()))
+        return [{**i, "etat": incidents.resume(i), "indicateur": incidents.indicateur(i)} for i in ouverts]
     except Exception as e:
         print(f"actualités : incidents en direct illisibles : {e}", flush=True)
         return []
@@ -281,19 +286,27 @@ def page_incident(request: Request, incident_id: int, releve: str = ""):
     inc = db.incident(incident_id)
     if not inc:
         raise HTTPException(404)
+    if inc.get("remplace_par"):   # suivi ouvert à tort : le bon a pris sa place
+        return RedirectResponse("/actualites/incident/" + str(int(inc["remplace_par"])), status_code=303)
     compte = moi()
     articles_l = db.articles_des_cles(list(inc["articles"]))
     sig = inc.get("signalements") or {}
+    officiel = inc.get("officiel") or {}
+    pages = inc.get("pages") or []
     return templates.TemplateResponse(request, "incident.html", {
         "inc": inc, "etat": incidents.resume(inc), "articles": articles_l, "paris": pronote.PARIS,
         "suivi": bool(compte) and db.incident_suivi_par(incident_id, compte["id"]),
-        "officiel": incidents.texte_officiel(inc.get("officiel")),
-        "officiel_detail": (inc.get("officiel") or {}).get("message") or "",
+        # Ce qui se passe, dit par le dernier article résumé : sans ça, la page n'expliquait rien
+        "explication": next((a for a in articles_l if a.get("pourquoi")), None),
+        # « Site officiel » est déjà le titre au-dessus : pas répété
+        "officiel": re.sub(r"^Site officiel \([^)]*\) : ", "", incidents.texte_officiel(officiel)),
+        "officiel_detail": officiel.get("message") or "",
+        "site_direct": bool(officiel.get("site") or (pages and all(p[1] == "site" for p in pages))),
         "signalements": incidents.texte_signalements(sig.get("tendance") or {}),
         "courbe": incidents.courbe_svg(sig), "dd_url": sig.get("url"), "dd_bloque": sig.get("bloque"),
-        "dd_essai": incidents.heure(sig["essai_le"]) if sig.get("essai_le") else "",
-        "dd_reessai": incidents.heure(sig["reessai_le"]) if sig.get("reessai_le") else "",
-        "dd_par": sig.get("par"),
+        "dd_essai": incidents.a_heure(sig["essai_le"]) if sig.get("essai_le") else "",
+        "dd_reessai": incidents.vers(incidents.prochain_essai_dd(inc)) if sig.get("bloque") else "",
+        "dd_sans_courbe": inc.get("downdetector") == "" or bool(sig.get("sans_courbe_le")),
         "autres": sig.get("autres") or [],
         "dd_problemes": ", ".join(f"{x['nom']} {x['part']} %" for x in sig.get("problemes") or []),
         "journal": [{**j, "heure": incidents.heure(j["le"])} for j in reversed(inc.get("journal") or [])],
@@ -301,7 +314,7 @@ def page_incident(request: Request, incident_id: int, releve: str = ""):
         "releve_demande": releve == "1",
         # « commencée à 10 h 04 » une fois close, « depuis 10 h 04 » tant qu'elle dure
         "debut": (incidents.a_heure if inc["statut"] == "clos" else incidents.heure)(inc["debut"]),
-        "pages": incidents.liens_pages(inc.get("pages") or [])})
+        "pages": incidents.liens_pages(pages)})
 
 
 @app.post("/actualites/incident/{incident_id}/suivre", response_class=HTMLResponse)
@@ -330,6 +343,9 @@ def relever_incident(request: Request, incident_id: int):
     if not compte or not comptes.est_admin(compte) or db.en_lecture_seule():
         raise HTTPException(403)
     db.incident_maj(inc["id"], prochain_le=dt.datetime.now(dt.timezone.utc))
+    sig = dict(inc.get("signalements") or {})
+    if sig.pop("sans_courbe_le", None):   # Downdetector n'avait pas de courbe pour ce service : revu aussi
+        db.incident_maj(inc["id"], signalements=sig or None)
     db.etat_ecrire("incidents_dd_pause", "0")
     securite.noter("incident_releve", request, f"relevé demandé : {inc['nom']}")
     return RedirectResponse("/actualites/incident/" + str(int(inc["id"])) + "?releve=1", status_code=303)

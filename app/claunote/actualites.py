@@ -207,7 +207,9 @@ Pour chaque article :
   petite structure locale : false ;
 - "evenement" : une étiquette courte de l'information en minuscules avec tirets (« fuite-france-travail »,
   « fortios-cve-2026-24858 », « windows-server-2025-maj-novembre »), LA MÊME pour tous les articles qui
-  racontent la même information (même sur des sites différents) ; "" si hors sujet ;
+  racontent la même information (même sur des sites différents) ; "" si hors sujet. Un service en panne, coupé ou
+  fermé par précaution : « panne- » puis le nom du service, rien d'autre (« panne-impots », « panne-france-titres »,
+  « panne-ovhcloud ») ; s'il y en a plusieurs, le principal ;
 - "notion" : la notion de cours que l'article illustre, en 1 à 4 mots, comme dans un cours de sa formation
   (« VLAN », « chiffrement TLS », « RGPD », « inflation », « photosynthèse ») ; "" si aucune.
 Réponds seulement en JSON, un objet par article, tous les articles :
@@ -1347,10 +1349,16 @@ def histoires(candidats: list[dict], limite: int) -> list[dict]:
 # Genre d'un point de « L'essentiel », pour son icône (forme seulement : le point lui-même ne change pas). Lu dans
 # son titre et son texte, sans IA ; le premier genre reconnu gagne (une fuite qui cite une faille reste une fuite).
 GENRES_POINT = [
-    ("fuite", "Fuite ou cyberattaque", re.compile(r"\bfuites?\b|donn[ée]es (?:vol|expos|d[ée]rob)|piratag|pirat[ée]|"
-                                                   r"cyberattaq|ran[çc]ongic|ransomware|\bbreach|\bleak", re.I)),
+    ("fuite", "Fuite ou cyberattaque", re.compile(
+        r"\bfuites?\b|(?:donn[ée]es|comptes|clients|identifiants|ibans?|mots de passe)\b.{0,20}\b(?:vol[ée]|expos|d[ée]rob)|"
+        r"\bvols? d(?:e|')\s?(?:donn|iban|identifiant|compte)|piratag|pirat[ée]|cyberattaq|intrusion|ran[çc]ongic|"
+        r"ransomware|\bbreach|\bleak", re.I)),
     ("faille", "Faille", re.compile(r"\bfailles?\b|vuln[ée]rab|\bcve-|correctif|\bpatch|zero-?day|0-?day|exploit", re.I)),
-    ("panne", "Panne", re.compile(r"\bpannes?\b|outage|perturb|indisponib|coupure|hors service|inaccessib", re.I)),
+    ("panne", "Panne", re.compile(r"\bpannes?\b|outage|perturb|indisponib|coupure|hors service|hors ligne|inaccessib|"
+                                  r"\b(?:coup[ée]|ferm[ée]|suspendu)e?s?\b", re.I)),
+    ("securite", "Sécurité", re.compile(r"chiffre(?:r|ment)|cryptograph|post-?quantique|diffie|\btls\b|\bnsa\b|\banssi\b|"
+                                        r"\bcert-fr\b|\bcisa\b|(?:cyber|\b)s[ée]curit[ée]|hame[çc]onnag|phishing|malware|"
+                                        r"espionnag|\bmfa\b|authentification", re.I)),
     ("ia", "Intelligence artificielle", re.compile(r"\bia\b|\bai\b|intelligence artificielle|\bllm|chatgpt|\bgpt|"
                                                    r"openai|anthropic|claude|gemini|mistral|copilot", re.I)),
     ("loi", "Loi, règles, justice", re.compile(r"\blois?\b|r[èe]glement|\brgpd|\bcnil|directive|\bnis ?2|d[ée]cret|"
@@ -1362,10 +1370,18 @@ GENRES_POINT = [
 ]
 
 
+EVENEMENTS_POINT = ("fuite", "faille", "panne")   # ce qui s'est passé, avant le thème dont ça parle
+
+
 def genre_point(p: dict) -> tuple[str, str]:
-    """(genre, libellé) d'un point de « L'essentiel » : fuite, faille, panne, ia, loi, reseau, systeme ou info."""
-    texte = f"{p.get('titre') or ''} {p.get('texte') or ''}"
-    return next(((g, nom) for g, nom, motif in GENRES_POINT if motif.search(texte)), ("info", "Actualité"))
+    """(genre, libellé) d'un point de « L'essentiel » : fuite, faille, panne, securite, ia, loi, reseau, systeme ou info.
+    Le titre d'abord : « NSA : fin du Diffie-Hellman » parle de sécurité, même si son texte cite une IA."""
+    titre, texte = str(p.get("titre") or ""), str(p.get("texte") or "")
+    for t, genres in ((titre, (*EVENEMENTS_POINT, "securite")), (texte, EVENEMENTS_POINT), (titre, None), (texte, None)):
+        for g, nom, motif in GENRES_POINT:
+            if (genres is None or g in genres) and motif.search(t):
+                return g, nom
+    return "info", "Actualité"
 
 
 def secondes_de_lecture(textes: list[str], mots_minute: int = 230) -> int:

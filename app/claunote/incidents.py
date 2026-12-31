@@ -1,11 +1,13 @@
 """Incidents suivis en direct : une panne repérée dans les Actualités, vérifiée à la source, jusqu'à sa clôture.
 
-    articles triés ──► « panne / outage / perturbé… » + nom d'un service (Microsoft 365, OVHcloud…)
+    articles triés ──► « panne / outage / perturbé… », ou service coupé exprès (« suspendu jusqu'au 4 janvier »),
+         │                + nom d'un service (Microsoft 365, OVHcloud, impôts…)
          │                (sans IA : mots + étiquette déjà donnée par le tri)
          ▼
     incident (un par service ouvert) ──► relevé toutes les 5 min (suivi ou en plein pic), 15 min sinon :
          ├─ page de statut officielle : connue (catalogue) ou cherchée une fois (liens des articles, status.<nom>.com…)
-         │    lue sans IA : API Statuspage / Instatus, flux RSS, ou texte de la page
+         │    lue sans IA : API Statuspage / Instatus, flux RSS, ou texte de la page ; service public sans page de
+         │    statut : son propre site, qui dit « en maintenance » ou répond de nouveau
          ├─ Downdetector : courbe des signalements (pic, retombée), si le site se laisse lire
          └─ autres signaux (signaux.py) : réseau coupé (IODA, RIPEstat, Cloudflare Radar), messages Bluesky
          ▼
@@ -21,6 +23,9 @@
   12 h, ou 3 jours au plus. Beaucoup d'entreprises n'écrivent jamais « résolu » : une page officielle figée ne tient
   donc pas la panne ouverte à elle seule. Correctif posé et plus rien depuis 6 h : clos ; tout autre état inchangé
   depuis 24 h, sans article depuis 12 h : clos. Jamais tant que les signalements, le réseau ou les gens disent non.
+- Retour annoncé (« fermé jusqu'au 4 janvier ») : la panne reste ouverte jusqu'à ce jour-là, même sans nouvelles.
+- Chaque relevé revérifie le suivi lui-même : un nom qui n'est pas un service (« Cyberattaques »), ou un service connu
+  sous un autre nom (DGFiP → Impôts) est corrigé tout seul, ses articles et ceux qui le suivent vont au bon.
 """
 import datetime as dt
 import html as html_mod
@@ -49,12 +54,17 @@ RETABLI_AVANT_CLOS = dt.timedelta(hours=2)
 CALME_AVANT_RETABLI = dt.timedelta(hours=3)   # page officielle sans incident depuis le début : rétabli après 3 h
 SANS_NOUVELLES = dt.timedelta(hours=12)
 DUREE_MAX = dt.timedelta(days=3)
+SANS_NOUVELLES_FERME = dt.timedelta(hours=48)     # service coupé exprès, sans date : la presse n'en reparle pas chaque jour
+DUREE_MAX_FERME = dt.timedelta(days=30)           # … et il peut le rester des semaines
 CORRECTIF_POSE = {"monitoring", "verifying"}      # la page dit : c'est réparé, on surveille
 CORRECTIF_TIENT = dt.timedelta(hours=6)           # … et n'a plus rien ajouté depuis : la panne est finie
 PAGE_FIGEE = dt.timedelta(hours=24)               # tout autre état jamais remis à jour : la page est oubliée
 JOURNAL_MAX = 420                                 # caractères d'une ligne de « Ce qui a changé »
 DD_FRAIS = dt.timedelta(hours=3)                  # courbe dont le dernier point est plus vieux : ne dit rien de maintenant
+DD_ECART = dt.timedelta(minutes=14)               # la courbe a un point par quart d'heure : pas lue plus souvent
+DD_SANS_COURBE = dt.timedelta(hours=6)            # page sans courbe (service inconnu de Downdetector) : revue plus tard
 ACTIF_ANCIEN = dt.timedelta(days=7)               # incident encore ouvert sur la page, plus vieux que nos articles
+RETOUR_MAX = dt.timedelta(days=45)                # « fermé jusqu'au … » : date plus lointaine ignorée (sûrement autre chose)
 PAGES_REESSAI = dt.timedelta(days=7)     # page de statut introuvable : recherchée à nouveau une semaine après
 DD_PAUSE = 6 * 3600                      # Downdetector refuse le robot : on le laisse tranquille 6 h
 DD_URL = "https://downdetector.fr/statut/{}/"
@@ -81,9 +91,30 @@ CHANGEMENT = re.compile(r"\b(fin d[eu]s?|end of (?:life|support)|deprecat\w*|d[�
 # Ce qui dit qu'un service est tombé, là, maintenant (« coupure »/« interruption » peuvent être annoncées)
 PANNE_EN_COURS = re.compile(r"\b(pannes?|outages?|perturb\w*|indisponib\w*|inaccessib\w*|hors service|down|"
                             r"en rade|erreurs? 50\d|ne (?:fonctionne|marche)\w* plus)\b", re.I)
+# Service coupé exprès, pour un temps (« site des impôts suspendu jusqu'au 4 janvier », « demandes de permis
+# suspendues ») : pour qui s'en sert, c'est une panne. Il faut la chose coupée près du verbe (« suspend le déploiement
+# de KB503 » n'en est pas une), et ce qui dit que c'est provisoire ou que c'est à cause d'une attaque (« Netflix ferme
+# son service de jeux » est définitif). Un site fermé par la justice n'est pas en panne.
+_CHOSE = (r"(?:sites?|services?(?! clients?)|t[ée]l[ée]services?|plateformes?|portails?|applications?|applis?|"
+          r"messageries?|d[ée]marches|demandes)")
+_COUPE = (r"(?:suspend(?:u|ue|us|ues|ent)?|coup(?:e|ent|[ée]e?s?)|ferm(?:e|ent|[ée]e?s?)|hors ligne|d[ée]branch[ée]e?s?|"
+          r"[àa] l'arr[êe]t|en maintenance|bloqu[ée]e?s?(?! par (?:les?|des|un|une)\b))")
+_MOTS = r"(?:[^\w.!?]+[\w'’.-]+)"
+FERMETURE = re.compile(rf"\b{_CHOSE}\b{_MOTS}{{0,9}}?[^\w.!?]+{_COUPE}\b|\b{_COUPE}\b{_MOTS}{{0,4}}?[^\w.!?]+{_CHOSE}\b", re.I)
+PROVISOIRE = re.compile(r"\b(jusqu|en attendant|temporair\w*|provisoir\w*|momentan[ée]\w*|pr[ée]caution|pr[ée]venti\w*|"
+                        r"pr[ée]vention|en urgence|le temps d|pendant|r[ée]ouverture|rouvr\w*|(?:cyber)?attaqu\w*|intrusion)", re.I)
+A_VENIR = re.compile(r"\b(?:sera|seront|va|vont)\b[^.!?]{0,20}\b(?:suspend|coup|ferm|bloqu)", re.I)   # annoncé, pas encore coupé
+JUSTICE = re.compile(r"\b(saisie?s?|d[ée]mant[eè]l\w*|fbi|europol|interpol|polic\w*|gendarm\w*|justice|tribunal|arcom|"
+                     r"d[ée]finitiv\w*)\b", re.I)
+# « Le service est tombé » dit avec son nom à côté : exigé pour un service hors catalogue dans une histoire de piratage,
+# où l'on nomme aussi des victimes, des pirates et des ministres
+_TOMBE = (r"(?:hors ligne|hors service|en panne|en rade|en maintenance|[àa] l'arr[êe]t|down|indisponibles?|inaccessibles?|"
+          r"suspendue?s?|coup[ée]e?s?|ferm[ée]e?s?|perturb[ée]e?s?|paralys[ée]e?s?|bloqu[ée]e?s?(?! par (?:les?|des|un|une)\b))")
 # Même chose côté base (regex POSIX de PostgreSQL : \m début de mot) : un premier tri large, affiné en Python
 MOTIF_SQL = (r"\m(panne|outage|perturb|indisponib|inaccessib|dysfonctionn|coupure|interruption|incident|"
-             r"hors service|down|en rade|ne fonctionne|ne marche|erreur 50|50[23])")
+             r"hors service|down|en rade|ne fonctionne|ne marche|erreur 50|50[23]|"
+             r"suspend|coupe|coupé|ferme|fermé|hors ligne|débranch|en maintenance|à l'arrêt|bloqué|"
+             r"rétabli|rouvert|nouveau (accessible|disponible|en ligne)|de retour|remis)")
 
 # Services connus : noms qui les désignent, pages de statut officielles (lues sans IA), page Downdetector.
 # Les adresses suivent ce que publient les entreprises ; une adresse qui ne répond plus est simplement ignorée,
@@ -176,6 +207,21 @@ CATALOGUE = {
              "operateur": True},
     "crowdstrike": {"nom": "CrowdStrike", "alias": ["crowdstrike"], "pages": [], "dd": None},
     "pronote": {"nom": "Pronote", "alias": ["pronote", "ent "], "pages": [], "dd": "pronote"},
+    # Services publics : pas de page de statut, mais leur site dit lui-même « en maintenance » (genre « site », lire_site)
+    "impots": {"nom": "Impôts", "alias": ["impots", "impots.gouv.fr", "site des impots", "dgfip", "payfip", "ensap",
+                                                  "finances publiques"],
+               "pages": [["https://www.impots.gouv.fr/", "site"]]},
+    "france-titres": {"nom": "France Titres", "alias": ["france titres", "ants", "permis de conduire",
+                                                                  "titres securises"],
+                      "pages": [["https://ants.gouv.fr/", "site"]]},
+    "parcoursup": {"nom": "Parcoursup", "alias": ["parcoursup"], "pages": [["https://www.parcoursup.gouv.fr/", "site"]]},
+    "ameli": {"nom": "Ameli", "alias": ["ameli", "assurance maladie"],
+              "pages": [["https://www.ameli.fr/", "site"]]},
+    "caf": {"nom": "CAF", "alias": ["caf", "caf.fr", "allocations familiales"], "pages": [["https://www.caf.fr/", "site"]]},
+    "france-travail": {"nom": "France Travail", "alias": ["france travail", "pole emploi"],
+                       "pages": [["https://www.francetravail.fr/", "site"]]},
+    "franceconnect": {"nom": "FranceConnect", "alias": ["franceconnect", "france connect"],
+                      "pages": [["https://franceconnect.gouv.fr/", "site"]]},
 }
 
 # Mots d'une étiquette ou d'un titre qui ne nomment pas le service (« panne-mondiale-de-xxx »)
@@ -189,6 +235,12 @@ toujours jour hier matin soir down erreur erreurs touche touches touchee touchee
 les des une aux chez sur pour par dans avec sans est sont son ses leur leurs qui que apres avant plus moins tres
 tout tous the and for with from what why how 500 502 503 504 janvier fevrier mars avril mai juin juillet aout septembre
 octobre novembre decembre lundi mardi mercredi jeudi vendredi samedi dimanche cyberattaque fuite
+attaque piratage pirate pirater hacker hackeur intrusion malware ransomware rancongiciel ddos vol donnee revendication
+securite cybersecurite faille vulnerabilite prevention precaution preventif preventive suspension suspendu suspendue
+fermeture ferme fermee coupe coupee blocage maintenance alerte urgence vague serie site portail plateforme application
+appli logiciel systeme serveur messagerie internet web mobile numerique informatique compte paiement demande demarche
+ministere ministre gouvernement etat public publique administration academie hopital mairie commune ville departement
+region universite ecole lycee college ouverture reouverture liste bilan enquete officiel officielle direct
 """.split())
 
 ETATS = {"en_cours": "En cours", "retabli": "Rétabli", "clos": "Clos"}
@@ -215,8 +267,21 @@ def _sans_accents(t: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", t or "") if unicodedata.category(c) != "Mn")
 
 
+def _sans_source(titre: str | None) -> str:
+    """Le titre sans le nom du site que Google Actualités colle au bout (« … victime d'un piratage - Orange ») :
+    sans ça, un article lu chez Orange faisait croire à une panne d'Orange."""
+    titre = titre or ""
+    court = re.sub(r"\s[-–—|]\s[^-–—|]{2,40}$", "", titre)
+    return court if len(court.split()) >= 4 else titre
+
+
+def _titres(a: dict) -> str:
+    """Ce qui dit de quoi parle l'article : titre de l'IA, titre d'origine, étiquette."""
+    return " ".join(str(x or "") for x in (a.get("titre_ia"), _sans_source(a.get("titre")), a.get("evenement"))).replace("-", " ")
+
+
 def _texte(a: dict) -> str:
-    return " ".join(str(a.get(k) or "") for k in ("titre_ia", "titre", "pourquoi", "evenement")).replace("-", " ")
+    return f"{_titres(a)} {str(a.get('pourquoi') or '').replace('-', ' ')}"
 
 
 def _mots(texte: str) -> list[str]:
@@ -225,8 +290,15 @@ def _mots(texte: str) -> list[str]:
 
 # --- Repérage : quel service est en panne ? -------------------------------------------------------------------
 
+def _coupe_expres(t: str) -> bool:
+    """Un service coupé exprès, pour un temps : « le site des impôts suspendu jusqu'au 4 janvier »."""
+    return bool(FERMETURE.search(t) and PROVISOIRE.search(t)) and not JUSTICE.search(t) and not A_VENIR.search(t)
+
+
 def est_une_panne(a: dict) -> bool:
     t = _texte(a)
+    if _coupe_expres(t):
+        return True
     if not PANNE.search(t):
         return False
     # Fin de Basic Auth, retrait d'une fonction… : un changement annoncé, pas une panne (retour d'Anto, 19/12)
@@ -241,37 +313,165 @@ def _alias_trouve(texte_bas: str, alias: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", texte_bas) is not None
 
 
+def _du_catalogue(texte: str, attaque: bool = False) -> tuple[str, str, bool] | None:
+    """Le service du catalogue nommé dans ce texte : le plus long nom gagne (« Microsoft 365 » avant « Microsoft »).
+    Histoire de piratage (`attaque`) : d'abord celui dont on dit qu'il est coupé (« après France Travail, le site des
+    impôts suspendu »)."""
+    texte_bas = _sans_accents(texte).lower()
+    trouves = [(alias, service) for service, info in CATALOGUE.items() for alias in info["alias"]
+               if _alias_trouve(texte_bas, alias)]
+    if attaque:
+        trouves = [t for t in trouves if _tombe(_sans_accents(t[0]).lower().strip(), [texte_bas])] or trouves
+    if not trouves:
+        return None
+    service = max(trouves, key=lambda t: len(t[0]))[1]
+    return service, CATALOGUE[service]["nom"], True
+
+
 def service_de(a: dict) -> tuple[str, str, bool] | None:
     """(identifiant, nom affiché, connu) du service en panne dont parle l'article, ou None.
-    D'abord le catalogue (le plus long nom trouvé gagne : « Microsoft 365 » avant « Microsoft ») ; sinon le nom
-    propre que l'étiquette de l'IA (« panne-proton-mail ») et le titre ont en commun."""
+    D'abord le catalogue, dans les titres et l'étiquette ; sinon le nom propre que l'étiquette de l'IA
+    (« panne-proton-mail ») et le titre ont en commun ; sinon le catalogue dans le résumé, où d'autres services
+    sont parfois cités en passant (« hébergé chez OVH »)."""
     if not est_une_panne(a):
         return None
-    texte_bas = _sans_accents(_texte(a)).lower()
-    meilleur = None
-    for service, info in CATALOGUE.items():
-        for alias in info["alias"]:
-            if _alias_trouve(texte_bas, alias) and (meilleur is None or len(alias) > meilleur[1]):
-                meilleur = (service, len(alias))
-    if meilleur:
-        return meilleur[0], CATALOGUE[meilleur[0]]["nom"], True
-    return _service_inconnu(a)
+    attaque = bool(SECURITE.search(_texte(a)))
+    return (_du_catalogue(_titres(a), attaque) or _service_inconnu(a)
+            or _du_catalogue(str(a.get("pourquoi") or "").replace("-", " "), attaque))
+
+
+def _generique(cle: str) -> bool:
+    return cle in GENERIQUES or (cle[-1:] in ("s", "x") and cle[:-1] in GENERIQUES)   # au pluriel aussi
+
+
+_COURANTS: dict[str, bool] = {}   # mots déjà vérifiés dans les articles (dans ce processus)
+
+
+def _mot_courant(mot: str) -> bool:
+    """« Cyberattaques » en tête de titre a une majuscule comme tout premier mot : est-ce un nom propre ? Non si les
+    articles récents l'écrivent aussi en minuscules (« des cyberattaques »). « Parcoursup » n'y est jamais ainsi."""
+    bas = mot.lower()
+    if bas not in _COURANTS:
+        if len(_COURANTS) > 5000:
+            _COURANTS.clear()
+        try:
+            _COURANTS[bas] = db.mot_courant(bas)
+        except Exception as e:   # base qui ne répond pas : on ne sait pas, et on n'invente pas un service
+            log(f"« {mot} » : nom propre ou mot courant ? non vérifié ({e.__class__.__name__})")
+            return True
+    return _COURANTS[bas]
+
+
+def _nom_propre(mot: str, autres: list[str]) -> bool:
+    """Un mot de début de phrase est-il un nom propre ? Une majuscule ou un chiffre à l'intérieur (DGFiP, SNCF), une
+    majuscule en pleine phrase dans un autre texte de l'article, ou jamais écrit en minuscules ailleurs."""
+    if re.search(r"[A-Z0-9]", mot[1:]):
+        return True
+    if any(re.search(rf"[\wÀ-ÿ,;)]\s+(?:[ldns]['’])?{re.escape(mot)}\b", t) for t in autres):
+        return True
+    return not _mot_courant(mot)
+
+
+def _tombe(nom: str, textes: list[str]) -> bool:
+    """Le texte dit-il de CE nom qu'il est coupé ? « le site de la SNCF hors service », « panne chez Doctolib », pas
+    « Lecornu annonce des coupures »."""
+    n = re.escape(nom)
+    motif = re.compile(rf"\b{n}\b{_MOTS}{{0,6}}?[^\w.!?]+{_TOMBE}\b|"
+                       rf"\b(?:{_CHOSE}|pannes?|suspension|fermeture|indisponibilit[ée])\b{_MOTS}{{0,4}}?[^\w.!?]+(?:[ldns]['’])?{n}\b",
+                       re.I)
+    return any(motif.search(t) for t in textes)
 
 
 def _service_inconnu(a: dict) -> tuple[str, str, bool] | None:
-    etiquette = [m for m in _mots(a.get("evenement") or "") if m not in GENERIQUES and not m.isdigit()]
-    titre = a.get("titre_ia") or a.get("titre") or ""
-    # Mots du titre écrits avec une majuscule (hors début de phrase) : des noms propres
-    propres = {}
-    for i, m in enumerate(re.finditer(r"[A-Za-zÀ-ÿ0-9][\wÀ-ÿ'.&+-]*", titre)):
-        mot = m.group(0).strip(".'")
+    etiquette = [m for m in _mots(a.get("evenement") or "") if not _generique(m) and not m.isdigit()]
+    titre = a.get("titre_ia") or _sans_source(a.get("titre"))
+    autres = [t for t in (_sans_source(a.get("titre")) if a.get("titre_ia") else "", a.get("pourquoi")) if t]
+    lettres = [ch for ch in titre if ch.isalpha()]
+    crie = len(lettres) > 8 and sum(ch.isupper() for ch in lettres) > 0.6 * len(lettres)   # TITRE TOUT EN MAJUSCULES
+    # Mots du titre écrits avec une majuscule : des noms propres, sauf en début de phrase où tout mot en a une
+    propres, vus = {}, []
+    for m in re.finditer(r"[A-Za-zÀ-ÿ0-9][\wÀ-ÿ'.&+-]*", titre):
+        mot = re.sub(r"^(?:[LlDdNnSs]|[Qq]u)'", "", m.group(0)).strip(".'")
         cle = _sans_accents(mot).lower()
-        if (mot[:1].isupper() or any(ch.isdigit() for ch in mot[1:])) and (i > 0 or cle in etiquette) and cle not in GENERIQUES:
-            propres.setdefault(cle, mot)
-    garde = [m for m in etiquette if m in propres][:3]
-    if not garde:
+        vus.append((cle, mot))
+        if not cle or _generique(cle) or not (mot[:1].isupper() or any(ch.isdigit() for ch in mot[1:])):
+            continue
+        if cle not in etiquette:
+            continue
+        debut_phrase = crie or re.search(r"(?:^|[.:!?…«»\"“”–—|])\s*$", titre[:m.start()])
+        if debut_phrase and not _nom_propre(mot.capitalize() if crie else mot, autres):
+            continue
+        propres.setdefault(cle, mot)
+    if not propres:
         return None
-    return "-".join(garde)[:60], " ".join(propres[m] for m in garde)[:60], False
+    # « Assemblée nationale » : le mot qui suit le nom propre en fait partie s'il est aussi dans l'étiquette
+    for (avant, _), (cle, mot) in zip(vus, vus[1:]):
+        if avant in propres and cle in etiquette and not _generique(cle):
+            propres.setdefault(cle, mot)
+    garde = [m for m in dict.fromkeys(etiquette) if m in propres][:3]
+    nom = " ".join(propres[m] for m in garde)[:60]
+    # Histoire de piratage ou service coupé exprès : on y nomme aussi des victimes, des pirates, des ministres. Il faut
+    # lire que c'est bien ce nom-là qui est tombé (ou que l'IA l'ait étiqueté « panne-… »)
+    texte = _texte(a)
+    if (SECURITE.search(texte) or not PANNE.search(texte)) and not str(a.get("evenement") or "").startswith("panne-") \
+            and not _tombe(nom, [titre, *autres]):
+        return None
+    return "-".join(garde)[:60], nom, False
+
+
+def _deja_suivi(service: str, ouverts: set[str]) -> str:
+    """L'identifiant sous lequel ce service est déjà suivi, sinon le sien."""
+    return service if service in ouverts else next((o for o in sorted(ouverts) if _meme_service(o, service)), service)
+
+
+def _meme_service(a: str, b: str) -> bool:
+    """Deux identifiants du même service : égaux, ou l'un précise l'autre hors catalogue (« doctolib », « doctolib-agenda »)."""
+    if a == b:
+        return True
+    if a in CATALOGUE or b in CATALOGUE:
+        return False
+    x, y = set(a.split("-")), set(b.split("-"))
+    return x <= y or y <= x
+
+
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+_MOIS = {_sans_accents(m): i for i, m in enumerate(MOIS, 1)}
+# « jusqu'au matin du lundi 4 janvier 2027 », « rouvre lundi 4 janvier », « doit revenir le 4 janvier » (texte sans accents)
+RETOUR = re.compile(r"\b(?:jusqu['’ ]\s?(?:au|a)|rouvr\w+|reouverture|retour|revenir|reviendr\w+)\b(?:[^\w.!?;]+(?!\d)[\w'’]+){0,7}?"
+                    rf"[^\w.!?;]+(\d{{1,2}})(?:er)?\s+({'|'.join(_MOIS)})(?:\s+(20\d\d))?\b")
+# La presse dit que c'est revenu (pas « sera rétabli », ni « en partie »)
+REVENU = re.compile(r"\b(r[ée]tabli\w*|rouvert\w*|(?:de|à) nouveau (?:accessibles?|disponibles?|en ligne|op[ée]rationnel\w*)|"
+                    r"(?:est|sont) de retour|remise?s? en (?:ligne|service)|back online|panne (?:est )?r[ée]solue)\b", re.I)
+PAS_REVENU = re.compile(r"\b(partiel\w*|en partie|progressi\w*|pas encore|toujours|sera|seront|devrai\w+|avant|d'ici|quand|"
+                        r"jusqu)\b", re.I)
+
+
+def retour_annonce(articles: list[dict]) -> dt.date | None:
+    """Le jour où le service coupé doit revenir, d'après l'article le plus récent qui le dit. Cherché dans la phrase qui
+    parle de la fermeture (« un mois offert jusqu'au 31 janvier » n'est pas un retour)."""
+    from claunote import pronote
+    for a in sorted((a for a in articles if a.get("publie_le")), key=lambda a: a["publie_le"], reverse=True):
+        if not _coupe_expres(f"{_texte(a)} {a.get('extrait') or ''}"):
+            continue
+        ecrit = a["publie_le"].astimezone(pronote.PARIS).date()
+        for champ in (a.get("titre_ia"), a.get("titre"), a.get("pourquoi"), a.get("extrait")):
+            for phrase in re.split(r"[.!?]\s", champ or ""):
+                m = RETOUR.search(_sans_accents(phrase).lower())
+                if not m or not (re.search(rf"\b{_COUPE}\b|\b{_TOMBE}\b", phrase, re.I) or not m.group(0).startswith("jusqu")):
+                    continue
+                for annee in ([int(m.group(3))] if m.group(3) else [ecrit.year, ecrit.year + 1]):
+                    try:
+                        jour = dt.date(annee, _MOIS[m.group(2)], int(m.group(1)))
+                    except ValueError:
+                        continue
+                    if ecrit <= jour <= ecrit + RETOUR_MAX:
+                        return jour
+    return None
+
+
+def _dit_revenu(a: dict) -> bool:
+    t = _titres(a)
+    return bool(REVENU.search(t)) and not PAS_REVENU.search(t)
 
 
 def detecter() -> int:
@@ -287,6 +487,12 @@ def detecter() -> int:
             _RATTACHES.add(a["cle"])
             continue
         s = service_de(a)
+        if not s and _dit_revenu(a):   # « le site des impôts de nouveau accessible » : pour une panne déjà suivie seulement
+            if ouverts is None:
+                ouverts = {i["service"] for i in db.incidents_ouverts()}
+            mots = set(_mots(_titres(a)))
+            s = _du_catalogue(_titres(a)) or next(((o, o, True) for o in ouverts - set(CATALOGUE) if set(o.split("-")) <= mots), None)
+            s = s if s and s[0] in ouverts else None
         if not s:
             _RATTACHES.add(a["cle"])
             continue
@@ -297,6 +503,7 @@ def detecter() -> int:
             continue   # peut-être plus tard (trié à nouveau, repris par d'autres sites) : pas noté comme vu
         if ouverts is None:
             ouverts = {i["service"] for i in db.incidents_ouverts()}
+        service = _deja_suivi(service, ouverts)
         if service not in ouverts and len(ouverts) >= OUVERTS_MAX:
             continue
         i, neuf = db.incident_rattacher(service, nom, a["cle"], a.get("evenement"), a["publie_le"])
@@ -532,6 +739,39 @@ def lire_html(url: str, c: httpx.Client) -> dict:
     return {"url": url, "incidents": [], "global": {"indicateur": indicateur, "texte": resume} if indicateur else None}
 
 
+# Une page « en maintenance » est courte et ne dit que ça ; ailleurs, ces mots parlent d'autre chose (une actualité)
+SITE_KO = re.compile(r"en maintenance|maintenance en cours|(?:momentan[ée]ment|temporairement|actuellement|provisoirement) "
+                     r"(?:indisponibles?|inaccessibles?|ferm[ée]e?s?|suspendue?s?|coup[ée]e?s?)|"
+                     r"(?:est|sont) (?:indisponibles?|inaccessibles?|suspendue?s?|ferm[ée]e?s?|coup[ée]e?s?)|"
+                     r"(?:temporarily )?unavailable|under maintenance", re.I)
+SITE_COURT = 3000   # caractères de texte, au plus, d'une page de fermeture
+# Page qui filtre les robots : elle ne dit rien du service, et surtout pas qu'il « répond de nouveau »
+SITE_ROBOT = re.compile(r"captcha|(?:enable|activ\w+) (?:javascript|js|cookies)|vous n'[êe]tes pas un robot|not a robot|"
+                        r"v[ée]rifi\w+ (?:de )?(?:votre|que vous)|checking your browser|access denied|acc[èe]s refus[ée]", re.I)
+
+
+def lire_site(url: str, c: httpx.Client) -> dict:
+    """Le site du service lui-même, quand il n'a pas de page de statut (services publics) : fermé (page de maintenance,
+    erreur 5xx) ou qui répond normalement. Un site injoignable d'ici ou qui refuse le robot ne dit rien."""
+    r = _get(c, url)
+    code = r.status_code
+    if code < 500:
+        r.raise_for_status()
+    texte = _propre(re.sub(r"(?is)<(script|style|noscript|svg|head)\b.*?</\1>", " ", r.text), 20000)
+    ko = SITE_KO.search(texte) if len(texte) <= SITE_COURT else None
+    if ko:   # la phrase entière du site : « Le site impots.gouv.fr est actuellement en maintenance. »
+        debut = max((m.end() for m in re.finditer(r"[.!?…]\s+|^", texte[:ko.start()])), default=0)
+        fin = re.search(r"[.!?…](?:\s|$)", texte[ko.end():])
+        phrase = texte[debut:ko.end() + fin.start() + 1] if fin else texte[debut:]
+        return {"url": url, "incidents": [], "global": {"indicateur": "major", "texte": _propre(phrase, 200)}, "site": True}
+    if code >= 500:
+        return {"url": url, "incidents": [], "global": {"indicateur": "major", "texte": f"Le site répond par une erreur {code}"},
+                "site": True}
+    lisible = len(texte) >= 80 and not (len(texte) <= SITE_COURT and SITE_ROBOT.search(texte)) and not REFUS_DD.search(r.text)
+    return {"url": url, "incidents": [], "site": True,
+            "global": {"indicateur": "none", "texte": "Le site répond"} if lisible else None}
+
+
 def _rss_de(page: str, base: str) -> str | None:
     for m in re.finditer(r"<link\b[^>]*>", page, re.I):
         balise = m.group(0)
@@ -543,7 +783,7 @@ def _rss_de(page: str, base: str) -> str | None:
 
 
 LECTEURS = {"statuspage": lire_statuspage, "instatus": lire_instatus, "rss": lire_rss, "html": lire_html,
-            "microsoft": lire_microsoft}
+            "microsoft": lire_microsoft, "site": lire_site}
 
 
 def lire_page(url: str, genre: str, c: httpx.Client) -> dict:
@@ -628,7 +868,7 @@ def _pertinence(inc: dict, mots_incident: set[str], plusieurs: bool) -> int:
 
 def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusieurs: bool) -> dict | None:
     """L'incident de la page officielle qui correspond, ou l'état global de la page.
-    {etat: incident|resolu|ok|inconnu, titre, statut, message, maj, url}."""
+    {etat: incident|resolu|ok|inconnu, titre, statut, message, maj, url, site (lu sur le site même du service)}."""
     fenetre = debut - dt.timedelta(hours=6)
     candidats = []
     for lu in lus:
@@ -648,9 +888,10 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
     for lu in lus:
         g = lu.get("global")
         if g and g.get("indicateur"):
+            direct = {"site": True} if lu.get("site") else {}   # lu sur le site du service, pas sur une page de statut
             if g["indicateur"] == "none":
                 return {"etat": "ok", "titre": g["texte"] or "Tout fonctionne", "statut": "", "message": "",
-                        "maj": None, "url": lu["url"]}
+                        "maj": None, "url": lu["url"], **direct}
             if not plusieurs:
                 # Page en rouge à cause d'un incident ouvert avant nos articles : c'est lui, avec son vrai état
                 anciens = [(i["maj"] or i["debut"], i) for i in lu["incidents"] if i["statut"] not in FINIS
@@ -660,7 +901,7 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
                     return {"etat": "incident", "titre": i["nom"], "statut": i["statut"], "message": i["message"],
                             "maj": quand.isoformat(), "url": i["url"]}
                 return {"etat": "incident", "titre": g["texte"] or "Incident en cours", "statut": "", "message": "",
-                        "maj": None, "url": lu["url"]}
+                        "maj": None, "url": lu["url"], **direct}
     return None
 
 
@@ -789,6 +1030,11 @@ FLARESOLVERR = os.environ.get("FLARESOLVERR_URL", "http://flaresolverr:8191/v1")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
 
 
+class SansCourbe(ValueError):
+    """Downdetector a répondu, mais sans courbe : pas de page pour ce service (FlareSolverr ne donne pas le code 404),
+    ou page changée. Ce n'est pas un refus : les autres services restent lisibles."""
+
+
 class SansFlareSolverr(Exception):
     """Service FlareSolverr absent ou injoignable : on lit Downdetector directement."""
 
@@ -835,7 +1081,7 @@ def releve_downdetector(slug: str, c: httpx.Client) -> dict | None:
         e.flaresolverr = par_fs
         log(f"Downdetector « {slug} » {par} : refusé ({e}, page de {len(corps)} caractères)")
         raise
-    except httpx.HTTPError as e:
+    except (SansCourbe, httpx.HTTPError) as e:
         log(f"Downdetector « {slug} » {par} : {e}")
         raise
     log(f"Downdetector « {slug} » {par} : " + ("pas de page de ce nom (404)" if lu is None
@@ -843,18 +1089,25 @@ def releve_downdetector(slug: str, c: httpx.Client) -> dict | None:
     return lu
 
 
+# La page de vérification de Cloudflare, et elle seule : un script « challenge-platform » est aussi glissé dans des pages
+# lues normalement, il ne veut pas dire que la page est refusée
+REFUS_DD = re.compile(r"_cf_chl_opt|cf-chl-|challenge-platform/\S*/orchestrate|<title>\s*(?:just a moment|un instant|attention required)|"
+                      r"just a moment|you have been blocked|enable javascript and cookies to continue", re.I)
+
+
 def _courbe_dd(url: str, code: int, corps: str) -> dict | None:
     if code == 404:
         return None
-    if code in (403, 429, 503) or "challenge-platform" in corps or "Just a moment" in corps[:4000]:
+    lu = lire_downdetector(corps) if code < 400 else None
+    if lu:   # la courbe est là : la page n'est pas refusée, quoi qu'elle contienne d'autre
+        return lu
+    if code in (403, 429, 503) or REFUS_DD.search(corps):
         raise Bloque(f"Downdetector refuse le robot ({code})")
     if code >= 400:
         raise httpx.HTTPStatusError(f"Downdetector répond {code}", request=httpx.Request("GET", url),
                                     response=httpx.Response(code))
-    lu = lire_downdetector(corps)
-    if lu is None:
-        raise Bloque("Downdetector : courbe introuvable dans la page")
-    return lu
+    titre = re.search(r"<title[^>]*>([^<]{0,120})", corps, re.I)
+    raise SansCourbe(f"pas de courbe dans la page ({len(corps)} caractères, « {_propre(titre.group(1), 80) if titre else 'sans titre'} »)")
 
 
 def tendance(sig: dict, debut: dt.datetime | None = None) -> dict:
@@ -896,6 +1149,21 @@ def heure(iso) -> str:
     if d.date() == aujourd_hui - dt.timedelta(days=1):
         return f"hier à {h}"
     return f"le {d.day:02d}/{d.month:02d} à {h}"
+
+
+def jour_mois(jour: dt.date) -> str:
+    """« 4 janvier », « 1er février » (jamais coupé en fin de ligne)."""
+    return f"{'1er' if jour.day == 1 else jour.day}\u00a0{MOIS[jour.month - 1]}"
+
+
+def vers(quand: dt.datetime | None) -> str:
+    """Un moment à venir : « vers 18 h 45 », « demain vers 0 h 20 »."""
+    from claunote import pronote
+    if not quand:
+        return ""
+    d = quand.astimezone(pronote.PARIS)
+    h = f"vers {d.hour}\u00a0h\u00a0{d.minute:02d}"
+    return h if d.date() <= dt.datetime.now(pronote.PARIS).date() else f"demain {h}"
 
 
 def a_heure(iso) -> str:
@@ -968,6 +1236,8 @@ def analyse(inc: dict) -> str:
     for s in signaux.reseau_en_alerte(sig.get("autres")) + signaux.gens_en_alerte(sig.get("autres")):
         morceaux.append(f"{s['texte']} ({s['nom']})")
     o = inc.get("officiel") or {}
+    if o.get("site"):
+        o = {}   # déjà dit en entier dessous (« Site officiel … »)
     morceaux.append({"ok": "rien sur la page officielle", "rien": "rien sur la page officielle",
                      "incident": "confirmé par la page officielle",
                      "resolu": "résolu selon la page officielle"}.get(o.get("etat"), ""))
@@ -993,6 +1263,9 @@ def texte_officiel(o: dict | None, dater: bool = True) -> str:
     if not o:
         return ""
     hote = (urlsplit(o.get("url") or "").hostname or "").removeprefix("www.")
+    if o.get("site"):   # le site du service, faute de page de statut
+        return f"Site officiel ({hote}) : " + ("la page d'accueil répond" if o["etat"] == "ok"
+                                               else f"« {o.get('titre') or 'fermé'} »")
     if o["etat"] == "ok":
         return f"Page officielle ({hote}) : aucun incident en cours"
     if o["etat"] == "rien":
@@ -1007,13 +1280,14 @@ def texte_officiel(o: dict | None, dater: bool = True) -> str:
 
 
 def resume(inc: dict) -> dict:
-    """{libelle, classe, texte, detail} : l'état vérifié en une ligne (« Rétabli à 16 h 05 (selon la page officielle) »).
-    `detail` est le même texte sans le mot de l'état, à écrire à côté de la pastille qui le dit déjà."""
+    """{libelle, classe, texte, detail, depuis, bref} : l'état vérifié en une ligne (« Rétabli à 16 h 05 (selon la page officielle) »).
+    `detail` est le même texte sans le mot de l'état, à écrire à côté de la pastille qui le dit déjà. `bref` : la date de
+    retour seule, pour le bandeau d'un téléphone."""
     statut = inc["statut"]
     sig = (inc.get("signalements") or {}).get("tendance") or {}
     o = inc.get("officiel")
     fin = inc.get("fin_raison")
-    libelle = ETATS.get(statut, statut)
+    libelle, bref = ETATS.get(statut, statut), ""
     if statut == "clos":
         detail = a_heure(inc.get("clos_le")) + (f" : {fin}" if fin else "")
         texte = f"{libelle} {detail}"
@@ -1022,13 +1296,21 @@ def resume(inc: dict) -> dict:
         texte = f"{libelle} {detail}"
     else:
         morceaux = []
-        if o and o["etat"] == "incident":
+        retour = inc.get("fin_prevue")
+        if retour and retour >= _aujourdhui(dt.datetime.now(dt.timezone.utc)):   # d'abord : c'est ce qu'on veut savoir
+            bref = f"retour le {jour_mois(retour)}"
+            morceaux.append(f"retour annoncé le {jour_mois(retour)}")
+        if o and o["etat"] == "incident" and o.get("site"):
+            morceaux += [] if bref else ["site fermé"]
+        elif o and o["etat"] == "incident":
             morceaux.append(STATUTS_OFFICIELS.get(o.get("statut") or "", "") or "incident confirmé par la page officielle")
         if sig.get("etat") in ("pic", "baisse", "retombe"):
             morceaux.append(texte_signalements(sig).removeprefix("Downdetector : ") + " (Downdetector)")
-        detail = " · ".join(morceaux) or f"depuis {heure(inc['debut'])}"
+        detail = " · ".join(morceaux) or f"depuis\u00a0{heure(inc['debut'])}"
         texte = f"{libelle} : {detail}" if morceaux else f"{libelle} {detail}"
-    return {"libelle": libelle, "classe": statut, "texte": _couper(texte, 220), "detail": _couper(detail, 220)}
+    # `depuis` : le détail n'est que l'heure du début, que la page de la panne dit déjà au-dessus
+    return {"libelle": libelle, "classe": statut, "texte": _couper(texte, 220), "detail": _couper(detail, 220),
+            "depuis": statut == "en_cours" and not morceaux, "bref": bref}
 
 
 def courbe_svg(sig: dict, largeur: int = 320, hauteur: int = 90) -> dict | None:
@@ -1111,6 +1393,15 @@ def liens_pages(pages: list) -> list[list[str]]:
     return liens
 
 
+def prochain_essai_dd(inc: dict, maintenant: dt.datetime | None = None) -> dt.datetime | None:
+    """Downdetector refuse le robot : quand sera-t-il relu pour cette panne ? La pause est commune à toutes : celle d'une
+    autre panne repousse l'essai de celle-ci. None : au prochain passage."""
+    maintenant = maintenant or dt.datetime.now(dt.timezone.utc)
+    fin = float(str(db.etat_valeur("incidents_dd_pause") or "0").partition(":")[0] or 0)
+    suite = [d for d in (dt.datetime.fromtimestamp(fin, dt.timezone.utc), inc.get("prochain_le")) if d]
+    return max(suite) if suite and max(suite) > maintenant else None
+
+
 def _dd_en_pause(maintenant: float) -> bool:
     """Pause après un refus. Une pause prise en lecture directe saute dès que FlareSolverr répond (profil activé
     après coup) : inutile d'attendre 6 h."""
@@ -1132,23 +1423,26 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     journal_l = list(inc.get("journal") or [])
     info = CATALOGUE.get(inc["service"], {})
     champs: dict = {"releve_le": maintenant}
-    # Repéré avant que le tri sache écarter les changements annoncés : plus aucun article ne parle d'une panne
-    try:
-        arts = _liens_articles(inc)
-    except Exception:
-        arts = []
-    if arts and not any(est_une_panne(a) for a in arts):
-        journal_l = list(inc.get("journal") or [])
-        _ajouter(journal_l, "clos", "Incident clos : pas une panne (changement annoncé)", "suivi", maintenant)
-        champs.update(statut="clos", clos_le=maintenant, fin_raison="pas une panne", journal=journal_l)
-        db.incident_maj(inc["id"], **champs)
-        return champs
+    # 0. Le suivi lui-même est-il juste ? Ouvert par une version qui repérait moins bien : ni panne, ni ce service
+    arts = _articles(inc)
+    if arts:
+        fin = _corriger(inc, arts, maintenant)
+        if fin:
+            return fin
+    # Coupé exprès, d'après la moitié des articles au moins (un seul qui le dit au milieu d'une vraie panne ne compte pas)
+    ferme = bool(arts) and 2 * sum(_coupe_expres(_texte(a)) for a in arts) >= len(arts)
+    retour = retour_annonce(arts) if arts else inc.get("fin_prevue")
+    if retour != inc.get("fin_prevue"):
+        champs["fin_prevue"] = retour
+        if retour:
+            _ajouter(journal_l, "retour", f"Retour annoncé le {jour_mois(retour)}", "presse", maintenant)
+    attendu = bool(retour) and _aujourdhui(maintenant) <= retour   # coupé exprès jusqu'à ce jour-là, inclus
     # 1. Pages de statut (cherchées une fois)
     pages = info.get("pages") or inc.get("pages") or []   # catalogue d'abord : ses adresses suivent les mises à jour
     if pages != (inc.get("pages") or []) and info.get("pages"):
         champs["pages"] = pages
     if not pages and (not inc.get("pages_le") or inc["pages_le"] < maintenant - dt.timedelta(hours=6)):
-        liens = [a["lien"] for a in _liens_articles(inc)]
+        liens = [a["lien"] for a in arts if a.get("lien")]
         try:
             pages = trouver_pages(inc["service"], inc["nom"], liens, c, maintenant)
         except Exception as e:   # une recherche ratée ne bloque pas le reste du relevé
@@ -1178,8 +1472,14 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     slug = inc.get("downdetector")
     if slug is None:
         slug = info.get("dd", inc["service"]) if "dd" in info else inc["service"]
-    if slug and _dd_en_pause(maintenant.timestamp()):
+    lu_le, sans_courbe = _date(sig.get("releve_le")), _date(sig.get("sans_courbe_le"))
+    attente = DD_SANS_COURBE if "dd" not in info else dt.timedelta(hours=1)   # page connue : sûrement un raté passager
+    if (lu_le and maintenant - lu_le < DD_ECART) or (sans_courbe and maintenant - sans_courbe < attente):
+        pass   # rien de neuf avant le quart d'heure suivant, ou pas de courbe pour ce service : chaque lecture évitée
+        #        est un refus de moins
+    elif slug and _dd_en_pause(maintenant.timestamp()):
         log(f"{inc['nom']} : Downdetector en pause après un refus")
+        sig["bloque"] = True
     elif slug:
         sig["essai_le"] = maintenant.isoformat()
         try:
@@ -1199,8 +1499,10 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
             db.etat_ecrire("incidents_dd_pause", f"{maintenant.timestamp() + (DD_PAUSE_FS if fs else DD_PAUSE)}"
                                                  f":{'flaresolverr' if fs else 'direct'}")
             log(f"{inc['nom']} : {e} : nouvel essai dans {'1' if fs else '6'} h")
-            sig.update(bloque=True, par="flaresolverr" if fs else "direct",
-                       reessai_le=(maintenant + dt.timedelta(seconds=DD_PAUSE_FS if fs else DD_PAUSE)).isoformat())
+            sig["bloque"] = True
+        except SansCourbe:   # ne bloque que ce service, pas la lecture des autres
+            sig.pop("bloque", None)
+            sig["sans_courbe_le"] = maintenant.isoformat()
         except (httpx.HTTPError, ValueError) as e:
             log(f"{inc['nom']} : Downdetector injoignable ({e.__class__.__name__})")
     # 2 bis. Autres signaux : réseau (IODA, RIPEstat, Cloudflare Radar) et messages Bluesky
@@ -1226,15 +1528,20 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
         t = {}   # plus lue depuis des heures : un pic de la veille ne garde pas la panne ouverte
     o_etat = (o or {}).get("etat")
     raison = None
+    site = bool((o or {}).get("site"))   # lu sur le site du service : il peut répondre alors qu'une partie est coupée
     if o_etat == "resolu" or (o_etat == "ok" and avant.get("etat") == "incident"):
-        nouveau, raison = "retabli", "selon la page officielle"
+        nouveau, raison = "retabli", "le site répond de nouveau" if site else "selon la page officielle"
     elif o_etat == "incident" or reseau_ko:   # réseau coupé vu de l'extérieur : la panne n'est pas finie
         nouveau = "en_cours"
+    elif arts and _dit_revenu(max(arts, key=lambda a: a["publie_le"])) and t.get("etat") != "pic":
+        nouveau, raison = "retabli", "selon la presse"
+    elif ferme or attendu:   # coupé exprès : on ne le signale plus, il est toujours coupé
+        pass
     elif t.get("etat") == "retombe":
         nouveau, raison = "retabli", "signalements Downdetector revenus à la normale"
     elif t.get("etat") == "pic":
         nouveau = "en_cours"
-    elif (lus and o_etat in ("ok", "rien") and t.get("etat") != "baisse" and not gens_ko
+    elif (lus and not site and o_etat in ("ok", "rien") and t.get("etat") != "baisse" and not gens_ko
           and maintenant - inc["debut"] >= CALME_AVANT_RETABLI):
         # Page officielle lue, plus rien d'ouvert, pas de vague de signalements : la panne n'est plus d'actualité
         # (sinon un incident jamais publié restait « En direct » tant que la presse en reparlait)
@@ -1252,9 +1559,14 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     if statut == "retabli" and retabli_le and maintenant - retabli_le >= RETABLI_AVANT_CLOS:
         clos = f"rétabli depuis {int(RETABLI_AVANT_CLOS.total_seconds() // 3600)} h sans rechute"
     elif statut == "en_cours" and t.get("etat") not in ("pic", "baisse") and not reseau_ko and not gens_ko:
-        muet = maintenant - dernier >= SANS_NOUVELLES   # plus d'article
-        if o_etat != "incident":
-            clos = "plus aucune nouvelle depuis 12 h" if muet else None
+        silence = SANS_NOUVELLES_FERME if ferme else SANS_NOUVELLES
+        muet = maintenant - dernier >= silence   # plus d'article
+        if attendu or (site and lus and o_etat == "incident"):
+            pass   # le retour est annoncé pour plus tard, ou le site vient de dire qu'il est encore fermé
+        elif o_etat != "incident" and retour:
+            clos = f"retour annoncé le {jour_mois(retour)}, rien de neuf depuis"
+        elif o_etat != "incident":
+            clos = f"plus aucune nouvelle depuis {int(silence.total_seconds() // 3600)} h" if muet else None
         elif _suite_d_une_panne_close(inc, o):
             clos = "suite d'une panne déjà close, rien de neuf sur la page officielle"
         else:
@@ -1263,12 +1575,13 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
                 clos = "correctif en place, aucune rechute depuis plus de 6 h"
             elif fige >= PAGE_FIGEE and (muet or maintenant - inc["debut"] >= DUREE_MAX):
                 clos = "page officielle inchangée depuis plus de 24 h"
-    if not clos and maintenant - inc["debut"] >= DUREE_MAX and o_etat != "incident":
-        clos = "plus suivi après 3 jours"
+    duree_max = DUREE_MAX_FERME if ferme or (site and o_etat == "incident") else DUREE_MAX
+    if not clos and maintenant - inc["debut"] >= duree_max and (o_etat != "incident" or site) and not attendu:
+        clos = f"plus suivi après {duree_max.days} jours"
     if clos:
         _ajouter(journal_l, "clos", f"Incident clos : {clos}", "suivi", maintenant)
         champs.update(statut="clos", clos_le=maintenant, fin_raison=champs.get("fin_raison") or inc.get("fin_raison") or clos)
-    vif = inc.get("suivi") or o_etat == "incident" or t.get("etat") in ("pic", "baisse") or reseau_ko
+    vif = inc.get("suivi") or (o_etat == "incident" and not site) or t.get("etat") in ("pic", "baisse") or reseau_ko
     champs["prochain_le"] = maintenant + dt.timedelta(seconds=RELEVE_VIF if vif and statut == "en_cours" else RELEVE_CALME)
     champs["journal"] = journal_l
     db.incident_maj(inc["id"], **champs)
@@ -1285,9 +1598,43 @@ def _suite_d_une_panne_close(inc: dict, o: dict) -> bool:
     return bool(p) and (p["officiel"] or {}).get("titre") == o.get("titre") and maj <= p["clos_le"]
 
 
-def _liens_articles(inc: dict) -> list[dict]:
-    with db.sans_compte():
-        return [a for a in db.articles_des_cles(list(inc.get("articles") or [])[:5]) if a.get("lien")]
+def _articles(inc: dict) -> list[dict]:
+    """Les articles de la panne, un par clé. Vide si la base ne répond pas : le relevé continue sans eux."""
+    try:
+        return db.articles_d_incident(list(inc.get("articles") or []))
+    except Exception as e:
+        log(f"{inc['nom']} : articles illisibles ({e.__class__.__name__})")
+        return []
+
+
+def _corriger(inc: dict, arts: list[dict], maintenant: dt.datetime) -> dict | None:
+    """Ce suivi porte-t-il sur un vrai service en panne ? Sinon il est clos, et chaque article va au bon suivi
+    (« Cyberattaques » et « DGFiP » → « Impôts »). Renvoie les champs écrits, ou None si tout est juste."""
+    services = [(a, service_de(a)) for a in arts]
+    trouves = [(a, x) for a, x in services if x]
+    if any(_meme_service(x[0], inc["service"]) for _, x in trouves):
+        return None
+    if not trouves and any(est_une_panne(a) for a in arts) and inc["service"] in CATALOGUE:
+        return None   # le nom n'est plus lisible dans les articles, mais c'est bien une panne d'un service connu
+    vers, ouverts = None, {i["service"] for i in db.incidents_ouverts()} - {inc["service"]} if trouves else set()
+    for a, (service, nom, _) in trouves:
+        service = _deja_suivi(service, ouverts)
+        i, _ = db.incident_rattacher(service, nom, a["cle"], a.get("evenement"), a["publie_le"])
+        ouverts.add(service)
+        vers = vers or i
+    raison = f"suivi avec {trouves[0][1][1]}" if trouves else "pas une panne"
+    journal_l = list(inc.get("journal") or [])
+    _ajouter(journal_l, "clos", f"Incident clos : {raison}", "suivi", maintenant)
+    champs = {"statut": "clos", "clos_le": maintenant, "releve_le": maintenant, "fin_raison": raison, "journal": journal_l}
+    db.incident_maj(inc["id"], **champs)
+    db.incident_remplacer(inc["id"], vers)   # plus de pastille « Clos » sur des articles qui n'étaient pas une panne
+    log(f"incident #{inc['id']} ({inc['nom']}) corrigé : {raison}")
+    return champs
+
+
+def _aujourdhui(maintenant: dt.datetime) -> dt.date:
+    from claunote import pronote
+    return maintenant.astimezone(pronote.PARIS).date()
 
 
 def prevenir(inc: dict, maintenant: dt.datetime | None = None) -> int:

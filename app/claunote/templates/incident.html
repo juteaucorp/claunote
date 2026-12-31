@@ -7,8 +7,9 @@
 <section class="carte incident {{ etat.classe }}" aria-labelledby="titre-incident">
   <p class="doux meta">{{ 'Suivi terminé · panne commencée' if inc.statut == 'clos' else 'Panne suivie en direct · depuis' }} {{ debut }}</p>
   <h1 id="titre-incident">{{ inc.nom }}</h1>
-  <p class="etat-incident"><span class="pastille-incident {{ etat.classe }}">{{ etat.libelle }}</span> {{ etat.detail }}</p>
-  {% if analyse %}<p class="analyse-incident">{{ analyse }}</p>{% endif %}
+  <p class="etat-incident"><span class="pastille-incident {{ etat.classe }}">{{ etat.libelle }}</span>{% if not etat.depuis %} {{ etat.detail|typo }}{% endif %}</p>
+  {% if explication %}<p>{{ explication.pourquoi|typo }}</p>{% endif %}
+  {% if analyse %}<p class="analyse-incident">{{ analyse|typo }}</p>{% endif %}
 
   {% if admin and inc.statut != 'clos' %}
   <form method="post" action="/actualites/incident/{{ inc.id }}/relever" class="relever">
@@ -32,8 +33,8 @@
 </section>
 
 <section class="carte sources-incident" aria-label="Sources vérifiées">
-  <h2>{{ icone('etat', 18) }}Page de statut officielle</h2>
-  {% if officiel %}<p>{{ officiel }}</p>{% if officiel_detail %}<p class="doux">{{ officiel_detail }}</p>{% endif %}
+  <h2>{{ icone('etat', 18) }}{{ 'Site officiel' if site_direct else 'Page de statut officielle' }}</h2>
+  {% if officiel %}<p>{{ (officiel[:1]|upper ~ officiel[1:])|typo }}</p>{% if officiel_detail %}<p class="doux">{{ officiel_detail|typo }}</p>{% endif %}
   {% elif pages %}<p class="doux">{{ "Illisible au dernier relevé : nouvel essai dans quelques minutes." if inc.releve_le else "Pas encore lue." }}</p>
   {% else %}<p class="doux">Aucune page de statut trouvée pour {{ inc.nom }}.</p>{% endif %}
   {% if pages %}<p class="liens doux">{% for p in pages %}<a href="{{ p[0] }}" target="_blank" rel="noopener noreferrer">{{ p[1] }} ↗</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
@@ -48,10 +49,10 @@
   </svg>
   <p class="echelle doux"><span>{{ courbe.debut }}</span><span>pic {{ courbe.pic.n }} {{ courbe.pic.heure }}</span><span>{{ courbe.fin }}</span></p>
   {% endif %}
-  {% if signalements %}<p>{{ signalements }}</p>{% if dd_problemes %}<p class="doux">Problèmes signalés : {{ dd_problemes }}</p>{% endif %}
-  {% if dd_bloque and inc.statut != 'clos' %}<p class="doux">Plus lisible depuis : nouvel essai {{ 'vers ' ~ dd_reessai if dd_reessai else 'dans quelques heures' }}.</p>{% endif %}
-  {% elif dd_bloque %}<p class="doux">Downdetector a refusé la lecture automatique{% if dd_essai %} (essai {{ dd_essai }}{{ ', par FlareSolverr' if dd_par == 'flaresolverr' else ', sans FlareSolverr' if dd_par == 'direct' }}){% endif %} : nouvel essai {{ 'vers ' ~ dd_reessai if dd_reessai else 'dans quelques heures' }}.</p>
-  {% elif inc.downdetector == '' %}<p class="doux">Pas de page Downdetector pour ce service.</p>
+  {% if signalements %}<p>{{ signalements|typo }}</p>{% if dd_problemes %}<p class="doux">Problèmes signalés&nbsp;: {{ dd_problemes }}</p>{% endif %}
+  {% if dd_bloque and inc.statut != 'clos' %}<p class="doux">Pas relus depuis. Nouvel essai {{ dd_reessai or 'dans quelques minutes' }}.</p>{% endif %}
+  {% elif dd_bloque %}<p class="doux">Downdetector refuse d'être lu automatiquement{% if dd_essai %} (dernier essai {{ dd_essai }}){% endif %}.{% if inc.statut != 'clos' %} Nouvel essai {{ dd_reessai or 'dans quelques minutes' }}.{% endif %}</p>
+  {% elif dd_sans_courbe %}<p class="doux">Downdetector n'a pas de courbe pour ce service.</p>
   {% else %}<p class="doux">Pas encore relevés.</p>{% endif %}
   {% if dd_url %}<p class="liens doux"><a href="{{ dd_url }}" target="_blank" rel="noopener noreferrer">Voir sur Downdetector ↗</a></p>{% endif %}
 
@@ -68,7 +69,7 @@
 <section class="carte journal-incident" aria-labelledby="titre-journal">
   <h2 id="titre-journal">{{ icone('historique', 18) }}Ce qui a changé</h2>
   <ol>
-    {% for j in journal %}<li class="{{ j.genre }}"><span class="doux">{{ j.heure }}</span> {{ j.texte }}</li>{% endfor %}
+    {% for j in journal %}<li class="{{ j.genre }}"><span class="doux">{{ j.heure }}</span> {{ j.texte|typo }}</li>{% endfor %}
   </ol>
 </section>
 {% endif %}
@@ -77,7 +78,7 @@
 <section class="carte" aria-labelledby="titre-articles">
   <h2 id="titre-articles">{{ icone('actualites', 18) }}Articles</h2>
   <ul class="lignes articles-incident">
-    {% for a in articles %}<li><a href="/actualites/{{ a.id }}/lire">{{ a.titre_ia or a.titre }}</a>
+    {% for a in articles %}<li><a href="/actualites/{{ a.id }}/lire">{{ (a.titre_ia or a.titre)|typo }}</a>
       <span class="doux">{{ a.source }} · {{ a.publie_le.astimezone(paris).strftime('%d/%m %H:%M') }}</span></li>{% endfor %}
   </ul>
 </section>
