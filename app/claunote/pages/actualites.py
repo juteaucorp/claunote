@@ -299,7 +299,9 @@ def page_incident(request: Request, incident_id: int, releve: str = ""):
         "journal": [{**j, "heure": incidents.heure(j["le"])} for j in reversed(inc.get("journal") or [])],
         "analyse": incidents.analyse(inc), "admin": comptes.est_admin(compte) if compte else False,
         "releve_demande": releve == "1",
-        "debut": incidents.heure(inc["debut"]), "pages": incidents.liens_pages(inc.get("pages") or [])})
+        # « commencée à 10 h 04 » une fois close, « depuis 10 h 04 » tant qu'elle dure
+        "debut": (incidents.a_heure if inc["statut"] == "clos" else incidents.heure)(inc["debut"]),
+        "pages": incidents.liens_pages(inc.get("pages") or [])})
 
 
 @app.post("/actualites/incident/{incident_id}/suivre", response_class=HTMLResponse)

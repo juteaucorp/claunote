@@ -78,6 +78,27 @@ def test_suivre_clore_et_rouvrir(base):  # noqa: F811
     assert not db.incident_suivre(i, 1, False) and not db.incident_suivi_par(i, 1)
 
 
+def test_article_de_bilan_apres_la_cloture(base, monkeypatch):  # noqa: F811
+    """Page officielle restée à « correctif en surveillance » : la panne se clôt, et l'article de bilan publié ensuite
+    ne rallume pas « En direct »."""
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    maj = maintenant - dt.timedelta(days=2)
+    lu = {"url": "https://status.ex.com", "global": {"indicateur": "major", "texte": "Partial System Outage"}, "incidents": [
+        {"nom": "Service Interruption", "statut": "monitoring", "maj": maj, "debut": maj, "message": "Restored.",
+         "url": "https://status.ex.com/incidents/1"}]}
+    monkeypatch.setattr(incidents, "trouver_pages", lambda *a, **k: [["https://status.ex.com", "statuspage"]])
+    monkeypatch.setattr(incidents, "lire_page", lambda *a: lu)
+    monkeypatch.setattr(incidents, "releve_downdetector", lambda slug, c: None)
+    monkeypatch.setattr(incidents.signaux, "relever", lambda *a: [])
+    i, _ = db.incident_rattacher("blackboard", "Blackboard", "b1", "panne-blackboard", maj - dt.timedelta(hours=4))
+    assert incidents.surveiller() == 1
+    assert db.incident(i)["statut"] == "clos" and not db.incidents_ouverts()
+    j, neuf = db.incident_rattacher("blackboard", "Blackboard", "b2", "panne-blackboard", maintenant + dt.timedelta(minutes=5))
+    assert neuf and db.incident_clos_avant("blackboard", j)["id"] == i and db.incident_clos_avant("blackboard", i) is None
+    assert incidents.surveiller() == 1
+    assert db.incident(j)["statut"] == "clos" and not db.incidents_ouverts()
+
+
 def test_releve_ecrit_en_base_et_previent(base, monkeypatch):  # noqa: F811
     i, _ = db.incident_rattacher("doctolib", "Doctolib", "d1", "panne-doctolib",
                                  dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1))

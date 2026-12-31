@@ -94,10 +94,16 @@ def navigateur():
     p.stop()
 
 
+def _fondu_coupe(texte):
+    """Message de Chromium, pas une erreur de nos scripts (aucun ne lance de transition) : le fondu entre deux pages
+    (@view-transition, ordinateur) coupé parce que le test change de page ou de taille avant sa fin."""
+    return str(texte).startswith("Transition was aborted because of invalid state")
+
+
 def _connecter(contexte, site):
     page = contexte.new_page()
     erreurs = []
-    page.on("pageerror", lambda e: erreurs.append(f"{page.url} : {e}"))
+    page.on("pageerror", lambda e: _fondu_coupe(e) or erreurs.append(f"{page.url} : {e}"))
     page.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text
             and erreurs.append(f"{page.url} : console {m.text}"))
     page.goto(f"{site}/connexion")

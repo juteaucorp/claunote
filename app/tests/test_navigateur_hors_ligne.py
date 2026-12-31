@@ -265,7 +265,8 @@ def test_premiere_visite_puis_sans_reseau_page_mise_en_forme(site, navigateur): 
     chaque thème."""
     contexte = navigateur.new_context(**IPHONE)
     page, erreurs = _connecter(contexte, site)
-    _attendre(page, "!!navigator.serviceWorker.controller")
+    # Actif, sans exiger qu'il contrôle déjà cette page-ci : chargée pendant son activation, elle peut le manquer de peu
+    page.evaluate("navigator.serviceWorker.ready.then(() => 1)")
     for chemin in ("/notes", "/actualites", "/n-existe-pas-hors-ligne"):
         if "existe" not in chemin:
             page.goto(site + chemin)

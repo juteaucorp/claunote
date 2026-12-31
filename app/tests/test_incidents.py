@@ -252,6 +252,7 @@ def ecrit(monkeypatch):
     monkeypatch.setattr(incidents.db, "incident_maj", lambda i, **c: champs.update(c))
     monkeypatch.setattr(incidents.db, "etat_valeur", lambda cle: None)
     monkeypatch.setattr(incidents.db, "etat_ecrire", lambda cle, v: champs.update({"_pause": v}))
+    monkeypatch.setattr(incidents.db, "incident_clos_avant", lambda service, i: None)
     return champs
 
 
@@ -281,6 +282,126 @@ def test_rechute_apres_retabli(ecrit):
     incidents.relever(_inc(statut="retabli", retabli_le=m, officiel={"etat": "resolu"}), _pages("identified"),
                       maintenant=m + dt.timedelta(minutes=20))
     assert ecrit["statut"] == "en_cours" and ecrit["journal"][-1]["genre"] == "reprise"
+
+
+# --- Page officielle jamais passée à « résolu » (Blackboard, « En direct » trois jours après) ------------------------
+
+MESSAGE = ("At this time all Blackboard LMS instances have been restored across all environments *except for the small "
+           "number of customers impacted and notified regarding the recent security incident*. If you continue to have "
+           "problems with Single Sign On please review the instructions in the [support portal](https://support.exemple.com/x) "
+           "before you open a case, and share the details of your configuration with the team.")
+TITRE = "Blackboard LMS Service Interruption - Global"
+OUVERT = dt.datetime(2026, 12, 28, 9, 4, tzinfo=UTC)     # premier article
+CORRIGE = dt.datetime(2026, 12, 28, 13, 35, tzinfo=UTC)  # dernier message de la page officielle
+
+
+def _blackboard(statut="monitoring", maj=CORRIGE, dd=None, message=MESSAGE):
+    pages = {"https://status.blackboard.com/api/v2/incidents.json": {"incidents": [
+                 {"id": "c35y", "name": TITRE, "status": statut, "created_at": "2026-12-26T08:00:00Z",
+                  "updated_at": maj.isoformat(), "shortlink": "https://stspg.io/9x", "incident_updates": [{"body": message}]}]},
+             "https://status.blackboard.com/api/v2/status.json": {"status": {"indicator": "critical",
+                                                                             "description": "Partial System Outage"}}}
+    if dd:
+        pages[incidents.DD_URL.format("blackboard")] = dd
+    return _transport(pages)
+
+
+def _inc_blackboard(**k):
+    # Tel que gardé par la version d'avant : lien court, message coupé en plein mot, mise en forme laissée
+    return _inc(**{"service": "blackboard", "nom": "Blackboard", "debut": OUVERT, "pages_le": OUVERT, "downdetector": "",
+                   "pages": [["https://status.blackboard.com", "statuspage"]], "dernier_article": OUVERT + dt.timedelta(hours=20),
+                   "officiel": {"etat": "incident", "statut": "monitoring", "titre": TITRE, "message": MESSAGE[:280],
+                                "maj": CORRIGE.isoformat(), "url": "https://stspg.io/9x"},
+                   "journal": [{"le": "2026-12-28T13:39:00+00:00", "genre": "officiel", "source": "page officielle",
+                                "texte": f"Page officielle (stspg.io) : correctif en surveillance à 14 h 35, « {TITRE} » : "
+                                         + MESSAGE[:150]}], **k})
+
+
+def test_correctif_en_surveillance_oublie_clos(ecrit):
+    """La panne déjà bloquée se clôt au premier relevé après la mise à jour, et ses textes sont réécrits proprement."""
+    incidents.relever(_inc_blackboard(), _blackboard(), maintenant=dt.datetime(2026, 12, 31, 9, 0, tzinfo=UTC))
+    assert ecrit["statut"] == "clos" and "correctif en place" in ecrit["fin_raison"]
+    officiel, clos = ecrit["journal"]   # même nouvelle, mieux lue : la ligne est réécrite, pas doublée
+    assert officiel["le"].startswith("2026-12-28") and clos["genre"] == "clos"
+    assert officiel["texte"].startswith(f"Page officielle (status.blackboard.com) : correctif en surveillance, « {TITRE} » : At this")
+    assert "recent security incident. If you" in officiel["texte"] and "*" not in officiel["texte"]
+    assert ecrit["officiel"]["url"] == "https://status.blackboard.com/incidents/c35y"
+
+
+@pytest.mark.parametrize("apres, statut", [(5, None), (7, "clos")])
+def test_correctif_en_surveillance_6_h_sans_rechute(ecrit, apres, statut):
+    incidents.relever(_inc_blackboard(), _blackboard(), maintenant=CORRIGE + dt.timedelta(hours=apres))
+    assert ecrit.get("statut") == statut
+
+
+def test_vraie_panne_jamais_close_trop_tot(ecrit):
+    tard = CORRIGE + dt.timedelta(hours=8)
+    # Correctif en place, mais les signalements remontent : toujours en cours
+    pic = _page_dd([4] * 20 + [500, 600], debut=tard - dt.timedelta(hours=5, minutes=30))[0]
+    incidents.relever(_inc_blackboard(downdetector="blackboard"), _blackboard(dd=pic), maintenant=tard)
+    assert "statut" not in ecrit and ecrit["signalements"]["tendance"]["etat"] == "pic"
+    # La page officielle dit encore quelque chose de neuf : en cours, même après plus de 3 jours
+    ecrit.clear()
+    jour4 = OUVERT + dt.timedelta(days=4)
+    incidents.relever(_inc_blackboard(), _blackboard("identified", maj=jour4 - dt.timedelta(hours=5), message="New fix."),
+                      maintenant=jour4)
+    assert "statut" not in ecrit and ecrit["journal"][-1]["genre"] == "officiel"
+    # Cause trouvée mais pas de correctif : 7 h de silence ne suffisent pas
+    ecrit.clear()
+    enquete = _inc_blackboard(officiel=None, journal=[])
+    incidents.relever(enquete, _blackboard("identified"), maintenant=CORRIGE + dt.timedelta(hours=7))
+    assert "statut" not in ecrit
+
+
+def test_page_officielle_figee_sans_correctif_close_apres_24_h(ecrit):
+    enquete = _inc_blackboard(officiel=None, journal=[])
+    # La presse en parle encore : on attend. Plus d'article depuis 12 h : clos. Et 3 jours au plus dans tous les cas
+    incidents.relever({**enquete, "dernier_article": CORRIGE + dt.timedelta(hours=22)}, _blackboard("identified"),
+                      maintenant=CORRIGE + dt.timedelta(hours=25))
+    assert "statut" not in ecrit
+    relu = {**enquete, "officiel": ecrit["officiel"], "journal": [{**ecrit["journal"][0], "le": CORRIGE.isoformat()}]}
+    for fin in (dict(), {"dernier_article": OUVERT + dt.timedelta(days=3)}):
+        ecrit.clear()
+        incidents.relever({**relu, **fin}, _blackboard("identified"),
+                          maintenant=OUVERT + (dt.timedelta(days=3, hours=1) if fin else dt.timedelta(hours=33)))
+        assert ecrit["statut"] == "clos" and "inchangée" in ecrit["fin_raison"]
+
+
+def test_pic_de_la_veille_ne_garde_pas_la_panne_ouverte(ecrit):
+    """Downdetector refuse le robot depuis la veille : la dernière courbe lue ne dit plus rien de maintenant."""
+    veille = {"etat": "pic", "pic": 900, "pic_le": OUVERT.isoformat(), "actuel": 700, "actuel_le": OUVERT.isoformat()}
+    incidents.relever(_inc_blackboard(signalements={"tendance": veille}), _blackboard(), maintenant=OUVERT + dt.timedelta(days=1))
+    assert ecrit["statut"] == "clos"
+
+
+def test_article_d_apres_coup_ne_relance_pas_le_direct(ecrit, monkeypatch):
+    """Panne close, page officielle toujours pas à « résolu » : un article de bilan n'en rouvre pas une nouvelle."""
+    clos_le = dt.datetime(2026, 12, 31, 9, 0, tzinfo=UTC)
+    monkeypatch.setattr(incidents.db, "incident_clos_avant", lambda service, i: {
+        "id": 6, "clos_le": clos_le, "officiel": {"titre": TITRE}})
+    neuf = _inc_blackboard(debut=clos_le + dt.timedelta(hours=5), dernier_article=clos_le + dt.timedelta(hours=5),
+                           officiel=None, journal=[])
+    m = clos_le + dt.timedelta(hours=5, minutes=10)
+    incidents.relever(neuf, _blackboard(), maintenant=m)
+    assert ecrit["statut"] == "clos" and "déjà close" in ecrit["fin_raison"]
+    ecrit.clear()   # la page a bougé depuis la clôture : c'est reparti, on suit
+    incidents.relever(neuf, _blackboard("investigating", maj=m, message="We are investigating again."), maintenant=m)
+    assert "statut" not in ecrit and ecrit["officiel"]["statut"] == "investigating"
+
+
+def test_textes_de_la_page_officielle():
+    lu = incidents.lire_page("https://status.blackboard.com", "statuspage", _blackboard())
+    m = lu["incidents"][0]["message"]
+    assert "environments except for the small" in m and "in the support portal before" in m
+    assert incidents._couper("regarding the recent security incident", 34) == "regarding the recent security…"
+    assert incidents._couper("court", 34) == "court"
+    o = incidents.officiel([lu], OUVERT, {"blackboard"}, plusieurs=False)
+    assert incidents.texte_officiel(o) == (f"Page officielle (status.blackboard.com) : correctif en surveillance, « {TITRE} » "
+                                           "(dernier point le 28/12 à 14\u00a0h\u00a035)")
+    maintenant = dt.datetime.now(dt.timezone.utc)
+    assert incidents.a_heure(maintenant).startswith("à ") and incidents.a_heure(maintenant - dt.timedelta(days=1)).startswith("hier à ")
+    r = incidents.resume(_inc_blackboard())   # la pastille dit déjà « En cours »
+    assert r["texte"] == "En cours : correctif en surveillance" and r["detail"] == "correctif en surveillance"
 
 
 def test_sans_page_ni_signalements_clos_apres_12_h(ecrit):
@@ -578,15 +699,16 @@ def test_analyse_de_la_courbe_en_une_phrase():
                                                                           {"nom": "Application", "part": 26}]},
                officiel={"etat": "ok"})
     a = incidents.analyse(inc)
-    assert a.startswith("Pic de 1\u202f240 signalements à ") and "310× la normale" in a
+    assert a.startswith("Pic de 1\u202f240 signalements le 17/12 à ") and "310× la normale" in a
     assert "vague de 1 h revenue à la normale depuis" in a
     assert "surtout connexion (63 %), application (26 %)" in a and a.endswith("rien sur la page officielle")
     calme = _inc(signalements={"serie": [[x, 4] for x, _ in serie], "base": base}, officiel=None)
-    assert incidents.analyse(calme).startswith("Signalements normaux sur 24 h")
+    assert incidents.analyse(calme).startswith("Signalements normaux à la dernière lecture (le 17/12 à ")
     assert incidents.analyse(_inc()) == ""
-    ind = incidents.indicateur(inc)
+    ind = incidents.indicateur(inc, DEBUT + dt.timedelta(hours=3))
     assert ind["texte"] == "4 signalements · normal" and ind["niveau"] == "normal" and "pic de 1\u202f240" in ind["titre"]
     assert incidents.indicateur(_inc()) is None
+    assert incidents.indicateur(inc, DEBUT + dt.timedelta(hours=14)) is None   # lue la veille : pas de chiffre périmé
 
 
 def test_vraie_panne_meme_avec_une_date():

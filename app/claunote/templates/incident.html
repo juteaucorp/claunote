@@ -5,9 +5,9 @@
 {% block contenu %}
 <p class="retour"><a href="/actualites">‹ Actualités</a></p>
 <section class="carte incident {{ etat.classe }}" aria-labelledby="titre-incident">
-  <p class="doux meta">Panne suivie en direct · depuis {{ debut }}</p>
+  <p class="doux meta">{{ 'Suivi terminé · panne commencée' if inc.statut == 'clos' else 'Panne suivie en direct · depuis' }} {{ debut }}</p>
   <h1 id="titre-incident">{{ inc.nom }}</h1>
-  <p class="etat-incident"><span class="pastille-incident {{ etat.classe }}">{{ etat.libelle }}</span> {{ etat.texte }}</p>
+  <p class="etat-incident"><span class="pastille-incident {{ etat.classe }}">{{ etat.libelle }}</span> {{ etat.detail }}</p>
   {% if analyse %}<p class="analyse-incident">{{ analyse }}</p>{% endif %}
 
   {% if admin and inc.statut != 'clos' %}
@@ -46,9 +46,10 @@
     <path d="{{ courbe.serie }}" class="serie"/>
     <circle cx="{{ courbe.pic.x }}" cy="{{ courbe.pic.y }}" r="3.5" class="pic"/>
   </svg>
-  <p class="echelle doux"><span>{{ courbe.debut }}</span><span>pic {{ courbe.pic.n }} à {{ courbe.pic.heure }}</span><span>{{ courbe.fin }}</span></p>
+  <p class="echelle doux"><span>{{ courbe.debut }}</span><span>pic {{ courbe.pic.n }} {{ courbe.pic.heure }}</span><span>{{ courbe.fin }}</span></p>
   {% endif %}
   {% if signalements %}<p>{{ signalements }}</p>{% if dd_problemes %}<p class="doux">Problèmes signalés : {{ dd_problemes }}</p>{% endif %}
+  {% if dd_bloque and inc.statut != 'clos' %}<p class="doux">Plus lisible depuis : nouvel essai {{ 'vers ' ~ dd_reessai if dd_reessai else 'dans quelques heures' }}.</p>{% endif %}
   {% elif dd_bloque %}<p class="doux">Downdetector a refusé la lecture automatique{% if dd_essai %} (essai {{ dd_essai }}{{ ', par FlareSolverr' if dd_par == 'flaresolverr' else ', sans FlareSolverr' if dd_par == 'direct' }}){% endif %} : nouvel essai {{ 'vers ' ~ dd_reessai if dd_reessai else 'dans quelques heures' }}.</p>
   {% elif inc.downdetector == '' %}<p class="doux">Pas de page Downdetector pour ce service.</p>
   {% else %}<p class="doux">Pas encore relevés.</p>{% endif %}

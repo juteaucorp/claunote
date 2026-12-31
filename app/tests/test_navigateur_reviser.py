@@ -14,7 +14,7 @@ from claunote import db, question, schemas  # noqa: E402
 from tests.demo import graine, parcours  # noqa: E402
 from tests.test_base_comptes import URL, base  # noqa: E402,F401  (fixture)
 from tests.test_base_routes_droits import demo  # noqa: E402,F401  (fixture)
-from tests.test_navigateur import _chromium  # noqa: E402
+from tests.test_navigateur import _chromium, _fondu_coupe  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
 H = {"origin": "http://localhost"}
@@ -37,7 +37,7 @@ def page(demo):  # noqa: F811
     page = chromium.new_context(service_workers="block", base_url=f"http://127.0.0.1:{port}").new_page()
     page.erreurs = []
     page.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and page.erreurs.append(m.text))
-    page.on("pageerror", lambda e: page.erreurs.append(str(e)))
+    page.on("pageerror", lambda e: _fondu_coupe(e) or page.erreurs.append(str(e)))
     page.goto("/connexion")
     page.fill("input[name=utilisateur]", "admin")
     page.fill("input[name=mot_de_passe]", graine.MOT_DE_PASSE)

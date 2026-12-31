@@ -21,7 +21,7 @@ href="/actualites/{{ x.id }}/lire"
       <button type="button" class="titre-point" aria-expanded="false"><strong>{{ p.titre }}</strong>{% if p.incident %} <span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span>{% endif %}<span class="chevron">{{ icone('fleche', 14) }}</span></button>
       <p class="texte-point">{{ p.texte }}</p>
       {% else %}<p>{{ p.texte }}</p>{% endif %}
-      {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.texte }}{{ icone('fleche', 14) }}</a></p>{% endif %}
+      {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.detail }}{{ icone('fleche', 14) }}</a></p>{% endif %}
       {% if p.explication %}<p class="explication">{{ p.explication }}</p>{% endif %}
       <div class="sources doux">
         {% if p.garde %}<span class="garde" title="Pas encore lu : reste ici jusqu'à ta lecture, 48 h au plus">Pas encore lu · {{ p.garde_txt }}</span>{% elif p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
@@ -148,7 +148,7 @@ href="/actualites/{{ x.id }}/lire"
 
 {% if en_direct %}
 <nav class="carte bandeau-direct" aria-label="Pannes suivies en direct">
-  {% for i in en_direct %}<a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span><strong>{{ i.nom }}</strong><span class="doux">{{ i.etat.texte }}</span>{% if i.indicateur %}<span class="signalements-dd {{ i.indicateur.niveau }}" title="{{ i.indicateur.titre }}">{{ icone('graphique', 14) }}{{ i.indicateur.nombre }}<span class="mot">{{ i.indicateur.mot }}</span></span>{% endif %}{{ icone('fleche', 14) }}</a>{% endfor %}
+  {% for i in en_direct %}<a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span><strong>{{ i.nom }}</strong><span class="doux">{{ i.etat.detail }}</span>{% if i.indicateur %}<span class="signalements-dd {{ i.indicateur.niveau }}" title="{{ i.indicateur.titre }}">{{ icone('graphique', 14) }}{{ i.indicateur.nombre }}<span class="mot">{{ i.indicateur.mot }}</span></span>{% endif %}{{ icone('fleche', 14) }}</a>{% endfor %}
 </nav>
 {% endif %}
 
