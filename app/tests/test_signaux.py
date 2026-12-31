@@ -107,7 +107,7 @@ def test_reseau_coupe_garde_la_panne_en_cours(monkeypatch):
     champs = {}
     monkeypatch.setattr(incidents.db, "incident_maj", lambda i, **c: champs.update(c))
     monkeypatch.setattr(incidents.db, "etat_valeur", lambda cle: None)
-    monkeypatch.setattr(incidents, "_liens_articles", lambda inc: [])
+    monkeypatch.setattr(incidents, "_articles", lambda inc: [])
     alerte = [{"source": "ioda", "nom": "IODA", "etat": "alerte", "texte": "coupure vue de l'extérieur", "url": ""}]
     monkeypatch.setattr(incidents.signaux, "relever", lambda *a, **k: alerte)
     debut = M - dt.timedelta(hours=13)

@@ -5509,6 +5509,19 @@ def incident_rattacher(service: str, nom: str, cle: str, evenement: str | None, 
         return i, True
 
 
+def incident_remplacer(ancien_id: int, nouveau_id: int | None):
+    """Un suivi ouvert à tort (`ancien_id`) laisse la place au bon : ceux qui le suivaient suivent maintenant le nouveau,
+    sa page y mène, et ses articles ne portent plus sa pastille. `nouveau_id` None : ce n'était pas une panne."""
+    with sans_compte(), connect() as c, c.transaction():
+        if nouveau_id:
+            c.execute("""INSERT INTO incidents_suivis (incident_id, compte_id, depuis, notifie_le, vu)
+                         SELECT i.id, s.compte_id, s.depuis, s.notifie_le, jsonb_array_length(i.journal)
+                         FROM incidents_suivis s JOIN incidents i ON i.id = %s WHERE s.incident_id = %s
+                         ON CONFLICT DO NOTHING""", (nouveau_id, ancien_id))
+            c.execute("DELETE FROM incidents_suivis WHERE incident_id = %s", (ancien_id,))
+        c.execute("UPDATE incidents SET articles = '{}', remplace_par = %s WHERE id = %s", (nouveau_id, ancien_id))
+
+
 def incidents_ouverts():
     with sans_compte(), connect() as c:
         return c.execute("SELECT * FROM incidents WHERE statut <> 'clos' ORDER BY debut").fetchall()
@@ -5539,7 +5552,7 @@ def incident_clos_avant(service: str, avant_id: int):
 
 
 _INCIDENT_COLONNES = {"statut", "retabli_le", "clos_le", "fin_raison", "pages", "pages_le", "officiel", "signalements",
-                      "downdetector", "journal", "releve_le", "prochain_le"}
+                      "downdetector", "journal", "releve_le", "prochain_le", "fin_prevue"}
 
 
 def incident_maj(incident_id: int, **champs):
@@ -5561,7 +5574,7 @@ def incidents_des_cles(cles: list[str]) -> dict[str, dict]:
     with sans_compte(), connect() as c:
         lignes = c.execute(
             """SELECT DISTINCT ON (k) k AS cle, i.id, i.nom, i.service, i.statut, i.debut, i.retabli_le, i.clos_le,
-                      i.fin_raison, i.officiel, i.signalements
+                      i.fin_raison, i.officiel, i.signalements, i.fin_prevue
                FROM incidents i, unnest(i.articles) k WHERE i.articles && %s::text[] AND k = ANY(%s::text[])
                ORDER BY k, i.id DESC""", (cles, cles)).fetchall()
     return {l["cle"]: l for l in lignes}
@@ -5577,6 +5590,37 @@ def articles_des_cles(cles: list[str]):
                          coalesce(nullif(f.titre, ''), f.site) AS source
                   FROM articles a JOIN flux f ON f.id = a.flux_id WHERE {compte} AND a.cle = ANY(%s)
                   ORDER BY a.publie_le DESC LIMIT 40""", compte=_du_compte()), (cles,)).fetchall()
+
+
+def cles_du_fil(cles: list[str]) -> set[str]:
+    """Celles de ces clés qui sont dans le fil du compte en cours (toutes, contrairement à articles_des_cles)."""
+    if not cles:
+        return set()
+    with connect() as c:
+        return {l["cle"] for l in c.execute(_q("SELECT DISTINCT a.cle FROM articles a WHERE {compte} AND a.cle = ANY(%s)",
+                                               compte=_du_compte()), (cles,)).fetchall()}
+
+
+def articles_d_incident(cles: list[str]):
+    """Tous les articles d'une panne, un par clé : le même article est dans le fil de plusieurs comptes, celui que l'IA a
+    trié (étiquette, titre) d'abord. Pour le worker, tous comptes confondus."""
+    if not cles:
+        return []
+    with sans_compte(), connect() as c:
+        return c.execute(
+            """SELECT DISTINCT ON (cle) cle, lien, titre, titre_ia, pourquoi, extrait, evenement, publie_le
+               FROM articles WHERE cle = ANY(%s)
+               ORDER BY cle, evenement IS NULL, titre_ia IS NULL, id""", (cles,)).fetchall()
+
+
+def mot_courant(mot: str, jours: int = 30) -> bool:
+    """Ce mot (en minuscules) est-il écrit ainsi, sans majuscule, dans au moins deux articles récents de tous les fils ?
+    Un nom propre ne l'est jamais, sauf dans une adresse (« parcoursup.fr »), qui ne compte pas."""
+    motif = r"(?<![\w./@#-])" + re.escape(mot) + r"(?![\w@/-]|\.\w)"
+    with sans_compte(), connect() as c:
+        return c.execute("""SELECT count(*) AS n FROM (
+                                SELECT DISTINCT cle FROM articles WHERE publie_le > now() - make_interval(days => %s)
+                                   AND (titre ~ %s OR extrait ~ %s) LIMIT 2) x""", (jours, motif, motif)).fetchone()["n"] >= 2
 
 
 def incident_suivre(incident_id: int, compte_id: int, suivre: bool = True) -> bool:

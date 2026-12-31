@@ -13,16 +13,16 @@ href="/actualites/{{ x.id }}/lire"
 {%- endmacro %}
 {# Un point de « L'essentiel » : ceux du jour et, plus bas, ceux d'avant pas encore lus #}
 {% macro point_essentiel(p, tous_neufs=false) %}
-    {% set icones_genre = {'fuite': 'cadenas_ouvert', 'faille': 'bouclier', 'panne': 'eclair', 'ia': 'etincelle', 'loi': 'balance', 'reseau': 'reseau', 'systeme': 'ecran'} %}
+    {% set icones_genre = {'fuite': 'cadenas_ouvert', 'faille': 'bouclier', 'securite': 'bouclier', 'panne': 'eclair', 'ia': 'etincelle', 'loi': 'balance', 'reseau': 'reseau', 'systeme': 'ecran'} %}
     {% set urgent = p.urgent if p.urgent is defined else p.articles|selectattr('alerte')|list %}
     <li class="{{ 'alerte' if urgent }} {{ 'lu' if p.lu }} {{ 'repliable' if p.titre }}">
       <span class="genre-point {{ p.genre or 'info' }}" title="{{ p.genre_nom or 'Actualité' }}{{ ' · urgent' if urgent }}">{{ icone(icones_genre.get(p.genre, 'actualites'), 15) }}{% if urgent %}<span class="lecteur">Urgent</span>{% endif %}</span>
       {% if p.titre %}
-      <button type="button" class="titre-point" aria-expanded="false"><strong>{{ p.titre }}</strong>{% if p.incident %} <span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span>{% endif %}<span class="chevron">{{ icone('fleche', 14) }}</span></button>
-      <p class="texte-point">{{ p.texte }}</p>
-      {% else %}<p>{{ p.texte }}</p>{% endif %}
-      {% if p.incident %}<p class="incident-point"><a href="/actualites/incident/{{ p.incident.id }}"><span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span> {{ p.incident.etat.detail }}{{ icone('fleche', 14) }}</a></p>{% endif %}
-      {% if p.explication %}<p class="explication">{{ p.explication }}</p>{% endif %}
+      <button type="button" class="titre-point" aria-expanded="false"><strong>{{ p.titre|typo }}</strong>{% if p.incident %} <span class="en-direct {{ p.incident.statut }}">{{ 'En direct' if p.incident.statut == 'en_cours' else p.incident.etat.libelle }}</span>{% endif %}<span class="chevron">{{ icone('fleche', 14) }}</span></button>
+      <p class="texte-point">{{ p.texte|typo }}</p>
+      {% else %}<p>{{ p.texte|typo }}</p>{% endif %}
+      {% for i in p.incidents or [] %}<p class="incident-point"><a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span> <strong>{{ i.nom }}</strong> {{ (i.etat.bref or i.etat.detail)|typo }}{{ icone('fleche', 14) }}</a></p>{% endfor %}
+      {% if p.explication %}<p class="explication">{{ p.explication|typo }}</p>{% endif %}
       <div class="sources doux">
         {% if p.garde %}<span class="garde" title="Pas encore lu : reste ici jusqu'à ta lecture, 48 h au plus">Pas encore lu · {{ p.garde_txt }}</span>{% elif p.nouveau and not tous_neufs %}<span class="neuf">Nouveau</span>{% elif p.suite %}<span class="suite">Suite</span>{% endif %}
         {% if p.sources > 1 %}<span class="couverture" title="{{ p.sources }} sources en parlent">{{ p.sources }} sources</span>{% endif %}
@@ -45,11 +45,11 @@ href="/actualites/{{ x.id }}/lire"
         {% if a.alerte %}<span class="important alerte-actu">Alerte</span>
         {% elif vue != 'pour_toi' and a.tri == 'ia' and a.score is not none and a.score >= 0.75 %}<span class="important">Important</span>{% endif %}
       </div>
-      {% set titre = a.titre_ia or a.titre %}
+      {% set titre = (a.titre_ia or a.titre)|typo %}
       {% if a.lien %}<a class="titre" {{ href_article(a) }} data-lu="{{ a.id }}"{% if a.titre_ia and a.titre_ia != a.titre %} title="Titre d'origine : {{ a.titre }}"{% endif %}>{{ titre|marquer(recherche.q) }}</a>
       {% else %}<span class="titre">{{ titre|marquer(recherche.q) }}</span>{% endif %}
-      {% if a.pourquoi %}<p class="pourquoi">{{ a.pourquoi|marquer(recherche.q) }}</p>
-      {% elif a.extrait and a.extrait != a.titre %}<p class="extrait doux">{{ a.extrait|marquer(recherche.q) }}</p>{% endif %}
+      {% if a.pourquoi %}<p class="pourquoi">{{ a.pourquoi|typo|marquer(recherche.q) }}</p>
+      {% elif a.extrait and a.extrait != a.titre %}<p class="extrait doux">{{ a.extrait|typo|marquer(recherche.q) }}</p>{% endif %}
       {# Faille citée : données officielles (cve.py), une ligne discrète, rouge seulement si exploitée ou critique #}
       {% set fa = failles.get(a.id) if failles else none %}
       {% if fa %}<p class="faille-ligne doux"><a href="/actualites/failles#{{ fa.pire.cve }}" title="Voir la fiche de la faille">{{ fa.pire.cve }}</a>{% if fa.pire.cvss_txt %} · <span class="gravite {{ fa.pire.gravite }}">{{ fa.pire.cvss_txt }} {{ fa.pire.gravite }}</span>{% endif %}{% if fa.pire.exploitee %} · <span class="exploitee">exploitée</span>{% endif %}{% if fa.parc %} · <span class="parc-touche">ton parc</span>{% endif %}{% if fa.autres %} · +{{ fa.autres }} CVE{% endif %}</p>{% endif %}
@@ -147,8 +147,13 @@ href="/actualites/{{ x.id }}/lire"
 {% endif %}
 
 {% if en_direct %}
+{% macro ligne_direct(i) %}<a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span><strong>{{ i.nom }}</strong><span class="doux">{{ i.etat.detail|typo }}</span>{% if i.etat.bref %}<span class="bref">{{ i.etat.bref }}</span>{% endif %}{% if i.indicateur %}<span class="signalements-dd {{ i.indicateur.niveau }}" title="{{ i.indicateur.titre }}">{{ icone('graphique', 14) }}{{ i.indicateur.nombre }}<span class="mot">{{ i.indicateur.mot }}</span></span>{% endif %}{{ icone('fleche', 14) }}</a>{% endmacro %}
+{# Au-delà de quatre pannes, les moins récentes sont repliées : le bandeau ne pousse pas L'essentiel hors de l'écran #}
+{% set montrees = 4 if en_direct|length <= 4 else 3 %}
 <nav class="carte bandeau-direct" aria-label="Pannes suivies en direct">
-  {% for i in en_direct %}<a href="/actualites/incident/{{ i.id }}"><span class="en-direct {{ i.statut }}">{{ 'En direct' if i.statut == 'en_cours' else i.etat.libelle }}</span><strong>{{ i.nom }}</strong><span class="doux">{{ i.etat.detail }}</span>{% if i.indicateur %}<span class="signalements-dd {{ i.indicateur.niveau }}" title="{{ i.indicateur.titre }}">{{ icone('graphique', 14) }}{{ i.indicateur.nombre }}<span class="mot">{{ i.indicateur.mot }}</span></span>{% endif %}{{ icone('fleche', 14) }}</a>{% endfor %}
+  {% for i in en_direct[:montrees] %}{{ ligne_direct(i) }}{% endfor %}
+  {% if en_direct|length > montrees %}<details class="autres-pannes" id="autres-pannes"><summary>{{ en_direct|length - montrees }} autres pannes{{ icone('fleche', 14) }}</summary>
+  {% for i in en_direct[montrees:] %}{{ ligne_direct(i) }}{% endfor %}</details>{% endif %}
 </nav>
 {% endif %}
 
@@ -158,7 +163,7 @@ href="/actualites/{{ x.id }}/lire"
     <h2 id="titre-essentiel">{{ icone('actualites', 20) }}L'essentiel</h2>
     <span class="doux">{% if depuis and depuis.nouveaux %}<strong>+{{ depuis.nouveaux }}</strong> depuis ta visite · {% endif %}{% if essentiel.nouveau %}<span class="neuf">Mis à jour</span> {% endif %}{{ essentiel.le_txt }}</span>
   </div>
-  {% if essentiel.en_bref %}<div class="en-bref"><p>{{ essentiel.en_bref }}</p>
+  {% if essentiel.en_bref %}<div class="en-bref"><p>{{ essentiel.en_bref|typo }}</p>
     {% if essentiel.du_jour %}<span class="doux">{{ essentiel.du_jour|length }} point{{ 's' if essentiel.du_jour|length > 1 }} · lu en {{ essentiel.lecture or 30 }} s</span>{% endif %}</div>{% endif %}
   {% if essentiel.du_jour %}
   {# « Nouveau » seulement s'il distingue : tous les points neufs, l'en-tête (« Mis à jour ») suffit #}
@@ -382,19 +387,28 @@ href="/actualites/{{ x.id }}/lire"
   .essentiel .anciens summary .chevron { display: inline-flex; transition: transform .2s; }
   .essentiel .anciens[open] summary .chevron { transform: rotate(90deg); }
   .essentiel .anciens ol { margin: 4px 0 0; }
-  .essentiel .incident-point a { color: var(--texte); text-decoration: none; }
+  .essentiel .incident-point a { display: inline-block; padding: 3px 0; color: var(--texte); text-decoration: none; }
   .essentiel .incident-point .en-direct { margin-right: 4px; vertical-align: 1px; }
   .essentiel .incident-point svg { vertical-align: -2px; }
   .bandeau-direct { display: grid; gap: 2px; padding: 6px 12px; margin-bottom: 8px; overflow: hidden; }
   .bandeau-direct a { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 44px; color: var(--texte); text-decoration: none; }
   .bandeau-direct a strong { flex: none; }
+  .bandeau-direct details { margin: 0; }
+  .bandeau-direct summary { display: flex; align-items: center; gap: 6px; min-height: 44px; list-style: none; cursor: pointer; color: var(--doux); font-size: .92rem; }
+  .bandeau-direct summary::-webkit-details-marker { display: none; }
+  .bandeau-direct summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .bandeau-direct summary svg { transition: transform .2s; }
+  .bandeau-direct details[open] summary svg { transform: rotate(90deg); }
   .bandeau-direct a svg { flex: none; }
   .bandeau-direct a .doux { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
   .bandeau-direct .signalements-dd { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; font-weight: 600;
     color: var(--doux); font-variant-numeric: tabular-nums; }
   .bandeau-direct .signalements-dd.pic { color: var(--urgence); }
   .bandeau-direct .signalements-dd.baisse { color: var(--accent-fonce); }
-  @media (max-width: 520px) { .bandeau-direct a .doux { display: none; } .bandeau-direct .signalements-dd { margin-left: auto; }
+  .bandeau-direct .bref { display: none; color: var(--doux); font-size: .85rem; }
+  @media (max-width: 520px) { .bandeau-direct a .doux { display: none; } .bandeau-direct .signalements-dd, .bandeau-direct a > svg:last-child { margin-left: auto; }
+    .bandeau-direct .signalements-dd + svg:last-child { margin-left: 0; }   /* flèches alignées à droite ; la date de retour, elle, reste lisible */
+    .bandeau-direct .bref { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bandeau-direct .signalements-dd .mot { display: none; } }
   .actus .aussi a { color: inherit; }
   .actus .sujets .notion { display: inline-flex; align-items: center; gap: 4px; border-color: var(--accent); color: var(--accent-fonce); text-decoration: none;

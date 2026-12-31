@@ -626,8 +626,12 @@ def test_essai_et_reessai_notes_pour_la_page(ecrit, monkeypatch):
     _flaresolverr(monkeypatch, lambda d: (200, {"status": "ok", "solution": {"status": 403, "response": "Just a moment"}}))
     incidents.relever(_inc(), c, maintenant=DEBUT)
     sig = ecrit["signalements"]
-    assert sig["bloque"] and sig["par"] == "flaresolverr" and sig["essai_le"] == DEBUT.isoformat()
-    assert sig["reessai_le"] == (DEBUT + dt.timedelta(hours=1)).isoformat()
+    assert sig["bloque"] and sig["essai_le"] == DEBUT.isoformat()
+    # L'heure du prochain essai vient de la pause en cours, commune à toutes les pannes : jamais une heure déjà passée
+    monkeypatch.setattr(incidents.db, "etat_valeur", lambda k: ecrit["_pause"])
+    prochain = incidents.prochain_essai_dd(ecrit, DEBUT + dt.timedelta(minutes=5))
+    assert prochain == DEBUT + dt.timedelta(hours=1)
+    assert incidents.prochain_essai_dd(ecrit, DEBUT + dt.timedelta(hours=2)) is None
 
 
 def test_releve_de_tout_au_demarrage(monkeypatch):
@@ -716,12 +720,14 @@ def test_vraie_panne_meme_avec_une_date():
 
 
 def test_changement_annonce_deja_suivi_clos(ecrit, monkeypatch):
-    monkeypatch.setattr(incidents, "_liens_articles", lambda inc: [
+    monkeypatch.setattr(incidents.db, "incident_remplacer", lambda ancien, nouveau: ecrit.update(_remplace=(ancien, nouveau)))
+    monkeypatch.setattr(incidents, "_articles", lambda inc: [
         {**_a("Fin de Basic Auth Exchange", "fin-basic-auth-exchange",
               "Exchange Online coupera l'authentification Basic en janvier 2027 : prévoir une alternative."),
          "lien": "https://4sysops.com/x"}])
     incidents.relever(_inc(service="microsoft-365", nom="Microsoft 365"), _transport({}), maintenant=DEBUT)
     assert ecrit["statut"] == "clos" and ecrit["fin_raison"] == "pas une panne"
+    assert ecrit["_remplace"] == (7, None)   # ses articles perdent leur pastille
 
 
 def test_verification_du_catalogue(monkeypatch):
@@ -730,3 +736,186 @@ def test_verification_du_catalogue(monkeypatch):
     (l,) = incidents.verifier_catalogue(["cloudflare"])
     assert l["pages"] == ["✓ www.cloudflarestatus.com (0 incident(s), global none)"]
     assert l["dd"] == "✓ cloudflare (96 points, dernier 3)"
+
+
+# --- Services publics coupés exprès après les cyberattaques (retour d'Anto, 31/12 : « beaucoup de soucis encore ») -----
+
+@pytest.fixture
+def mots(monkeypatch):
+    """Mots que les articles récents écrivent aussi en minuscules : pas des noms propres."""
+    courants = {"cyberattaques", "vague", "coupures", "alerte", "sites", "permis", "impôts", "piratage"}
+    monkeypatch.setattr(incidents, "_COURANTS", {})
+    monkeypatch.setattr(incidents.db, "mot_courant", lambda m: m in courants)
+
+
+@pytest.mark.parametrize("titre, evenement, pourquoi, attendu", [
+    ("Cyberattaques : le site des impôts suspendu à titre préventif jusqu'au lundi 4 janvier",
+     "cyberattaques-coupures-services-publics", "Les services de la DGFiP coupés par précaution.", "impots"),
+    ("Le fisc ferme le site des impôts jusqu'au 4 janvier par crainte d'une cyberattaque", "fermeture-impots-gouv", "", "impots"),
+    ("Impots, PayFiP, Ensap… la DGFiP coupe plusieurs services en ligne", "dgfip-coupure-services",
+     "Impots.gouv, PayFiP et Ensap inaccessibles jusqu'au 4 janvier.", "impots"),
+    ("ANTS : une nouvelle cyberattaque confirmée, les demandes de permis de conduire suspendues", "cyberattaque-france-titres",
+     "", "france-titres"),
+    ("Le site de traitement des permis de conduire suspendu par prévention après une suspicion de cyberattaque",
+     "france-titres-cyberattaque", "", "france-titres"),
+    # « - Orange » est le site qui publie, pas le service en panne
+    ("Cyberattaque : après le site de l'Assemblée nationale, Parcoursup à son tour victime d'un piratage : Actualités - Orange",
+     "piratage-parcoursup", "Parcoursup toujours indisponible.", "parcoursup"),
+    ("DossierFacile suspendu jusqu'au 7 janvier après une attaque", "dossierfacile-suspension",
+     "Le service DossierFacile est suspendu.", "dossierfacile"),
+])
+def test_service_coupe_expres(mots, titre, evenement, pourquoi, attendu):
+    assert incidents.service_de(_a(titre, evenement, pourquoi))[0] == attendu
+
+
+@pytest.mark.parametrize("titre, evenement, pourquoi", [
+    ("Cyberattaques : Lecornu annonce des coupures préventives de services de l'État", "cyberattaques-lecornu-coupures", ""),
+    ("Vague de cyberattaques : plusieurs académies suspendent leurs services numériques", "academies-suspension", ""),
+    ("Netflix ferme son service de jeux mobiles", "netflix-fin-jeux", ""),                        # pour de bon
+    ("La police ferme BreachForums, site de vente de données volées", "breachforums-fermeture", "Site hors ligne après une saisie."),
+    ("Microsoft suspend temporairement le déploiement de KB5031 après des bugs", "microsoft-kb5031", ""),
+    ("Fuite chez Free : le pirate met en vente 19 millions de comptes", "fuite-free", "Free a coupé l'accès au serveur."),
+    ("Faille Cisco : le portail VPN bloqué par les attaquants", "cisco-asa-faille", ""),
+    ("Le service client de Free fermé jusqu'au 2 janvier", "free-service-client", ""),
+])
+def test_ni_panne_ni_service_coupe(mots, titre, evenement, pourquoi):
+    assert incidents.service_de(_a(titre, evenement, pourquoi)) is None
+
+
+def test_mot_du_titre_pas_un_service_si_la_base_ne_repond_pas(monkeypatch):
+    monkeypatch.setattr(incidents, "_COURANTS", {})
+    monkeypatch.setattr(incidents.db, "mot_courant", lambda m: 1 / 0)
+    assert incidents.service_de(_a("Intempéries : panne géante", "panne-intemperies")) is None
+
+
+JOUR = dt.datetime(2026, 12, 31, 11, 32, tzinfo=UTC)
+COUPE = {**_a("Cyberattaques : le site des impôts suspendu à titre préventif jusqu'au lundi 4 janvier", "coupure-impots"),
+         "cle": "i1", "lien": "https://ex.fr/i1", "extrait": "", "publie_le": JOUR}
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("Le site des impôts suspendu jusqu'au lundi 4 janvier", dt.date(2027, 1, 4)),
+    ("Le site des impôts est coupé par précaution jusqu'au matin du lundi 4 janvier 2027", dt.date(2027, 1, 4)),
+    ("Site hors ligne après un piratage ; il devrait le rester jusqu'au début de la semaine du 4 janvier", dt.date(2027, 1, 4)),
+    ("Site fermé par précaution. Il rouvre le 1er février", dt.date(2027, 2, 1)),
+    ("Site suspendu par précaution, un mois offert jusqu'au 31 juillet", None),      # trop loin pour une coupure
+    ("Le site des impôts suspendu par précaution depuis le 30 décembre", None),
+    ("Outlook en panne jusqu'au 4 janvier", None),                                   # une panne n'a pas de date de fin
+])
+def test_retour_annonce(texte, attendu):
+    assert incidents.retour_annonce([{**_a(texte), "publie_le": JOUR}]) == attendu
+
+
+def _impots(**k):
+    return _inc(service="impots", nom="Impôts", debut=JOUR, dernier_article=JOUR, **k)
+
+
+def test_coupure_annoncee_gardee_jusqu_a_sa_date(ecrit, monkeypatch):
+    """Coupé jusqu'au 4 janvier : ni le silence de la presse, ni une page d'accueil qui répond ne la font clore avant."""
+    monkeypatch.setattr(incidents, "_articles", lambda inc: [COUPE])
+    c = _transport({"https://www.impots.gouv.fr/": "<html><body>" + "Bienvenue sur impots.gouv.fr. " * 20 + "</body></html>"})
+    inc = _impots()
+    inc = {**inc, **incidents.relever(inc, c, maintenant=JOUR)}
+    assert inc["statut"] == "en_cours" and inc["fin_prevue"] == dt.date(2027, 1, 4)
+    assert [j["texte"] for j in inc["journal"]][0] == "Retour annoncé le 4\u00a0janvier"
+    for heures in (20, 60, 90, 104):   # 104 h : le 4 janvier à 20 h 30, à Paris
+        inc = {**inc, **incidents.relever(inc, c, maintenant=JOUR + dt.timedelta(hours=heures))}
+        assert inc["statut"] == "en_cours", heures
+    inc = {**inc, **incidents.relever(inc, c, maintenant=JOUR + dt.timedelta(hours=109))}   # le 5
+    assert inc["statut"] == "clos" and inc["fin_raison"] == "retour annoncé le 4\u00a0janvier, rien de neuf depuis"
+
+
+def test_site_ferme_puis_rouvert(ecrit, monkeypatch):
+    monkeypatch.setattr(incidents, "_articles", lambda inc: [COUPE])
+    ferme = _transport({"https://www.impots.gouv.fr/": "<html><head><title>Maintenance</title></head><body><h1>Oups</h1><p>"
+                        "Le site impots.gouv.fr est actuellement en maintenance. Merci de revenir plus tard.</p></body></html>"})
+    inc = _impots()
+    inc = {**inc, **incidents.relever(inc, ferme, maintenant=JOUR)}
+    assert incidents.texte_officiel(inc["officiel"]).endswith("« Oups Le site impots.gouv.fr est actuellement en maintenance. »")
+    monkeypatch.setattr(incidents, "_aujourdhui", lambda m: dt.date(2026, 12, 31))
+    assert incidents.resume(inc)["texte"] == "En cours : retour annoncé le 4\u00a0janvier" and incidents.resume(inc)["bref"] == "retour le 4\u00a0janvier"
+    ouvert = _transport({"https://www.impots.gouv.fr/": "<html><body>" + "Bienvenue sur impots.gouv.fr. " * 20 + "</body></html>"})
+    inc = {**inc, **incidents.relever(inc, ouvert, maintenant=JOUR + dt.timedelta(days=3))}
+    assert inc["statut"] == "retabli" and inc["fin_raison"] == "le site répond de nouveau"
+    inc = {**inc, **incidents.relever(inc, ouvert, maintenant=JOUR + dt.timedelta(days=3, hours=2))}
+    assert inc["statut"] == "clos"
+
+
+def test_site_officiel_lu():
+    def lire(page):
+        return incidents.lire_site("https://ex.fr/", _transport({"https://ex.fr/": page}))["global"]
+    assert lire("<p>Le site d'information est momentanément indisponible. Merci.</p>")["texte"] \
+        == "Le site d'information est momentanément indisponible."
+    long = "Une actualité parmi d'autres sur le site. " * 90
+    assert lire(f"<p>{long} Le service paiement sera en maintenance dimanche.</p>")["indicateur"] == "none"
+    assert lire("<p>Vérification en cours. Activez JavaScript et les cookies pour continuer sur ce site, merci de patienter.</p>") is None
+    assert lire("<p>Court</p>") is None
+
+
+def test_presse_dit_que_c_est_revenu(ecrit, monkeypatch):
+    revenu = {**_a("Impots.gouv : le site des impôts de nouveau accessible", "retour-impots"), "cle": "i2", "extrait": "",
+              "publie_le": JOUR + dt.timedelta(days=2)}
+    monkeypatch.setattr(incidents, "_articles", lambda inc: [COUPE, revenu])
+    incidents.relever(_impots(), _transport({}), maintenant=JOUR + dt.timedelta(days=2))
+    assert ecrit["statut"] == "retabli" and ecrit["fin_raison"] == "selon la presse"
+    assert not incidents._dit_revenu(_a("Impots.gouv sera rétabli lundi"))
+    assert not incidents._dit_revenu(_a("Services en partie rétablis"))
+
+
+def test_un_article_sur_une_coupure_ne_fige_pas_une_vraie_panne(ecrit, monkeypatch):
+    """Panne ordinaire dont un article sur trois parle de service coupé par précaution : la courbe retombée la rétablit."""
+    pannes = [{**_a("GitHub en panne", "panne-github"), "cle": f"g{k}", "extrait": "", "publie_le": DEBUT} for k in range(2)]
+    pannes.append({**_a("GitHub coupe temporairement un service après la panne", "panne-github"), "cle": "g9", "extrait": "",
+                   "publie_le": DEBUT})
+    monkeypatch.setattr(incidents, "_articles", lambda inc: pannes)
+    page, _ = _page_dd([4] * 8 + [900, 1200, 700] + [5] * 5, debut=DEBUT - dt.timedelta(hours=2))
+    c = _transport({"https://downdetector.fr/statut/github/": page})
+    incidents.relever(_inc(), c, maintenant=DEBUT + dt.timedelta(hours=2))
+    assert ecrit["statut"] == "retabli"
+
+
+def test_page_downdetector_sans_courbe_ne_bloque_pas_les_autres(ecrit, monkeypatch):
+    """FlareSolverr répond toujours 200 : la page « introuvable » d'un service passait pour un refus, et toutes les autres
+    pannes étaient mises en pause avec elle."""
+    demandes = []
+
+    def fs(d):
+        demandes.append(d["url"])
+        return 200, {"status": "ok", "solution": {"status": 200, "response": "<title>Page introuvable</title>"
+                                                  "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>"}}
+    _flaresolverr(monkeypatch, fs)
+    inc = _inc(service="parcours", nom="Parcours", pages_le=DEBUT)
+    inc = {**inc, **incidents.relever(inc, _transport({}), maintenant=DEBUT)}
+    assert "_pause" not in ecrit and not inc["signalements"].get("bloque")
+    inc = {**inc, **incidents.relever(inc, _transport({}), maintenant=DEBUT + dt.timedelta(minutes=30))}
+    assert len(demandes) == 1   # revue dans 6 h, pas à chaque passage
+    incidents.relever(inc, _transport({}), maintenant=DEBUT + dt.timedelta(hours=7))
+    assert len(demandes) == 2
+
+
+def test_courbe_lue_meme_avec_un_script_cloudflare(monkeypatch):
+    page, _ = _page_dd([4] * 8)
+    page += "<script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>"
+    assert len(incidents._courbe_dd("https://downdetector.fr/statut/x/", 200, page)["serie"]) == 8
+    for refus in ("<title>Just a moment...</title>", "<script>window._cf_chl_opt={}</script>"):
+        with pytest.raises(incidents.Bloque):
+            incidents._courbe_dd("https://downdetector.fr/statut/x/", 200, refus)
+
+
+def test_page_incident_explique_et_ne_se_repete_pas(client, monkeypatch):  # noqa: F811
+    inc = {**_inc_page(), "officiel": None, "downdetector": "parcoursup", "statut": "en_cours", "clos_le": None,
+           "retabli_le": None, "fin_raison": None,
+           "signalements": {"bloque": True, "essai_le": DEBUT.isoformat()}}
+    monkeypatch.setattr(db, "incident", lambda i: inc)
+    monkeypatch.setattr(db, "incident_suivi_par", lambda i, c: False)
+    monkeypatch.setattr(incidents, "prochain_essai_dd", lambda inc: None)
+    monkeypatch.setattr(db, "articles_des_cles", lambda cles: [
+        {"id": 3, "cle": "a", "titre": "x", "titre_ia": "Parcoursup : site piraté", "pourquoi": "Le site est hors ligne : retour le 4.",
+         "lu": False, "source": "Ex", "publie_le": DEBUT}])
+    t = client.get("/actualites/incident/7").text
+    assert t.count("depuis") == 1 and "FlareSolverr" not in t
+    assert "Le site est hors ligne\u00a0: retour le 4." in t and "Parcoursup\u00a0: site piraté" in t
+    assert "Nouvel essai dans quelques minutes." in t
+    monkeypatch.setattr(db, "incident", lambda i: {**inc, "remplace_par": 12})
+    r = client.get("/actualites/incident/7", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/actualites/incident/12"

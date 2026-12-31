@@ -1415,6 +1415,15 @@ def adresse_https() -> str | None:
     return f"https://{hote}{'' if port == '443' else ':' + port}" if hote else None
 
 
+def typo(texte: str | None) -> str:
+    """Espace insécable là où le français l'exige : une ligne ne commence plus jamais par « : » ou « ? », et un guillemet
+    ne reste pas seul. À l'affichage seulement (le texte gardé, cherché ou envoyé à l'IA n'est pas touché)."""
+    return re.sub(r"(?<=«) | (?=[:;?!»%€](?:\W|$))", "\u00a0", texte or "")
+
+
+templates.env.filters["typo"] = typo
+
+
 def marquer(texte: str | None, q: str = "") -> Markup:
     """Échappe le texte et surligne (<mark>) les mots cherchés, sans tenir compte des accents ni de la casse."""
     texte = texte or ""

@@ -1120,7 +1120,7 @@ def test_page_coup_d_oeil(client, monkeypatch):
     assert "Aussi pendant ton absence" in t and "Proxmox 9.1 est sorti" in t   # parti 3 jours
     assert 'data-lu="1" title="x"' not in t                                 # déjà dans L'essentiel : pas répété
     assert "Ça monte" in t and "q=RGPD&amp;periode=24h" in t
-    assert "Fuite chez X : 2 millions de comptes" in t and "Titre d'origine : Vous ne devinerez jamais" in t
+    assert "Fuite chez X\u00a0: 2 millions de comptes" in t and "Titre d'origine : Vous ne devinerez jamais" in t
     assert 'data-histoire="1"' in t and "Le plus important d'abord" in t and 'data-affichage="titres"' in t
     assert t.index("Grosse fuite chez X.") < t.index("Aussi pendant ton absence") < t.index("Ça monte") < t.index('id="a1"')
     # « Le plus récent » choisi : gardé dans les pages suivantes
@@ -1623,7 +1623,17 @@ def test_genre_et_temps_de_lecture_des_points():
     assert g("Wi-Fi 8 validé") == "reseau"
     assert g("Proxmox VE 9.1", "Nouvelle version du serveur") == "systeme"
     assert g("Rentrée", "Calendrier") == "info"
+    # Le 31/12 : une étincelle d'IA sur un avis de la NSA, une icône d'article sur une fuite et sur des sites coupés
+    assert g("NSA : remplacer DSA, Diffie-Hellman", "L'agence demande le post-quantique, une IA l'a cassé") == "securite"
+    assert g("Caisse d'Épargne : IBAN exposés") == g("Caisse d'Épargne", "Vol de données chez un prestataire") == "fuite"
+    assert g("France Titres, impôts coupés", "Les démarches en ligne sont suspendues") == "panne"
     assert ac.secondes_de_lecture(["un deux"]) == 10 and ac.secondes_de_lecture(["mot " * 230]) == 60
+
+
+def test_ponctuation_jamais_seule_en_debut_de_ligne():
+    from claunote import main
+    assert main.typo("Impôts coupés : méfiez-vous « vite » !") == "Impôts coupés\u00a0: méfiez-vous «\u00a0vite\u00a0»\u00a0!"
+    assert main.typo("10:30, a:b et 5 €") == "10:30, a:b et 5\u00a0€" and main.typo(None) == ""
 
 
 def test_marquer_ne_coupe_pas_les_codes_html():
