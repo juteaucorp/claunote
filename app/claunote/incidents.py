@@ -18,7 +18,9 @@
   à 16 h, page officielle « résolu »), pas à alerter.
 - Zéro appel à Claude : le forfait n'est pas touché. Tout est lu et comparé par du code.
 - Clos : rétabli depuis 2 h sans rechute, ou plus aucune nouvelle (ni article, ni page, ni signalements) depuis
-  12 h, ou 3 jours au plus.
+  12 h, ou 3 jours au plus. Beaucoup d'entreprises n'écrivent jamais « résolu » : une page officielle figée ne tient
+  donc pas la panne ouverte à elle seule. Correctif posé et plus rien depuis 6 h : clos ; tout autre état inchangé
+  depuis 24 h, sans article depuis 12 h : clos. Jamais tant que les signalements, le réseau ou les gens disent non.
 """
 import datetime as dt
 import html as html_mod
@@ -47,6 +49,12 @@ RETABLI_AVANT_CLOS = dt.timedelta(hours=2)
 CALME_AVANT_RETABLI = dt.timedelta(hours=3)   # page officielle sans incident depuis le début : rétabli après 3 h
 SANS_NOUVELLES = dt.timedelta(hours=12)
 DUREE_MAX = dt.timedelta(days=3)
+CORRECTIF_POSE = {"monitoring", "verifying"}      # la page dit : c'est réparé, on surveille
+CORRECTIF_TIENT = dt.timedelta(hours=6)           # … et n'a plus rien ajouté depuis : la panne est finie
+PAGE_FIGEE = dt.timedelta(hours=24)               # tout autre état jamais remis à jour : la page est oubliée
+JOURNAL_MAX = 420                                 # caractères d'une ligne de « Ce qui a changé »
+DD_FRAIS = dt.timedelta(hours=3)                  # courbe dont le dernier point est plus vieux : ne dit rien de maintenant
+ACTIF_ANCIEN = dt.timedelta(days=7)               # incident encore ouvert sur la page, plus vieux que nos articles
 PAGES_REESSAI = dt.timedelta(days=7)     # page de statut introuvable : recherchée à nouveau une semaine après
 DD_PAUSE = 6 * 3600                      # Downdetector refuse le robot : on le laisse tranquille 6 h
 DD_URL = "https://downdetector.fr/statut/{}/"
@@ -188,6 +196,7 @@ STATUTS_OFFICIELS = {"investigating": "enquête en cours", "identified": "cause 
                      "monitoring": "correctif en surveillance", "resolved": "résolu", "postmortem": "résolu (bilan publié)",
                      "update": "mise à jour", "scheduled": "maintenance prévue", "in_progress": "maintenance en cours",
                      "verifying": "vérification", "completed": "maintenance terminée"}
+FINIS = ("resolved", "postmortem", "completed")
 RESOLU = re.compile(r"\b(resolved|r[ée]solu\w*|r[ée]tabli\w*|restored|mitigated|recovered|operational again|"
                     r"fully operational|completed|termin[ée]e?)\b", re.I)
 PAGE_OK = re.compile(r"all systems operational|tous les (?:syst[èe]mes|services) (?:sont )?op[ée]rationnels|"
@@ -360,9 +369,22 @@ def _date(v) -> dt.datetime | None:
         return None
 
 
-def _propre(texte, longueur: int = 280) -> str:
+def _couper(texte: str, longueur: int) -> str:
+    """`texte` en `longueur` caractères au plus, coupé entre deux mots, avec « … » s'il en manque."""
+    if len(texte) <= longueur:
+        return texte
+    debut = texte[:longueur - 1]
+    if not texte[longueur - 1].isspace() and " " in debut:
+        debut = debut[:debut.rindex(" ")]
+    return debut.rstrip(" ,;:.([«-") + "…"
+
+
+def _propre(texte, longueur: int = 400) -> str:
+    """Texte d'une page de statut sans balises ni mise en forme Markdown (« *sauf* », « [suite](https://…) »)."""
     t = re.sub(r"<[^>]+>", " ", html_mod.unescape(str(texte or "")))
-    return re.sub(r"\s+", " ", t).strip()[:longueur]
+    t = re.sub(r"\[([^\]\[]+)\]\(https?://[^)\s]+\)", r"\1", t)
+    t = re.sub(r"\*+|`+|(?m:^\s*#+\s)", "", t)
+    return _couper(re.sub(r"\s+", " ", t).strip(), longueur)
 
 
 def lire_statuspage(base: str, c: httpx.Client) -> dict:
@@ -377,7 +399,9 @@ def lire_statuspage(base: str, c: httpx.Client) -> dict:
         incidents.append({"nom": _propre(i.get("name"), 160), "statut": str(i.get("status") or ""),
                           "maj": _date(i.get("updated_at") or i.get("created_at")),
                           "debut": _date(i.get("created_at")),
-                          "message": _propre(maj.get("body")), "url": i.get("shortlink") or base})
+                          "message": _propre(maj.get("body")),
+                          # Jamais le lien court (stspg.io/…) : c'est le site de l'entreprise qu'on nomme
+                          "url": f"{base}/incidents/{i['id']}" if i.get("id") else base})
     etat = None
     try:
         s = _get(c, f"{base}/api/v2/status.json").json().get("status") or {}
@@ -610,13 +634,13 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
     for lu in lus:
         for i in lu["incidents"]:
             quand = i["maj"] or i["debut"]
-            if quand is None and i["statut"] not in ("resolved", "postmortem", "completed"):
+            if quand is None and i["statut"] not in FINIS:
                 quand = debut   # état actuel sans date (page Microsoft) : vaut pour maintenant
             if not quand or quand < fenetre:
                 continue
             p = _pertinence(i, mots_incident, plusieurs)
             if p >= 60:
-                candidats.append((i["statut"] not in ("resolved", "postmortem", "completed"), p, quand, i))
+                candidats.append((i["statut"] not in FINIS, p, quand, i))
     if candidats:
         actif, _, quand, i = max(candidats, key=lambda x: (x[0], x[1], x[2]))
         return {"etat": "incident" if actif else "resolu", "titre": i["nom"], "statut": i["statut"],
@@ -628,6 +652,13 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
                 return {"etat": "ok", "titre": g["texte"] or "Tout fonctionne", "statut": "", "message": "",
                         "maj": None, "url": lu["url"]}
             if not plusieurs:
+                # Page en rouge à cause d'un incident ouvert avant nos articles : c'est lui, avec son vrai état
+                anciens = [(i["maj"] or i["debut"], i) for i in lu["incidents"] if i["statut"] not in FINIS
+                           and (i["maj"] or i["debut"]) and (i["maj"] or i["debut"]) >= debut - ACTIF_ANCIEN]
+                if anciens:
+                    quand, i = max(anciens, key=lambda x: x[0])
+                    return {"etat": "incident", "titre": i["nom"], "statut": i["statut"], "message": i["message"],
+                            "maj": quand.isoformat(), "url": i["url"]}
                 return {"etat": "incident", "titre": g["texte"] or "Incident en cours", "statut": "", "message": "",
                         "maj": None, "url": lu["url"]}
     return None
@@ -859,12 +890,23 @@ def heure(iso) -> str:
         return ""
     d = d.astimezone(pronote.PARIS)
     aujourd_hui = dt.datetime.now(pronote.PARIS).date()
-    h = f"{d.hour} h {d.minute:02d}"
+    h = f"{d.hour}\u00a0h\u00a0{d.minute:02d}"   # jamais « 10 » en fin de ligne et « h 04 » à la suivante
     if d.date() == aujourd_hui:
         return h
     if d.date() == aujourd_hui - dt.timedelta(days=1):
-        return f"hier {h}"
-    return f"le {d.day:02d}/{d.month:02d} {h}"
+        return f"hier à {h}"
+    return f"le {d.day:02d}/{d.month:02d} à {h}"
+
+
+def a_heure(iso) -> str:
+    """« à 14 h 35 », « hier à 14 h 35 », « le 28/12 à 14 h 35 » (jamais « à le 28/12 »)."""
+    h = heure(iso)
+    return f"à {h}" if h[:1].isdigit() else h
+
+
+def _frais(quand: dt.datetime | None, maintenant: dt.datetime | None = None) -> bool:
+    """Ce point de la courbe parle-t-il encore de maintenant ? (Downdetector refuse parfois le robot des heures.)"""
+    return quand is not None and (maintenant or dt.datetime.now(dt.timezone.utc)) - quand <= DD_FRAIS
 
 
 def _nombre(n: int) -> str:
@@ -876,11 +918,12 @@ def _duree(d: dt.timedelta) -> str:
     return f"{m // 60} h {m % 60:02d}" if m >= 60 and m % 60 else (f"{m // 60} h" if m >= 60 else f"{m} min")
 
 
-def indicateur(inc: dict) -> dict | None:
-    """Signalements Downdetector du moment, pour le bandeau : {n, texte, niveau (pic|baisse|normal), titre}."""
+def indicateur(inc: dict, maintenant: dt.datetime | None = None) -> dict | None:
+    """Signalements Downdetector du moment, pour le bandeau : {n, texte, niveau (pic|baisse|normal), titre}.
+    None si la dernière lecture est trop vieille : pas de chiffre de la veille à côté de « En direct »."""
     sig = inc.get("signalements") or {}
     serie = [(_date(x), y) for x, y in sig.get("serie") or [] if _date(x)]
-    if not serie:
+    if not serie or not _frais(serie[-1][0], maintenant):
         return None
     t = tendance(sig, inc.get("debut"))
     quand, n = serie[-1]
@@ -888,7 +931,7 @@ def indicateur(inc: dict) -> dict | None:
     mot = {"pic": "en hausse", "baisse": "en baisse", "normal": "normal"}[niveau]
     titre = f"Downdetector, {heure(quand)} : {_nombre(n)} signalements (habituellement {_nombre(round(t.get('base') or 0))})"
     if t.get("pic") and t["etat"] in ("pic", "baisse", "retombe"):
-        titre += f", pic de {_nombre(t['pic'])} à {heure(t['pic_le'])}"
+        titre += f", pic de {_nombre(t['pic'])} {a_heure(t['pic_le'])}"
     return {"n": n, "nombre": _nombre(n), "texte": f"{_nombre(n)} signalement{'s' if n > 1 else ''} · {mot}",
             "mot": f" signalement{'s' if n > 1 else ''} · {mot}", "niveau": niveau, "titre": titre}
 
@@ -907,13 +950,14 @@ def analyse(inc: dict) -> str:
         pic_le, pic = max(serie, key=lambda p: p[1])
         actuel_le, actuel = serie[-1]
         if pic < seuil:
-            morceaux.append(f"signalements normaux sur 24 h ({_nombre(actuel)} à {heure(actuel_le)})")
+            morceaux.append(f"signalements normaux sur 24 h ({_nombre(actuel)} {a_heure(actuel_le)})" if _frais(actuel_le)
+                            else f"signalements normaux à la dernière lecture ({heure(actuel_le)})")
         else:
             hauts = [d for d, y in serie if y >= seuil]
             fois = f", {round(pic / base)}× la normale" if base >= 1 and pic / base >= 3 else ""
-            texte = f"pic de {_nombre(pic)} signalements à {heure(pic_le)}{fois}"
+            texte = f"pic de {_nombre(pic)} signalements {a_heure(pic_le)}{fois}"
             if actuel >= seuil:
-                texte += f", encore {_nombre(actuel)} à {heure(actuel_le)}"
+                texte += f", encore {_nombre(actuel)} {a_heure(actuel_le)}"
             else:
                 fin = hauts[-1] + dt.timedelta(minutes=15)
                 texte += f", vague de {_duree(fin - hauts[0])} revenue à la normale depuis {heure(fin)}"
@@ -935,16 +979,17 @@ def texte_signalements(t: dict) -> str:
     if not t or t.get("etat") in (None, "inconnu"):
         return ""
     if t["etat"] == "normal":
-        return f"Downdetector : signalements normaux ({_nombre(t['actuel'])} à {heure(t['actuel_le'])})"
-    pic = f"pic de {_nombre(t['pic'])} signalements à {heure(t['pic_le'])}"
+        return f"Downdetector : signalements normaux ({_nombre(t['actuel'])} {a_heure(t['actuel_le'])})"
+    pic = f"pic de {_nombre(t['pic'])} signalements {a_heure(t['pic_le'])}"
     if t["etat"] == "pic":
-        return f"Downdetector : {pic}, encore {_nombre(t['actuel'])} à {heure(t['actuel_le'])}"
+        return f"Downdetector : {pic}, encore {_nombre(t['actuel'])} {a_heure(t['actuel_le'])}"
     if t["etat"] == "retombe":
-        return f"Downdetector : {pic}, retombés à {_nombre(t['actuel'])} à {heure(t['actuel_le'])}"
-    return f"Downdetector : {pic}, en baisse ({_nombre(t['actuel'])} à {heure(t['actuel_le'])})"
+        return f"Downdetector : {pic}, retombés à {_nombre(t['actuel'])} {a_heure(t['actuel_le'])}"
+    return f"Downdetector : {pic}, en baisse ({_nombre(t['actuel'])} {a_heure(t['actuel_le'])})"
 
 
-def texte_officiel(o: dict | None) -> str:
+def texte_officiel(o: dict | None, dater: bool = True) -> str:
+    """`dater=False` pour le journal : l'entrée porte déjà son heure, et « hier » n'y serait plus vrai le lendemain."""
     if not o:
         return ""
     hote = (urlsplit(o.get("url") or "").hostname or "").removeprefix("www.")
@@ -953,30 +998,37 @@ def texte_officiel(o: dict | None) -> str:
     if o["etat"] == "rien":
         return f"Page officielle ({hote}) : aucun incident publié sur ce sujet pour l'instant"
     statut = STATUTS_OFFICIELS.get(o.get("statut") or "", "")
-    quand = f" à {heure(o['maj'])}" if o.get("maj") else ""
+    quand = a_heure(o["maj"]) if dater and o.get("maj") else ""
     titre = o.get("titre") or ""
     if o["etat"] == "resolu":
-        return f"Page officielle ({hote}) : résolu{quand} ({titre})" if titre else f"Page officielle : résolu{quand}"
-    return f"Page officielle ({hote}) : {statut or 'incident en cours'}{quand}" + (f", « {titre} »" if titre else "")
+        return f"Page officielle ({hote}) : résolu" + (f" {quand}" if quand else "") + (f" ({titre})" if titre else "")
+    return (f"Page officielle ({hote}) : {statut or 'incident en cours'}" + (f", « {titre} »" if titre else "")
+            + (f" (dernier point {quand})" if quand else ""))
 
 
 def resume(inc: dict) -> dict:
-    """{libelle, classe, texte} : l'état vérifié en une ligne (« Rétabli à 16 h 05 selon la page officielle »)."""
+    """{libelle, classe, texte, detail} : l'état vérifié en une ligne (« Rétabli à 16 h 05 (selon la page officielle) »).
+    `detail` est le même texte sans le mot de l'état, à écrire à côté de la pastille qui le dit déjà."""
     statut = inc["statut"]
     sig = (inc.get("signalements") or {}).get("tendance") or {}
     o = inc.get("officiel")
+    fin = inc.get("fin_raison")
+    libelle = ETATS.get(statut, statut)
     if statut == "clos":
-        texte = f"Clos {heure(inc.get('clos_le'))}" + (f" : {inc['fin_raison']}" if inc.get("fin_raison") else "")
+        detail = a_heure(inc.get("clos_le")) + (f" : {fin}" if fin else "")
+        texte = f"{libelle} {detail}"
     elif statut == "retabli":
-        texte = f"Rétabli {heure(inc.get('retabli_le'))}" + (f" ({inc['fin_raison']})" if inc.get("fin_raison") else "")
+        detail = a_heure(inc.get("retabli_le")) + (f" ({fin})" if fin else "")
+        texte = f"{libelle} {detail}"
     else:
         morceaux = []
         if o and o["etat"] == "incident":
             morceaux.append(STATUTS_OFFICIELS.get(o.get("statut") or "", "") or "incident confirmé par la page officielle")
         if sig.get("etat") in ("pic", "baisse", "retombe"):
             morceaux.append(texte_signalements(sig).removeprefix("Downdetector : ") + " (Downdetector)")
-        texte = "En cours" + (f" : {' · '.join(m for m in morceaux if m)}" if morceaux else f" depuis {heure(inc['debut'])}")
-    return {"libelle": ETATS.get(statut, statut), "classe": statut, "texte": texte[:220]}
+        detail = " · ".join(morceaux) or f"depuis {heure(inc['debut'])}"
+        texte = f"{libelle} : {detail}" if morceaux else f"{libelle} {detail}"
+    return {"libelle": libelle, "classe": statut, "texte": _couper(texte, 220), "detail": _couper(detail, 220)}
 
 
 def courbe_svg(sig: dict, largeur: int = 320, hauteur: int = 90) -> dict | None:
@@ -997,7 +1049,7 @@ def courbe_svg(sig: dict, largeur: int = 320, hauteur: int = 90) -> dict | None:
     return {"largeur": largeur, "hauteur": hauteur, "serie": chemin(serie), "base": chemin(base) if base else "",
             "aire": chemin(serie) + f" L{largeur},{hauteur} L0,{hauteur} Z", "max": int(haut),
             "pic": {"x": round((pd - t0).total_seconds() / duree * largeur, 1),
-                    "y": round(hauteur - py / haut * (hauteur - 6), 1), "n": int(py), "heure": heure(pd)},
+                    "y": round(hauteur - py / haut * (hauteur - 6), 1), "n": int(py), "heure": a_heure(pd)},
             "debut": heure(t0), "fin": heure(t1)}
 
 
@@ -1013,7 +1065,24 @@ def _mots_incident(inc: dict) -> set[str]:
 def _ajouter(journal_l: list, genre: str, texte: str, source: str, maintenant: dt.datetime):
     if journal_l and journal_l[-1]["texte"] == texte:
         return
-    journal_l.append({"le": maintenant.isoformat(), "genre": genre, "texte": texte[:300], "source": source})
+    journal_l.append({"le": maintenant.isoformat(), "genre": genre, "texte": _couper(texte, JOURNAL_MAX), "source": source})
+
+
+def _meme_nouvelle(avant: dict, o: dict) -> bool:
+    """La page officielle dit-elle la même chose qu'au relevé d'avant ? Un message gardé plus court, ou avec sa mise en
+    forme (versions d'avant), n'est pas une nouvelle : ni ligne au journal, ni notification."""
+    if any((avant.get(k) or "") != (o.get(k) or "") for k in ("etat", "statut", "titre")):
+        return False
+    a, b = ("".join(_mots(x.get("message") or "")) for x in (avant, o))
+    return a == b or (min(len(a), len(b)) >= 150 and (a.startswith(b) or b.startswith(a)))
+
+
+def _page_inchangee(inc: dict, o: dict, journal_l: list, maintenant: dt.datetime) -> dt.timedelta:
+    """Depuis combien de temps la page officielle n'a rien dit de neuf (jamais plus que l'âge de l'incident) : la date
+    qu'elle affiche, et le dernier changement vu ici (la première lecture n'en est un que sur une page sans date)."""
+    maj = _date(o.get("maj"))
+    vus = [_date(j["le"]) for j in journal_l if j["genre"] == "officiel"]
+    return maintenant - max(d for d in (inc["debut"], maj, *(vus[1:] if maj else vus)[-1:]) if d)
 
 
 DD_PAUSE_FS = 3600   # refus malgré FlareSolverr : nouvel essai dans 1 h
@@ -1096,12 +1165,14 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     if lus and o is None:   # pages lues, mais rien qui parle de cette panne
         o = {"etat": "rien", "titre": "", "statut": "", "message": "", "maj": None, "url": lus[0]["url"]}
     avant = inc.get("officiel") or {}
-    if o and (o.get("etat"), o.get("statut"), o.get("titre"), o.get("message")) != (
-            avant.get("etat"), avant.get("statut"), avant.get("titre"), avant.get("message")):
+    if o and o != avant:
         champs["officiel"] = o
-        detail = f" : {o['message']}" if o.get("message") and o["etat"] != "ok" else ""
-        if o["etat"] != "rien":
-            _ajouter(journal_l, "officiel", texte_officiel(o) + detail, "page officielle", maintenant)
+        texte = texte_officiel(o, dater=False) + (f" : {o['message']}" if o.get("message") and o["etat"] != "ok" else "")
+        if not _meme_nouvelle(avant, o):
+            if o["etat"] != "rien":
+                _ajouter(journal_l, "officiel", texte, "page officielle", maintenant)
+        elif journal_l and journal_l[-1]["genre"] == "officiel":   # même nouvelle, mieux lue : la ligne est réécrite
+            journal_l[-1] = {**journal_l[-1], "texte": _couper(texte, JOURNAL_MAX)}
     # 2. Downdetector
     sig = dict(inc.get("signalements") or {})
     slug = inc.get("downdetector")
@@ -1151,6 +1222,8 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     # 3. Décision
     statut, nouveau = inc["statut"], inc["statut"]
     t = sig.get("tendance") or {}
+    if not _frais(_date(t.get("actuel_le")), maintenant):
+        t = {}   # plus lue depuis des heures : un pic de la veille ne garde pas la panne ouverte
     o_etat = (o or {}).get("etat")
     raison = None
     if o_etat == "resolu" or (o_etat == "ok" and avant.get("etat") == "incident"):
@@ -1178,11 +1251,20 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     clos = None
     if statut == "retabli" and retabli_le and maintenant - retabli_le >= RETABLI_AVANT_CLOS:
         clos = f"rétabli depuis {int(RETABLI_AVANT_CLOS.total_seconds() // 3600)} h sans rechute"
-    elif maintenant - inc["debut"] >= DUREE_MAX and o_etat != "incident":
+    elif statut == "en_cours" and t.get("etat") not in ("pic", "baisse") and not reseau_ko and not gens_ko:
+        muet = maintenant - dernier >= SANS_NOUVELLES   # plus d'article
+        if o_etat != "incident":
+            clos = "plus aucune nouvelle depuis 12 h" if muet else None
+        elif _suite_d_une_panne_close(inc, o):
+            clos = "suite d'une panne déjà close, rien de neuf sur la page officielle"
+        else:
+            fige = _page_inchangee(inc, o, journal_l, maintenant)
+            if o.get("statut") in CORRECTIF_POSE and fige >= CORRECTIF_TIENT:
+                clos = "correctif en place, aucune rechute depuis plus de 6 h"
+            elif fige >= PAGE_FIGEE and (muet or maintenant - inc["debut"] >= DUREE_MAX):
+                clos = "page officielle inchangée depuis plus de 24 h"
+    if not clos and maintenant - inc["debut"] >= DUREE_MAX and o_etat != "incident":
         clos = "plus suivi après 3 jours"
-    elif (statut == "en_cours" and o_etat != "incident" and t.get("etat") not in ("pic", "baisse")
-          and not reseau_ko and not gens_ko and maintenant - dernier >= SANS_NOUVELLES):
-        clos = "plus aucune nouvelle depuis 12 h"
     if clos:
         _ajouter(journal_l, "clos", f"Incident clos : {clos}", "suivi", maintenant)
         champs.update(statut="clos", clos_le=maintenant, fin_raison=champs.get("fin_raison") or inc.get("fin_raison") or clos)
@@ -1191,6 +1273,16 @@ def relever(inc: dict, c: httpx.Client, cn: httpx.Client | None = None,
     champs["journal"] = journal_l
     db.incident_maj(inc["id"], **champs)
     return champs
+
+
+def _suite_d_une_panne_close(inc: dict, o: dict) -> bool:
+    """Un article raconte après coup une panne déjà close, dont la page officielle affiche toujours l'incident (jamais
+    passé à « résolu ») : rien n'est retombé en panne. Seulement si la page n'a pas bougé depuis la clôture."""
+    maj = _date(o.get("maj"))
+    if not maj or maj > inc["debut"]:
+        return False
+    p = db.incident_clos_avant(inc["service"], inc["id"])
+    return bool(p) and (p["officiel"] or {}).get("titre") == o.get("titre") and maj <= p["clos_le"]
 
 
 def _liens_articles(inc: dict) -> list[dict]:
@@ -1220,7 +1312,7 @@ def prevenir(inc: dict, maintenant: dt.datetime | None = None) -> int:
         titre = f"🔎 {inc['nom']} : {etat['libelle'].lower()}"
         corps = " · ".join(n["texte"] for n in nouvelles[-2:])
         cle = f"actu-incident:{inc['id']}:{len(journal_l)}@{compte}"
-        if db.notifier_compte(destinataire, cle, titre[:120], corps[:300], f"/actualites/incident/{inc['id']}"):
+        if db.notifier_compte(destinataire, cle, titre[:120], _couper(corps, 300), f"/actualites/incident/{inc['id']}"):
             envoyees += 1
         db.incident_suiveur_maj(inc["id"], compte, len(journal_l), True)
     return envoyees

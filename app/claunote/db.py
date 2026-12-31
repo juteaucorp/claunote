@@ -5531,6 +5531,13 @@ def incident(incident_id: int):
         return c.execute("SELECT * FROM incidents WHERE id = %s", (incident_id,)).fetchone()
 
 
+def incident_clos_avant(service: str, avant_id: int):
+    """La dernière panne close de ce service avant celle-ci : {id, clos_le, officiel}, ou None."""
+    with sans_compte(), connect() as c:
+        return c.execute("SELECT id, clos_le, officiel FROM incidents WHERE service = %s AND id < %s AND statut = 'clos' "
+                         "ORDER BY id DESC LIMIT 1", (service, avant_id)).fetchone()
+
+
 _INCIDENT_COLONNES = {"statut", "retabli_le", "clos_le", "fin_raison", "pages", "pages_le", "officiel", "signalements",
                       "downdetector", "journal", "releve_le", "prochain_le"}
 
