@@ -33,19 +33,21 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Groupe 0 et umask 002 : ses fichiers restent utilisables par l'ancienne version (root sans privilèges) si une mise
 # à jour revient en arrière toute seule (#211). Le groupe 0 ne donne aucun droit système.
 RUN useradd --uid 10001 --gid 0 --no-user-group --create-home --shell /usr/sbin/nologin claunote
-# Claude Code : l'agent IA, authentifié par CLAUDE_CODE_OAUTH_TOKEN (forfait Pro). Installé pour claunote (dans son
-# dossier personnel). La dernière version au moment de la construction, puis plus aucune mise à jour toute seule : celle
-# qui tourne est celle qui a démarré, jamais une autre arrivée en pleine analyse
-ENV DISABLE_AUTOUPDATER=1
-USER claunote
-RUN curl -fsSL https://claude.ai/install.sh | bash
-USER root
-ENV PATH="/home/claunote/.local/bin:${PATH}"
 WORKDIR /srv
 COPY requirements.txt .
 # Cache de téléchargement gardé entre deux constructions (BuildKit) : une dépendance ajoutée ne fait pas
 # retélécharger toutes les autres
 RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
+# Claude Code : l'agent IA, authentifié par CLAUDE_CODE_OAUTH_TOKEN (forfait Pro). Installé pour claunote (dans son
+# dossier personnel). La dernière version au moment de la construction, puis plus aucune mise à jour toute seule : celle
+# qui tourne est celle qui a démarré, jamais une autre arrivée en pleine analyse.
+# CLAUDE_VERSION : version précise, donnée par infra/maj/action.sh quand la dernière ne répond pas avec le forfait.
+# Après les bibliothèques : changer de version ne refait que la fin de l'image
+ARG CLAUDE_VERSION=
+ENV DISABLE_AUTOUPDATER=1 PATH="/home/claunote/.local/bin:${PATH}"
+USER claunote
+RUN curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_VERSION:-latest}" && claude --version
+USER root
 COPY claunote ./claunote
 # Bytecode préparé ici : le compte claunote n'a pas le droit d'écrire à côté du code
 RUN python -m compileall -q claunote

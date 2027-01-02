@@ -5,7 +5,8 @@
 #   $BANC/conteneurs/<svc>  identifiant de l'image avec laquelle le service tourne
 # Pannes demandées par un test : $BANC/build_ko, $BANC/build_ko_<svc>, $BANC/pg_dump_ko (la commande échoue), $BANC/web_ko (le site ne répond
 # jamais), $BANC/neuve_ko (il ne répond pas avec une image neuve), $BANC/conversion_ko (contenu : le compte rendu du service
-# conversion, qui échoue avec des images neuves), $BANC/up_ko (« up » échoue avec des images neuves). $BANC/pendant : script joué pendant une construction.
+# conversion, qui échoue avec des images neuves), $BANC/claude_ko (contenu : les versions de Claude Code qui ne répondent plus,
+# « toutes », ou « panne » : impossible à dire), $BANC/claude_neuf (la dernière version publiée, 2.1.400 par défaut), $BANC/up_ko (« up » échoue avec des images neuves). $BANC/pendant : script joué pendant une construction.
 echo "docker $*${COMPOSE_PROFILES:+   [profils : $COMPOSE_PROFILES]}" >> "$BANC/docker.log"
 image() { echo "$BANC/images/$(echo "$1" | tr '/:' '__')"; }
 dernier="${*: -1}"
@@ -23,9 +24,20 @@ case "$*" in
   "compose build "*)
     [ -f "$BANC/pendant" ] && sh "$BANC/pendant"
     [ -f "$BANC/build_ko" ] || [ -f "$BANC/build_ko_$dernier" ] && { echo "ECHEC DE CONSTRUCTION"; exit 1; }
+    echo "${CLAUDE_VERSION:-$(cat "$BANC/claude_neuf" 2>/dev/null || echo 2.1.400)}" > "$BANC/claude_image_$dernier"
     echo "neuve-$dernier" > "$(image "img-$dernier")" ;;
+  "compose run "*" claude --version") echo "$(cat "$BANC/claude_image_$6") (Claude Code)" ;;
+  "compose run "*essai_claude)
+    v=$(cat "$BANC/claude_image_$6")
+    case "$(cat "$BANC/claude_ko" 2>/dev/null)" in
+      toutes | *"$v"*) echo "forfait pas reconnu : Not logged in"; exit 3 ;;
+      panne) echo "Claude injoignable : overloaded"; exit 4 ;;
+    esac
+    echo "Claude répond" ;;
+  "compose exec -T web claude --version") echo "$(cat "$BANC/claude_en_service") (Claude Code)" ;;
   "compose up "*)
     for c in "$BANC"/conteneurs/*; do cp "$(image "img-$(basename "$c")")" "$c"; done
+    [ -f "$BANC/claude_image_web" ] && cp "$BANC/claude_image_web" "$BANC/claude_en_service"
     if [ -f "$BANC/up_ko" ] && grep -q neuve "$BANC/conteneurs/web"; then exit 1; fi
     if [ -f "$BANC/conversion_ko" ] && grep -q neuve "$BANC/conteneurs/web"; then
       cp "$BANC/conversion_ko" "$BANC/maj/conversion.log"

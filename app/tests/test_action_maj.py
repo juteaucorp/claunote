@@ -25,6 +25,7 @@ class Banc:
             f.write_text(f.read_text().replace("/tmp", str(d / "tmp-sh")).replace("/proc/meminfo", str(d / "meminfo"))
                          .replace("infra/maj/", "infra/@/").replace("/maj/", f"{self.maj}/").replace("infra/@/", "infra/maj/"))
         (d / "meminfo").write_text("MemAvailable: 8000000 kB\n")
+        (d / "claude_en_service").write_text("2.1.358\n")
         self.env = {**os.environ, "BANC": str(d), "DEPOT": str(self.vm), "ATTENTE_SANTE": "0", "OBSERVATION_SANTE": "0",
                     "PATH": f"{Path(__file__).parent / 'banc_maj'}:{os.environ['PATH']}",
                     "GIT_CONFIG_GLOBAL": "/dev/null", **{f"GIT_{r}_{c}": "banc@exemple.fr" for r in ("AUTHOR", "COMMITTER")
@@ -270,3 +271,40 @@ def test_navigateur_de_downdetector_rate_sans_image_d_avant(banc):
     banc.panne("build_ko_flaresolverr")
     e = banc.lancer()
     assert e["statut"] == "erreur" and "construction de flaresolverr" in e["message"]
+
+
+def test_claude_code_neuf_essaye_avant_le_redemarrage(banc):
+    e = banc.lancer()
+    c = banc.commandes()
+    assert e["statut"] == "ok" and not e.get("claude") and "Claude Code" not in e["message"]
+    assert c.count("essai_claude") == 1 and c.index("essai_claude") < c.index("compose up")
+    assert (banc.d / "claude_en_service").read_text().strip() == "2.1.400"
+
+
+def test_claude_code_qui_refuse_le_forfait_l_ancienne_version_est_gardee(banc):
+    """Le reste est mis à jour quand même (correctifs de sécurité), worker compris, et la version suivante est réessayée."""
+    (banc.d / "claude_ko").write_text("2.1.400")
+    e = banc.lancer()
+    assert e["statut"] == "ok" and "Claude Code reste en version 2.1.358" in e["message"] and banc.code() == banc.v2
+    assert (e["claude"]["gardee"], e["claude"]["refusee"]) == ("2.1.358", "2.1.400") and "Not logged in" in e["claude"]["raison"]
+    assert (banc.d / "conteneurs" / "web").read_text().strip() == "neuve-web"
+    assert [(banc.d / f"claude_image_{s}").read_text().strip() for s in ("web", "worker")] == ["2.1.358"] * 2
+    banc.noter(banc.v1)   # une nouvelle mise à jour, avec une version corrigée
+    (banc.d / "claude_neuf").write_text("2.1.401")
+    e = banc.lancer()
+    assert e["statut"] == "ok" and e["claude"] is None and (banc.d / "claude_en_service").read_text().strip() == "2.1.401"
+
+
+@pytest.mark.parametrize("panne, essais", [("toutes", 2), ("panne", 1)])
+def test_claude_injoignable_ou_jeton_expire_la_mise_a_jour_continue(banc, panne, essais):
+    """Aucune version ne répond : ce n'est pas la faute de la neuve, la mise à jour ne doit pas l'accuser ni s'arrêter."""
+    (banc.d / "claude_ko").write_text(panne)
+    e = banc.lancer()
+    assert e["statut"] == "ok" and not e.get("claude") and banc.commandes().count("essai_claude") == essais
+    assert (banc.d / "claude_en_service").read_text().strip() == "2.1.400"
+    assert (banc.d / "claude_image_worker").read_text().strip() == "2.1.400"
+
+
+def test_meme_version_de_claude_code_aucun_appel(banc):
+    (banc.d / "claude_neuf").write_text("2.1.358")
+    assert banc.lancer()["statut"] == "ok" and "essai_claude" not in banc.commandes()
