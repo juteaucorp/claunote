@@ -37,6 +37,14 @@
       au moment de la panne ; réessaie plus tard, une fois la nouvelle version corrigée sur GitHub.</p>
   </div>
 {% endif %}
+{% if e.claude and not e.en_cours %}
+  <div class="carte accent retour-maj">
+    <strong>Claude Code reste en version {{ e.claude.gardee }}</strong>
+    <p>La version {{ e.claude.refusee }} ne répond pas avec ton forfait. Le reste de Claunote est à jour et l'IA marche
+      normalement. La prochaine version sera essayée à la prochaine mise à jour.</p>
+    <p class="doux">Réponse reçue : {{ e.claude.raison }}</p>
+  </div>
+{% endif %}
 {% if schema and not e.en_cours %}
   <p class="doux schema-base">Base de données : version {{ schema.base }}{% if schema.base != schema.code %} (code : {{ schema.code }}){% endif %}.
     {% if schema.en_avance %}<br><span class="alerte">La base est plus récente que le code (retour arrière) : rien n'est

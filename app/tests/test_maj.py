@@ -163,6 +163,14 @@ def test_retour_arriere_automatique_affiche(client, dossier):
     assert "Tout mettre à jour" in r.text   # on peut réessayer plus tard
 
 
+def test_version_de_claude_code_gardee_affichee(client, dossier):
+    (dossier / "etat.json").write_text(json.dumps({
+        "action": "mettre_a_jour", "statut": "ok", "message": "Mis à jour en 4 min 2 s.",
+        "claude": {"gardee": "2.1.358", "refusee": "2.1.400", "raison": "forfait pas reconnu : Not logged in"}}))
+    t = client.get("/mise-a-jour").text
+    assert "Claude Code reste en version 2.1.358" in t and "La version 2.1.400 ne répond pas" in t and "Not logged in" in t
+
+
 def test_vivant_sans_connexion(anonyme, monkeypatch):
     """Le service maj vérifie la santé après une mise à jour : site + base, sans compte."""
     import contextlib

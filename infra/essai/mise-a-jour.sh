@@ -3,6 +3,7 @@
 # Docker que « Tout mettre à jour » (infra/maj/action.sh, dont l'enchaînement est essayé par app/tests/test_action_maj.py) :
 #
 #   version d'avant (PostgreSQL 16) ──► cette version (conversion) ──► relance ──► retour arrière ──► nouvelle mise à jour
+#                                            └─► Claude Code remis à une version précise, jeton refusé reconnu
 #
 # JAMAIS sur la VM : il crée puis efface des volumes. Il refuse donc de tourner ailleurs que sur GitHub.
 #   bash infra/essai/mise-a-jour.sh <dossier de la version d'avant> <dossier de cette version>
@@ -86,6 +87,17 @@ attendu "Notes" "$notes" "$(sql "$APRES" "$EMPREINTE")"
 page_notes "$APRES"
 worker_travaille "$APRES" "$demarre"
 dc "$APRES" exec -T web pg_dump --version
+
+titre "Claude Code : revenir à une version précise, et reconnaître un forfait refusé"
+# Ce que fait « Tout mettre à jour » quand la dernière version ne répond plus (verifier_claude, infra/maj/action.sh)
+neuve=$(dc "$APRES" exec -T web claude --version)
+essai=0
+dc "$APRES" run --rm --no-deps -T -e CLAUDE_CODE_OAUTH_TOKEN=faux web python -m claunote.essai_claude < /dev/null || essai=$?
+attendu "Jeton faux refusé (code de fin)" 3 "$essai"
+CLAUDE_VERSION=2.1.358 dc "$APRES" build web
+attendu "Version demandée" "2.1.358 (Claude Code)" "$(dc "$APRES" run --rm --no-deps -T web claude --version < /dev/null)"
+dc "$APRES" build web
+attendu "La dernière de nouveau" "$neuve" "$(dc "$APRES" run --rm --no-deps -T web claude --version < /dev/null)"
 
 titre "Relance : rien à refaire"
 dc "$APRES" up -d --force-recreate conversion

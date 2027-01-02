@@ -127,7 +127,9 @@ services:
   web:
     build: &construction
       context: ./app
-      args: {SEMAINE: "${SEMAINE:-}"}   # paquets Debian et Claude Code repris chaque semaine (app/Dockerfile)
+      args:
+        SEMAINE: "${SEMAINE:-}"   # paquets Debian et Claude Code repris chaque semaine (app/Dockerfile)
+        CLAUDE_VERSION: "${CLAUDE_VERSION:-}"   # vide = la dernière ; sinon celle qu'on garde (infra/maj/action.sh)
     restart: unless-stopped
     logging: *journaux
     # Sécurité : utilisateur claunote (pas root, voir app/Dockerfile), aucun privilège système, aucun moyen d'en gagner

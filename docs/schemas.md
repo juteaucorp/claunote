@@ -174,4 +174,8 @@ flowchart LR
  après up -d : santé = /vivant répond (site + base) et web/worker/pronote ne redémarrent pas en 45 s
      ├── OK  ──► nom en plus retiré, anciennes images élaguées, « Mis à jour »
      └── KO  ──► git reset --keep <avant> + anciennes images + up -d --no-build ──► « Retour arrière automatique »
+
+ Claude Code neuf : essayé avec ton forfait avant up -d (« Réponds OK »)
+     ├── répond  ──► adopté
+     └── refuse  ──► image refaite avec la version en service, tout le reste est mis à jour ; la suivante sera essayée
 ```

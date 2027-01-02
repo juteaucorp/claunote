@@ -256,6 +256,44 @@ oublier_images() {  # le nom en plus seulement : l'image part ensuite avec les a
   for p in $SAUVES; do docker rmi "claunote-precedent/${p%%=*}:avant" > /dev/null 2>&1; done
   SAUVES=""
 }
+# Claude Code neuf : essayé avec le vrai forfait AVANT le redémarrage (app/claunote/essai_claude.py). S'il ne répond plus,
+# la version en service est gardée et tout le reste est mis à jour ; la suivante sera essayée à la prochaine mise à jour.
+#
+#   image neuve ─▶ autre version de Claude Code ? ─ non ─▶ rien à essayer
+#                     └─ oui ─▶ « Réponds OK » ─ répond ─▶ adoptée
+#                                  └─ refuse ─▶ image refaite avec la version en service ─ répond ─▶ gardée
+#                                                  └─ refuse aussi ─▶ la version n'y est pour rien (jeton expiré…) : la neuve
+CLAUDE_GARDE=""   # phrase du message de fin quand une version est gardée
+version_claude() { grep -oE '^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.-]*' | head -1; }
+essai_claude() {  # essai_claude <service> : 0 répond, 3 refuse, autre : on ne sait pas ; $raison_claude dit pourquoi
+  sortie=$(docker compose run --rm --no-deps -T "$1" python -m claunote.essai_claude < /dev/null 2>&1); code=$?
+  raison_claude=$(echo "$sortie" | tail -1 | cut -c1-300)
+  echo "== essai de Claude Code $2 : ${raison_claude:-aucune réponse} (code $code)"
+  return $code
+}
+verifier_claude() {  # verifier_claude <service qui vient d'être construit> ; faux si l'image n'a pas pu être refaite
+  neuve=$(docker compose run --rm --no-deps -T "$1" claude --version < /dev/null 2>/dev/null | version_claude)
+  ancienne=$(docker compose exec -T web claude --version < /dev/null 2>/dev/null | version_claude)
+  [ -n "$neuve" ] && [ "$neuve" = "$ancienne" ] && return 0
+  etape "Essai de Claude Code ${neuve:-(version inconnue)} avec ton forfait…"
+  essai_claude "$1" "${neuve:-?}"; code=$?
+  [ $code = 0 ] && { ecrire '.claude=null'; return 0; }
+  [ $code = 3 ] && [ -n "$ancienne" ] || return 0   # on ne sait pas, ou aucune version où revenir : la neuve
+  raison_neuve=$raison_claude
+  etape "Claude Code $neuve ne répond pas : retour à la version ${ancienne}…"
+  export CLAUDE_VERSION="$ancienne"   # vaut aussi pour le worker, construit juste après
+  docker compose build "$1" || return 1
+  if essai_claude "$1" "$ancienne"; then
+    CLAUDE_GARDE=" Claude Code reste en version $ancienne : la ${neuve:-nouvelle} ne répond pas avec ton forfait."
+    ecrire '.claude={gardee: $g, refusee: $n, raison: $r, le: $t}' --arg g "$ancienne" --arg n "$neuve" \
+      --arg r "$raison_neuve" --arg t "$(maintenant)"
+    return 0
+  fi
+  echo "== l'ancienne version ne répond pas non plus : le problème vient d'ailleurs (jeton expiré ?), la neuve est gardée"
+  unset CLAUDE_VERSION
+  ecrire '.claude=null'
+  docker compose build "$1"
+}
 # Services sans lesquels Claunote ne marche pas (Ollama et lecture peuvent être éteints depuis le site)
 CRITIQUES="web worker pronote"
 etat_de() {  # « running 0 » : état du conteneur et nombre de redémarrages automatiques
@@ -373,6 +411,7 @@ case "$action" in
       garder_images $construire   # pour revenir en une minute si la nouvelle version ne démarre pas
       t=$(date +%s)
       MESURES=""   # « service=secondes » retenus une fois la mise à jour réussie
+      claude_vu=""
       for svc in $construire; do
         etape "Construction de $svc…"
         prevoir "$reste"
@@ -385,6 +424,12 @@ case "$action" in
           fi
           oublier_images; fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."
         fi
+        case "$svc" in web|worker)   # même image pour les deux : un seul essai
+          if [ -z "$claude_vu" ]; then
+            verifier_claude "$svc" || { oublier_images; fin erreur "Claude Code $neuve ne répond pas avec ton forfait, et l'image n'a pas pu être refaite avec la version $ancienne : l'ancienne version tourne toujours."; }
+            claude_vu=oui
+          fi ;;
+        esac
         CONSTRUITES="$CONSTRUITES $svc"   # date notée une fois la santé vérifiée (RAFRAICHIR_JOURS)
         MESURES="$MESURES $svc=$(( $(date +%s) - ts ))"
         reste=$(( reste - $(estime_build "$svc") ))
@@ -464,7 +509,7 @@ case "$action" in
     else
       quoi="$(echo "$avant" | cut -c1-7) → $(echo "$apres" | cut -c1-7)"
     fi
-    fin ok "Mis à jour en $(duree) : $quoi$([ -n "$installes" ] && echo " (reconstruits : $installes)")." ;;
+    fin ok "Mis à jour en $(duree) : $quoi$([ -n "$installes" ] && echo " (reconstruits : $installes)").$CLAUDE_GARDE" ;;
   redemarrer)
     prevoir "$(estime redemarrage 40)"
     t=$(date +%s)
