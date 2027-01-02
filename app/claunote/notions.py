@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import json
 
-from claunote import db
+from claunote import db, modele_sens
 from claunote.agent import NIVEAUX
 
 CLE = "carte_notions"
-SEUIL = 0.55          # en dessous, deux cours ne parlent pas vraiment de la même chose
+SEUIL = modele_sens.SIMILITUDE_COURS   # en dessous, deux cours ne parlent pas vraiment de la même chose
 PONTS_MAX = 15        # ponts entre années listés sous le graphe
 
 

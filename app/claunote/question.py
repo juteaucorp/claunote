@@ -119,13 +119,18 @@ def autour(transcription: str | None, passage: str) -> str:
     return t[:2 * AUTOUR]
 
 
-def reordonner(question: str, passages: list[dict], garder: int) -> list[dict]:
-    """Les passages les plus utiles d'abord : FlashRank (service lecture) relit chaque passage avec la question,
-    plus finement que la recherche par mots et par le sens. Sans le service : l'ordre de la recherche."""
+def reordonner(question: str, passages: list[dict], garder: int, sens: bool = False) -> list[dict]:
+    """Les passages les plus utiles d'abord : FlashRank (service lecture) relit chaque passage avec la question. Sans le
+    service : l'ordre de la recherche.
+    `sens` : la recherche s'est servie du sens. Son ordre compte alors autant que celui de FlashRank, pour qu'un passage
+    mis en tête par l'un des deux ne soit jamais enterré par l'autre ; par les mots seuls, FlashRank décide."""
     scores = lecture.classer(question, [p.get("texte") or "" for p in passages])
     if scores is None:
         return passages[:garder]
     ordre = sorted(range(len(passages)), key=lambda i: -scores[i])
+    if sens:
+        rang = {i: r for r, i in enumerate(ordre)}
+        ordre.sort(key=lambda i: -(1 / (5 + i) + 1 / (5 + rang[i])))
     return [passages[i] for i in ordre[:garder]]
 
 

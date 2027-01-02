@@ -500,7 +500,7 @@ que pour aider le modèle local ou le vérifier :
 | Classement | **Ollama** (`qwen2.5:3b`), sinon vote des cours déjà classés | confiance sous 70 % : Claude (Haiku, texte seul) vérifie et corrige ; 1 analyse sûre sur 10 : contrôle |
 | Reclassement, noms de dossiers, matières en double | Ollama | réponse inutilisable ou doute |
 | Chat (*Une question*) | Ollama, sur les passages de tous les documents et l'agenda | doute, ou le modèle local demande de l'aide : Claude vérifie et complète son brouillon |
-| Recherche | passages par les mots (PostgreSQL) et par le sens (pgvector + `nomic-embed-text`) | jamais |
+| Recherche | passages par les mots (PostgreSQL) et par le sens (pgvector + `embeddinggemma`) | jamais |
 
 **La VM ne sature pas** : si la mémoire manque, si le processeur est occupé par autre chose, ou si la file
 d'analyse ferait attendre un document plus de 30 min, le surplus part chez Claude (s'il est disponible).

@@ -722,7 +722,7 @@ def _passages(q: str, conv: dict, limite: int = 10) -> list[dict]:
     passages = db.chercher_passages(question.requete(q), vecteur, conv["niveau"], conv["matiere"], limite * 2,
                                     tags=_tags_de_la_question(q, conv))
     if passages:
-        passages = question.reordonner(q, passages, limite)
+        passages = question.reordonner(q, passages, limite, sens=vecteur is not None)
     else:
         passages = [{**d, "document_id": d["id"], "texte": (d.get("transcription") or "")[:3000]}
                     for d in db.cours_pour_question(question.requete(q), conv["niveau"], conv["matiere"], 5,

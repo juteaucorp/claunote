@@ -34,13 +34,13 @@ from pathlib import Path
 
 import httpx
 
-from claunote import agent, cursus, db, formations, lecture, ocr, ressources
+from claunote import agent, cursus, db, formations, lecture, modele_sens, ocr, ressources
 from claunote.agent import (SEUIL_CONFIANCE, TYPES, Analyse, ClaudeIndisponible, ErreurAgent, Interrompu,
                             LimiteAtteinte)
 
 OLLAMA_URL = (os.environ.get("OLLAMA_URL") or "http://ollama:11434").rstrip("/")
 OLLAMA_MODELE = os.environ.get("OLLAMA_MODELE") or "qwen2.5:3b"
-OLLAMA_EMBED = os.environ.get("OLLAMA_EMBED") or "nomic-embed-text"  # sens des passages (recherche), ~280 Mo
+OLLAMA_EMBED = modele_sens.MODELE   # sens des passages (recherche), ~340 Mo
 PARALLELE = min(max(int(os.environ.get("LOCAL_PARALLELE") or 1), 1), 4)  # le CPU est vite saturé
 # Le modèle reste en mémoire ce temps après sa dernière réponse (~2,3 Go), puis Ollama le décharge
 GARDER = os.environ.get("OLLAMA_GARDER") or "5m"

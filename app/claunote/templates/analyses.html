@@ -113,7 +113,7 @@
     <strong>Index de tes documents</strong>
     <ul class="etat-outils">
       <li>{{ index.indexes }} / {{ index.documents }} documents découpés en {{ index.passages }} passages</li>
-      <li>{% if index.vecteurs is none %}Recherche par les mots (pgvector absent){% elif index.vecteurs %}Recherche par le sens : {{ index.vecteurs }} passages{% else %}Recherche par le sens : en attente du modèle d'embeddings{% endif %}</li>
+      <li>{% if index.vecteurs is none %}Recherche par les mots (pgvector absent){% elif index.vecteurs %}Recherche par le sens : {{ index.vecteurs }}{% if index.vecteurs < index.passages %} sur {{ index.passages }} passages (calcul en cours){% else %} passages{% endif %}{% else %}Recherche par le sens : en attente du modèle d'embeddings{% endif %}</li>
     </ul>
   </div>
 </div>

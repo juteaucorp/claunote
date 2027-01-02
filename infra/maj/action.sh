@@ -89,7 +89,9 @@ modeles_inutiles() {  # modèles Ollama téléchargés qui ne sont plus ceux ré
   [ -n "$(docker compose ps -q --status running ollama 2>/dev/null)" ] || return 0
   m1=$(sed -n 's/^OLLAMA_MODELE=//p' "$DEPOT/.env" 2>/dev/null | tail -1 | tr -d "\"' \r")
   m2=$(sed -n 's/^OLLAMA_EMBED=//p' "$DEPOT/.env" 2>/dev/null | tail -1 | tr -d "\"' \r")
-  garder=$(printf '%s\n%s\n' "${m1:-qwen2.5:3b}" "${m2:-nomic-embed-text}")
+  # nomic-embed-text, l'ancien modèle par défaut resté dans des .env, est remplacé d'office (app/claunote/modele_sens.py)
+  case "$m2" in ''|nomic-embed-text|nomic-embed-text:latest) m2=embeddinggemma:300m-qat-q8_0 ;; esac
+  garder=$(printf '%s\n%s\n' "${m1:-qwen2.5:3b}" "$m2")
   docker compose exec -T ollama ollama list 2>/dev/null | awk 'NR > 1 {print $1}' | while read -r m; do
     [ -n "$m" ] || continue
     if echo "$garder" | grep -qxF -e "$m" -e "${m%:latest}"; then continue; fi

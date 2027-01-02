@@ -60,6 +60,8 @@ def test_reordonner(monkeypatch):
     passages = [{"texte": "a"}, {"texte": "b"}, {"texte": "c"}]
     monkeypatch.setattr(lecture, "classer", lambda q, t: [0.1, 0.9, 0.5])
     assert [p["texte"] for p in question.reordonner("q", passages, 2)] == ["b", "c"]
+    # la recherche s'est servie du sens : son ordre compte autant, « a » (en tête) n'est plus enterré par FlashRank
+    assert [p["texte"] for p in question.reordonner("q", passages, 3, sens=True)] == ["b", "a", "c"]
     monkeypatch.setattr(lecture, "classer", lambda q, t: None)            # service absent : ordre de la recherche
     assert [p["texte"] for p in question.reordonner("q", passages, 2)] == ["a", "b"]
     assert lecture.classer("q", ["un seul"]) is None

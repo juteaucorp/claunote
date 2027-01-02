@@ -12,7 +12,7 @@ import re
 
 from psycopg.errors import DataException
 
-from claunote import db, local, ressources
+from claunote import db, local, modele_sens, ressources
 
 TAILLE = 1200        # caractères par passage
 RECOUVREMENT = 150   # repris au début du passage suivant : une idée coupée en deux reste trouvable
@@ -54,9 +54,9 @@ def decouper(texte: str, taille: int = TAILLE, recouvrement: int = RECOUVREMENT)
     return passages
 
 
-def entete(doc: dict) -> str:
-    """Titre ajouté au début de chaque passage pour le sens : « TP VLAN — … » se retrouve par son sujet."""
-    return f"{doc.get('titre') or doc.get('nom') or ''}\n"
+def pour_le_sens(doc: dict, passage: str) -> str:
+    """Le passage avec le titre de son cours, comme le modèle l'attend : un passage se retrouve aussi par son sujet."""
+    return modele_sens.document(doc.get("titre") or doc.get("nom"), passage)
 
 
 # Vecteurs d'une autre taille que la colonne (OLLAMA_EMBED changé), refusés par la base (DataException) : on arrête
@@ -84,7 +84,7 @@ def indexer(limite: int = 20, arret=lambda: False) -> int:
         nouveaux = [p for p in dict.fromkeys(passages) if p not in connus]
         calcules = {}
         if nouveaux and not _refus["dimension"] and not ressources.sature():
-            v = local.vecteurs([entete(doc) + p for p in nouveaux])
+            v = local.vecteurs([pour_le_sens(doc, p) for p in nouveaux])
             calcules = dict(zip(nouveaux, v)) if v else {}
         vecteurs = [connus.get(p) or calcules.get(p) for p in passages]
         try:
@@ -100,13 +100,13 @@ def indexer(limite: int = 20, arret=lambda: False) -> int:
 
 
 def vectoriser(limite: int = 128, arret=lambda: False) -> int:
-    """Calcule le sens des passages indexés avant que le modèle d'embeddings soit là ; renvoie combien."""
+    """Calcule le sens des passages indexés sans le modèle d'embeddings, ou avec l'ancien ; renvoie combien."""
     n = 0
     while n < limite and not arret() and not _refus["dimension"] and not ressources.sature():
         lot = db.passages_sans_vecteur(LOT_VECTEURS)
         if not lot:
             break
-        vecteurs = local.vecteurs([entete(p) + p["texte"] for p in lot])   # même texte que dans indexer
+        vecteurs = local.vecteurs([pour_le_sens(p, p["texte"]) for p in lot])   # même texte que dans indexer
         if vecteurs is None:
             break
         try:
@@ -128,7 +128,7 @@ def vecteur_question(question: str) -> list[float] | None:
     if cle in _questions:
         _questions[cle] = _questions.pop(cle)   # la plus récente passe en dernier
         return _questions[cle]
-    v = local.vecteurs([question])
+    v = local.vecteurs([modele_sens.question(question)])
     if not v:
         return None
     _questions[cle] = v[0]
@@ -167,7 +167,7 @@ def vectoriser_global(limite: int = 96, arret=lambda: False) -> int:
             connus = db.sens_articles_connus([l["empreinte"] for l in lot]) if genre == "article" else {}
             # Un texte une seule fois, même présent plusieurs fois dans le lot (articles en miroir)
             a_calculer = list({l["empreinte"]: l for l in lot if l["empreinte"] not in connus}.values())
-            calcules = local.vecteurs([l["texte"] for l in a_calculer]) if a_calculer else []
+            calcules = local.vecteurs([modele_sens.document_titre_en_tete(l["texte"]) for l in a_calculer]) if a_calculer else []
             if calcules is None:          # modèle absent ou éteint : on reprendra plus tard
                 return n
             par_empreinte = {**connus, **{l["empreinte"]: v for l, v in zip(a_calculer, calcules)}}

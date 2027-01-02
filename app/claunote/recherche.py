@@ -4,14 +4,14 @@ Actualités, par les mots ET par le sens.
     « comment marche OSPF »
             │
             ├─► mots (index plein texte PostgreSQL) ──────┐
-            │                                             ├─► fusion (rangs réciproques) ─► Cours · Notes · Révisions · Actualités
+            │                                             ├─► fusion (le sens d'abord) ───► Cours · Notes · Révisions · Actualités
             └─► sens (modèle d'embeddings local, Ollama) ─┘          un résultat trouvé seulement par le sens : « proche par le sens »
 
 Chacun voit ses éléments et ce que les autres comptes ont rendu public (cours, notes, révisions) ; les Actualités
 restent celles de son propre fil. Sans modèle d'embeddings (éteint, VM saturée) : les mots seulement.
 Rien ne passe par Claude : la recherche ne coûte rien sur le forfait.
 """
-from claunote import comptes, db, index, ressources
+from claunote import comptes, db, index, modele_sens, ressources
 
 # (clé de l'URL, libellé, droit du compte) : une rubrique sans le droit n'est pas cherchée
 RUBRIQUES = [("cours", "Cours", "bibliotheque"), ("notes", "Notes", "notes"),
@@ -20,9 +20,7 @@ GENRE = {"notes": "note", "revisions": "revision", "actualites": "article"}
 PAR_RUBRIQUE = 4      # résultats par rubrique dans « Tout »
 MAX = 40              # résultats d'une rubrique ouverte (au-delà : préciser la recherche)
 SENS_MAX = 12         # éléments trouvés seulement par le sens, par rubrique : les plus proches
-# Distance cosinus au-delà de laquelle un élément n'a plus de rapport (plus strict que pour les passages des cours :
-# une note ou un titre d'article est court, deux textes courts sans rapport restent « assez proches » pour le modèle)
-DISTANCE_MAX = 0.5
+DISTANCE_MAX = modele_sens.DISTANCE_COURTS   # au-delà, un élément trouvé par le sens n'a plus de rapport
 
 
 def rubriques(compte: dict | None) -> list[tuple[str, str]]:
@@ -43,20 +41,15 @@ def vecteur(q: str) -> list[float] | None:
 
 def fusion(mots: list[int], sens: list[tuple[int, float]], distance_max: float = DISTANCE_MAX,
            sens_max: int = SENS_MAX) -> list[tuple[int, bool]]:
-    """Classement unique (rangs réciproques, comme les passages des cours) : (id, trouvé seulement par le sens)."""
-    scores: dict[int, float] = {}
-    for rang, i in enumerate(mots):
-        scores[i] = scores.get(i, 0) + 1 / (60 + rang)
-    proches = [(i, d) for i, d in sens if d < distance_max]
-    seuls = 0
-    for rang, (i, _) in enumerate(proches):
-        if i not in scores:
-            if seuls >= sens_max:
-                continue
-            seuls += 1
-        scores[i] = scores.get(i, 0) + 1 / (60 + rang)
-    par_mots = set(mots)
-    return [(i, i not in par_mots) for i in sorted(scores, key=lambda i: -scores[i])]
+    """Classement unique, comme les passages des cours (modele_sens.py) : le sens d'abord, les mots départagent.
+    `sens` : (id, distance), ceux trouvés par les mots compris. Renvoie (id, trouvé seulement par le sens)."""
+    distances = dict(sens)
+    notes = {i: (modele_sens.SIMILITUDE_INCONNUE if i not in distances else 1 - distances[i])
+             + modele_sens.POIDS_MOTS * (1 - rang / len(mots)) for rang, i in enumerate(mots)}
+    par_mots = set(notes)
+    seuls = [(d, i) for i, d in sens if d < distance_max and i not in par_mots]
+    notes.update({i: 1 - d for d, i in sorted(seuls)[:sens_max]})
+    return [(i, i not in par_mots) for i in sorted(notes, key=lambda i: -notes[i])]
 
 
 def _mots(rubrique: str, q: str, limite: int) -> list[int]:
@@ -70,7 +63,8 @@ def chercher(rubrique: str, q: str, v: list | None, montrer: int = MAX) -> tuple
     """(éléments à montrer, nombre trouvé) d'une rubrique autre que les cours. Les extraits ne sont calculés que pour
     ceux qu'on montre (un extrait surligné coûte, pas un identifiant)."""
     try:
-        ordre = fusion(_mots(rubrique, q, MAX), db.global_sens(GENRE[rubrique], v, MAX) if v is not None else [])
+        mots = _mots(rubrique, q, MAX)
+        ordre = fusion(mots, db.global_sens(GENRE[rubrique], v, MAX, mots) if v is not None else [])
         ordre = ordre[:MAX]
         lignes = db.global_lignes(GENRE[rubrique], [i for i, _ in ordre[:montrer]], q)
     except Exception as e:   # une rubrique en panne ne casse pas les autres

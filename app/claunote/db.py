@@ -20,7 +20,7 @@ from psycopg_pool import ConnectionPool
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from claunote import jsonrapide
+from claunote import jsonrapide, modele_sens
 from claunote.duel import DECOMPTE, EXPIRE_INVITATION, REVELATION
 
 jsonrapide.installer_psycopg()   # colonnes json/jsonb lues et écrites par orjson
@@ -2077,30 +2077,31 @@ def etat_consommer(cle: str) -> bool:
 def carte_notions(voisins: int = 4) -> tuple[list[dict], list[dict]]:
     """Carte des notions (notions.py) : (cours, liens). Chaque cours = la moyenne des vecteurs de ses passages ;
     pour chacun, ses `voisins` cours les plus proches par le sens. Ses cours seulement. Sans pgvector : rien."""
+    m = {"m": modele_sens.SIGNATURE}
     centres = _q("""SELECT d.id, avg(p.vecteur) AS v FROM documents d JOIN passages p ON p.document_id = d.id
                   WHERE {cours} GROUP BY d.id""", cours=_cours_carte())
     with connect() as c:
         try:
             noeuds = c.execute(_q("""SELECT d.id, d.niveau, d.matiere, coalesce(nullif(d.titre, ''), d.nom) AS titre,
                                           d.chapitre, d.mots_cles, d.type
-                                   FROM documents d WHERE d.id IN (SELECT x.id FROM ({centres}) x) ORDER BY d.id""", centres=centres)).fetchall()
+                                   FROM documents d WHERE d.id IN (SELECT x.id FROM ({centres}) x) ORDER BY d.id""", centres=centres), m).fetchall()
             liens = c.execute(_q("""WITH c AS MATERIALIZED ({centres})
                                   SELECT a.id AS de, b.id AS vers, 1 - (a.v <=> b.v) AS sim FROM c a
                                   CROSS JOIN LATERAL (SELECT id, v FROM c b WHERE b.id <> a.id
-                                                      ORDER BY a.v <=> b.v LIMIT %s) b""", centres=centres), (voisins,)).fetchall()
+                                                      ORDER BY a.v <=> b.v LIMIT %(n)s) b""", centres=centres), {**m, "n": voisins}).fetchall()
         except psycopg.Error:   # pas de pgvector (recherche par les mots seulement)
             return [], []
     return noeuds, liens
 
 
 def _cours_carte(avec_matiere: bool = True) -> sql.Composed:
-    return _q("d.statut = 'classe' AND p.vecteur IS NOT NULL{matiere} AND {compte}",
+    return _q("d.statut = 'classe' AND p.sens_par = %(m)s{matiere} AND {compte}",
               matiere=sql.SQL(" AND d.matiere IS NOT NULL" if avec_matiere else ""), compte=_du_compte("d"))
 
 
 def signature_carte_notions() -> str:
     """Change dès qu'un passage de ses cours est vectorisé ou retiré, ou qu'un cours change de titre, d'année, de matière
-    ou de mots-clés : la carte en cache est alors refaite."""
+    ou de mots-clés, ou que le modèle du sens change : la carte en cache est alors refaite."""
     with connect() as c:
         try:
             r = c.execute(_q("""SELECT count(*) AS n, coalesce(max(p.id), 0) AS m,
@@ -2108,10 +2109,10 @@ def signature_carte_notions() -> str:
                                                                            d.mots_cles::text])::text, '')) AS empreinte
                              FROM passages p
                              JOIN documents d ON d.id = p.document_id
-                             WHERE {cours}""", cours=_cours_carte(False))).fetchone()
+                             WHERE {cours}""", cours=_cours_carte(False)), {"m": modele_sens.SIGNATURE}).fetchone()
         except psycopg.Error:
             return ""
-    return f"{r['n']}:{r['m']}-{r['empreinte'] or ''}"
+    return f"{r['n']}:{r['m']}-{r['empreinte'] or ''}-{hashlib.sha256(modele_sens.SIGNATURE.encode()).hexdigest()[:8]}"
 
 
 def cle_du_compte(nom: str, compte_id: int | None = None) -> str:
@@ -3081,7 +3082,7 @@ def fiabilite_locale(jours: int = 30) -> dict:
 # --- Passages (index.py) -----------------------------------------------------------------
 
 STATUTS_UTILES = ("classe", "a_verifier", "hors_cours")  # tout ce qui a été lu, même rangé à part
-DISTANCE_MAX = 0.6  # distance cosinus au-delà de laquelle un passage n'a plus de rapport avec la question
+BONUS_TAG = 0.1   # la question nomme un tag du cours : passe devant les passages aussi proches (modele_sens.py, similitudes)
 _vecteurs = {"ok": None}
 
 
@@ -3104,11 +3105,13 @@ def a_indexer(limite: int = 20):
 
 
 def passages_existants(doc_id: int) -> list[tuple[str, str | None]]:
-    """(texte, vecteur) des passages déjà indexés d'un document, dans l'ordre (vecteur en texte pgvector)."""
+    """(texte, vecteur) des passages déjà indexés d'un document, dans l'ordre (vecteur en texte pgvector ; None s'il
+    vient d'un autre modèle : à recalculer)."""
     with connect() as c:
-        colonne = sql.SQL("vecteur::text" if vecteurs_possibles() else "NULL")
+        colonne = sql.SQL("CASE WHEN sens_par = %(m)s THEN vecteur::text END" if vecteurs_possibles() else "NULL")
         return [(r["texte"], r["v"]) for r in c.execute(
-            _q("SELECT texte, {colonne} AS v FROM passages WHERE document_id = %s ORDER BY rang", colonne=colonne), (doc_id,)).fetchall()]
+            _q("SELECT texte, {colonne} AS v FROM passages WHERE document_id = %(d)s ORDER BY rang", colonne=colonne),
+            {"d": doc_id, "m": modele_sens.SIGNATURE}).fetchall()]
 
 
 def marquer_indexe(doc_id: int):
@@ -3124,26 +3127,34 @@ def remplacer_passages(doc_id: int, textes: list[str], vecteurs: list | None = N
         c.execute("DELETE FROM passages WHERE document_id = %s", (doc_id,))
         for rang, texte in enumerate(textes):
             if avec and vecteurs[rang] is not None:
-                c.execute("INSERT INTO passages (document_id, rang, texte, vecteur) VALUES (%s, %s, %s, %s::vector)",
-                          (doc_id, rang, texte, str(vecteurs[rang])))
+                c.execute("INSERT INTO passages (document_id, rang, texte, vecteur, sens_par) VALUES (%s, %s, %s, %s::vector, %s)",
+                          (doc_id, rang, texte, str(vecteurs[rang]), modele_sens.SIGNATURE))
             else:
                 c.execute("INSERT INTO passages (document_id, rang, texte) VALUES (%s, %s, %s)", (doc_id, rang, texte))
         c.execute("UPDATE documents SET indexe_le = now() WHERE id = %s", (doc_id,))
 
 
 def passages_sans_vecteur(limite: int = 64):
+    """Passages dont le sens manque, ou a été calculé par un autre modèle ; les plus récents d'abord."""
     if not vecteurs_possibles():
         return []
     with connect() as c:
-        return c.execute("SELECT p.id, p.texte, d.titre, d.nom FROM passages p JOIN documents d ON d.id = p.document_id "
-                         "WHERE p.vecteur IS NULL ORDER BY p.id LIMIT %s",
-                         (limite,)).fetchall()
+        # Trois morceaux, chacun lu dans l'ordre de l'index (sens_par, id) : avec un seul « différent de », la base
+        # relirait et trierait tous les passages restants à chaque lot
+        return c.execute(
+            """SELECT p.id, p.texte, d.titre, d.nom FROM (
+                   (SELECT id FROM passages WHERE sens_par IS NULL ORDER BY sens_par, id DESC LIMIT %(n)s)
+                   UNION ALL (SELECT id FROM passages WHERE sens_par < %(m)s ORDER BY sens_par, id DESC LIMIT %(n)s)
+                   UNION ALL (SELECT id FROM passages WHERE sens_par > %(m)s ORDER BY sens_par, id DESC LIMIT %(n)s)) x
+               JOIN passages p ON p.id = x.id JOIN documents d ON d.id = p.document_id ORDER BY p.id DESC LIMIT %(n)s""",
+            {"n": limite, "m": modele_sens.SIGNATURE}).fetchall()
 
 
 def poser_vecteurs(ids: list[int], vecteurs: list):
     with connect() as c, c.transaction():
         for i, v in zip(ids, vecteurs):
-            c.execute("UPDATE passages SET vecteur = %s::vector WHERE id = %s", (str(v), i))
+            c.execute("UPDATE passages SET vecteur = %s::vector, sens_par = %s WHERE id = %s",
+                      (str(v), modele_sens.SIGNATURE, i))
 
 
 def bilan_index() -> dict:
@@ -3155,9 +3166,9 @@ def bilan_index() -> dict:
                       (SELECT count(*) FROM documents WHERE statut = ANY(%(s)s) AND coalesce(transcription, '') <> ''
                         AND indexe_le IS NOT NULL AND indexe_le >= maj_le) AS indexes,
                       (SELECT count(*) FROM passages) AS passages""", {"s": list(STATUTS_UTILES)}).fetchone()
-        # Ceux qui manquent ont leur index (passages_sans_vecteur) : compter les autres ouvrait chaque passage
-        r["vecteurs"] = r["passages"] - c.execute("SELECT count(*) AS n FROM passages WHERE vecteur IS NULL"
-                                                  ).fetchone()["n"] if vecteurs else None
+        # Ceux du modèle actuel, comptés dans l'index (passages_sens_par) sans ouvrir chaque passage
+        r["vecteurs"] = c.execute("SELECT count(*) AS n FROM passages WHERE sens_par = %s",
+                                  (modele_sens.SIGNATURE,)).fetchone()["n"] if vecteurs else None
     return r
 
 
@@ -3172,7 +3183,9 @@ def _filtres_passages(niveau, matiere, statuts, sauf_matieres=None) -> tuple[sql
 def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | None = None,
                       matiere: str | None = None, limite: int = 8, statuts=STATUTS_UTILES,
                       sauf_matieres: list[str] | None = None, tags: list[str] | None = None) -> list[dict]:
-    """Passages les plus utiles pour une question : par les mots et par le sens, fusionnés (rangs réciproques).
+    """Passages les plus utiles pour une question : le sens d'abord, les mots départagent (modele_sens.py).
+
+        note = similitude du sens + POIDS_MOTS × score des mots (0 à 1) + BONUS_TAG si le cours porte un tag nommé
 
     Chaque passage vient avec son document et un extrait où les mots de la question sont en **gras**.
     `sauf_matieres` : chercher ailleurs que dans ces matières (autres_matieres.py). La visibilité est celle
@@ -3181,36 +3194,35 @@ def chercher_passages(requete: str, vecteur: list | None = None, niveau: str | N
     """
     where, p = _filtres_passages(niveau, matiere, statuts, sauf_matieres)
     p["tags"] = list(tags or [])
-    rangs: dict[int, float] = {}
-    du_tag: set[int] = set()
+    notes: dict[int, float] = {}
+    sens_la = vecteur is not None and vecteurs_possibles()
+    if sens_la:
+        p.update(v=str(vecteur), dmax=modele_sens.DISTANCE_PASSAGES, m=modele_sens.SIGNATURE)
     with connect() as c:
+        if sens_la:
+            # Calcul exact sur les passages visibles (MATERIALIZED : l'index des vecteurs ne sert pas). L'index rend
+            # les plus proches de TOUS les comptes, puis la règle retire ceux des autres : il en manquait la moitié
+            for r in c.execute(
+                    _q("""WITH visibles AS MATERIALIZED (
+                              SELECT p.id, d.tags && %(tags)s::text[] AS du_tag, p.vecteur <=> %(v)s::vector AS distance
+                              FROM passages p JOIN documents d ON d.id = p.document_id
+                              WHERE {where} AND p.sens_par = %(m)s)
+                          SELECT id, du_tag, distance FROM visibles WHERE distance < %(dmax)s ORDER BY distance LIMIT 25""",
+                       where=where), p).fetchall():
+                notes[r["id"]] = 1 - r["distance"] + (BONUS_TAG if r["du_tag"] else 0)
         if requete.strip():
+            distance = sql.SQL("CASE WHEN p.sens_par = %(m)s THEN p.vecteur <=> %(v)s::vector END" if sens_la else "NULL::float")
             mots = c.execute(
-                _q("""SELECT p.id, d.tags && %(tags)s::text[] AS du_tag FROM passages p JOIN documents d ON d.id = p.document_id,
-                           to_tsquery('french', %(q)s) AS requete
-                    WHERE {where} AND p.recherche @@ requete
-                    ORDER BY ts_rank(p.recherche, requete) DESC LIMIT 25""", where=where), {**p, "q": requete}).fetchall()
-            for rang, r in enumerate(mots):
-                rangs[r["id"]] = rangs.get(r["id"], 0) + 1 / (60 + rang)
-                if r["du_tag"]:
-                    du_tag.add(r["id"])
-        if vecteur is not None and vecteurs_possibles():
-            sens = c.execute(
-                # Calcul exact sur les passages visibles (MATERIALIZED : l'index des vecteurs ne sert pas). L'index rend
-                # les plus proches de TOUS les comptes, puis la règle retire ceux des autres : il en manquait la moitié
-                _q("""WITH visibles AS MATERIALIZED (
-                          SELECT p.id, d.tags && %(tags)s::text[] AS du_tag, p.vecteur <=> %(v)s::vector AS distance
-                          FROM passages p JOIN documents d ON d.id = p.document_id
-                          WHERE {where} AND p.vecteur IS NOT NULL)
-                      SELECT id, du_tag FROM visibles WHERE distance < %(dmax)s ORDER BY distance LIMIT 25""", where=where),
-                {**p, "v": str(vecteur), "dmax": DISTANCE_MAX}).fetchall()
-            for rang, r in enumerate(sens):
-                rangs[r["id"]] = rangs.get(r["id"], 0) + 1 / (60 + rang)
-                if r["du_tag"]:
-                    du_tag.add(r["id"])
-        for i in du_tag:   # le cours porte le tag nommé : autant qu'être premier d'une des deux listes
-            rangs[i] += 1 / 60
-        meilleurs = sorted(rangs, key=rangs.get, reverse=True)[:limite]
+                _q("""SELECT p.id, d.tags && %(tags)s::text[] AS du_tag, ts_rank(p.recherche, requete) AS mots, {distance} AS distance
+                    FROM passages p JOIN documents d ON d.id = p.document_id, to_tsquery('french', %(q)s) AS requete
+                    WHERE {where} AND p.recherche @@ requete ORDER BY mots DESC LIMIT 25""", where=where, distance=distance),
+                {**p, "q": requete}).fetchall()
+            for r in mots:
+                if r["id"] not in notes:
+                    notes[r["id"]] = (modele_sens.SIMILITUDE_INCONNUE if r["distance"] is None else 1 - r["distance"]) \
+                        + (BONUS_TAG if r["du_tag"] else 0)
+                notes[r["id"]] += modele_sens.POIDS_MOTS * r["mots"] / (mots[0]["mots"] or 1)
+        meilleurs = sorted(notes, key=notes.get, reverse=True)[:limite]
         if not meilleurs:
             return []
         lignes = c.execute(
@@ -5081,28 +5093,31 @@ _REV_VISIBLE = ("r.statut = 'pret' AND r.archive_le IS NULL AND (r.compte_id = c
 
 def sens_a_calculer(genre: str, limite: int, apres: int = 0) -> list[dict]:
     """Éléments dont le sens manque ou a changé (worker, travail interne) : id, texte, empreinte.
-    Une note qu'on est en train d'écrire attend 2 minutes de calme (pas un calcul à chaque sauvegarde)."""
+    Une note qu'on est en train d'écrire attend 2 minutes de calme (pas un calcul à chaque sauvegarde).
+    Le modèle fait partie de l'empreinte : un vecteur calculé par un autre est refait."""
+    m = {"m": modele_sens.SIGNATURE + "|", "n": limite}
     with connect() as c:
         if genre == "note":
             return c.execute(
-                _q("""SELECT n.id, {_NOTE_SENS} AS texte, md5({_NOTE_SENS}) AS empreinte
+                _q("""SELECT n.id, {_NOTE_SENS} AS texte, %(m)s || md5({_NOTE_SENS}) AS empreinte
                     FROM notes n LEFT JOIN sens_notes s ON s.note_id = n.id
                     WHERE n.archive_le IS NULL AND n.maj_le < now() - interval '2 minutes'
-                      AND btrim(n.titre || n.contenu) <> '' AND s.empreinte IS DISTINCT FROM md5({_NOTE_SENS})
-                    ORDER BY n.maj_le DESC LIMIT %s""", _NOTE_SENS=sql.SQL(_NOTE_SENS)), (limite,)).fetchall()
+                      AND btrim(n.titre || n.contenu) <> '' AND s.empreinte IS DISTINCT FROM %(m)s || md5({_NOTE_SENS})
+                    ORDER BY n.maj_le DESC LIMIT %(n)s""", _NOTE_SENS=sql.SQL(_NOTE_SENS)), m).fetchall()
         if genre == "revision":
             return c.execute(
-                _q("""SELECT r.id, {_REV_SENS} AS texte, md5({_REV_SENS}) AS empreinte
+                _q("""SELECT r.id, {_REV_SENS} AS texte, %(m)s || md5({_REV_SENS}) AS empreinte
                     FROM revisions r LEFT JOIN sens_revisions s ON s.revision_id = r.id
                     WHERE r.statut = 'pret' AND r.contenu IS NOT NULL AND r.archive_le IS NULL
-                      AND s.empreinte IS DISTINCT FROM md5({_REV_SENS})
-                    ORDER BY r.id DESC LIMIT %s""", _REV_SENS=sql.SQL(_REV_SENS)), (limite,)).fetchall()
+                      AND s.empreinte IS DISTINCT FROM %(m)s || md5({_REV_SENS})
+                    ORDER BY r.id DESC LIMIT %(n)s""", _REV_SENS=sql.SQL(_REV_SENS)), m).fetchall()
         # Articles : dans l'ordre d'arrivée, à partir du dernier vu (le worker garde où il en est)
         return c.execute(
-            _q("""SELECT a.id, a.compte_id, a.publie_le, {_ART_SENS} AS texte, md5({_ART_SENS}) AS empreinte
-                FROM articles a WHERE a.id > %s AND a.publie_le > now() - make_interval(days => %s)
-                  AND NOT EXISTS (SELECT 1 FROM sens_articles s WHERE s.article_id = a.id)
-                ORDER BY a.id LIMIT %s""", _ART_SENS=sql.SQL(_ART_SENS)), (apres, SENS_ARTICLES_JOURS, limite)).fetchall()
+            _q("""SELECT a.id, a.compte_id, a.publie_le, {_ART_SENS} AS texte, %(m)s || md5({_ART_SENS}) AS empreinte
+                FROM articles a WHERE a.id > %(apres)s AND a.publie_le > now() - make_interval(days => %(jours)s)
+                  AND NOT EXISTS (SELECT 1 FROM sens_articles s WHERE s.article_id = a.id AND starts_with(s.empreinte, %(m)s))
+                ORDER BY a.id LIMIT %(n)s""", _ART_SENS=sql.SQL(_ART_SENS)),
+            {**m, "apres": apres, "jours": SENS_ARTICLES_JOURS}).fetchall()
 
 
 def sens_articles_debut() -> int:
@@ -5139,7 +5154,7 @@ def sens_poser(genre: str, lignes: list[dict], vecteurs: list) -> None:
             # L'article a pu être effacé entre-temps (nettoyage) : ignoré
             cur.executemany("INSERT INTO sens_articles (article_id, compte_id, publie_le, empreinte, vecteur) "
                             "SELECT %s, %s, %s, %s, %s::vector WHERE EXISTS (SELECT 1 FROM articles WHERE id = %s) "
-                            "ON CONFLICT (article_id) DO NOTHING",
+                            "ON CONFLICT (article_id) DO UPDATE SET empreinte = EXCLUDED.empreinte, vecteur = EXCLUDED.vecteur",
                             [(l["id"], l["compte_id"], l["publie_le"], l["empreinte"], x, l["id"])
                              for l, x in zip(lignes, v)])
 
@@ -5190,32 +5205,38 @@ def global_mots(genre: str, q: str, limite: int = 40) -> list[int]:
     return trouves
 
 
-def global_sens(genre: str, vecteur: list | None, limite: int = 20) -> list[tuple[int, float]]:
-    """(identifiant, distance) des éléments visibles les plus proches par le sens ; rien sans pgvector."""
+def global_sens(genre: str, vecteur: list | None, limite: int = 20, aussi: list[int] | None = None) -> list[tuple[int, float]]:
+    """(identifiant, distance) des éléments visibles les plus proches par le sens ; rien sans pgvector. Seulement les
+    vecteurs du modèle actuel (début de l'empreinte). `aussi` : ceux-là aussi, même loin (trouvés par les mots)."""
     if vecteur is None or not sens_global_possible():
         return []
-    p = {"v": str(vecteur), "n": limite}
+    p = {"v": str(vecteur), "n": limite, "m": modele_sens.SIGNATURE + "|", "aussi": list(aussi or [])}
+    if genre == "note":
+        i, d = sql.SQL("n.id"), sql.SQL("s.vecteur <=> %(v)s::vector")
+        source = _q("sens_notes s JOIN notes n ON n.id = s.note_id WHERE starts_with(s.empreinte, %(m)s) AND {x}",
+                    x=sql.SQL(_NOTE_VISIBLE))
+    elif genre == "revision":
+        i, d = sql.SQL("r.id"), sql.SQL("s.vecteur <=> %(v)s::vector")
+        source = _q("sens_revisions s JOIN revisions r ON r.id = s.revision_id WHERE starts_with(s.empreinte, %(m)s) AND {x}",
+                    x=sql.SQL(_REV_VISIBLE))
+    else:
+        # Ses articles seulement (pas ceux des autres comptes, même en « Tout voir »)
+        i, d = sql.SQL("article_id"), sql.SQL("vecteur <=> %(v)s::vector")
+        source = sql.SQL("sens_articles WHERE compte_id = claunote_compte() AND starts_with(empreinte, %(m)s)")
     with connect() as c, _ids_sans_rls(c):
-        if genre == "note":
-            requete = _q("SELECT n.id, s.vecteur <=> %(v)s::vector AS d FROM sens_notes s JOIN notes n ON n.id = s.note_id "
-                         "WHERE {_NOTE_VISIBLE} ORDER BY d LIMIT %(n)s", _NOTE_VISIBLE=sql.SQL(_NOTE_VISIBLE))
-        elif genre == "revision":
-            requete = _q("SELECT r.id, s.vecteur <=> %(v)s::vector AS d FROM sens_revisions s "
-                         "JOIN revisions r ON r.id = s.revision_id WHERE {_REV_VISIBLE} ORDER BY d LIMIT %(n)s",
-                         _REV_VISIBLE=sql.SQL(_REV_VISIBLE))
-        else:
-            # Ses articles seulement (pas ceux des autres comptes, même en « Tout voir ») ; l'index des vecteurs
-            # continue de chercher tant qu'il n'a pas assez d'articles de ce compte (pgvector 0.8, sinon ignoré)
+        if genre == "article":
+            # L'index des vecteurs continue de chercher tant qu'il n'a pas assez d'articles de ce compte (pgvector 0.8,
+            # sinon ignoré)
             for nom, valeur in (("hnsw.iterative_scan", "relaxed_order"), ("hnsw.ef_search", "100")):
                 try:
                     with c.transaction():
                         c.execute("SELECT set_config(%s, %s, true)", (nom, valeur))
                 except psycopg.Error:
                     pass
-            requete = ("SELECT article_id AS id, vecteur <=> %(v)s::vector AS d FROM sens_articles "
-                   "WHERE compte_id = claunote_compte() ORDER BY vecteur <=> %(v)s::vector LIMIT %(n)s")
-        lignes = c.execute(requete, p).fetchall()
-    return sorted(((l["id"], float(l["d"])) for l in lignes), key=lambda x: x[1])
+        lignes = c.execute(_q("SELECT {i} AS id, {d} AS d FROM {source} ORDER BY {d} LIMIT %(n)s", i=i, d=d, source=source), p).fetchall()
+        if p["aussi"]:
+            lignes += c.execute(_q("SELECT {i} AS id, {d} AS d FROM {source} AND {i} = ANY(%(aussi)s)", i=i, d=d, source=source), p).fetchall()
+    return sorted({l["id"]: float(l["d"]) for l in lignes}.items(), key=lambda x: x[1])
 
 
 def global_lignes(genre: str, ids: list[int], q: str = "") -> dict[int, dict]:

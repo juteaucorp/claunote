@@ -295,7 +295,7 @@ et les réglages du quotidien se font aussi sur le site (*Activité*, *Réglages
 | `CLAUDE_REPLI_CREATION` | `1` : si Opus est en limite, fiches/quiz faits par Sonnet au lieu d'attendre | `0` |
 | `CLAUDE_PARALLELE` | Appels à Claude en même temps | `3` |
 | `ANALYSE_LOCALE` | Qui fait le travail : `local` (local d'abord), `auto` (Claude d'abord), `toujours`, `jamais` (aussi sur *Activité*) | `local` |
-| `OLLAMA_MODELE`, `OLLAMA_EMBED`, `LOCAL_PARALLELE` | Modèle local, modèle de recherche par le sens, analyses locales en même temps | `qwen2.5:3b`, `nomic-embed-text`, `1` |
+| `OLLAMA_MODELE`, `OLLAMA_EMBED`, `LOCAL_PARALLELE` | Modèle local, modèle de recherche par le sens, analyses locales en même temps | `qwen2.5:3b`, `embeddinggemma:300m-qat-q8_0`, `1` |
 | `LOCAL_CHARGE_MAX`, `LOCAL_MEMOIRE_MIN_MO`, `LOCAL_ATTENTE_MAX_MIN` | Seuils de saturation : au-delà, le surplus part chez Claude | `0.85`, `600`, `30` |
 | `LOCAL_CONTROLE` | Part des analyses locales sûres que Claude contrôle quand même | `0.1` |
 | `PRONOTE_INTERVALLE_H`, `PRONOTE_PREPARATION_AUTO` | Synchro Pronote, préparation automatique des contrôles | `3`, `1` |
@@ -337,7 +337,7 @@ Disque de la VM (≈ 60 Go)
 ├── Images Docker (web/worker, lecture + PyTorch,     8-15 Go   ← anciennes versions = libérables
 │   Ollama, PostgreSQL, Caddy, Pronote)
 ├── Cache de construction (couches pip/apt/PyTorch)   0-15 Go   ← libérable (grossit à chaque mise à jour)
-├── Modèles Ollama (qwen2.5:3b + nomic-embed-text)    ~2,5 Go
+├── Modèles Ollama (qwen2.5:3b + embeddinggemma)      ~2,5 Go
 ├── Modèles du service lecture (Docling, formules)    ~1,5 Go
 ├── Base de données (transcriptions, Actualités)      1-3 Go
 ├── Ancienne base en PostgreSQL 16 (volume pgdata)    1-3 Go    ← à effacer à la main (« Passage de PostgreSQL 16 à 19 »)
