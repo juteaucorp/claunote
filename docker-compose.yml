@@ -353,7 +353,8 @@ services:
     # Il ne reçoit que des adresses Downdetector construites par le worker (incidents.releve_downdetector).
     # Réseaux à lui seul : son Chromium exécute le JavaScript de pages tierces, il ne doit voir ni Ollama, ni Pronote,
     # ni la lecture (sur « services » ou « sortie », il les joignait par leur nom Docker).
-    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    # Construit ici sur l'image officielle, pour un Chromium à jour (infra/flaresolverr/Dockerfile)
+    build: {context: ./infra/flaresolverr, args: {SEMAINE: "${SEMAINE:-}"}}
     profiles: [downdetector]
     restart: unless-stopped
     logging: *journaux

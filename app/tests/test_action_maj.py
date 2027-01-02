@@ -219,3 +219,54 @@ def test_modeles_locaux_relances_apres_la_pause(banc):
     banc.panne("build_ko")
     banc.lancer()
     assert "compose up -d ollama lecture" in banc.commandes()
+
+
+def _downdetector(banc, image: bool = True):
+    """Profil « downdetector » allumé dans le .env de la VM (lu par Docker ; le faux docker le prend dans l'environnement).
+    Sans la ligne « profil_tunnel », qui efface cette variable pour laisser parler le .env."""
+    action = banc.vm / "infra/maj/action.sh"
+    action.write_text(action.read_text().replace("unset COMPOSE_PROFILES; return 0", "return 0"))
+    banc.git("update-index", "--assume-unchanged", "infra/maj/action.sh", depot=banc.vm)
+    banc.env["COMPOSE_PROFILES"] = "downdetector"
+    if image:
+        (banc.d / "images" / "img-flaresolverr").write_text("v1-flaresolverr\n")
+        (banc.d / "conteneurs" / "flaresolverr").write_text("v1-flaresolverr\n")
+
+
+def test_navigateur_de_downdetector_refait_chaque_semaine(banc):
+    """Le Chromium de FlareSolverr prend les correctifs de Debian, puis n'est plus refait avant une semaine."""
+    _downdetector(banc)
+    e = banc.lancer()
+    assert e["statut"] == "ok" and "flaresolverr" in e["message"]
+    assert (banc.d / "conteneurs" / "flaresolverr").read_text().strip() == "neuve-flaresolverr"
+    assert (banc.maj / "construit" / "flaresolverr.image").exists() and e["images_perimees"] == []
+    banc.lancer()
+    assert "compose build" not in banc.commandes()
+
+
+def test_navigateur_de_downdetector_eteint_jamais_construit(banc):
+    e = banc.lancer()
+    assert e["statut"] == "ok" and "flaresolverr" not in banc.commandes()
+    assert "flaresolverr" not in e["a_installer"] + e["images_perimees"]
+
+
+def test_navigateur_de_downdetector_rate_la_mise_a_jour_continue(banc):
+    """Service facultatif : Debian injoignable ne doit pas priver le site de sa mise à jour. Nouvel essai la fois d'après."""
+    _downdetector(banc)
+    banc.panne("build_ko_flaresolverr")
+    e = banc.lancer()
+    assert e["statut"] == "ok" and "flaresolverr" not in e["message"]
+    assert (banc.d / "conteneurs" / "web").read_text().strip() == "neuve-web"
+    assert (banc.d / "conteneurs" / "flaresolverr").read_text().strip() == "v1-flaresolverr"
+    assert e["images_perimees"] == ["flaresolverr"]
+    banc.panne("build_ko_flaresolverr", False)
+    assert banc.lancer()["images_perimees"] == []
+    assert (banc.d / "conteneurs" / "flaresolverr").read_text().strip() == "neuve-flaresolverr"
+
+
+def test_navigateur_de_downdetector_rate_sans_image_d_avant(banc):
+    """Rien à garder en service : « up » le construirait de nouveau et échouerait, donc on s'arrête avant."""
+    _downdetector(banc, image=False)
+    banc.panne("build_ko_flaresolverr")
+    e = banc.lancer()
+    assert e["statut"] == "erreur" and "construction de flaresolverr" in e["message"]

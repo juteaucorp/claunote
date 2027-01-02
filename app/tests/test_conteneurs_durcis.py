@@ -243,3 +243,13 @@ def test_tache_de_demarrage_cachee_de_la_sante(tmp_path, tache):
     f.write_text(json.dumps({"le": "x", "ps": [
         {"Name": f"claunote-{tache}-1", "Service": tache, "State": "exited", "ExitCode": 1}], "stats": []}))
     assert "code 1" in sante.conteneurs(f)["liste"][0]["probleme"]   # un échec, lui, se voit
+
+
+def test_navigateur_de_downdetector_a_jour():
+    """Son Chromium vient de Debian chaque semaine, jamais celui, figé, de l'image officielle ; et il tourne sans root."""
+    bloc = SERVICES["flaresolverr"]
+    assert "context: ./infra/flaresolverr" in bloc and 'SEMAINE: "${SEMAINE:-}"' in bloc and "    image:" not in bloc
+    d = (RACINE / "infra" / "flaresolverr" / "Dockerfile").read_text()
+    assert d.index("\nARG SEMAINE=") < d.index("apt-get update") < d.index("chromium-driver")
+    assert 'APT::Update::Error-Mode "any"' in d
+    assert d.rstrip().endswith("USER flaresolverr")
