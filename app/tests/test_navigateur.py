@@ -181,7 +181,7 @@ def test_essentiel_s_ouvre_apres_la_mise_a_jour_automatique(site, navigateur, mo
         page.locator(".titre-point", has_text="Du jour").click()
         assert page.get_by_text("Texte du jour").is_visible()
         resume = page.locator("details.anciens > summary")
-        assert resume.bounding_box()["height"] >= 44
+        assert round(resume.bounding_box()["height"], 2) >= 44
         resume.focus()
         page.keyboard.press("Enter")
         page.locator(".titre-point", has_text="Ancien").click()
@@ -1162,9 +1162,10 @@ def test_onglet_ouvert_visible_et_liens_de_44_px(site, navigateur):
         page.goto(site + chemin)
         r = page.evaluate("""() => { const a = document.querySelector('.onglets-page .actif').getBoundingClientRect();
             return {gauche: a.left, droite: a.right, haut: a.height, page: scrollX + scrollY}; }""")
-        assert r["gauche"] >= 0 and r["droite"] <= 390 and r["haut"] >= 44 and r["page"] == 0, f"{chemin} : {r}"
+        # Au centième de pixel : Chromium rend 43,99998 pour 44 px placés entre deux pixels
+        assert r["gauche"] >= 0 and r["droite"] <= 390 and round(r["haut"], 2) >= 44 and r["page"] == 0, f"{chemin} : {r}"
     page.goto(site + "/deposer")
-    assert page.locator(".aide-repliee summary").first.bounding_box()["height"] >= 44
+    assert round(page.locator(".aide-repliee summary").first.bounding_box()["height"], 2) >= 44
     assert not erreurs, "\n".join(erreurs)
     contexte.close()
 
