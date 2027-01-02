@@ -238,7 +238,15 @@ d'appareil** et l'**invitation**, **par Internet seulement** : par le VPN, rien 
 Claunote lit **toutes les 15 min** ce que Cloudflare a arrêté **avant ta VM** (règle « France seulement », limite de
 débit sur `/connexion`, robots, niveau de sécurité), et l'affiche dans **Réglages → Sécurité → Cloudflare** : règles,
 pays, pages visées, trafic, captchas Turnstile. **Notification push** si les blocages des 15 dernières minutes
-dépassent **5 fois l'habitude (au moins 60)**, une seule fois par vague. Deux petites requêtes HTTP par relève, pas d'IA.
+**venus des pays acceptés** (`CLAUNOTE_PAYS`, `FR` par défaut) dépassent **5 fois l'habitude (au moins 60)**, une seule
+fois par vague. Quelques petites requêtes HTTP par relève, pas d'IA.
+
+| D'où vient le pic | Notification | Journal de la page Sécurité |
+|---|---|---|
+| Un pays accepté | **oui** | « Pic d'attaques arrêté par Cloudflare » |
+| D'autres pays seulement | non | « Vague d'attaques d'autres pays » |
+| Pays non donnés par Cloudflare | non | « Vague d'attaques d'autres pays », avec la raison |
+| `CLAUNOTE_PAYS=*` (tous acceptés) | **oui**, quel que soit le pays | « Pic d'attaques arrêté par Cloudflare » |
 
 1. [dash.cloudflare.com](https://dash.cloudflare.com) → **Mon profil** (en haut à droite) → **Jetons API** →
    **Créer un jeton** → **Créer un jeton personnalisé** → **Commencer**.
