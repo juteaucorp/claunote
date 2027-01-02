@@ -19,7 +19,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from claunote import agent, importation, ocr, rangement, sensible
+from claunote import agent, images, importation, ocr, rangement, sensible
 
 SEUIL_PAGES = int(os.environ.get("DECOUPAGE_PAGES") or 40)
 PAQUET = 24          # pages montrées à Claude par appel
@@ -49,12 +49,11 @@ def indices_page(texte: str) -> dict:
 
 def lire_local(chemin: Path, miniatures: Path, progression=None) -> list[dict]:
     """Une entrée par page : blanche, personnelle (verdict), indices ; miniatures JPEG pour Claude."""
-    from PIL import Image
     miniatures.mkdir(parents=True, exist_ok=True)
     total = ocr.nb_pages(chemin)
 
     def miniature(n: int, png: Path):
-        image = Image.open(png).convert("L")
+        image = images.ouvrir(png).convert("L")
         image.thumbnail((MINIATURE, MINIATURE))
         image.save(miniatures / f"page-{n:04d}.jpg", quality=60)
 

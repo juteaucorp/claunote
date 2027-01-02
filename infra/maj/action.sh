@@ -167,6 +167,7 @@ image_perimee() {  # image_perimee <service> : construite il y a plus de RAFRAIC
   # version téléchargée la première fois (ex. Node 26 sans les 17 failles corrigées en 26.15.0, décembre 2026).
   [ -z "$(find "$MARQUES/$1.image" -mtime -"${RAFRAICHIR_JOURS:-7}" 2>/dev/null)" ]
 }
+export SEMAINE=$(date +%G-%V)   # construction de web et worker : paquets Debian repris chaque semaine (app/Dockerfile)
 images_perimees() { for svc in $CONSTRUITS; do image_perimee "$svc" && printf '%s ' "$svc"; done; }
 a_installer() {  # services dont la version en service est en retard sur le code de la VM
   for svc in $CONSTRUITS caddy; do a_jour "$svc" || printf '%s ' "$svc"; done

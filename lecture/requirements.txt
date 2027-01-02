@@ -1,9 +1,11 @@
 # PyTorch est installé avant, version processeur seul (voir Dockerfile)
-docling-slim[format-pdf,convert-core,models-local,cli]==2.159.1
+docling-slim[format-pdf,convert-core,models-local,cli]==2.159.2
 # Lecture des formules (CodeFormulaV2, le modèle formules de Docling) : remplace pix2tex depuis décembre 2026,
 # plus rien ne fige numpy, transformers ni PyTorch sur de vieilles versions
 transformers==5.27.1
 flashrank==0.2.10
-fastapi==0.168.4
+fastapi==0.170.1
+# Installé de toute façon par docling-slim et torchvision : fixé ici pour ne jamais retomber sur une version à failles
+pillow==13.1.0
 uvicorn[standard]==0.58.0
 python-multipart==0.0.37

@@ -4,13 +4,13 @@ pytest==9.2.0
 # Tests en parallèle : python -m pytest -n auto (une base jetable par worker, voir tests/conftest.py)
 pytest-xdist==3.9.0
 # Tests par propriétés : milliers d'entrées générées pour les analyseurs de texte (tests/test_proprietes.py)
-hypothesis==6.177.1
+hypothesis==6.179.0
 # Vrai navigateur (Chromium) : parcours sur iPhone, mode sombre, erreurs JavaScript (tests/test_navigateur.py)
 #   python -m playwright install --with-deps chromium
 pytest-playwright==0.10.0
 # Failles connues dans les dépendances : pip-audit -r requirements.txt
 pip-audit==2.10.1
 # Versions du service lecture résolues pour pip-audit, sans rien installer (.github/workflows/tests.yml)
-uv==0.11.32
+uv==0.14.0
 # Code Python risqué (shell, SQL construit à la main…) : bandit -r claunote -ll -b bandit-base.json
 bandit==1.9.4

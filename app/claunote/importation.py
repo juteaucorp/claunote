@@ -13,7 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from claunote import rangement
+from claunote import images, rangement
 
 PDF = {".pdf"}
 EDITABLES = {".docx", ".doc", ".odt", ".rtf", ".pptx", ".ppt", ".odp", ".xlsx", ".xls", ".ods"}
@@ -355,20 +355,15 @@ def fusionner_pdf(chemins: list) -> bytes:
     """Pages (photos ou PDF) réunies dans l'ordre en un seul PDF. Photos redressées et allégées."""
     import io
 
-    from PIL import Image, ImageOps
+    from PIL import ImageOps
     from pypdf import PdfReader, PdfWriter
-    try:
-        from pillow_heif import register_heif_opener
-        register_heif_opener()
-    except ImportError:
-        pass
     sortie = PdfWriter()
     for chemin in chemins:
         if PurePosixPath(str(chemin)).suffix.lower() in PDF:
             for page in PdfReader(chemin).pages:
                 sortie.add_page(page)
             continue
-        image = ImageOps.exif_transpose(Image.open(chemin)).convert("RGB")
+        image = ImageOps.exif_transpose(images.ouvrir(chemin)).convert("RGB")
         image.thumbnail((2200, 2200))
         tampon = io.BytesIO()
         image.save(tampon, "PDF", resolution=200, quality=85)
@@ -384,13 +379,8 @@ def miniature(chemin, taille: int = 480) -> bytes:
     """Aperçu JPEG d'une photo de scan, pour choisir où couper sur le site."""
     import io
 
-    from PIL import Image, ImageOps
-    try:
-        from pillow_heif import register_heif_opener
-        register_heif_opener()
-    except ImportError:
-        pass
-    image = ImageOps.exif_transpose(Image.open(chemin)).convert("RGB")
+    from PIL import ImageOps
+    image = ImageOps.exif_transpose(images.ouvrir(chemin)).convert("RGB")
     image.thumbnail((taille, taille))
     tampon = io.BytesIO()
     image.save(tampon, "JPEG", quality=75)

@@ -586,11 +586,27 @@ def _couper(texte: str, longueur: int) -> str:
     return debut.rstrip(" ,;:.([«-") + "…"
 
 
+# Ces pages viennent de sites tiers et font jusqu'à TAILLE_MAX. Aucune expression ne doit relire toute la suite à chaque
+# « < », « [ » ou ligne vide : une page faite exprès (2 Mo de lignes vides) occupait le worker, ou le site, pendant des
+# heures (Python ne fait rien d'autre pendant une recherche).
+
+def _sans_blocs(page: str, *noms: str) -> str:
+    """Retire <script>…</script>, <style>…</style>… Une balise jamais refermée reste là."""
+    for nom in noms:
+        ouvre, ferme = re.compile(rf"<{nom}\b", re.I), re.compile(rf"</{nom}>", re.I)
+        morceaux, i = [], 0
+        while (debut := ouvre.search(page, i)) and (fin := ferme.search(page, debut.end())):
+            morceaux.append(page[i:debut.start()])
+            i = fin.end()
+        page = " ".join([*morceaux, page[i:]])
+    return page
+
+
 def _propre(texte, longueur: int = 400) -> str:
     """Texte d'une page de statut sans balises ni mise en forme Markdown (« *sauf* », « [suite](https://…) »)."""
-    t = re.sub(r"<[^>]+>", " ", html_mod.unescape(str(texte or "")))
-    t = re.sub(r"\[([^\]\[]+)\]\(https?://[^)\s]+\)", r"\1", t)
-    t = re.sub(r"\*+|`+|(?m:^\s*#+\s)", "", t)
+    t = re.sub(r"<[^<>]+>", " ", html_mod.unescape(str(texte or "")))
+    t = re.sub(r"\[([^\]\[]+)\]\(https?://[^)\s\[]+\)", r"\1", t)
+    t = re.sub(r"\*+|`+|(?m:^[ \t]*#+\s)", "", t)
     return _couper(re.sub(r"\s+", " ", t).strip(), longueur)
 
 
@@ -726,7 +742,7 @@ def lire_html(url: str, c: httpx.Client) -> dict:
             return {**lire_rss(rss, c), "url": url}
         except (httpx.HTTPError, ValueError):
             pass
-    texte = _propre(re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", page), 20000)
+    texte = _propre(_sans_blocs(page, "script", "style", "noscript"), 20000)
     ko = PAGE_KO.search(texte)
     ok = PAGE_OK.search(texte)
     if ko:
@@ -757,7 +773,7 @@ def lire_site(url: str, c: httpx.Client) -> dict:
     code = r.status_code
     if code < 500:
         r.raise_for_status()
-    texte = _propre(re.sub(r"(?is)<(script|style|noscript|svg|head)\b.*?</\1>", " ", r.text), 20000)
+    texte = _propre(_sans_blocs(r.text, "script", "style", "noscript", "svg", "head"), 20000)
     ko = SITE_KO.search(texte) if len(texte) <= SITE_COURT else None
     if ko:   # la phrase entière du site : « Le site impots.gouv.fr est actuellement en maintenance. »
         debut = max((m.end() for m in re.finditer(r"[.!?…]\s+|^", texte[:ko.start()])), default=0)
@@ -773,7 +789,7 @@ def lire_site(url: str, c: httpx.Client) -> dict:
 
 
 def _rss_de(page: str, base: str) -> str | None:
-    for m in re.finditer(r"<link\b[^>]*>", page, re.I):
+    for m in re.finditer(r"<link\b[^<>]*>", page, re.I):
         balise = m.group(0)
         if re.search(r"application/(rss|atom)\+xml", balise, re.I):
             h = re.search(r"href=[\"']([^\"']+)", balise, re.I)
@@ -910,7 +926,7 @@ def officiel(lus: list[dict], debut: dt.datetime, mots_incident: set[str], plusi
 POINT_DD = re.compile(r"""\{\s*["']?x["']?\s*:\s*["']([^"']+)["']\s*,\s*["']?y["']?\s*:\s*(-?\d+(?:\.\d+)?)\s*\}""")
 
 
-CHEMIN_DD = re.compile(r"""<path\b[^>]*\bclass="[^"]*recharts-(?:area|line)-curve[^"]*"[^>]*>""")
+CHEMIN_DD = re.compile(r"""<path\b[^<>]*\bclass="[^"<]*recharts-(?:area|line)-curve[^"<]*"[^<>]*>""")
 D_SVG = re.compile(r'\bd="([^"]+)"')
 CLASSE_SVG = re.compile(r'\bclass="([^"]+)"')
 TICK_Y = re.compile(r"""<text\b[^>]*?\by="(-?[\d.]+)"[^>]*>\s*(?:<tspan[^>]*>)?\s*([\d\s\u202f\u00a0.,]+?)\s*<""")
@@ -1091,7 +1107,7 @@ def releve_downdetector(slug: str, c: httpx.Client) -> dict | None:
 
 # La page de vérification de Cloudflare, et elle seule : un script « challenge-platform » est aussi glissé dans des pages
 # lues normalement, il ne veut pas dire que la page est refusée
-REFUS_DD = re.compile(r"_cf_chl_opt|cf-chl-|challenge-platform/\S*/orchestrate|<title>\s*(?:just a moment|un instant|attention required)|"
+REFUS_DD = re.compile(r"_cf_chl_opt|cf-chl-|challenge-platform/\S{0,200}/orchestrate|<title>\s*(?:just a moment|un instant|attention required)|"
                       r"just a moment|you have been blocked|enable javascript and cookies to continue", re.I)
 
 
@@ -1106,7 +1122,7 @@ def _courbe_dd(url: str, code: int, corps: str) -> dict | None:
     if code >= 400:
         raise httpx.HTTPStatusError(f"Downdetector répond {code}", request=httpx.Request("GET", url),
                                     response=httpx.Response(code))
-    titre = re.search(r"<title[^>]*>([^<]{0,120})", corps, re.I)
+    titre = re.search(r"<title[^<>]*>([^<]{0,120})", corps, re.I)
     raise SansCourbe(f"pas de courbe dans la page ({len(corps)} caractères, « {_propre(titre.group(1), 80) if titre else 'sans titre'} »)")
 
 

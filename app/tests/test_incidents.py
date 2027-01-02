@@ -2,6 +2,7 @@
 courbe Downdetector, décision (en cours, rétabli, clos), textes courts. Aucun appel à Claude nulle part."""
 import datetime as dt
 import json
+import time
 
 import httpx
 import pytest
@@ -207,6 +208,25 @@ def test_flux_rss_de_statut_resolu():
     lu = incidents.lire_page("https://status.exemple.com/feed", "rss", c)
     o = incidents.officiel([lu], DEBUT, {"outlook"}, plusieurs=False)
     assert o["etat"] == "resolu" and "résolu" in incidents.texte_officiel(o)
+
+
+@pytest.mark.parametrize("motif", ["\n", "<script ", "<link ", "<title ", "[a](https://x", "challenge-platform/",
+                                   '<path class="recharts-area-curve'])
+def test_page_piegee_lue_vite(motif):
+    """Une page de 2 Mo faite de lignes vides ou de balises jamais refermées occupait le worker (ou le site) des heures :
+    le temps grandissait avec le carré de la taille. Ici 80 Ko : 26 s avant pour les lignes vides."""
+    page = motif * (80_000 // len(motif))
+    c = _transport({"https://statut.exemple/": page})
+    debut = time.perf_counter()
+    for genre in ("site", "html"):
+        incidents.lire_page("https://statut.exemple/", genre, c)
+    incidents.lire_downdetector(page)
+    assert time.perf_counter() - debut < 2
+
+
+def test_blocs_retires_meme_imbriques():
+    page = "<head><title>x</title></head>Avant<svg><style>a{}</style></svg> milieu <SCRIPT a=1>1<2</script> après <style>jamais fermé"
+    assert incidents._propre(incidents._sans_blocs(page, "script", "style", "noscript", "svg", "head")) == "Avant milieu après jamais fermé"
 
 
 def test_page_html_ordinaire():

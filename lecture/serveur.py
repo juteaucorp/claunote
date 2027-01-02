@@ -199,7 +199,8 @@ def markdown(fichier: UploadFile = File(...)):
 def formule(image: UploadFile = File(...)):
     from PIL import Image, UnidentifiedImageError
     try:
-        photo = Image.open(io.BytesIO(image.file.read())).convert("RGB")
+        # Formats acceptés seulement : Pillow se fie au contenu, pas au nom (même règle que app/claunote/images.py)
+        photo = Image.open(io.BytesIO(image.file.read()), formats=("JPEG", "PNG", "WEBP", "TIFF", "BMP")).convert("RGB")
     except (UnidentifiedImageError, OSError) as e:
         raise HTTPException(422, "image illisible") from e
     photo.thumbnail((1200, 1200))   # le modèle attend une formule recadrée, pas une page entière

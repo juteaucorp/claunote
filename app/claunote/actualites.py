@@ -51,7 +51,7 @@ import feedparser
 import httpx
 from rapidfuzz import fuzz, process
 
-from claunote import agent, cve, db, fuites, incidents, journal, local, notifications, reseau
+from claunote import agent, cve, db, fuites, images, incidents, journal, local, notifications, reseau
 
 RELEVE = 30 * 60          # secondes entre deux relevés des flux
 LOT = 40                  # articles par appel à l'IA
@@ -1744,9 +1744,7 @@ def telecharger_image(url: str, client: httpx.Client | None = None, verifier_hot
         else:
             return None
         Image.MAX_IMAGE_PIXELS = 40_000_000
-        with Image.open(BytesIO(bytes(donnees))) as im:
-            if im.format not in ("JPEG", "PNG", "WEBP", "GIF", "AVIF"):
-                return None
+        with images.ouvrir(BytesIO(bytes(donnees)), ("JPEG", "PNG", "WEBP", "GIF", "AVIF")) as im:
             im.seek(0)
             im = im.convert("RGB")
             if min(im.size) < 40:          # pixel espion, icône
