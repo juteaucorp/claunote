@@ -5,6 +5,9 @@ FROM python:3.15-slim
 # postgresql-client-19 : pg_dump, pour la sauvegarde de la base sur kDrive chaque nuit (stockage « kDrive seul »). Jamais
 # plus ancien que la base (docker-compose.yml, service db) : pg_dump refuserait. Debian s'arrête à une version d'avant :
 # il vient du dépôt officiel de PostgreSQL, dont la clé est prise dans un paquet signé par Debian (jamais téléchargée à part)
+# SEMAINE (donnée par infra/maj/action.sh) : quand elle change, Docker refait les étapes suivantes au lieu de reprendre
+# celles d'avant. Sans elle, poppler, Graphviz ou Claude Code gardaient leurs failles jusqu'à la prochaine image de Python
+ARG SEMAINE=
 # Robuste : 5 essais par téléchargement, délai de 30 s, aucune question ; paquets .deb gardés en cache entre
 # deux constructions (BuildKit), donc un nouvel essai ne retélécharge rien
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \

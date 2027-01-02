@@ -12,6 +12,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from claunote import images
+
 IMAGES = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff", ".bmp"}
 TEXTE_MIN = 40          # caractères : en dessous, la page est un scan sans texte, on fait l'OCR
 RESOLUTION_OCR = 150    # dpi : assez pour lire un IBAN, rapide (~1 s par page)
@@ -74,13 +76,8 @@ def ocr_image(chemin: Path) -> str:
 
 def image_pour_ocr(chemin: Path, dossier: Path, cote: int = 2000) -> Path:
     """Photo (même HEIC) redressée, en gris et réduite : Tesseract va bien plus vite."""
-    from PIL import Image, ImageOps
-    try:
-        from pillow_heif import register_heif_opener
-        register_heif_opener()
-    except ImportError:
-        pass
-    image = ImageOps.exif_transpose(Image.open(chemin)).convert("L")
+    from PIL import ImageOps
+    image = ImageOps.exif_transpose(images.ouvrir(chemin)).convert("L")
     image.thumbnail((cote, cote))
     sortie = dossier / (chemin.stem + "-ocr.png")
     image.save(sortie)
@@ -89,8 +86,7 @@ def image_pour_ocr(chemin: Path, dossier: Path, cote: int = 2000) -> Path:
 
 def encre(chemin: Path) -> float:
     """Part de pixels foncés d'une page rendue : presque 0 pour une page blanche (ou un intercalaire)."""
-    from PIL import Image
-    image = Image.open(chemin).convert("L")
+    image = images.ouvrir(chemin).convert("L")
     image.thumbnail((400, 400))
     histo = image.histogram()
     return sum(histo[:160]) / max(1, sum(histo))

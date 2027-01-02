@@ -28,7 +28,7 @@ import datetime as dt
 from pathlib import Path
 from xml.etree import ElementTree
 
-from claunote import cursus, formations, lecture, modeles, profil
+from claunote import cursus, formations, images, lecture, modeles, profil
 
 SEUIL_CONFIANCE = 0.7
 SOURCES = {".py", ".sql", ".ipynb", ".html", ".htm", ".js", ".php", ".java", ".c", ".cpp", ".cs", ".sh", ".ps1",
@@ -605,11 +605,8 @@ def texte_source(chemin: Path) -> str:
 
 def heic_en_jpeg(chemin: Path) -> Path:
     """Photo d'iPhone (HEIC) convertie en JPEG : Claude Code ne lit pas le HEIC."""
-    from PIL import Image
-    from pillow_heif import register_heif_opener
-    register_heif_opener()
     jpeg = chemin.with_suffix(".jpg")
-    Image.open(chemin).convert("RGB").save(jpeg, quality=90)
+    images.ouvrir(chemin).convert("RGB").save(jpeg, quality=90)
     return jpeg
 
 

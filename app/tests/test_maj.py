@@ -208,6 +208,12 @@ def test_action_sh_prend_les_correctifs_des_images():
     assert 'image_perimee "$svc"' in bloc
     # images tirées : gardées pour le retour arrière AVANT le pull, et le pull avant le redémarrage
     assert bloc.index("garder_images $tirees") < bloc.index("docker compose pull") < bloc.index("docker compose up -d")
+    # paquets Debian et Claude Code refaits chaque semaine, même si l'image de Python n'a pas changé entre-temps
+    racine = Path(__file__).parents[2]
+    assert s.index("export SEMAINE=") < s.index("  mettre_a_jour)")
+    dockerfile = (racine / "app/Dockerfile").read_text()
+    assert dockerfile.index("\nARG SEMAINE=") < dockerfile.index("apt-get update")
+    assert 'SEMAINE: "${SEMAINE:-}"' in (racine / "docker-compose.yml").read_text()
     # date de construction notée seulement une fois la santé vérifiée
     assert bloc.index("sante_ok || revenir") < bloc.index('$MARQUES/$svc.image')
 
