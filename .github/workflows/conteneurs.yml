@@ -18,3 +18,11 @@ jobs:
       - uses: actions/checkout@v7
         with: {path: avant, ref: 21c8d842d50127daad9e3e189ba48801685d6f48, persist-credentials: false}
       - run: bash apres/infra/essai/mise-a-jour.sh avant apres
+
+  navigateur:   # FlareSolverr avec le Chromium à jour de Debian : il démarre et lit une page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - run: bash infra/essai/navigateur.sh

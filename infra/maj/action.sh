@@ -150,9 +150,11 @@ mkdir -p "$MARQUES"
 LOCAUX="ollama lecture"
 locaux_eteints() { [ -f /maj/locaux_eteints ]; }
 if locaux_eteints; then CONSTRUITS="web worker pronote"; else CONSTRUITS="web worker lecture pronote"; fi
+# Facultatif (profil « downdetector ») : seulement s'il est allumé, et sa construction ratée n'arrête pas la mise à jour
+if services 2>/dev/null | grep -qx flaresolverr; then CONSTRUITS="$CONSTRUITS flaresolverr"; fi
 dossier_de() {
   case "$1" in web|worker) echo "app/" ;; lecture) echo "lecture/" ;; pronote) echo "pronote/" ;;
-               caddy) echo "infra/caddy/" ;; esac
+               caddy|flaresolverr) echo "infra/$1/" ;; esac
 }
 a_jour() {  # a_jour <service> : vrai si ce qui tourne correspond au code actuel du dépôt
   base=$(cat "$MARQUES/$1" 2>/dev/null) || return 1        # jamais noté : on ne sait pas, donc non
@@ -167,7 +169,7 @@ image_perimee() {  # image_perimee <service> : construite il y a plus de RAFRAIC
   # version téléchargée la première fois (ex. Node 26 sans les 17 failles corrigées en 26.15.0, décembre 2026).
   [ -z "$(find "$MARQUES/$1.image" -mtime -"${RAFRAICHIR_JOURS:-7}" 2>/dev/null)" ]
 }
-export SEMAINE=$(date +%G-%V)   # construction de web et worker : paquets Debian repris chaque semaine (app/Dockerfile)
+export SEMAINE=$(date +%G-%V)   # web, worker, flaresolverr : paquets Debian repris chaque semaine (app/Dockerfile)
 images_perimees() { for svc in $CONSTRUITS; do image_perimee "$svc" && printf '%s ' "$svc"; done; }
 a_installer() {  # services dont la version en service est en retard sur le code de la VM
   for svc in $CONSTRUITS caddy; do a_jour "$svc" || printf '%s ' "$svc"; done
@@ -374,7 +376,13 @@ case "$action" in
         prevoir "$reste"
         ts=$(date +%s)
         # --pull : image de base retéléchargée si elle a reçu des correctifs (sinon celle en cache, pour toujours)
-        docker compose build --pull "$svc" || { oublier_images; fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."; }
+        if ! docker compose build --pull "$svc"; then
+          # Une ancienne image suffit à FlareSolverr ; sa date n'est pas notée, donc nouvel essai à la prochaine mise à jour
+          if [ "$svc" = flaresolverr ] && docker image inspect "$(docker compose config --images flaresolverr)" > /dev/null 2>&1; then
+            echo "== construction de flaresolverr ratée : l'image d'avant reste en service"; continue
+          fi
+          oublier_images; fin erreur "Échec de la construction de $svc : l'ancienne version tourne toujours."
+        fi
         CONSTRUITES="$CONSTRUITES $svc"   # date notée une fois la santé vérifiée (RAFRAICHIR_JOURS)
         MESURES="$MESURES $svc=$(( $(date +%s) - ts ))"
         reste=$(( reste - $(estime_build "$svc") ))
@@ -448,7 +456,7 @@ case "$action" in
     elaguer 5gb
     sh "$DEPOT/infra/maj/disque.sh" force
     decrire
-    installes=$(echo $construire $relancer)
+    installes=$(echo $CONSTRUITES $relancer)
     if [ "$avant" = "$apres" ]; then
       quoi="rien de neuf sur GitHub, version $(echo "$apres" | cut -c1-7) installée"
     else
