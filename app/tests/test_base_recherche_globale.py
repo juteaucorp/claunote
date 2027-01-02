@@ -5,7 +5,7 @@ import datetime as dt
 
 import pytest
 
-from claunote import db, index, local, recherche, ressources
+from claunote import db, index, local, modele_sens, recherche, ressources
 from tests.test_base_comptes import URL, base  # noqa: F401  (fixture : base vide à chaque test)
 
 pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
@@ -131,9 +131,9 @@ def test_passages_par_le_sens_sans_perte_a_plusieurs_comptes(base):
             c.execute("""INSERT INTO documents (kdrive_id, nom, statut, niveau, matiere, transcription, compte_id)
                          SELECT %(k)s * 10000 + i, 'cours ' || i, 'classe', 'BTS2', 'Réseaux', 'x', %(k)s
                          FROM generate_series(1, 1500) i""", {"k": compte})
-            c.execute("""INSERT INTO passages (document_id, rang, texte, vecteur)
-                         SELECT id, 0, 'passage', (ARRAY[1, %s + (id %% 1500) / 10000.0] || array_fill(0, ARRAY[766]))::vector
-                         FROM documents WHERE compte_id = %s""", (ecart, compte))
+            c.execute("""INSERT INTO passages (document_id, rang, texte, vecteur, sens_par)
+                         SELECT id, 0, 'passage', (ARRAY[1, %s + (id %% 1500) / 10000.0] || array_fill(0, ARRAY[766]))::vector, %s
+                         FROM documents WHERE compte_id = %s""", (ecart, modele_sens.SIGNATURE, compte))
         c.execute("ANALYZE passages, documents")
     with db.pour_compte(invite):
         trouves = db.chercher_passages("", _v(1.0), limite=25)
@@ -149,4 +149,92 @@ def test_sens_calcule_plus_tard_avec_le_titre_du_cours(base, monkeypatch):
     monkeypatch.setattr(local, "vecteurs", lambda textes: vus.extend(textes) or [_v(1) for _ in textes])
     monkeypatch.setattr(ressources, "sature", lambda: False)
     monkeypatch.setitem(index._refus, "dimension", False)
-    assert index.vectoriser() == 1 and vus == ["TP VLAN\nBrancher le câble."]   # comme indexer
+    assert index.vectoriser() == 1 and vus == ["title: TP VLAN | text: Brancher le câble."]   # comme indexer
+
+
+def _passages(base, *lignes) -> list[int]:
+    """Un cours par ligne (texte, vecteur ou None, modèle qui l'a calculé) ; renvoie les identifiants des cours."""
+    ids = []
+    with db.pour_compte(1):
+        for k, (texte, vecteur, par) in enumerate(lignes):
+            i = db.creer(9000 + k, f"{k}.pdf")
+            db.maj(i, statut="classe", niveau="BTS2", matiere="Réseaux", titre=texte)
+            with db.connect() as c:
+                c.execute("INSERT INTO passages (document_id, rang, texte, vecteur, sens_par) VALUES (%s, 0, %s, %s::vector, %s)",
+                          (i, texte, str(vecteur) if vecteur else None, par))
+            ids.append(i)
+    return ids
+
+
+def test_le_sens_passe_devant_et_les_mots_departagent(base):
+    if not db.vecteurs_possibles():
+        pytest.skip("pgvector absent")
+    moi = modele_sens.SIGNATURE
+    loin, proche, exact, sans = _passages(base, ("le bail du bail bail", _v(0.1, 1), moi), ("adresse prêtée un temps", _v(1, 0.05), moi),
+                                          ("durée du bail", _v(1, 0.08), moi), ("bail sans sens calculé", None, None))
+    with db.pour_compte(1):
+        ordre = [p["document_id"] for p in db.chercher_passages("bail", _v(1), limite=8)]
+        assert ordre == [exact, proche, sans, loin]   # deux passages aussi proches : celui qui a le mot ; le mot seul ne suffit pas
+        assert {p["document_id"] for p in db.chercher_passages("bail", None, limite=8)} == {loin, exact, sans}   # les mots seuls
+
+
+def test_vecteurs_d_un_autre_modele_ignores_puis_refaits(base, monkeypatch):
+    """Changement de modèle : ses vecteurs ne se comparent pas à ceux d'avant. Un vecteur sans signature vient d'avant, ou
+    d'une version plus ancienne revenue après une mise à jour ratée : à refaire aussi."""
+    if not db.vecteurs_possibles():
+        pytest.skip("pgvector absent")
+    a, b, c_, bon = _passages(base, ("avant", _v(1), None), ("autre modèle", _v(1), "aaa#1"), ("encore un autre", _v(1), "zzz#1"),
+                              ("à jour", _v(1), modele_sens.SIGNATURE))
+    with db.pour_compte(1):
+        assert [p["document_id"] for p in db.chercher_passages("", _v(1))] == [bon]
+        assert {n["id"] for n in db.carte_notions()[0]} == {bon}
+        note = db.creer_note("OSPF", "routage")["id"]
+    _vieillir_notes()
+    assert db.bilan_index()["vecteurs"] == 1
+    with db.connect() as c:
+        c.execute("INSERT INTO sens_notes (note_id, empreinte, vecteur) SELECT id, md5(titre), %s::vector FROM notes", (str(_v(1)),))
+    calcules = []
+    monkeypatch.setattr(local, "vecteurs", lambda textes: calcules.extend(textes) or [_v(1) for _ in textes])
+    monkeypatch.setattr(ressources, "sature", lambda: False)
+    monkeypatch.setattr(index, "_articles", {"apres": None, "purge": 0.0})
+    monkeypatch.setitem(index._refus, "dimension", False)
+    with db.pour_compte(1):
+        assert db.global_sens("note", _v(1)) == []
+    assert index.vectoriser() == 3 and index.vectoriser() == 0 and index.vectoriser_global() == 1
+    assert len(calcules) == 4 and calcules[-1] == "title: OSPF | text: routage"
+    with db.pour_compte(1):
+        assert {p["document_id"] for p in db.chercher_passages("", _v(1))} == {a, b, c_, bon}
+        assert [i for i, _ in db.global_sens("note", _v(1))] == [note]
+
+
+def test_article_deja_vectorise_par_l_ancien_modele_est_refait(base, monkeypatch):
+    if not db.sens_global_possible():
+        pytest.skip("pgvector absent")
+    a = _article(1, "ex.fr/ospf", "Une faille dans OSPF", "routeurs Cisco")
+    with db.connect() as c:
+        c.execute("INSERT INTO sens_articles (article_id, compte_id, publie_le, empreinte, vecteur) "
+                  "SELECT id, compte_id, publie_le, 'ancienne', %s::vector FROM articles", (str(_v(0, 1)),))
+    monkeypatch.setattr(local, "vecteurs", lambda textes: [_v(1) for _ in textes])
+    monkeypatch.setattr(ressources, "sature", lambda: False)
+    monkeypatch.setattr(index, "_articles", {"apres": None, "purge": 0.0})
+    monkeypatch.setitem(index._refus, "dimension", False)
+    with db.pour_compte(1):
+        assert db.global_sens("article", _v(1)) == []
+    assert index.vectoriser_global() == 1 and index.vectoriser_global() == 0
+    with db.pour_compte(1):
+        assert db.global_sens("article", _v(1)) == [(a, 0.0)]
+
+
+def test_element_trouve_par_les_mots_garde_sa_vraie_distance(base):
+    """Hors des plus proches par le sens, il est quand même comparé : ni perdu, ni mis en tête au hasard."""
+    if not db.sens_global_possible():
+        pytest.skip("pgvector absent")
+    with db.pour_compte(1):
+        ids = [db.creer_note(f"note {k}", "x")["id"] for k in range(4)]
+    with db.connect() as c:
+        for k, i in enumerate(ids):
+            c.execute("INSERT INTO sens_notes (note_id, empreinte, vecteur) VALUES (%s, %s, %s::vector)",
+                      (i, modele_sens.SIGNATURE + "|x", str(_v(1, k))))
+    with db.pour_compte(1):
+        assert [i for i, _ in db.global_sens("note", _v(1), 2)] == ids[:2]
+        assert [i for i, _ in db.global_sens("note", _v(1), 2, [ids[3], ids[0]])] == [ids[0], ids[1], ids[3]]

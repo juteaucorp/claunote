@@ -234,7 +234,8 @@ def _recherche_cours(q: str, page: int, vecteur, ouverte: bool, contexte: dict) 
             try:
                 vus = {r["id"] for r in resultats}
                 vises = tags.dans_texte(q, db.tags_du_compte())   # « vpn » : les cours du tag VPN remontent
-                for p in question.reordonner(q, db.chercher_passages(question.requete(q), vecteur, limite=20, tags=vises), 20):
+                passages = db.chercher_passages(question.requete(q), vecteur, limite=20, tags=vises)
+                for p in question.reordonner(q, passages, 20, sens=vecteur is not None):
                     if p["document_id"] not in vus:
                         vus.add(p["document_id"])
                         proches.append({**p, "id": p["document_id"], "par_sens": True})

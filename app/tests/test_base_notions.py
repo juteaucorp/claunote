@@ -1,7 +1,7 @@
 """Carte des notions sur une vraie base (pgvector) : cours moyens, voisins, ses cours seulement."""
 import pytest
 
-from claunote import db, notions
+from claunote import db, modele_sens, notions
 from tests.test_base_comptes import URL, base  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not URL, reason="CLAUNOTE_TEST_DB non défini (base PostgreSQL jetable)")
@@ -12,8 +12,8 @@ def _cours(kid: int, niveau: str, matiere: str, titre: str, vecteur: list[float]
         i = db.creer(kid, titre + ".pdf")
         db.maj(i, statut="classe", niveau=niveau, matiere=matiere, type="Cours", titre=titre)
         with db.connect() as c:
-            c.execute("INSERT INTO passages (document_id, rang, texte, vecteur) VALUES (%s, 0, %s, %s::vector)",
-                      (i, titre, "[" + ",".join(map(str, vecteur)) + "]"))
+            c.execute("INSERT INTO passages (document_id, rang, texte, vecteur, sens_par) VALUES (%s, 0, %s, %s::vector, %s)",
+                      (i, titre, "[" + ",".join(map(str, vecteur)) + "]", modele_sens.SIGNATURE))
     return i
 
 

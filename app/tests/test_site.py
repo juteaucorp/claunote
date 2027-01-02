@@ -2171,7 +2171,7 @@ def test_recherche_globale_une_barre_pour_tout(client, monkeypatch):
     from claunote import recherche as rg
     monkeypatch.setattr(rg, "vecteur", lambda q: [0.1] * 768)
     monkeypatch.setattr(db, "global_mots", lambda genre, q, limite=40: {"note": [7], "revision": [3]}[genre])
-    monkeypatch.setattr(db, "global_sens", lambda genre, v, limite=20: {"note": [(8, 0.2), (7, 0.3)], "revision": [],
+    monkeypatch.setattr(db, "global_sens", lambda genre, v, limite=20, aussi=None: {"note": [(8, 0.2), (7, 0.3)], "revision": [],
                                                                          "article": [(11, 0.1), (12, 0.9)]}[genre])
     monkeypatch.setattr(db, "articles", lambda *a, **k: ([], 0))
     maintenant = main.dt.datetime.now(main.dt.timezone.utc)
@@ -2199,7 +2199,7 @@ def test_recherche_globale_une_barre_pour_tout(client, monkeypatch):
 
 def test_recherche_fusion_mots_et_sens():
     from claunote import recherche as rg
-    ordre = rg.fusion([1, 2], [(3, 0.1), (1, 0.2), (4, 0.7)])
+    ordre = rg.fusion([1, 2], [(3, 0.18), (1, 0.2), (4, 0.9)])
     assert ordre[0] == (1, False) and (3, True) in ordre and 4 not in [i for i, _ in ordre]   # 4 : trop loin
     assert len(rg.fusion([], [(i, 0.1) for i in range(30)])) == rg.SENS_MAX
 
