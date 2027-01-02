@@ -4,7 +4,7 @@ docling-slim[format-pdf,convert-core,models-local,cli]==2.159.2
 # plus rien ne fige numpy, transformers ni PyTorch sur de vieilles versions
 transformers==5.27.1
 flashrank==0.2.10
-fastapi==0.170.1
+fastapi==0.170.5
 # Installé de toute façon par docling-slim et torchvision : fixé ici pour ne jamais retomber sur une version à failles
 pillow==13.1.0
 uvicorn[standard]==0.58.0
