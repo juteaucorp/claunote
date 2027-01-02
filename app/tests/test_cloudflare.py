@@ -38,6 +38,11 @@ def _bruts(n_vieux=3, n_recent=2):
                 "clientCountryName": "FR", "clientRequestPath": "/connexion"}] * n_recent)
 
 
+def _fenetre(**pays) -> list[dict]:
+    """Les événements des 15 dernières minutes par pays : _fenetre(BR=90, FR=2)."""
+    return [{"count": n, "dimensions": {"clientCountryName": p, "source": "botFight"}} for p, n in pays.items()]
+
+
 def _repondre(q: str, r: dict) -> dict:
     """Une requête du module → la réponse d'un faux Cloudflare (jeu de données ou champ fermé = erreur d'offre)."""
     if "accounts(" in q:
@@ -51,6 +56,8 @@ def _repondre(q: str, r: dict) -> dict:
         donnees = {"fenetre": [{"count": r["fenetre"]}]}
     elif "firewallEventsAdaptive(" in q:
         donnees = {"r": r["bruts"]}
+    elif "clientCountryName source" in q:
+        donnees = {"r": r["fenetre_pays"]}
     elif "clientCountryName" in q:
         donnees = {"r": PAYS}
     elif "clientRequestPath" in q:
@@ -65,7 +72,7 @@ def _repondre(q: str, r: dict) -> dict:
 def api(monkeypatch):
     """Faux Cloudflare : note chaque requête GraphQL ; `fermes` = jeux de données ou champs hors de l'offre."""
     appels = []
-    reponses = {"turnstile": TURNSTILE, "statut": 200, "fenetre": 3, "fermes": [], "bruts": _bruts(), "corps": None}
+    reponses = {"turnstile": TURNSTILE, "statut": 200, "fenetre": 3, "fenetre_pays": _fenetre(US=3), "fermes": [], "bruts": _bruts(), "corps": None}
 
     def post(url, json=None, timeout=None, headers=None):
         appels.append((url, json["query"], headers["Authorization"]))
@@ -90,6 +97,7 @@ def actif(monkeypatch):
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", JETON)
     monkeypatch.setenv("CLOUDFLARE_ZONE_ID", ZONE)
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLAUNOTE_PAYS", raising=False)        # défaut : la France seulement
 
 
 def test_eteint_sans_jeton_ni_zone(monkeypatch, api, etat):
@@ -105,7 +113,7 @@ def test_eteint_sans_jeton_ni_zone(monkeypatch, api, etat):
 def test_releve_et_resume(actif, api, etat):
     e = cloudflare.tour(maintenant=MAINTENANT)
     appels, _ = api
-    assert all(a[2] == f"Bearer {JETON}" and ZONE in a[1] for a in appels) and len(appels) == 5   # petites requêtes
+    assert all(a[2] == f"Bearer {JETON}" and ZONE in a[1] for a in appels) and len(appels) == 6   # petites requêtes
     assert '"2026-11-23T19:55:00Z"' in appels[0][1]           # 5 min de retard : Cloudflare compte encore
     r = e["resume"]
     assert (r["evenements_24h"], r["bloques_24h"], r["defis_24h"], r["requetes_24h"]) == (52, 47, 5, 1000)
@@ -119,7 +127,7 @@ def test_releve_et_resume(actif, api, etat):
 def test_turnstile_seulement_avec_l_identifiant_de_compte(actif, api, etat, monkeypatch):
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", COMPTE)
     e = cloudflare.tour(maintenant=MAINTENANT)
-    assert len(api[0]) == 6 and e["turnstile"] == [{"n": 9, "type": "captchas affichés"}, {"n": 8, "type": "réussis"}]
+    assert len(api[0]) == 7 and e["turnstile"] == [{"n": 9, "type": "captchas affichés"}, {"n": 8, "type": "réussis"}]
     api[1]["turnstile"] = {"errors": [{"message": "not authorized for that account"}]}
     e = cloudflare.tour(compter=False, maintenant=MAINTENANT)
     assert e["turnstile"] is None and "not authorized" in e["turnstile_erreur"] and not e["erreur"]   # le reste marche
@@ -127,17 +135,77 @@ def test_turnstile_seulement_avec_l_identifiant_de_compte(actif, api, etat, monk
 
 def test_pic_alerte_une_fois_par_vague(actif, api, etat, monkeypatch):
     e, journal = etat
-    e["cloudflare"] = json.dumps({"fenetres": [["t", n] for n in (4, 6, 5, 3, 5)]})
-    api[1]["fenetre"] = 200
+    habitude = [["t", n] for n in (4, 6, 5, 3, 5)]
+    e["cloudflare"] = json.dumps({"fenetres": habitude, "fenetres_pays": habitude, "pays_suivis": ["FR"]})
+    api[1]["fenetre"], api[1]["fenetre_pays"] = 200, _fenetre(FR=200)
     cloudflare.tour(maintenant=MAINTENANT)
     assert [j[0] for j in journal] == ["cloudflare_pic"]
-    assert "200 événements en 15 min (d'habitude 5" in journal[0][1] and "France seulement" in journal[0][1]
+    assert journal[0][1] == "200 événements en 15 min (d'habitude 5, seuil 60) ; surtout bot fight mode ; pays : FR"
     assert journal[0][2]["alerte"] and journal[0][2]["titre"] == "Pic d'attaques arrêté par Cloudflare"
     cloudflare.tour(maintenant=MAINTENANT + dt.timedelta(minutes=15))     # même vague : pas de 2e alerte
     assert len(journal) == 1
-    api[1]["fenetre"] = 500                                   # elle double : nouvelle alerte
+    api[1]["fenetre"], api[1]["fenetre_pays"] = 500, _fenetre(FR=500)     # elle double : nouvelle alerte
     cloudflare.tour(maintenant=MAINTENANT + dt.timedelta(minutes=30))
     assert len(journal) == 2
+
+
+def _alertes(journal) -> list[str]:
+    return [j[0] for j in journal if j[2].get("alerte")]
+
+
+def test_vague_d_autres_pays_notee_sans_notification(actif, api, etat):
+    """Le cas d'Anto (01/01/2027) : 90 événements du Brésil, des États-Unis et de Singapour, rien de France."""
+    api[1]["fenetre"], api[1]["fenetre_pays"] = 90, _fenetre(BR=50, US=28, SG=10, FR=2)
+    e = cloudflare.tour(maintenant=MAINTENANT)
+    assert [j[0] for j in etat[1]] == ["cloudflare_vague"] and not _alertes(etat[1])
+    assert "90 événements" in etat[1][0][1] and "pays : BR, US, SG ;" in etat[1][0][1] and "depuis FR" in etat[1][0][1]
+    assert e["fenetres"][-1][1] == 90 and e["fenetres_pays"][-1][1] == 2
+    cloudflare.tour(maintenant=MAINTENANT + dt.timedelta(minutes=15))
+    assert len(etat[1]) == 1                                  # une ligne par vague au journal
+    api[1]["fenetre"], api[1]["fenetre_pays"] = 150, _fenetre(BR=80, FR=70)   # un pays accepté s'y met : ça sonne
+    cloudflare.tour(maintenant=MAINTENANT + dt.timedelta(minutes=30))
+    assert _alertes(etat[1]) == ["cloudflare_pic"]
+    assert etat[1][1][1].startswith("70 événements") and etat[1][1][1].endswith("pays : FR")   # ceux de France seulement
+
+
+@pytest.mark.parametrize("liste, sonne", [("FR", False), ("FR,BR", True), ("fr, br", True), ("*", True), ("", True)])
+def test_pic_selon_la_liste_des_pays(actif, api, etat, monkeypatch, liste, sonne):
+    monkeypatch.setenv("CLAUNOTE_PAYS", liste)
+    api[1]["fenetre"], api[1]["fenetre_pays"] = 90, _fenetre(BR=90)
+    cloudflare.tour(maintenant=MAINTENANT)
+    assert _alertes(etat[1]) == (["cloudflare_pic"] if sonne else [])
+
+
+def test_pays_inconnus_pas_de_notification_sauf_si_tous_acceptes(actif, api, etat, monkeypatch):
+    api[1]["fermes"], api[1]["fenetre"] = ["clientCountryName"], 90
+    e = cloudflare.tour(maintenant=MAINTENANT)
+    assert e["resume"]["fenetre_pays"] is None and not e.get("fenetres_pays")   # pas un faux zéro dans l'habitude
+    assert [j[0] for j in etat[1]] == ["cloudflare_vague"] and "ne donne pas les pays" in etat[1][0][1]
+    monkeypatch.setenv("CLAUNOTE_PAYS", "*")
+    etat[0].clear()
+    cloudflare.tour(maintenant=MAINTENANT)
+    assert _alertes(etat[1]) == ["cloudflare_pic"]
+
+
+def test_liste_de_pays_changee_l_habitude_repart_de_zero(actif, api, etat, monkeypatch):
+    api[1]["fenetre_pays"] = _fenetre(FR=3)
+    cloudflare.tour(maintenant=MAINTENANT)
+    monkeypatch.setenv("CLAUNOTE_PAYS", "FR,BE")
+    e = cloudflare.tour(maintenant=MAINTENANT)
+    assert len(e["fenetres_pays"]) == 1 and e["pays_suivis"] == ["BE", "FR"] and len(e["fenetres"]) == 2
+
+
+def test_offre_gratuite_le_pays_des_evenements_un_par_un(actif, api, etat):
+    """Repli événement par événement : seuls ceux des 15 dernières minutes et d'un pays accepté comptent."""
+    api[1]["fermes"] = ["firewallEventsAdaptiveGroups"]
+    recent = {"datetime": "2026-11-23T19:50:00Z", "action": "block", "source": "botFight", "clientRequestPath": "/"}
+    vieux_fr = [{**recent, "datetime": "2026-11-23T17:55:00Z", "clientCountryName": "FR"}] * 80
+    api[1]["bruts"] = [{**recent, "clientCountryName": "BR"}] * 90 + vieux_fr
+    cloudflare.tour(maintenant=MAINTENANT)
+    assert [j[0] for j in etat[1]] == ["cloudflare_vague"]
+    api[1]["bruts"] = [{**recent, "clientCountryName": "FR"}] * 65 + vieux_fr
+    cloudflare.tour(maintenant=MAINTENANT + dt.timedelta(minutes=1))
+    assert _alertes(etat[1]) == ["cloudflare_pic"] and "65 événements" in etat[1][-1][1]
 
 
 def test_seuil_du_pic():
@@ -226,6 +294,10 @@ def test_page_securite(client, api, monkeypatch):  # noqa: F811
     r = client.post("/securite/cloudflare", follow_redirects=True)
     assert r.status_code == 200 and "Chiffres Cloudflare relevés" in r.text
     assert "Claunote France seulement" in r.text and "Limite de débit" in r.text and "/wp-login.php" in r.text
+    assert "venus des pays acceptés (FR)" in r.text and "pas donné les pays" not in r.text
+    api[1]["fermes"] = ["clientCountryName"]
+    r = client.post("/securite/cloudflare", follow_redirects=True)
+    assert r.status_code == 200 and "pas donné les pays" in r.text
     assert "fenetres" not in json.loads(client.etat["cloudflare"])   # « Relever maintenant » ne compte pas la fenêtre
 
 

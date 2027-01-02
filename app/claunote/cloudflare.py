@@ -3,13 +3,16 @@
     toutes les 15 min (worker) ──► API GraphQL Analytics (jeton en LECTURE SEULE) ──► état « cloudflare » en base
                                          │                                              │
                                          │                                              ├─► page Réglages → Sécurité
-                                         └─ 2 requêtes HTTP, rien d'autre              └─► alerte push si pic anormal
+                                         └─ quelques requêtes HTTP                     └─► alerte push si pic anormal
+                                                                                            depuis un pays accepté
 
 - Éteint tant que le jeton API et l'identifiant de zone ne sont pas saisis (Réglages → Configuration du site → Accès par
   Internet). Le jeton est chiffré comme les autres secrets ; il ne peut rien modifier chez Cloudflare.
 - Identifiant de compte facultatif : seulement pour les chiffres du captcha Turnstile (données « compte »).
 - Pic : les événements bloqués des 15 dernières minutes comparés à la médiane des 24 dernières heures
   (au moins PIC_MIN et PIC_FOIS × la médiane). Une alerte au plus toutes les 3 h, sauf si le pic double.
+- Seuls les événements venus des pays acceptés par Claunote (CLAUNOTE_PAYS, défaut FR ; « * » = tous) font sonner.
+  Une vague venue d'ailleurs, ou dont Cloudflare ne dit pas le pays, est seulement notée au journal.
 - Offre gratuite : événements de sécurité gardés 31 jours, requêtes sur 3 jours au plus ; on ne lit que les 24 h.
 """
 import collections
@@ -175,6 +178,11 @@ def _evenements_groupes(jeton, zone, jour, fenetre) -> dict:
                                               f"{{ count dimensions {{ {champ} }} }}")["r"]
         except (Indisponible, ValueError):
             sortie[cle] = []
+    try:   # les pays de la fenêtre, pas ceux des 24 h : c'est eux qui disent si le pic doit sonner
+        sortie["fenetre_pays"] = _zones(jeton, zone, f"r: {g}(limit: 200, filter: {fenetre}, orderBy: [count_DESC]) "
+                                                     "{ count dimensions { clientCountryName source } }")["r"]
+    except (Indisponible, ValueError):
+        sortie["fenetre_pays"] = None
     return sortie
 
 
@@ -187,13 +195,17 @@ def _evenements_bruts(jeton, zone, jour, debut_fenetre: str) -> dict:
                      lignes("action source ruleId clientCountryName clientRequestPath"),
                      lignes("action source clientCountryName"), lignes("action source")])
 
-    def compter(champs, n):
-        c = collections.Counter(tuple(r.get(k) for k in champs) for r in rows if any(r.get(k) for k in champs))
+    recents = [r for r in rows if (r.get("datetime") or "") >= debut_fenetre]
+
+    def compter(champs, n, lignes=rows):
+        c = collections.Counter(tuple(r.get(k) for k in champs) for r in lignes if any(r.get(k) for k in champs))
         return [{"count": nb, "dimensions": dict(zip(champs, cle))} for cle, nb in c.most_common(n)]
     regle = "description" if any("description" in r for r in rows) else "ruleId"
     return {"regles": compter(("action", "source", regle), 25), "pays": compter(("clientCountryName",), 10),
             "chemins": compter(("clientRequestPath",), 8),
-            "fenetre": [{"count": sum(1 for r in rows if (r.get("datetime") or "") >= debut_fenetre)}],
+            "fenetre": [{"count": len(recents)}],
+            "fenetre_pays": (compter(("clientCountryName", "source"), None, recents)
+                             if all("clientCountryName" in r for r in recents) else None),
             "echantillon": len(rows) >= BRUTS}
 
 
@@ -242,12 +254,17 @@ def resumer(z: dict) -> dict:
                for g in z.get("chemins") or []]
     trafic = z.get("trafic") or []
     fenetre = sum(g.get("count", 0) for g in z.get("fenetre") or [])
+    fenetre_pays = z.get("fenetre_pays")
+    if fenetre_pays is not None:
+        fenetre_pays = [{"n": g.get("count", 0), "pays": ((g.get("dimensions") or {}).get("clientCountryName") or "?").upper(),
+                         "source": (g.get("dimensions") or {}).get("source") or ""} for g in fenetre_pays]
     return {
         "evenements_24h": sum(r["n"] for r in regles), "defis_24h": sum(r["n"] for r in regles if r["defi"]),
         "bloques_24h": sum(r["n"] for r in regles if r["action"] == "bloqué"),
         "requetes_24h": sum((g.get("sum") or {}).get("requests", 0) for g in trafic),
         "menaces_24h": sum((g.get("sum") or {}).get("threats", 0) for g in trafic),
         "regles": regles, "pays": pays, "chemins": chemins, "fenetre": fenetre,
+        "fenetre_pays": fenetre_pays,   # None : Cloudflare ne donne pas les pays de la fenêtre
         "manques": z.get("manques") or [], "echantillon": bool(z.get("echantillon")),
         "sans_evenements": bool(z.get("sans_evenements"))}
 
@@ -265,6 +282,19 @@ def pic(n: int, historique: list[int]) -> int | None:
     base = statistics.median(historique) if historique else 0
     seuil = max(PIC_MIN, int(PIC_FOIS * base) + 1)
     return seuil if n >= seuil else None
+
+
+def _des_pays(resume: dict, autorises: set[str] | None) -> list[dict] | None:
+    """Événements de la fenêtre venus des pays acceptés (None = tous) ; None si Cloudflare ne dit pas les pays."""
+    lignes = resume["fenetre_pays"]
+    return lignes if lignes is None or autorises is None else [g for g in lignes if g["pays"] in autorises]
+
+
+def _tete(lignes: list[dict], cle: str, n: int) -> list[str]:
+    c = collections.Counter()
+    for g in lignes:
+        c[g[cle]] += g["n"]
+    return [k for k, _ in c.most_common(n) if k]
 
 
 # --- État ----------------------------------------------------------------------------
@@ -318,27 +348,54 @@ def tour(compter: bool = True, maintenant: dt.datetime | None = None) -> dict:
     e.update({"le": maintenant.isoformat(), "fin": fin.isoformat(), "resume": resume, "turnstile": turnstile,
               "turnstile_erreur": turnstile_erreur, "erreur": None})
     if compter and not resume["sans_evenements"]:
-        historique = [n for _, n in e.get("fenetres", [])]
-        seuil = pic(resume["fenetre"], historique)
-        e["fenetres"] = (e.get("fenetres", []) + [[fin.isoformat(), resume["fenetre"]]])[-HISTORIQUE:]
-        if seuil:
-            _alerte_pic(e, resume, seuil, historique, securite)
+        _chercher_pic(e, resume, fin, securite)
     _ecrire(e)
     return e
 
 
-def _alerte_pic(e: dict, resume: dict, seuil: int, historique: list[int], securite):
-    n = resume["fenetre"]
-    derniere = e.get("alerte") or {}
+def _chercher_pic(e: dict, resume: dict, fin: dt.datetime, securite):
+    """Pic depuis un pays accepté → alerte ; vague venue d'ailleurs → une ligne au journal, sans notification."""
+    def suivre(cle: str, n: int) -> tuple[int | None, int]:
+        historique = [v for _, v in e.get(cle, [])]
+        e[cle] = (e.get(cle, []) + [[fin.isoformat(), n]])[-HISTORIQUE:]
+        return pic(n, historique), int(statistics.median(historique)) if historique else 0
+    autorises = securite.pays_autorises()
+    lignes, n = _des_pays(resume, autorises), resume["fenetre"]
+    seuil, base = suivre("fenetres", n)
+    if autorises is not None:
+        liste = sorted(autorises)
+        if e.get("pays_suivis") != liste:   # liste changée : l'habitude d'avant ne compare plus la même chose
+            e["pays_suivis"], e["fenetres_pays"] = liste, []
+        if lignes is not None:
+            n_acceptes = sum(g["n"] for g in lignes)
+            seuil_acceptes, base_acceptes = suivre("fenetres_pays", n_acceptes)
+            if seuil_acceptes:
+                return _alerte_pic(e, n_acceptes, seuil_acceptes, base_acceptes, lignes, securite)
+        if seuil and _nouvelle_vague(e, "vague", n):
+            pays = ", ".join(_tete(resume["fenetre_pays"] or [], "pays", 3))
+            securite.noter("cloudflare_vague", None, f"{n} événements en 15 min (d'habitude {base}, seuil {seuil}) ; "
+                           + (f"pays : {pays} ; pas de notification : aucun pic depuis {', '.join(liste)}" if pays
+                              else "pas de notification : Cloudflare ne donne pas les pays"))
+    elif seuil:
+        _alerte_pic(e, n, seuil, base, lignes or [], securite)
+
+
+def _nouvelle_vague(e: dict, cle: str, n: int) -> bool:
+    """Faux si la même vague d'attaque a déjà été signalée (moins de 3 h, et elle n'a pas doublé)."""
+    derniere = e.get(cle) or {}
     if time.time() - derniere.get("t", 0) < ALERTE_ESPACEE and n < 2 * derniere.get("n", 0):
-        return   # même vague d'attaque : déjà signalée
-    e["alerte"] = {"t": time.time(), "n": n}
-    base = int(statistics.median(historique)) if historique else 0
-    top = resume["regles"][0] if resume["regles"] else None
-    pays = ", ".join(p["pays"] for p in resume["pays"][:3])
+        return False
+    e[cle] = {"t": time.time(), "n": n}
+    return True
+
+
+def _alerte_pic(e: dict, n: int, seuil: int, base: int, lignes: list[dict], securite):
+    if not _nouvelle_vague(e, "alerte", n):
+        return
+    sources, pays = _tete(lignes, "source", 1), _tete(lignes, "pays", 3)
     detail = (f"{n} événements en 15 min (d'habitude {base}, seuil {seuil})"
-              + (f" ; surtout {top['source'].lower()}{' « ' + top['regle'] + ' »' if top['regle'] else ''}" if top else "")
-              + (f" ; pays : {pays}" if pays else ""))
+              + (f" ; surtout {SOURCES.get(sources[0], sources[0]).lower()}" if sources else "")
+              + (f" ; pays : {', '.join(pays)}" if pays else ""))
     securite.noter("cloudflare_pic", None, detail,
                    alerte=f"{detail}. Cloudflare les arrête avant ta VM : rien à faire si le site marche.",
                    titre="Pic d'attaques arrêté par Cloudflare")

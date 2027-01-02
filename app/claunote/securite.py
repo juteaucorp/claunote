@@ -91,6 +91,7 @@ TYPES = {
     "apercu": ("attention", "Admin : « Voir en tant que »"),
     "conditions": ("info", "Conditions d'utilisation acceptées"),
     "cloudflare_pic": ("alerte", "Pic d'attaques arrêté par Cloudflare"),
+    "cloudflare_vague": ("info", "Vague d'attaques d'autres pays arrêtée par Cloudflare"),
     "cloudflare_erreur": ("attention", "Supervision Cloudflare en panne"),
     "restauration_ok": ("info", "Test de restauration réussi"),
     "restauration_echec": ("alerte", "Test de restauration raté"),

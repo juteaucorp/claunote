@@ -77,7 +77,9 @@
   {% elif cf.turnstile_erreur %}<p class="doux">Turnstile illisible (permission Account Analytics ?) : {{ cf.turnstile_erreur }}</p>{% endif %}
   {% endif %}
   <p class="doux">{% if cf.le %}Relevé le {{ cf.le|instant_iso|paris }}, toutes les 15 min. {% else %}Première relève dans moins de 15 min. {% endif %}
-    Alerte si les événements des 15 dernières minutes dépassent 5 fois l'habitude (au moins {{ cf_seuil }}).</p>
+    Notification si les événements des 15 dernières minutes{% if e.pays %} venus des pays acceptés ({{ e.pays|sort|join(', ') }}){% endif %}
+    dépassent 5 fois l'habitude (au moins {{ cf_seuil }}).{% if e.pays %} Une vague venue d'ailleurs est seulement notée au journal.{% endif %}</p>
+  {% if e.pays and r and r.fenetre_pays is none and not r.sans_evenements %}<p class="doux">Cloudflare n'a pas donné les pays à la dernière relève : sans eux, pas de notification de pic.</p>{% endif %}
   <form method="post" action="/securite/cloudflare" class="actions" style="margin: 0"><button>Relever maintenant</button></form>
   {% endif %}
 </div>
